@@ -1,0 +1,114 @@
+"""The server, tried from outside: a copy of its own on another port, with a made-up key and an empty data folder.  python -m unittest discover test"""
+import http.client, json, os, subprocess, sys, tempfile, time, unittest, urllib.parse
+from pathlib import Path
+
+HERE, PORT, KEY = Path(__file__).resolve().parent.parent, 8197, "made-up-key-for-the-test"
+OURS = {"X-Drone-Sim": "1"}
+SPOT = {"lat": 42.65, "lon": -73.76, "h": 90, "heading": 32}
+
+
+def ask(method, path, body=None, headers=OURS, host=f"127.0.0.1:{PORT}"):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=8)
+    c.putrequest(method, path, skip_host=True)
+    data = body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else b""
+    for k, v in {"Host": host, "Content-Length": len(data), **headers}.items():
+        c.putheader(k, str(v))
+    c.endheaders(data)
+    r = c.getresponse()
+    raw = r.read()
+    c.close()
+    try:
+        return r.status, json.loads(raw)
+    except ValueError:
+        return r.status, raw
+
+
+class Server(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.data, key = Path(cls.tmp.name) / "data", Path(cls.tmp.name) / "key.txt"
+        key.write_text(KEY, encoding="utf-16")  # like the real one, saved by Notepad
+        cls.server = subprocess.Popen([sys.executable, str(HERE / "server.py")], env={**os.environ, "DRONE_SIM_PORT": str(PORT), "DRONE_SIM_DATA": str(cls.data), "DRONE_SIM_KEY": str(key)})
+        for _ in range(60):
+            try:
+                ask("GET", "/api/ping")
+                return
+            except OSError:
+                time.sleep(.1)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.kill()
+        cls.server.wait()
+        cls.tmp.cleanup()
+
+    def test_the_key_only_goes_to_our_own_page(self):
+        self.assertEqual(ask("POST", "/api/session", headers={})[0], 403)  # another website cannot send this header without being asked first
+        self.assertEqual(ask("POST", "/api/session", host="evil.example")[0], 403)
+        self.assertEqual(ask("OPTIONS", "/api/session", headers={"Origin": "https://evil.example", "Access-Control-Request-Headers": "x-drone-sim"})[0], 501)  # and this is the asking
+        self.assertEqual(ask("GET", "/api/session")[0], 404)
+        status, r = ask("POST", "/api/session")
+        self.assertEqual((status, r["key"]), (200, KEY))
+
+    def test_it_stops_before_google_would_send_a_bill(self):
+        self.data.mkdir(exist_ok=True)
+        use, month = self.data / "usage.json", time.strftime("%Y-%m")
+        use.write_text(json.dumps({month: 899, "2020-01": 5000}))
+        self.assertEqual(ask("POST", "/api/session")[1]["used"], 900)
+        status, r = ask("POST", "/api/session")
+        self.assertEqual(status, 429)
+        self.assertNotIn("key", r)
+        self.assertEqual(json.loads(use.read_text())[month], 900)
+        use.write_text("{}")
+
+    def test_nothing_outside_the_page_can_be_read(self):
+        for path in ("/../package.json", "/%2e%2e/package.json", "/..%2fpackage.json", "/..%5cpackage.json", "/scope/../../drone_sim/package.json", "/scope/%2e%2e/%2e%2e/drone_sim/package.json",
+                     "/models/..%2f..%2fkey.txt", "/models/../areas.json", "/C:/Windows/win.ini", "//C:/Windows/System32/drivers/etc/hosts", "/data/usage.json", "/server.py", "/%00", "/web/index.html"):
+            self.assertIn(ask("GET", path)[0], (400, 404), path)
+        status, page = ask("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertNotIn(KEY.encode(), page)
+
+    def test_areas_are_kept_changed_and_deleted(self):
+        first = ask("GET", "/api/areas")[1]["areas"]
+        self.assertTrue(first)
+        status, a = ask("POST", "/api/areas", {"name": "  My   Yard ", "start": SPOT, "rings": [SPOT] * 3, "models": [], "layers": ["scope", "evil"], "night": 1, "best": 12.5, "junk": "x"})
+        self.assertEqual((status, a["id"], a["name"], a["layers"], a["night"], len(a["rings"])), (200, "my-yard", "My Yard", ["scope"], True, 3))
+        self.assertNotIn("junk", a)
+        self.assertEqual(ask("POST", "/api/areas", {**a, "id": None})[1]["id"], "my-yard-2")  # the same name twice does not overwrite
+        self.assertEqual(ask("POST", "/api/areas", {**a, "name": "Garden"})[1]["id"], "my-yard")  # a new name for the same area does
+        self.assertEqual(len(ask("GET", "/api/areas")[1]["areas"]), len(first) + 2)
+        self.assertEqual(ask("DELETE", "/api/areas/my-yard")[0], 200)
+        self.assertEqual(ask("DELETE", "/api/areas/my-yard")[0], 404)
+        self.assertEqual(json.loads((self.data / "areas.json").read_text(encoding="utf-8"))["deleted"][0]["name"], "Garden")
+        ask("DELETE", "/api/areas/my-yard-2")
+
+    def test_nonsense_is_refused_and_changes_nothing(self):
+        before = ask("GET", "/api/areas")[1]
+        for bad in (b"{", b"[]", b"null", {"name": "", "start": SPOT}, {"name": "x"}, {"name": "x", "start": {"lat": 95, "lon": 0, "h": 0}}, {"name": "x", "start": {**SPOT, "h": "high"}}, {"name": "x", "start": SPOT, "rings": [1]},
+                    {"name": "x", "start": SPOT, "rings": 7}, {"name": "x", "start": SPOT, "models": [{**SPOT, "file": "../../key.glb"}]}):
+            self.assertEqual(ask("POST", "/api/areas", bad)[0], 400, bad)
+        self.assertEqual(ask("GET", "/api/areas")[1], before)
+
+    def test_own_models(self):
+        glb = b"glTF" + bytes(60)
+        self.assertEqual(ask("POST", "/api/models?name=house.glb", b"MZ" + bytes(60))[0], 400)
+        self.assertEqual(ask("POST", "/api/models?name=house.exe", glb)[0], 400)
+        self.assertEqual(ask("POST", "/api/models?name=..%2F..%2Fmy%20house%3C1%3E.glb", glb)[1]["file"], "my house_1_.glb")
+        self.assertEqual(ask("POST", "/api/models?name=my%20house%3C1%3E.glb", glb)[1]["file"], "my house_1_.glb")  # the same file again
+        self.assertEqual(ask("POST", "/api/models?name=my%20house%3C1%3E.glb", glb + b"new")[1]["file"], "my house_1_ (2).glb")  # another one with the same name
+        self.assertEqual(ask("GET", "/models/my%20house_1_.glb"), (200, glb))
+        self.assertEqual([p.name for p in Path(self.tmp.name).rglob("*.glb") if p.parent.name != "models"], [])
+
+    def test_places_without_the_internet(self):
+        find = lambda q: ask("GET", "/api/find?q=" + urllib.parse.quote(q, safe=""))
+        self.assertEqual(find("42.6487, -73.7613")[1]["lat"], 42.6487)
+        self.assertEqual(find("https://www.google.com/maps/place/Twin+Bridges/@42.79,-73.76,500m/data=!3m1!4b1!8m2!3d42.7916!4d-73.7616")[1], {"lat": 42.7916, "lon": -73.7616, "name": "Twin Bridges"})
+        self.assertEqual(find("https://earth.google.com/web/@42.65,-73.76,50a,300d")[1]["lon"], -73.76)
+        self.assertEqual(find("https://evil.example/@42.65,-73.76")[0], 400)
+        self.assertEqual(find("95.0, 10.0")[0], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

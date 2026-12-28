@@ -1,0 +1,19 @@
+{
+  "name": "drone-sim",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fly a Mini 4 Pro through Google's 3D cities, and make your own areas",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "3d-tiles-renderer": "0.5.5",
+    "three": "0.188.0",
+    "three-mesh-bvh": "0.10.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

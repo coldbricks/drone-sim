@@ -1,0 +1,11 @@
+node_modules/
+__pycache__/
+
+# this computer's own: saved areas, uploaded models, the count of map loads, a shortcut with a full path in it
+data/
+*.lnk
+
+# made by "node build.js"
+web/app.js
+web/bvh-worker.js
+web/draco/

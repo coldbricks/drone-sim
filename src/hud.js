@@ -1,0 +1,98 @@
+// The instruments. Everything moves with the display (240 Hz) and is only written when it changed.
+const $ = (id) => document.getElementById(id);
+export const UNITS = {
+  US: { speed: [2.23694, 'MPH'], height: [3.28084, 'FT'], far: [1 / 1609.344, 'MI', 0.5] },
+  ATC: { speed: [1.94384, 'KT'], height: [3.28084, 'FT'], far: [1 / 1852, 'NM', 0.5] },
+  METRIC: { speed: [3.6, 'KM/H'], height: [1, 'M'], far: [1 / 1000, 'KM', 1] },
+};
+const DEG = 180 / Math.PI;
+const old = new Map();
+const put = (id, text) => { if (old.get(id) !== text) { old.set(id, text); $(id).textContent = text; } };
+const move = (id, value) => { if (old.get(id + '@') !== value) { old.set(id + '@', value); $(id).setAttribute('transform', value); } };
+const kind = (id, name) => { if (old.get(id + '#') !== name) { old.set(id + '#', name); $(id).setAttribute('class', name); } };
+
+export const far = (m, u) => (m * u.far[0] >= u.far[2] ? `${(m * u.far[0]).toFixed(2)} ${u.far[1]}` : `${Math.round(m * u.height[0])} ${u.height[1]}`);
+export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export const lap = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
+export class Hud {
+  constructor() {
+    this.name = localStorage.getItem('drone_units') in UNITS ? localStorage.getItem('drone_units') : 'US';
+    this.#tapes();
+    $('hdgTape').innerHTML = Array.from({ length: 73 }, (_, i) => i * 10 - 180).map((d) => {
+      const n = ((d % 360) + 360) % 360, x = d * 5;
+      return `<path d="M${x} 34v${n % 30 ? -6 : -10}"/>` + (n % 30 ? '' : `<text x="${x}" y="18">${{ 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[n] ?? String(n / 10).padStart(2, '0')}</text>`);
+    }).join('');
+  }
+
+  get u() { return UNITS[this.name]; }
+
+  nextUnits() {
+    const names = Object.keys(UNITS);
+    this.name = names[(names.indexOf(this.name) + 1) % names.length];
+    localStorage.setItem('drone_units', this.name);
+    this.#tapes();
+    return this.name;
+  }
+
+  #tapes() {
+    const metric = this.name === 'METRIC';
+    this.sp = 5; // pixels per unit of speed
+    this.hp = metric ? 3 : 1; // and per unit of height
+    const line = (n, step, every, px, side) => Array.from({ length: n }, (_, i) => i * step).map((v) => `<path d="M${side} ${-v * px}h${(side ? -1 : 1) * (v % every ? 7 : 13)}"/>` + (v % every ? '' : `<text x="${side ? side - 18 : 18}" y="${-v * px + 5}" text-anchor="${side ? 'end' : 'start'}">${v}</text>`)).join('');
+    $('spdTape').innerHTML = line(33, 5, 10, this.sp, 90);
+    const [step, every, low] = metric ? [5, 20, 100] : [20, 100, 400];
+    $('altTape').innerHTML = Array.from({ length: metric ? 181 : 156 }, (_, i) => i * step - low).map((v) => `<path d="M0 ${-v * this.hp}h${v % every ? 7 : 13}"/>` + (v % every ? '' : `<text x="18" y="${-v * this.hp + 5}">${v}</text>`)).join('');
+    put('spdUnit', this.u.speed[1]);
+    put('altUnit', this.u.height[1]);
+  }
+
+  /** d: drone, more: { above, home, ring, sticks, found, place } */
+  draw(d, { above, home, ring, sticks, found, earth }) {
+    const { speed, height } = this.u, v = Math.hypot(d.vel.x, d.vel.z) * speed[0], alt = (d.pos.y - d.home.y) * height[0];
+    move('spdTape', `translate(0 ${(150 + v * this.sp).toFixed(1)})`);
+    put('spdNow', String(Math.round(v)));
+    move('altTape', `translate(0 ${(150 + alt * this.hp).toFixed(1)})`);
+    put('altNow', String(Math.round(alt)));
+    const ground = above === Infinity ? null : above * height[0], limit = 400 * 0.3048 * height[0];
+    // the ground on the tape, and the FAA's 400 feet above it
+    move('altGround', `translate(0 ${ground === null ? 900 : Math.min(900, 150 + ground * this.hp).toFixed(1)})`);
+    move('altLimit', `translate(0 ${ground === null ? -900 : Math.max(-900, 150 + (ground - limit) * this.hp).toFixed(1)})`);
+    kind('altNow', ground !== null && ground > limit ? 'now over' : 'now');
+    const up = d.vel.y * height[0] * (this.name === 'METRIC' ? 1 : 60);
+    put('vs', Math.abs(d.vel.y) < 0.05 ? 'LEVEL' : `${up > 0 ? '▲' : '▼'} ${this.name === 'METRIC' ? Math.abs(up).toFixed(1) : Math.round(Math.abs(up) / 10) * 10}`);
+
+    const hdg = ((d.yaw * DEG) % 360 + 360) % 360, px = (b) => { const o = ((b - hdg + 540) % 360) - 180; return Math.max(-248, Math.min(248, o * 5)); };
+    move('hdgTape', `translate(${(260 - hdg * 5).toFixed(1)} 0)`);
+    put('hdgNow', String(Math.round(hdg) % 360 || 360).padStart(3, '0'));
+    move('hdgHome', `translate(${(260 + px(home.bearing)).toFixed(1)} 0)`);
+    kind('hdgHome', home.dist > 3 ? 'homebug' : 'homebug gone');
+    kind('hdgRing', ring ? 'ringbug' : 'ringbug gone');
+    if (ring) move('hdgRing', `translate(${(260 + px(ring.bearing)).toFixed(1)} 0)`);
+
+    put('home', far(home.dist, this.u));
+    put('agl', above === Infinity ? '---' : `${Math.round(above * height[0])} ${height[1]}`);
+    put('cam', `${d.gimbal > 0 ? '+' : ''}${Math.round(d.gimbal)}°`);
+    put('zoom', `${d.zoom.toFixed(1)}×`);
+    put('time', clock(d.time));
+    put('pos', `${earth.lat.toFixed(5)} ${earth.lon.toFixed(5)}`);
+    for (const [id, x, y] of [['stickL', sticks.yaw, sticks.throttle], ['stickR', sticks.roll, sticks.pitch]]) move(id, `translate(${(36 + x * 28).toFixed(1)} ${(36 - y * 28).toFixed(1)})`);
+
+    for (const side of ['front', 'back', 'left', 'right', 'up']) {
+      const s = found?.[side], close = s && s.dist < 8;
+      kind('n_' + side, !close ? 'arc gone' : s.dist < 3 ? 'arc bad' : s.dist < 5 ? 'arc warn' : 'arc');
+      if (close) put('t_' + side, `${side === 'up' ? 'ABOVE ' : ''}${Math.round(s.dist * height[0])} ${height[1]}`);
+    }
+  }
+}
+
+/** One line in the middle: what just happened, or what to do. */
+let timer = 0;
+export function say(text, level = '', seconds = 4) {
+  const s = $('say');
+  clearTimeout(timer);
+  s.textContent = text;
+  s.className = level;
+  s.hidden = !text;
+  if (seconds) timer = setTimeout(() => { s.hidden = true; }, seconds * 1000);
+}
