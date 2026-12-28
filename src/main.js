@@ -1,9 +1,12 @@
 import { PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
+import { Air, PHOTO } from './air.js';
 import { Areas, api } from './areas.js';
+import { photoTime, sunFor, timeOf } from './clock.js';
 import { Course } from './course.js';
 import { Drone, MODES, forward } from './drone.js';
 import { Hud, far, lap, say } from './hud.js';
 import { Input } from './input.js';
+import { Light } from './light.js';
 import { Body, Models, Scope, Sky } from './things.js';
 import { World } from './world.js';
 
@@ -15,11 +18,13 @@ const VIEWS = ['CAMERA', 'BEHIND', 'PILOT'];
 const canvas = $('view');
 const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 0.15, 45000), size = new Vector2();
-const drone = new Drone(), body = new Body(), sky = new Sky(scene), hud = new Hud();
+const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air), sky = new Sky(scene, air), body = new Body(light);
 scene.add(body);
+light.warm(scene);
 
-let world, course, models, scope, view = 0, busy = true, night = false, scopeOn = false, area = null, last = 0, warned = '';
+let world, course, models, scope, view = 0, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
+let kept = 0, going = 0;
 const before = new Vector3(), chase = new Vector3(), look = new Vector3(), _v = new Vector3();
 
 // ------------------------------------------------ what the buttons do
@@ -41,7 +46,7 @@ const actions = {
   ring: () => areas.ring(), unring: () => areas.unring(),
   areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (!$('areas').hidden || !$('keys').hidden) { document.activeElement?.blur(); panel('areas', false); } else drone.auto = null; },
   prev: () => areas.step(-1), next: () => areas.step(1), pick: () => { const b = areas.picked; if (b) { panel('areas', false); b.click(); } },
-  night: () => sim.toggleNight(), units: () => say(`${hud.nextUnits()} units`, '', 1.5),
+  light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => say(`${hud.nextUnits()} units`, '', 1.5),
   full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
 };
 const input = new Input((name) => { if (!busy || ['areas', 'keys', 'back', 'full'].includes(name)) actions[name]?.(); });
@@ -51,12 +56,34 @@ input.menu = () => !$('areas').hidden;
 
 const sim = {
   drone, input, hud,
-  get course() { return course; }, get models() { return models; }, get world() { return world; }, get night() { return night; }, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   start: () => ({ ...world.toEarth(drone.pos), heading: Math.round((drone.yaw / RAD + 360) % 360), gimbal: Math.round(drone.gimbal) }),
   look: () => { const p = world.hit(camera.position, camera.getWorldDirection(_v).clone()); return p && world.toEarth(p); },
-  toggleNight(on = !night, quiet) { night = on; world.setTint(sky.set(on)); if (!quiet) areas.changed(on ? 'Night' : 'Day'); },
+  /** how: 'photo', 'now', 'night', or minutes after midnight on the day Google took its pictures. */
+  setLight(how, { quiet, live } = {}) {
+    shown = how;
+    sunNow = sunFor(how, sim.place);
+    air.set(sunNow, { mirror: !live });
+    sky.follow(sim.photo.expose);
+    if (quiet) return;
+    say(how === 'photo' ? 'Light as photographed' : how === 'night' ? 'Night' : `${sunNow.label}, sun ${sunNow.height > 0.5 ? `${Math.round(sunNow.height)}° high in the ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(sunNow.azimuth / 45) % 8]}` : 'is down'}`, '', 2.5);
+    if (live) areas.light(); else areas.changed();
+  },
+  get place() { return { lat: area?.start?.lat ?? 42.7, lon: area?.start?.lon ?? -73.8, photo: sim.photo }; },
+  get photoClock() { return photoTime(sim.place); },
+  /** One after the other: as in the pictures, morning, evening, night. */
+  nextLight() {
+    const p = sim.place, all = ['photo', timeOf(16, false, p), timeOf(7, true, p), 'night'], at = typeof shown === 'number' ? (shown < 780 ? 1 : 2) : all.indexOf(shown);
+    sim.setLight(all[(at + 1) % 4]);
+  },
+  turnClock(by) {
+    const p = sim.place, from = typeof shown === 'number' ? shown : photoTime(p);
+    sim.setLight((from + by + 1440) % 1440, { live: true });
+    clearTimeout(kept);
+    kept = setTimeout(() => sim.setLight(shown), 700); // saved once the clock stands still
+  },
   async toggleScope(on = !scopeOn, quiet) {
     scopeOn = on;
     if (on && !scope.loaded) say('Loading your Albany map', '', 0);
@@ -80,6 +107,7 @@ function toStart() {
 
 /** Fly somewhere: a saved area, or a new spot { name, spot: { lat, lon } }. */
 async function go(a) {
+  const run = ++going, late = () => run !== going; // another area was picked while this one was loading
   busy = true;
   document.activeElement?.blur();
   area = { ...a };
@@ -93,26 +121,42 @@ async function go(a) {
     world.setOrigin(at.lat, at.lon, a.start?.h ?? 0);
     camera.position.set(0, a.start ? 0 : 3000, 0);
     course.set(a.rings, a.best ?? null);
-    sim.toggleNight(Boolean(a.night), true);
+    sim.setLight(a.light ?? (a.night ? 'night' : 'photo'), { quiet: true });
     const top = await world.surface(at.lat, at.lon);
+    if (late()) return;
     if (top === null) throw new Error(world.error ? 'Google does not answer. If NordVPN is on, switch it off for Chrome.' : 'Google has no 3D picture there');
     area.ground = top;
     // a new spot starts 100 feet over whatever stands there; a saved one where it was saved, but never inside something
     if (!a.start) { area.start = { lat: at.lat, lon: at.lon, h: top + 30, heading: 0, gimbal: -12 }; world.setOrigin(at.lat, at.lon, top); } else if (a.start.h < top + 0.3 && a.start.h > top - 30) area.start = { ...a.start, h: top + 0.5 };
     toStart();
+    let learned = false;
+    if (!area.photo) { // seen for the first time: read the sun off the shadows
+      const sun = await light.measure(world, scene, noShadow());
+      if (late()) return;
+      if (sun) { area.photo = { ...(sun.fit > 0.2 ? { azimuth: sun.azimuth, height: sun.height } : PHOTO), veil: sun.veil, white: sun.white, expose: sun.expose }; learned = Boolean(a.id); sim.fit = sun; }
+    }
+    light.setPhoto(sim.photo);
+    sim.setLight(shown, { quiet: true });
     await Promise.all([sim.toggleScope(a.layers.includes('scope'), true), models.set(a.models).then((gone) => { if (gone.length) say(`Not found: ${gone.join(', ')}`, 'warn', 8); })]);
+    if (late()) return;
     world.ready = false;
     await world.settled(20000, () => world.ready && world.calm >= 2);
+    if (late()) return;
     toStart();
+    aim(0.01);
+    light.update(scene, camera.position, noShadow(), true);
+    if (learned) areas.changed(); // waits until everything is in place
     curtain('');
     say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves`, '', 6);
-  } catch (err) { curtain(a.name, err.message); }
+  } catch (err) { if (late()) return; curtain(a.name, err.message); }
   world.hurry(false);
   busy = false;
   areas.draw();
 }
 
 // ------------------------------------------------ the picture
+
+const noShadow = () => [sky.dome, body, course?.group, scope?.group].filter(Boolean);
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -164,6 +208,8 @@ function warn() {
 const after = new MessageChannel();
 after.port1.onmessage = () => world?.update(camera, size, area?.ground === undefined ? null : drone);
 
+setInterval(() => { if (shown === 'now' && !busy) sim.setLight('now', { quiet: true, live: true }); }, 60000); // the real sun moves on
+
 let frames = 0, since = performance.now();
 function frame(t) {
   requestAnimationFrame(frame);
@@ -186,12 +232,14 @@ function frame(t) {
   body.visible = view > 0;
   body.follow(drone, t / 1000);
   sky.dome.position.copy(camera.position);
+  light.uniforms.drone.value.set(drone.pos.x, drone.pos.y, drone.pos.z, busy ? 0 : 1);
+  if (!busy) light.update(scene, camera.position, noShadow());
   renderer.render(scene, camera);
   after.port2.postMessage(0);
 
   if (!busy) {
     const above = warn(), next = course.target(look), home = { dist: Math.hypot(drone.home.x - drone.pos.x, drone.home.z - drone.pos.z), bearing: bearing(drone.home) };
-    hud.draw(drone, { above, home, ring: next && { bearing: bearing(next) }, sticks, found: MODES[drone.mode].senses ? env.found : null, earth: world.toEarth(drone.pos) });
+    hud.draw(drone, { above, home, ring: next && { bearing: bearing(next) }, sticks, found: MODES[drone.mode].senses ? env.found : null, earth: world.toEarth(drone.pos), light: sunNow.label });
     const time = course.time(t), n = course.rings.length;
     const text = !n ? '' : `RING ${course.next + 1} OF ${n} · ${far(next.distanceTo(drone.pos), hud.u)}${time === null ? '' : ` · ${lap(time)}`}${course.best ? ` · BEST ${lap(course.best)}` : ''}`;
     if ($('course').textContent !== text) { $('course').textContent = text; $('course').hidden = !text; }
@@ -231,7 +279,7 @@ resize();
     const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
     $('gpu').textContent = `${/RTX \d+|Intel|AMD|SwiftShader/i.exec(gpu)?.[0] ?? 'GPU'} · MAP LOAD ${s.used} OF ${s.cap} FREE ONES THIS MONTH`;
     sim.gpu = gpu;
-    world = new World({ key: s.key, scene, renderer, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
+    world = new World({ key: s.key, scene, renderer, light, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
     course = new Course(world, ({ ring, of, t, done, record }) => {
       input.rumble(done ? 260 : 70, done ? 0.7 : 0.25, 0.6);
       if (done && of > 1) { say(`FINISHED IN ${lap(t)}${record ? ', YOUR BEST' : ''}`, 'good', 8); if (record) areas.changed(); } else say(`RING ${ring}`, 'good', 1.2);

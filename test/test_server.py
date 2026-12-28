@@ -70,11 +70,22 @@ class Server(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn(KEY.encode(), page)
 
+    def test_an_area_keeps_its_light(self):
+        seen = {"azimuth": 211, "height": 52, "veil": [.0081, .0164, .0414], "white": [.98, 1.02, .87], "expose": 1.39}
+        for given, kept in (("photo", "photo"), ("now", "now"), ("night", "night"), (490, 490), (1440, 1440), (0, 0), ("noon", "photo"), (-5, "photo"), (True, "photo"), (None, "photo"), ([1], "photo")):
+            status, a = ask("POST", "/api/areas", {"name": "Light", "start": SPOT, "light": given, "photo": {**seen, "junk": 1}})
+            self.assertEqual((status, a["light"], a["photo"]), (200, kept, seen), given)
+        for bad in (None, 5, {}, {**seen, "azimuth": 900}, {**seen, "veil": [0, 0]}, {**seen, "white": [1, 1, "x"]}, {**seen, "expose": 50}):
+            self.assertNotIn("photo", ask("POST", "/api/areas", {"name": "Light", "start": SPOT, "photo": bad})[1], bad)
+        for x in ask("GET", "/api/areas")[1]["areas"]:
+            if x["name"] == "Light":
+                ask("DELETE", "/api/areas/" + x["id"])
+
     def test_areas_are_kept_changed_and_deleted(self):
         first = ask("GET", "/api/areas")[1]["areas"]
         self.assertTrue(first)
         status, a = ask("POST", "/api/areas", {"name": "  My   Yard ", "start": SPOT, "rings": [SPOT] * 3, "models": [], "layers": ["scope", "evil"], "night": 1, "best": 12.5, "junk": "x"})
-        self.assertEqual((status, a["id"], a["name"], a["layers"], a["night"], len(a["rings"])), (200, "my-yard", "My Yard", ["scope"], True, 3))
+        self.assertEqual((status, a["id"], a["name"], a["layers"], a["light"], len(a["rings"])), (200, "my-yard", "My Yard", ["scope"], "night", 3))
         self.assertNotIn("junk", a)
         self.assertEqual(ask("POST", "/api/areas", {**a, "id": None})[1]["id"], "my-yard-2")  # the same name twice does not overwrite
         self.assertEqual(ask("POST", "/api/areas", {**a, "name": "Garden"})[1]["id"], "my-yard")  # a new name for the same area does

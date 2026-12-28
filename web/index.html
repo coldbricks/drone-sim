@@ -73,6 +73,7 @@ button,select{cursor:pointer}
 button:disabled{color:var(--dim);cursor:default}
 button[aria-pressed=true]{color:var(--info);border-color:var(--info)}
 input::placeholder{color:var(--dim);font-weight:400}
+input[type=range]{padding:0;border:0;height:24px;background:none;accent-color:var(--info);cursor:pointer}
 :focus-visible{outline:2px solid var(--info);outline-offset:2px}
 .small{font-size:12px;color:var(--muted)}
 .late{color:var(--caution)}
@@ -153,6 +154,7 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] .ringbug path{fill:var(--kit-assigned)}
 [data-faa] .chip{border:0}[data-faa] .chip.ok{background:var(--kit-screen);color:var(--kit-clear)}[data-faa] .chip.off{color:inherit}
 [data-faa] button:disabled{opacity:.5}
+[data-faa] input[type=range]{background:none!important;border:0!important;accent-color:var(--text)}
 [data-faa] #curtain{background:var(--kit-screen);color:var(--kit-screenText)}[data-faa] #curtain h2{color:var(--kit-screenText)}[data-faa] #curtain p{color:var(--kit-cautionMark)}
 [data-faa] .window .stick rect{fill:var(--kit-screen)}[data-faa] .window .stick circle{fill:var(--kit-screenText)}
 [data-faa] #credit{background:var(--kit-screen);color:var(--kit-screenText)}
@@ -256,7 +258,7 @@ const coldbricksThemes = (() => {
 
 <div class="window strip" id="foot">
  <svg class="stick" viewBox="0 0 72 72" role="img" aria-label="Left stick"><rect x="1" y="1" width="70" height="70"/><path d="M36 6v60M6 36h60"/><g id="stickL"><circle r="6"/></g></svg>
- <dl><div><dt>HOME</dt><dd id="home"></dd></div><div><dt>GROUND</dt><dd id="agl"></dd></div><div><dt>CAMERA</dt><dd id="cam"></dd></div><div><dt>ZOOM</dt><dd id="zoom"></dd></div><div><dt>FLIGHT</dt><dd id="time"></dd></div><div class="wide"><dt>POSITION</dt><dd id="pos"></dd></div></dl>
+ <dl><div><dt>HOME</dt><dd id="home"></dd></div><div><dt>GROUND</dt><dd id="agl"></dd></div><div><dt>CAMERA</dt><dd id="cam"></dd></div><div><dt>ZOOM</dt><dd id="zoom"></dd></div><div><dt>FLIGHT</dt><dd id="time"></dd></div><div><dt>LIGHT</dt><dd id="lightNow"></dd></div><div class="wide"><dt>POSITION</dt><dd id="pos"></dd></div></dl>
  <svg class="stick" viewBox="0 0 72 72" role="img" aria-label="Right stick"><rect x="1" y="1" width="70" height="70"/><path d="M36 6v60M6 36h60"/><g id="stickR"><circle r="6"/></g></svg>
 </div>
 
@@ -269,7 +271,11 @@ const coldbricksThemes = (() => {
  <div class="row"><button id="ring" title="G">RING HERE</button><button id="unring" title="Backspace">UNDO RING</button><span><span id="ringCount">0</span> RINGS</span></div>
  <div class="row"><button id="here">START HERE</button><button id="model">ADD 3D MODEL</button><input id="file" type="file" accept=".glb" hidden></div>
  <ul id="models"></ul>
- <div class="row"><button id="scope">MY ALBANY MAP</button><button id="nightb" title="N">NIGHT</button></div>
+ <div class="row"><button id="scope">MY ALBANY MAP</button></div>
+ <h2>LIGHT</h2>
+ <div class="row"><button data-light="photo" title="N">AS PHOTOGRAPHED</button><button data-light="now">NOW</button><button data-light="night">NIGHT</button></div>
+ <div class="row"><input id="hour" type="range" min="300" max="1260" step="5" value="780" aria-label="Time of day"></div>
+ <p class="small" id="lit"></p>
  <h2>DJI RC 2</h2>
  <div class="row"><button id="rc">CONNECT</button></div><p class="small" id="rcsay"></p>
  <p class="small" id="gpu"></p>
@@ -288,7 +294,8 @@ const coldbricksThemes = (() => {
  <tr><td>Land here</td><td>Click left stick</td><td>L</td></tr>
  <tr><td>Back to the start</td><td>View button</td><td>R</td></tr>
  <tr><td>Ring here, undo ring</td><td>A, D-pad left</td><td>G, Backspace</td></tr>
- <tr><td>Night</td><td>D-pad right</td><td>N</td></tr>
+ <tr><td>Next light</td><td>D-pad right</td><td>N</td></tr>
+ <tr><td>Earlier, later in the day</td><td></td><td>, .</td></tr>
  <tr><td>Areas</td><td>Menu button, then D-pad and A</td><td>Tab</td></tr>
  <tr><td>Close, or cancel coming home</td><td>B</td><td>Esc</td></tr>
  <tr><td>MPH, knots or metric</td><td></td><td>U</td></tr>

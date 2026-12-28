@@ -48,7 +48,7 @@ export class Hud {
   }
 
   /** d: drone, more: { above, home, ring, sticks, found, place } */
-  draw(d, { above, home, ring, sticks, found, earth }) {
+  draw(d, { above, home, ring, sticks, found, earth, light }) {
     const { speed, height } = this.u, v = Math.hypot(d.vel.x, d.vel.z) * speed[0], alt = (d.pos.y - d.home.y) * height[0];
     move('spdTape', `translate(0 ${(150 + v * this.sp).toFixed(1)})`);
     put('spdNow', String(Math.round(v)));
@@ -75,6 +75,7 @@ export class Hud {
     put('cam', `${d.gimbal > 0 ? '+' : ''}${Math.round(d.gimbal)}°`);
     put('zoom', `${d.zoom.toFixed(1)}×`);
     put('time', clock(d.time));
+    put('lightNow', light);
     put('pos', `${earth.lat.toFixed(5)} ${earth.lon.toFixed(5)}`);
     for (const [id, x, y] of [['stickL', sticks.yaw, sticks.throttle], ['stickR', sticks.roll, sticks.pitch]]) move(id, `translate(${(36 + x * 28).toFixed(1)} ${(36 - y * 28).toFixed(1)})`);
 

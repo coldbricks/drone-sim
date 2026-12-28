@@ -1,8 +1,10 @@
 // Everything that is not Google's: the Albany map from osm_power, Dave's own models, the sky, and the drone itself.
-import { BackSide, BoxGeometry, BufferAttribute, CapsuleGeometry, Color, CylinderGeometry, DirectionalLight, FogExp2, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+import { BackSide, BoxGeometry, BufferAttribute, CapsuleGeometry, CylinderGeometry, DirectionalLight, FogExp2, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   RingGeometry, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshBVH } from 'three-mesh-bvh';
+import { AIR_PARS } from './air.js';
+import { DEVELOP } from './light.js';
 import { plain } from './world.js';
 import grid from './geoid_albany.json';
 
@@ -61,6 +63,7 @@ export class Scope {
 export class Models {
   group = new Group();
   list = [];
+  lost = [];
   #run = 0;
 
   constructor(world) { this.world = world; world.geo.add(this.group); }
@@ -70,12 +73,13 @@ export class Models {
     this.group.traverse((m) => { if (m.isMesh) { this.world.solids.delete(m); m.geometry.dispose(); } });
     this.group.clear();
     this.list = [];
+    this.lost = [];
   }
 
   async set(all) {
     this.clear();
     const run = this.#run, missing = [];
-    for (const m of all) { try { await this.add(m, run); } catch { missing.push(m.file); } }
+    for (const m of all) { try { await this.add(m, run); } catch { missing.push(m.file); if (run === this.#run) this.lost.push(m); } }
     return missing;
   }
 
@@ -90,6 +94,7 @@ export class Models {
     scene.traverse((x) => {
       if (!x.isMesh) return;
       x.geometry.computeBoundingSphere();
+      for (const m of [x.material].flat()) this.world.light.dress(m);
       this.world.addSolid(x, null, true); // its search tree is built the first time the drone comes close
     });
     this.group.add(holder);
@@ -111,46 +116,49 @@ export class Models {
     this.list = this.list.filter((x) => x !== item);
   }
 
-  get plain() { return this.list.map(({ holder, scene, ...m }) => m); }
+  /** For saving. What could not be loaded today stays in the area. */
+  get plain() { return [...this.list.map(({ holder, scene, ...m }) => m), ...this.lost]; }
 }
 
-/** Day or night: the sky, the haze, and how bright Google's pictures are shown. */
+/** The sky as the air makes it, the sun in it, the stars at night, and the same light for everything that is not Google's. */
 export class Sky {
-  static DAY = { top: 0x3a78c2, low: 0xc3d7e6, haze: 0.000045, tint: 0xffffff, sun: 1 };
-  static NIGHT = { top: 0x03060f, low: 0x18223a, haze: 0.00006, tint: 0x4a5682, sun: 0.2 };
-
-  constructor(scene) {
+  constructor(scene, air) {
     this.scene = scene;
+    this.air = air;
     this.dome = new Mesh(new SphereGeometry(1, 32, 16), new ShaderMaterial({
-      side: BackSide, depthWrite: false, depthTest: false, uniforms: { top: { value: new Color() }, low: { value: new Color() }, stars: { value: 0 } },
+      side: BackSide, depthWrite: false, depthTest: false, uniforms: air.uniforms,
       vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position*10.,1.);}',
-      fragmentShader: `varying vec3 d;uniform vec3 top,low;uniform float stars;
+      fragmentShader: `varying vec3 d;uniform vec3 sunLight;${AIR_PARS}${DEVELOP}
         float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
-        void main(){vec3 n=normalize(d);float y=max(n.y,0.);vec3 c=mix(low,top,1.-pow(1.-y,3.5));
-        if(stars>0.){vec3 g=n*260.,i=floor(g);float s=h(i);float r=length(fract(g)-.5);c+=stars*step(.9965,s)*smoothstep(.32,.05,r)*smoothstep(.02,.3,y)*vec3(.8,.88,1.)*fract(s*913.);}
-        gl_FragColor=vec4(c,1.);
-        #include <colorspace_fragment>
+        void main(){
+          vec3 n=normalize(d),c=airColor(n);
+          float a=degrees(2.*asin(min(1.,length(n-airSun)*.5)));
+          vec3 glow=mix(sunLight,vec3(dot(sunLight,vec3(.3,.6,.1))),.55); // light that went through a little less air than the sun itself
+          c+=(sunLight*smoothstep(.29,.25,a)*40.+glow*(.5*exp(-a*1.5)+.022*exp(-a*.3)))*smoothstep(-.012,.004,n.y);
+          if(airNight>0.){vec3 g=n*260.,i=floor(g);float s=h(i),r=length(fract(g)-.5);c+=airNight*step(.9965,s)*smoothstep(.32,.05,r)*smoothstep(.02,.3,n.y)*vec3(.8,.88,1.)*fract(s*913.);}
+          c=develop(c);
+          float e=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5; // a trace of grain, so the smooth sky shows no steps
+          gl_FragColor=vec4(c,1.);
+          #include <colorspace_fragment>
+          gl_FragColor.rgb+=e/255.;
         }`,
     }));
     this.dome.frustumCulled = false;
     this.dome.renderOrder = -10;
-    this.fill = new HemisphereLight(0xffffff, 0x77808a, 1.6);
-    this.sun = new DirectionalLight(0xfff4e0, 2.2);
-    this.sun.position.set(-0.5, 1, 0.6);
+    this.sun = new DirectionalLight(0xffffff, 1);
     scene.fog = new FogExp2(0, 0);
-    scene.add(this.dome, this.fill, this.sun);
+    scene.add(this.dome, this.sun, this.sun.target);
   }
 
-  set(night) {
-    const k = night ? Sky.NIGHT : Sky.DAY, u = this.dome.material.uniforms;
-    u.top.value.set(k.top);
-    u.low.value.set(k.low);
-    u.stars.value = night ? 1 : 0;
-    this.scene.fog.color.set(k.low);
-    this.scene.fog.density = k.haze;
-    this.fill.intensity = 1.6 * k.sun;
-    this.sun.intensity = 2.2 * k.sun;
-    return new Color(k.tint);
+  /** After the sun moved. */
+  follow(expose = 1) {
+    const { air, sun, scene } = this, l = air.uniforms.sunLight.value;
+    sun.position.copy(air.uniforms.airSun.value);
+    sun.color.setRGB(l.x, l.y, l.z);
+    sun.intensity = scene.environmentIntensity = expose;
+    scene.environment = air.reflections.texture;
+    scene.fog.color.setRGB(...air.horizon);
+    scene.fog.density = 0.00004;
   }
 }
 
@@ -158,9 +166,11 @@ export class Sky {
 export class Body extends Group {
   props = [];
 
-  constructor() {
+  constructor(light) {
     super();
     const gray = new MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.55 }), dark = new MeshStandardMaterial({ color: 0x23272c, roughness: 0.4 });
+    light.dress(gray);
+    light.dress(dark);
     const blur = new MeshBasicMaterial({ color: 0x9aa3ad, transparent: true, opacity: 0.28, side: 2, depthWrite: false }), tilt = this.tilt = new Group();
     const put = (geometry, material, x, y, z, turn) => { const m = new Mesh(geometry, material); m.position.set(x, y, z); if (turn) m.rotation.set(...turn); tilt.add(m); return m; };
     put(new CapsuleGeometry(0.036, 0.09, 6, 14), gray, 0, 0, 0, [Math.PI / 2, 0, 0]).scale.set(1.15, 1, 0.8);

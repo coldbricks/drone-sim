@@ -1,5 +1,5 @@
 // Google's 3D world around the drone: which part is loaded, where up is, and what can be bumped into.
-import { Color, Group, Matrix4, PerspectiveCamera, Quaternion, Ray, Raycaster, Sphere, Vector3 } from 'three';
+import { Group, Matrix4, PerspectiveCamera, Quaternion, Ray, Raycaster, Sphere, Vector3 } from 'three';
 import { CAMERA_FRAME, TilesRenderer } from '3d-tiles-renderer';
 import { GLTFExtensionsPlugin, GoogleCloudAuthPlugin, LoadRegionPlugin, RayRegion, SphereRegion } from '3d-tiles-renderer/plugins';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -14,7 +14,6 @@ const _v = new Vector3(), _m = new Matrix4(), _s = new Sphere(), _q = new Quater
 export class World extends Touch {
   geo = new Group(); // things that belong to a place on Earth: rings, models, the Albany map
   origin = { lat: 0, lon: 0, h: 0 };
-  tint = new Color(1, 1, 1);
   solids = new Map(); // mesh -> what is needed to bump into it
   calm = 0; // updates in a row with nothing left to load
   #jobs = new Map();
@@ -25,19 +24,31 @@ export class World extends Touch {
   #wide = new PerspectiveCamera();
   #changed = true;
 
-  constructor({ key, scene, renderer, renew }) {
+  constructor({ key, scene, renderer, renew, light }) {
     super();
     const tiles = this.tiles = new TilesRenderer();
     const google = new GoogleCloudAuthPlugin({ apiToken: key, useRecommendedSettings: false });
     tiles.registerPlugin(google);
     tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: new DRACOLoader().setDecoderPath('draco/').setWorkerLimit(10) }));
-    tiles.registerPlugin(this.batch = new OneDraw(renderer));
+    this.light = light;
+    this.workers = Array.from({ length: 5 }, () => {
+      const w = new Worker('bvh-worker.js', { type: 'module' });
+      w.busy = 0;
+      w.onmessage = ({ data }) => { w.busy--; const f = this.#jobs.get(data.id); this.#jobs.delete(data.id); data.error ? f.no(new Error(data.error)) : f.ok(data); };
+      return w;
+    });
+    tiles.registerPlugin(this.batch = new OneDraw(renderer, light, (g, up, deep) => {
+      const position = Float32Array.from(plain(g.attributes.position)), uv = g.attributes.uv ? Float32Array.from(plain(g.attributes.uv, 2)) : new Float32Array(position.length / 3 * 2), index = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: position.length / 3 }, (_, i) => i);
+      return this.work({ job: 'face', position, uv, index, up, deep }, [position.buffer, uv.buffer, index.buffer]);
+    }));
     tiles.registerPlugin(this.regions = new LoadRegionPlugin());
     // Full detail around the drone and under it, also where the camera does not look: that is what it can hit.
     this.bubble = new SphereRegion({ errorTarget: 1.5 });
     this.below = new SphereRegion({ errorTarget: 4 });
     this.regions.addRegion(this.bubble);
     this.regions.addRegion(this.below);
+    // What stands behind the camera can throw a shadow into the picture, so it is kept, too, less fine. The lower the sun, the farther it reaches.
+    this.casters = [[120, 8], [450, 40]].map(([radius, errorTarget]) => { const r = new SphereRegion({ errorTarget }); r.reach = radius; this.regions.addRegion(r); return r; });
     tiles.errorTarget = 28; // looks the same as 14 at 2560 x 1600 and costs a third
     tiles.errorFalloff = 16;
     tiles.errorFalloffDensity = 2.5e-4;
@@ -59,12 +70,12 @@ export class World extends Touch {
     setInterval(async () => { if (await renew()) google.auth.refreshToken().catch((err) => { this.error = err; }); }, 170 * 60 * 1000);
     this.geo.matrixAutoUpdate = false;
     scene.add(tiles.group, this.geo);
-    this.worker = new Worker('bvh-worker.js', { type: 'module' });
-    this.worker.onmessage = ({ data }) => { const f = this.#jobs.get(data.id); this.#jobs.delete(data.id); data.error ? f.no(new Error(data.error)) : f.ok(data); };
   }
 
   work(message, transfer = []) {
-    return new Promise((ok, no) => { this.#jobs.set(++this.#job, { ok, no }); this.worker.postMessage({ ...message, id: this.#job }, transfer); });
+    const w = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a));
+    w.busy++;
+    return new Promise((ok, no) => { this.#jobs.set(++this.#job, { ok, no }); w.postMessage({ ...message, id: this.#job }, transfer); });
   }
 
   // ------------------------------------------------ places
@@ -79,14 +90,18 @@ export class World extends Touch {
     this.geo.matrixWorldNeedsUpdate = true;
     this.geo.updateMatrixWorld(true);
     this.origin = { lat, lon, h };
-    // Tiles in the one big draw call are not children of the group, so they do not move along by themselves.
+    // The one big draw call remembers where its tiles stood in the picture and only works that out anew when a tile arrives.
+    if (this.batch.batchedMesh) this.batch.batchedMesh._forceUpdate = true;
+    old.invert().premultiply(group.matrixWorld);
+    this.light.moved(old);
+    // Its tiles are not children of the group, so they do not move along by themselves.
     // The ones not in use now are put in place by the library when they come back.
     const live = this.tiles.activeTiles;
     for (const t of live) t.engineData.scene?.updateMatrixWorld(true);
     for (const s of this.solids.values()) s.inverse = null;
     this.near = this.near.filter((s) => !s.tile || live.has(s.tile));
     for (const s of this.near) this.settle(s); // the very next picture measures against these
-    return old.invert().premultiply(group.matrixWorld);
+    return old;
   }
 
   toWorld(lat, lon, h, out = new Vector3()) {
@@ -134,6 +149,8 @@ export class World extends Touch {
       this.bubble.sphere.radius = 30 + drone.vel.length() * 1.5;
       this.below.sphere.center.set(drone.pos.x, Math.min(drone.pos.y, this.floor ?? drone.pos.y), drone.pos.z).applyMatrix4(inv);
       this.below.sphere.radius = 25;
+      const sun = this.light.air.uniforms.airSun.value, flat = Math.hypot(sun.x, sun.z) || 1, low = sun.y > 0 ? Math.min(1, Math.max(0.35, flat / sun.y / 3.5)) : 0.35;
+      for (const { sphere, reach } of this.casters) (sphere.radius = reach * low) && sphere.center.set(drone.pos.x + sun.x / flat * sphere.radius * 0.7, this.floor ?? drone.pos.y, drone.pos.z + sun.z / flat * sphere.radius * 0.7).applyMatrix4(inv);
     }
     tiles.update();
     this.batch.tidy();
@@ -170,6 +187,19 @@ export class World extends Touch {
     } finally { this.regions.removeRegion(region); }
   }
 
+  /** Loads everything around the middle in detail. Returns what lets go of it again. */
+  async fine(radius, errorTarget, patience = 12000) {
+    const region = new SphereRegion({ errorTarget }), { tiles } = this;
+    region.sphere.radius = radius;
+    region.sphere.center.set(0, 0, 0).applyMatrix4(tiles.group.matrixWorldInverse);
+    this.regions.addRegion(region);
+    await this.settled(patience);
+    return () => { this.regions.removeRegion(region); return null; };
+  }
+
+  /** Height of what stands at a spot of the scene. */
+  floorAt(x, z) { const far = this.#first(new Vector3(x, 3000, z), new Vector3(0, -1, 0)); return far === null ? null : 3000 - far; }
+
   // ------------------------------------------------ solid things
 
   #take(mesh) {
@@ -179,12 +209,6 @@ export class World extends Touch {
 
   /** Own models and the steel of the Albany map can be hit, too. The sensors only see what is thick enough, never a wire. */
   addSolid(mesh, tree, sees = true) { this.solids.set(mesh, { mesh, sees, tile: null, tree, inverse: null, big: true }); }
-
-  setTint(color) {
-    this.tint.copy(color);
-    this.batch.material.color.copy(color);
-    this.batch.batchedMesh?.material.color.copy(color);
-  }
 
   /** Picks what is close to the drone or under it, and orders the search trees that are missing. */
   #lookAround({ pos, vel }) {
@@ -224,9 +248,9 @@ export class World extends Touch {
 }
 
 /** Positions as plain numbers, also when the file packs them together with other data. */
-export function plain(a) {
-  if (!a.isInterleavedBufferAttribute && !a.normalized && a.itemSize === 3) return a.array;
-  const out = new Float32Array(a.count * 3);
-  for (let i = 0; i < a.count; i++) { out[3 * i] = a.getX(i); out[3 * i + 1] = a.getY(i); out[3 * i + 2] = a.getZ(i); }
+export function plain(a, size = 3) {
+  if (!a.isInterleavedBufferAttribute && !a.normalized && a.itemSize === size && a.array instanceof Float32Array) return a.array;
+  const out = new Float32Array(a.count * size);
+  for (let i = 0; i < a.count; i++) for (let k = 0; k < size; k++) out[size * i + k] = a.getComponent(i, k);
   return out;
 }

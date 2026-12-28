@@ -80,6 +80,19 @@ def spot(p, what):
     return {k: p[k] for k in ("lat", "lon", "h", "heading", "gimbal", "turn", "scale", "file", "size") if k in p}
 
 
+def light(a):
+    """Which light is on: as in Google's pictures, right now, night, or minutes after midnight. Older areas only knew night."""
+    v = a.get("light")
+    return v if v in ("photo", "now", "night") or NUM(v, 0, 1440) else "night" if a.get("night") else "photo"
+
+
+def photo(p):
+    """What was read off Google's pictures of a place: where the sun stood, the haze, and how far off the colors are."""
+    three = lambda v, lo, hi: isinstance(v, list) and len(v) == 3 and all(NUM(x, lo, hi) for x in v)
+    if isinstance(p, dict) and NUM(p.get("azimuth"), 0, 360) and NUM(p.get("height"), 5, 90) and three(p.get("veil"), 0, .2) and three(p.get("white"), .5, 1.6) and NUM(p.get("expose"), .5, 2):
+        return {k: p[k] for k in ("azimuth", "height", "veil", "white", "expose")}
+
+
 def clean(a):
     """Only what an area is made of, checked. Anything else in the message is dropped."""
     name = re.sub(r"\s+", " ", str(a.get("name", ""))).strip()[:60]
@@ -87,10 +100,12 @@ def clean(a):
         raise Refused(400, "An area needs a name")
     out = {"id": a.get("id") if re.fullmatch(r"[a-z0-9-]{1,60}", str(a.get("id"))) else None, "name": name, "start": spot(a.get("start"), "The start"),
            "rings": [spot(r, "A ring") for r in a.get("rings", [])][:200], "models": [spot(m, "A model") for m in a.get("models", [])][:50],
-           "layers": [x for x in a.get("layers", []) if x in ("scope",)], "night": bool(a.get("night"))}
+           "layers": [x for x in a.get("layers", []) if x in ("scope",)], "light": light(a)}
     for m in out["models"]:
         if not re.fullmatch(r"[\w .()+-]{1,80}\.glb", str(m.get("file", "")), re.I):
             raise Refused(400, "A model needs the name of its .glb file")
+    if seen := photo(a.get("photo")):
+        out["photo"] = seen
     if NUM(a.get("best"), 0, 86400):
         out["best"] = a["best"]
     return out

@@ -5,9 +5,9 @@ import { RC2 } from './rc2.js';
 const KEYS = { KeyW: ['throttle', 1], KeyS: ['throttle', -1], KeyA: ['yaw', -1], KeyD: ['yaw', 1], ArrowUp: ['pitch', 1], ArrowDown: ['pitch', -1], ArrowLeft: ['roll', -1],
   ArrowRight: ['roll', 1], KeyE: ['gimbal', 1], KeyQ: ['gimbal', -1], Equal: ['zoom', 1], Minus: ['zoom', -1] };
 const ACTIONS = { Digit1: 'C', Digit2: 'N', Digit3: 'S', KeyV: 'view', KeyH: 'home', KeyL: 'land', KeyR: 'reset', KeyG: 'ring', Backspace: 'unring', Tab: 'areas', KeyK: 'keys',
-  KeyN: 'night', KeyU: 'units', KeyC: 'level', KeyF: 'full', Escape: 'back' };
-// Xbox: A ring, B back, X view, Y home, LB/RB slower/faster, View reset, Menu areas, left stick click land, right stick click level camera, D-pad left/right undo ring/night
-const PAD = { 0: 'ring', 1: 'back', 2: 'view', 3: 'home', 4: 'slower', 5: 'faster', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 14: 'unring', 15: 'night' };
+  KeyN: 'light', Comma: 'earlier', Period: 'later', KeyU: 'units', KeyC: 'level', KeyF: 'full', Escape: 'back' };
+// Xbox: A ring, B back, X view, Y home, LB/RB slower/faster, View reset, Menu areas, left stick click land, right stick click level camera, D-pad left/right undo ring/next light
+const PAD = { 0: 'ring', 1: 'back', 2: 'view', 3: 'home', 4: 'slower', 5: 'faster', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 14: 'unring', 15: 'light' };
 const MENU = { 0: 'pick', 12: 'prev', 13: 'next', 14: '', 15: '' }; // while the areas window is open: the D-pad walks through the list, A opens the area
 const DEAD = 0.08;
 const live = (x) => (Math.abs(x) < DEAD ? 0 : (x - Math.sign(x) * DEAD) / (1 - DEAD));
@@ -28,7 +28,7 @@ export class Input {
     this.act = act;
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.altKey || e.metaKey || (typing(e.target) && e.code !== 'Escape')) return;
-      if (KEYS[e.code]) { this.#down.add(e.code); e.preventDefault(); } else if (ACTIONS[e.code]) { e.preventDefault(); if (!e.repeat) act(ACTIONS[e.code]); }
+      if (KEYS[e.code]) { this.#down.add(e.code); e.preventDefault(); } else if (ACTIONS[e.code]) { e.preventDefault(); if (!e.repeat || ACTIONS[e.code] === 'earlier' || ACTIONS[e.code] === 'later') act(ACTIONS[e.code]); }
     });
     addEventListener('keyup', (e) => this.#down.delete(e.code));
     addEventListener('blur', () => this.#down.clear());

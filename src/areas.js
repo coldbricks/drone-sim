@@ -26,7 +26,9 @@ export class Areas {
     $('model').onclick = () => $('file').click();
     $('file').onchange = () => { const f = $('file').files[0]; $('file').value = ''; if (f) this.addModel(f); };
     $('scope').onclick = () => sim.toggleScope();
-    $('nightb').onclick = () => sim.toggleNight();
+    document.querySelectorAll('[data-light]').forEach((b) => { b.onclick = () => sim.setLight(b.dataset.light); });
+    $('hour').oninput = () => sim.setLight(Number($('hour').value), { live: true });
+    $('hour').onchange = () => { sim.setLight(Number($('hour').value)); $('hour').blur(); };
     $('areas').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(() => document.activeElement?.tagName === 'BUTTON' && document.activeElement.blur()); });
     for (const kind of ['dragover', 'drop']) addEventListener(kind, (e) => { e.preventDefault(); if (kind === 'drop' && e.dataTransfer.files[0]) this.addModel(e.dataTransfer.files[0]); });
   }
@@ -48,14 +50,15 @@ export class Areas {
   /** Everything an area is, from what is in the world right now. */
   get whole() {
     const a = this.now;
-    return { id: a.id, name: a.name, start: a.start, rings: this.sim.course.list, models: this.sim.models.plain, layers: this.sim.scopeOn ? ['scope'] : [], night: this.sim.night, best: this.sim.course.best ?? undefined };
+    return { id: a.id, name: a.name, start: a.start, rings: this.sim.course.list, models: this.sim.models.plain, layers: this.sim.scopeOn ? ['scope'] : [], light: this.sim.shown, photo: a.photo, best: this.sim.course.best ?? undefined };
   }
 
   async keep() {
     this.now.name = $('name').value.trim() || this.now.name;
+    while (this.sim.busy) await new Promise((ok) => { setTimeout(ok, 100); });
     try {
       const a = await api('areas', { method: 'POST', body: this.whole });
-      this.now = { ...this.now, ...a };
+      Object.assign(this.now, a);
       await this.load();
       this.draw();
       say(`${a.name} is saved`, 'good');
@@ -65,6 +68,9 @@ export class Areas {
   /** Changes to a saved area are saved at once. A place that is only visited stays unsaved until SAVE. */
   async changed(text) {
     if (text) say(text, 'good', 2.5);
+    const area = this.now;
+    while (this.sim.busy) await new Promise((ok) => { setTimeout(ok, 100); }); // while it loads its rings and models are not all there: saved now, they would be lost
+    if (this.now !== area) return;
     if (!this.now.id) return this.draw();
     try { await api('areas', { method: 'POST', body: this.whole }); await this.load(); } catch (err) { say(`Not saved: ${err.message}`, 'warn', 8); }
     this.draw();
@@ -122,13 +128,22 @@ export class Areas {
       ...[['TURN', () => { m.turn = ((m.turn ?? 0) + 15) % 360; }], ['BIGGER', () => { m.scale = (m.scale ?? 1) * 1.25; }], ['SMALLER', () => { m.scale = (m.scale ?? 1) / 1.25; }]].map(([t, f]) => make('button', { textContent: t, onclick: () => { f(); models.place(m); this.changed(); } })),
       make('button', { textContent: '×', title: 'Remove', onclick: () => { models.remove(m); this.changed(`${m.file} is gone`); } })))));
     $('scope').setAttribute('aria-pressed', this.sim.scopeOn);
-    $('nightb').setAttribute('aria-pressed', this.sim.night);
+    this.light();
+  }
+
+  /** Which light is on. */
+  light() {
+    const { shown, sunNow, photo } = this.sim;
+    document.querySelectorAll('[data-light]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.light === shown));
+    if (shown === 'photo' || typeof shown === 'number') $('hour').value = shown === 'photo' ? this.sim.photoClock : shown;
+    const at = (s) => `SUN AT ${String(Math.round(s.azimuth) % 360 || 360).padStart(3, '0')}°, ${Math.round(s.height)}° HIGH`;
+    $('lit').textContent = shown === 'photo' ? `${at(photo)}, READ OFF THE SHADOWS` : shown === 'night' ? '' : `${sunNow.label} · ${sunNow.height > -0.5 ? at(sunNow) : 'SUN IS DOWN'}`;
   }
 
   async #delete(a) {
     if (this.#sure !== a.id) { this.#sure = a.id; this.draw(); setTimeout(() => { if (this.#sure === a.id) { this.#sure = null; this.draw(); } }, 4000); return; }
     this.#sure = null;
-    try { await api('areas/' + a.id, { method: 'DELETE' }); await this.load(); if (this.now?.id === a.id) this.now = { ...this.now, id: undefined }; say(`${a.name} is deleted`); } catch (err) { say(err.message, 'warn', 8); }
+    try { await api('areas/' + a.id, { method: 'DELETE' }); await this.load(); if (this.now?.id === a.id) this.now.id = undefined; say(`${a.name} is deleted`); } catch (err) { say(err.message, 'warn', 8); }
     this.draw();
   }
 }
