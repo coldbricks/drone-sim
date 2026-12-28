@@ -200,12 +200,21 @@ function wingsOf(p, seen, kind) {
     const [x0, z0, x1, z1] = w.box, at = [[x1 + 0.3, (z0 + z1) / 2], [x0 - 0.3, (z0 + z1) / 2], [(x0 + x1) / 2, z1 + 0.3], [(x0 + x1) / 2, z0 - 0.3]][w.way], top = base + w.floors * H + w.rise, next = list.find((o) => o !== w && at[0] > o.box[0] && at[0] < o.box[2] && at[1] > o.box[1] && at[1] < o.box[3]);
     w.held = Boolean(next && over({ kind: next.kind, way: next.kind === 'hip' ? 0 : next.way, eave: base + next.floors * H, rise: next.rise }, next.box, ...at) > top - 0.5);
   }
+  const top = (w, x, z) => over({ kind: w.kind, way: w.kind === 'hip' || w.kind === 'flat' ? 0 : w.way, eave: base + w.floors * H, rise: w.rise }, w.box, x, z), at = (x, z, not) => list.find((o) => o !== not && x > o.box[0] && x < o.box[2] && z > o.box[1] && z < o.box[3]);
+  for (const w of list) w.shut = [0, 1, 2, 3].map((i) => [0.15, 0.5, 0.85].filter((t) => { // on which sides (x0, z0, x1, z1) does another roof go on that is as high?
+    const k = i % 2, p = [0, 0], out = i < 2 ? -0.3 : 0.3;
+    p[k] = w.box[i] + out;
+    p[1 - k] = w.box[1 - k] + t * (w.box[3 - k] - w.box[1 - k]);
+    const o = at(...p, w), q = [...p];
+    q[k] = w.box[i] - out / 3;
+    return o && top(o, ...p) > top(w, ...q) - 0.35;
+  }).length > 1);
   const stacks = []; // something small that stands out of a roof is a chimney
   for (const { box, roof } of list) if (roof && roof.off < 0.3) {
     const high = seen.filter(([x, z, h]) => x > box[0] && x < box[2] && z > box[1] && z < box[3] && h - over(roof, box, x, z) > 0.55 && h - over(roof, box, x, z) < 2.6);
     for (const [x, z, h] of high) {
       const near = seen.filter((q) => Math.hypot(q[0] - x, q[1] - z) < 2 && q[0] > box[0] && q[0] < box[2] && q[1] > box[1] && q[1] < box[3]), some = near.filter((q) => high.includes(q)), calm = near.filter((q) => Math.abs(q[2] - over(roof, box, q[0], q[1])) < 0.4);
-      if (some.length < 5 && some.every((q) => q[2] <= h) && calm.length > 0.7 * (near.length - some.length) && near.length > 7 && !stacks.some((q) => Math.hypot(q.x - x, q.z - z) < 2)) stacks.push({ x: some.reduce((n, q) => n + q[0], 0) / some.length, z: some.reduce((n, q) => n + q[1], 0) / some.length, y: over(roof, box, x, z), up: Math.max(0.7, h - over(roof, box, x, z)), wide: some.length > 2 ? 0.95 : 0.74 });
+      if (some.length < 5 && some.every((q) => q[2] <= h) && calm.length > 0.7 * (near.length - some.length) && near.length > 7 && !stacks.some((q) => Math.hypot(q.x - x, q.z - z) < 2) && ![[-1.3, 0], [1.3, 0], [0, -1.3], [0, 1.3]].some(([a, b]) => { const o = list.find((q) => q.box !== box && x + a > q.box[0] && x + a < q.box[2] && z + b > q.box[1] && z + b < q.box[3]); return o && top(o, x + a, z + b) > over(roof, box, x, z) + 0.5; })) stacks.push({ x: some.reduce((n, q) => n + q[0], 0) / some.length, z: some.reduce((n, q) => n + q[1], 0) / some.length, y: over(roof, box, x, z), up: Math.max(0.7, h - over(roof, box, x, z)), wide: some.length > 2 ? 0.95 : 0.74 });
     }
   }
   const wide = [0, 1].map((k) => Math.max(...p.map((a) => a[k])) - Math.min(...p.map((a) => a[k])));
@@ -435,11 +444,11 @@ function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wing
       }
     });
   });
-  const cover = ({ box: [x0, z0, x1, z1], floors: up, kind: form, way, rise: r, held }, n) => { // a roof over each
-    const w = x1 - x0, d = z1 - z0, m = [(x0 + x1) / 2, (z0 + z1) / 2], top = base + up * H - deck, o = { roof, roll, held, over: n ? 0.25 : 0.35, ends: { tint: side.tint || 0x9a8f78 } }, turned = (a, f) => (a ? k.at([m[0], 0, m[1]], a, () => f([-d / 2, -w / 2], [d / 2, w / 2])) : f([x0, z0], [x1, z1]));
+  const cover = ({ box: [x0, z0, x1, z1], floors: up, kind: form, way, rise: r, held, shut = [] }, n) => { // a roof over each
+    const w = x1 - x0, d = z1 - z0, m = [(x0 + x1) / 2, (z0 + z1) / 2], top = base + up * H - deck, o = { roof, roll, held, ends: { tint: side.tint || 0x9a8f78 } }, sides = (order) => order.map((i) => (shut[i] ? 0 : n ? 0.25 : 0.35)), turned = (a, f) => (a ? k.at([m[0], 0, m[1]], a, () => f([-d / 2, -w / 2], [d / 2, w / 2], sides(a > 0 ? [3, 0, 1, 2] : [1, 2, 3, 0]))) : f([x0, z0], [x1, z1], sides([0, 1, 2, 3]))); // sides: how far it reaches over the walls, in the order it has after the turn
     if (r < 0.4 || form === 'flat') { const flat = { deep: 0.2, roll, top: { skin: SKIN.bitumen }, under: shed ? null : undefined }, y = top + (shed ? 0.22 : 0.238); if (Math.min(w, d) < 1) { for (const [x, z, a, b] of tiles([[x0, z0], [x0, z1], [x1, z1], [x1, z0]], 1.2)) k.one([x, top + 0.06, z], [a, 0.12, b], { m: wood, skin: SKIN.bitumen, inner: SKIN.lumber, out: 2 }); return; } if (w >= d) joists(k, [x0, z0], [x1, z1], y, flat); else k.at([m[0], 0, m[1]], Math.PI / 2, () => joists(k, [z0 - m[1], x0 - m[0]], [z1 - m[1], x1 - m[0]], y, flat)); return; }
-    if (form === 'lean') { if (way < 2) turned(way ? -Math.PI / 2 : Math.PI / 2, (a, b) => lean(k, a, b, top, r, o)); else k.at([m[0], 0, m[1]], way === 2 ? 0 : Math.PI, () => lean(k, [-w / 2, -d / 2], [w / 2, d / 2], top, r, o)); return; }
-    turned(form === 'hip' ? (w >= d ? 0 : Math.PI / 2) : way * Math.PI / 2, (a, b) => trusses(k, a, b, top, r, { ...o, hip: form === 'hip' }));
+    if (form === 'lean') { if (way < 2) turned(way ? -Math.PI / 2 : Math.PI / 2, (a, b, over) => lean(k, a, b, top, r, { ...o, over })); else k.at([m[0], 0, m[1]], way === 2 ? 0 : Math.PI, () => lean(k, [-w / 2, -d / 2], [w / 2, d / 2], top, r, { ...o, over: sides(way === 2 ? [0, 1, 2, 3] : [2, 3, 0, 1]) })); return; }
+    turned(form === 'hip' ? (w >= d ? 0 : Math.PI / 2) : way * Math.PI / 2, (a, b, over) => trusses(k, a, b, top, r, { ...o, over, hip: form === 'hip' }));
   };
   wings.forEach((w, n) => { const from = k.list.length; cover(w, n); for (let i = from; i < k.list.length; i++) k.list[i].wing = n; });
   for (const c of stacks) { // they reach down into the attic, and the roof closes around them

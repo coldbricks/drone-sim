@@ -114,21 +114,25 @@ function plane(k, O, X, U, N, from, to, left, right, off, roof) {
       }
     }
   };
-  rows(off, BOARD, 1.2, 1.2, { ...osb, tie: true });
+  rows(off, BOARD, 1.2, left(to) - left(from) > 0.5 ? 0.6 : 1.2, { ...osb, tie: true }); // toward an edge they are cut at a slant, and low ones stick out less there
   rows(off + BOARD, 0.018, 1.1, 0.59, { m: wood, skin: SKIN.shingles, inner: SKIN.bitumen, tint: roof, innerTint: 0x17181a, out: 4, nail: [9e3, 3e4], lay: 2, few: 3 });
 }
 const cap = (roof) => ({ m: wood, skin: SKIN.shingles, tint: roof, tie: true, nail: [9e3, 3e4], lay: 3, few: 4 }), fascia = { ...paint(0xb9b7ae, wood, { firm: 2 }), tie: true, lay: 0 };
 
-/** A roof of trusses over a rectangle, its ridge along x. y: the top of the walls, rise: how much higher the ridge is. hip: it goes up from all four sides. */
+const four = (over) => (Array.isArray(over) ? over : [over, over, over, over]), SKINS = SIDE + BOARD;
+
+/** A roof of trusses over a rectangle, its ridge along x. y: the top of the walls, rise: how much higher the ridge is. hip: it goes up from all four sides. over: how far it reaches over the walls, for all or for
+ *  each side (x0, z0, x1, z1); where that is 0 another roof goes on, and no wall is needed. */
 export function trusses(k, [x0, z0], [x1, z1], y, rise, { over = 0.4, roof = 0x3c3f45, roll, ends, gap = 0.6, hip = false } = {}) {
+  const [ox0, oz0, ox1, oz1] = four(over), oz = (e) => (e < 0 ? oz0 : oz1), ox = (e) => (e < 0 ? ox0 : ox1), in0 = ends && ox0 ? SKINS : 0, in1 = ends && ox1 ? SKINS : 0; // the first and the last truss stand behind the boards of the gable
   const half = (z1 - z0) / 2, zm = (z0 + z1) / 2, l = Math.hypot(half, rise), c = half / l, s = rise / l, n = Math.round((x1 - x0) / gap), D = 0.14, P = 0.12, up = (e) => [0, c, e * s], run = hip ? Math.min(half, (x1 - x0) / 2) : 0;
   const lie = (e, d, off) => [y + P / 2 + off * c + d * s, zm + e * (half - d * c) + e * off * s]; // on the slope: d along it from the wall, off above it
   for (let i = 0; i <= n; i++) {
-    const x = Math.max(x0 + T / 2, Math.min(x1 - T / 2, x0 + (x1 - x0) * i / n)), part = hip ? Math.min(1, (x - x0) / run, (x1 - x) / run) : 1; // toward the ends of a hip roof they get lower, and flat on top
+    const x = Math.max(x0 + in0 + T / 2, Math.min(x1 - in1 - T / 2, x0 + (x1 - x0) * i / n)), part = hip ? Math.min(1, (x - x0) / run, (x1 - x) / run) : 1; // toward the ends of a hip roof they get lower, and flat on top
     k.board([x, y + P / 2, z0], [x, y + P / 2, z1], [T, P], { dice: roll, ...lumber });
     if (part * l < 0.5) continue;
     for (const e of [-1, 1]) {
-      const a = lie(e, -over, P / 2 + D * 0.42), b = lie(e, l * part - 0.03, P / 2 + D * 0.42);
+      const a = lie(e, -oz(e), P / 2 + D * 0.42), b = lie(e, l * part - 0.03, P / 2 + D * 0.42);
       k.board([x, a[0], a[1]], [x, b[0], b[1]], [T, D], { up: up(e), dice: roll, ...lumber, tie: true });
       if (i > 0 && i < n && part > 0.55) { const m = lie(e, l * 0.5 * part, P / 2 - 0.02); k.board([x, y + P, zm + e * half * 0.28], [x, m[0], m[1]], [T, 0.09], { up: [1, 0, 0], ...lumber, tie: true }).board([x, y + P, zm + e * half * 0.28], [x, y + P / 2 + rise * part - (part < 1 ? D : 0.02), zm + e * Math.max(0.03, half * (1 - part) * 0.8)], [T, 0.09], { up: [1, 0, 0], dice: roll, ...lumber, tie: true }); }
     }
@@ -137,55 +141,55 @@ export function trusses(k, [x0, z0], [x1, z1], y, rise, { over = 0.4, roof = 0x3
   const base = P / 2 + D * 0.92, ridge = y + P / 2 + rise + (base + BOARD + 0.018) / c;
   if (hip) {
     const m = Math.hypot(run, rise), ce = run / m, se = rise / m, wide = x1 - x0, end = (e, d, off) => [(e < 0 ? x0 + d * ce : x1 - d * ce) + e * off * se, y + P / 2 + off * ce + d * se];
-    for (let z = z0 + gap; z < z1 - gap / 2; z += gap) { const r = 1 - Math.abs(z - zm) / half; for (const e of [-1, 1]) { const a = end(e, -over, P / 2 + D * 0.42), b = end(e, m * r - 0.03, P / 2 + D * 0.42); if (m * r > 0.4) k.board([a[0], a[1], z], [b[0], b[1], z], [T, D], { up: [e * se, ce, 0], dice: roll, ...lumber, tie: true }); } }
-    plane(k, [x0, y + P / 2, z1], [1, 0, 0], [0, s, -c], [0, c, s], -over, l, (d) => run * d / l, (d) => wide - run * d / l, base, roof);
-    plane(k, [x1, y + P / 2, z0], [-1, 0, 0], [0, s, c], [0, c, -s], -over, l, (d) => run * d / l, (d) => wide - run * d / l, base, roof);
-    plane(k, [x1, y + P / 2, z1], [0, 0, -1], [-ce, se, 0], [se, ce, 0], -over, m, (d) => half * d / m, (d) => 2 * half - half * d / m, base, roof);
-    plane(k, [x0, y + P / 2, z0], [0, 0, 1], [ce, se, 0], [-se, ce, 0], -over, m, (d) => half * d / m, (d) => 2 * half - half * d / m, base, roof);
-    const high = base + BOARD + 0.03, foot = y + P / 2 - over * s;
+    for (let z = z0 + gap; z < z1 - gap / 2; z += gap) { const r = 1 - Math.abs(z - zm) / half; for (const e of [-1, 1]) { const a = end(e, -ox(e), P / 2 + D * 0.42), b = end(e, m * r - 0.03, P / 2 + D * 0.42); if (m * r > 0.4) k.board([a[0], a[1], z], [b[0], b[1], z], [T, D], { up: [e * se, ce, 0], dice: roll, ...lumber, tie: true }); } }
+    plane(k, [x0, y + P / 2, z1], [1, 0, 0], [0, s, -c], [0, c, s], -oz1, l, (d) => Math.max(-ox0, run * d / l), (d) => wide + Math.min(ox1, -run * d / l), base, roof);
+    plane(k, [x1, y + P / 2, z0], [-1, 0, 0], [0, s, c], [0, c, -s], -oz0, l, (d) => Math.max(-ox1, run * d / l), (d) => wide + Math.min(ox0, -run * d / l), base, roof);
+    plane(k, [x1, y + P / 2, z1], [0, 0, -1], [-ce, se, 0], [se, ce, 0], -ox1, m, (d) => Math.max(-oz1, half * d / m), (d) => 2 * half + Math.min(oz0, -half * d / m), base, roof);
+    plane(k, [x0, y + P / 2, z0], [0, 0, 1], [ce, se, 0], [-se, ce, 0], -ox0, m, (d) => Math.max(-oz0, half * d / m), (d) => 2 * half + Math.min(oz1, -half * d / m), base, roof);
+    const high = base + BOARD + 0.03;
     for (const e of [-1, 1]) for (const f of [-1, 1]) { // a row of shingles over every edge
-      const a = [e < 0 ? x0 - over * ce : x1 + over * ce, foot + high, zm + f * (half + over * c)], b = [e < 0 ? x0 + run : x1 - run, y + P / 2 + rise + high, zm], w = [b[2] - a[2], 0, a[0] - b[0]];
+      const o = Math.min(ox(e), oz(f)), a = [e < 0 ? x0 - o * ce : x1 + o * ce, y + P / 2 - o * s + high, zm + f * (half + o * c)], b = [e < 0 ? x0 + run : x1 - run, y + P / 2 + rise + high, zm], w = [b[2] - a[2], 0, a[0] - b[0]];
       k.board(a, b, [0.03, 0.24], { up: w, cut: 1.1, dice: roll, ...cap(roof) });
     }
-    for (const e of [-1, 1]) { const a = lie(e, -over, P / 2 + D * 0.42), b = end(e, -over, P / 2 + D * 0.42); k.board([x0 - over, a[0] - 0.02, a[1] + e * 0.015], [x1 + over, a[0] - 0.02, a[1] + e * 0.015], [0.025, 0.17], { dice: roll, ...fascia }).board([b[0] + e * 0.015, b[1] - 0.02, z0 - over], [b[0] + e * 0.015, b[1] - 0.02, z1 + over], [0.025, 0.17], { dice: roll, ...fascia }); }
+    for (const e of [-1, 1]) { const a = lie(e, -oz(e), P / 2 + D * 0.42), b = end(e, -ox(e), P / 2 + D * 0.42); if (oz(e)) k.board([x0 - ox0, a[0] - 0.02, a[1] + e * 0.015], [x1 + ox1, a[0] - 0.02, a[1] + e * 0.015], [0.025, 0.17], { dice: roll, ...fascia }); if (ox(e)) k.board([b[0] + e * 0.015, b[1] - 0.02, z0 - oz0], [b[0] + e * 0.015, b[1] - 0.02, z1 + oz1], [0.025, 0.17], { dice: roll, ...fascia }); }
     const long = wide - 2 * run, m1 = Math.round(long / 1.1);
     for (let i = 0; i < m1; i++) k.one([x0 + run + (i + 0.5) * long / m1, ridge - 0.02, zm], [long / m1, 0.03, 0.26], cap(roof));
     return;
   }
-  const q = (e) => k.turnBy([1, 0, 0], [0, c, e * s], [0, -e * s, c]), long = l + over, cover = (off, t, cw, cl, o) => { // boards, and shingles over them
-    const nx = Math.round((x1 - x0 + 2 * over) / cw), nl = Math.round(long / cl), dx = (x1 - x0 + 2 * over) / nx, dl = long / nl;
-    for (const e of [-1, 1]) for (let j = 0; j < nl; j++) for (let i = 0; i <= nx; i++) {
-      const a = Math.max(0, i - (j % 2) / 2) * dx, b = Math.min(nx, i + 1 - (j % 2) / 2) * dx, p = lie(e, -over + (j + 0.5) * dl, off + t / 2);
-      if (b - a > 0.05) k.one([x0 - over + (a + b) / 2, p[0], p[1]], [b - a, t, dl], { q: q(e), ...o });
+  const q = (e) => k.turnBy([1, 0, 0], [0, c, e * s], [0, -e * s, c]), wide = x1 - x0 + ox0 + ox1, cover = (off, t, cw, cl, o) => { // boards, and shingles over them
+    const nx = Math.max(1, Math.round(wide / cw)), dx = wide / nx;
+    for (const e of [-1, 1]) for (let long = l + oz(e), nl = Math.max(1, Math.round(long / cl)), dl = long / nl, j = 0; j < nl; j++) for (let i = 0; i <= nx; i++) {
+      const a = Math.max(0, i - (j % 2) / 2) * dx, b = Math.min(nx, i + 1 - (j % 2) / 2) * dx, p = lie(e, -oz(e) + (j + 0.5) * dl, off + t / 2);
+      if (b - a > 0.05) k.one([x0 - ox0 + (a + b) / 2, p[0], p[1]], [b - a, t, dl], { q: q(e), ...o });
     }
   };
   cover(base, BOARD, 1.2, 1.2, { ...osb, tie: true });
   cover(base + BOARD, 0.018, 1.1, 0.59, { m: wood, skin: SKIN.shingles, inner: SKIN.bitumen, tint: roof, innerTint: 0x17181a, out: 2, nail: [9e3, 3e4], lay: 2, few: 3 });
-  for (let i = 0, m = Math.round((x1 - x0 + 2 * over) / 1.1), d = (x1 - x0 + 2 * over) / m; i < m; i++) k.one([x0 - over + (i + 0.5) * d, ridge - 0.02, zm], [d, 0.03, 0.26], cap(roof));
-  for (const e of [-1, 1]) { const a = lie(e, -over, P / 2 + D * 0.42); k.board([x0 - over, a[0] - 0.02, a[1] + e * 0.015], [x1 + over, a[0] - 0.02, a[1] + e * 0.015], [0.025, 0.17], { dice: roll, ...fascia }); }
-  for (const x of [x0 - over - 0.013, x1 + over + 0.013]) for (const e of [-1, 1]) { const a = lie(e, -over, P / 2 + D * 0.52), b = lie(e, l, P / 2 + D * 0.52); k.board([x, ...a], [x, ...b], [0.025, 0.2], { up: up(e), cut: 3, dice: roll, ...paint(0xb9b7ae, wood, { nail: [2e4, 4e4] }), tie: true, lay: 3, few: 4 }); }
-  if (ends) for (const [x, e] of [[x0, -1], [x1, 1]]) gable(k, x, e, z0, z1, y, rise, ends, roll);
+  for (let i = 0, m = Math.max(1, Math.round(wide / 1.1)), d = wide / m; i < m; i++) k.one([x0 - ox0 + (i + 0.5) * d, ridge - 0.02, zm], [d, 0.03, 0.26], cap(roof));
+  for (const e of [-1, 1]) if (oz(e)) { const a = lie(e, -oz(e), P / 2 + D * 0.42); k.board([x0 - ox0, a[0] - 0.02, a[1] + e * 0.015], [x1 + ox1, a[0] - 0.02, a[1] + e * 0.015], [0.025, 0.17], { dice: roll, ...fascia }); }
+  for (const x of [...(ox0 ? [x0 - ox0 - 0.013] : []), ...(ox1 ? [x1 + ox1 + 0.013] : [])]) for (const e of [-1, 1]) { const a = lie(e, -oz(e), P / 2 + D * 0.52), b = lie(e, l, P / 2 + D * 0.52); k.board([x, ...a], [x, ...b], [0.025, 0.2], { up: up(e), cut: 3, dice: roll, ...paint(0xb9b7ae, wood, { nail: [2e4, 4e4] }), tie: true, lay: 3, few: 4 }); }
+  if (ends) for (const [x, e] of [[x0, -1], [x1, 1]]) if (ox(e)) gable(k, x, e, z0, z1, y, rise, ends, roll);
 }
 
 /** A roof that goes up all the way from z0 to z1, with the walls it needs on its high side and left and right. */
-export function lean(k, [x0, z0], [x1, z1], y, rise, { over = 0.35, roof = 0x3c3f45, roll, ends = {}, gap = 0.6, held = false } = {}) { // held: up there it leans on something
-  const top = held ? 0 : over, run = z1 - z0, l = Math.hypot(run, rise), c = run / l, s = rise / l, D = 0.16, n = Math.max(2, Math.round((x1 - x0) / gap)), wide = x1 - x0, deep = SIDE + BOARD + W / 2, lie = (d, off) => [y + off * c + d * s, z0 + d * c - off * s];
-  for (let i = 0; i <= n; i++) { const x = Math.max(x0 + T / 2, Math.min(x1 - T / 2, x0 + wide * i / n)), a = lie(-over, D / 2), b = lie(l + top, D / 2); k.board([x, a[0], a[1]], [x, b[0], b[1]], [T, D], { up: [0, c, -s], dice: roll, ...lumber, tie: true }); }
-  plane(k, [x1, y, z0], [-1, 0, 0], [0, s, c], [0, c, -s], -over, l + top, () => -over, () => wide + over, D + 0.004, roof);
-  const outside = { m: wood, skin: ends.skin ?? SKIN.siding, tint: ends.tint, inner: SKIN.lumber, innerTint: 0xb0a080, out: 4, nail: [5e3, 2e4], lay: 2, few: 4, tie: true }, skins = [[Math.max(2, Math.round(rise / 0.175)), 0, SIDE, 2.2, outside], [Math.max(1, Math.round(rise / 0.6)), SIDE, BOARD, 1.2, { ...osb, tie: true }]];
+export function lean(k, [x0, z0], [x1, z1], y, rise, { over = 0.35, roof = 0x3c3f45, roll, ends = {}, gap = 0.6, held = false } = {}) { // held: up there it leans on something. over: as in trusses()
+  const [ox0, low, ox1, oz1] = four(over), top = held ? 0 : oz1, run = z1 - z0, l = Math.hypot(run, rise), c = run / l, s = rise / l, D = 0.16, n = Math.max(2, Math.round((x1 - x0) / gap)), wide = x1 - x0, deep = SIDE + BOARD + W / 2, lie = (d, off) => [y + off * c + d * s, z0 + d * c - off * s];
+  for (let i = 0; i <= n; i++) { const x = Math.max(x0 + T / 2, Math.min(x1 - T / 2, x0 + wide * i / n)), a = lie(-low, D / 2), b = lie(l + top, D / 2); k.board([x, a[0], a[1]], [x, b[0], b[1]], [T, D], { up: [0, c, -s], dice: roll, ...lumber, tie: true }); }
+  plane(k, [x1, y, z0], [-1, 0, 0], [0, s, c], [0, c, -s], -low, l + top, () => -ox1, () => wide + ox0, D + 0.004, roof);
+  const outside = { m: wood, skin: ends.skin ?? SKIN.siding, tint: ends.tint, inner: SKIN.lumber, innerTint: 0xb0a080, out: 4, nail: [5e3, 2e4], lay: 2, few: 4, tie: true }, skins = [[Math.max(2, Math.round(rise / 0.175)), 0, SIDE, 2.2, outside], [Math.max(1, Math.round(rise / 0.3)), SIDE, BOARD, 1.2, { ...osb, tie: true }]];
   for (let x = x0 + 0.3; x < x1 - 0.1; x += 0.45) k.board([x, y, z1 - deep], [x, y + rise - 0.02, z1 - deep], [T, W], { up: [0, 0, 1], dice: roll, ...lumber, tie: true });
   for (const [rows, off, t, long, o] of skins) for (let r = 0; r < rows; r++) {
     const h = rise / rows, y0 = y + 0.004 + (r + 0.5) * h, m = Math.max(1, Math.round(wide / long)), low = run * (1 - r / rows), high = run * (1 - (r + 1) / rows), mean = (low + high) / 2, u = Math.max(1, Math.round(mean / long));
     if (!held) for (let i = 0; i < m; i++) k.one([x0 + (i + 0.5) * wide / m, y0, z1 - off - t / 2], [wide / m, h, t], o);
-    for (const [x, e] of [[x0, -1], [x1, 1]]) for (let i = 0; i < u; i++) { const slant = [e < 0 && !i ? low - high : 0, e > 0 && i === u - 1 ? low - high : 0]; k.one([x - e * (off + t / 2), y0, z1 - SIDE - BOARD - mean / 2 - e * ((i + 0.5) / u - 0.5) * mean], [mean / u, h, t], { q: k.turnTo([0, 0, -e]), ...(slant[0] || slant[1] ? { slant } : {}), ...o }); }
+    for (const [x, e, far] of [[x0, -1, ox0], [x1, 1, ox1]]) for (let i = 0; far && i < u; i++) { const slant = [e < 0 && !i ? low - high : 0, e > 0 && i === u - 1 ? low - high : 0]; k.one([x - e * (off + t / 2), y0, z1 - SIDE - BOARD - mean / 2 - e * ((i + 0.5) / u - 0.5) * mean], [mean / u, h, t], { q: k.turnTo([0, 0, -e]), ...(slant[0] || slant[1] ? { slant } : {}), ...o }); }
   }
-  for (const [x, e] of [[x0, -1], [x1, 1]]) for (let z = z0 + 0.6; z < z1 - 0.2; z += 0.6) { const top = rise * (z - z0) / run; if (top > 0.3) k.board([x - e * deep, y, z], [x - e * deep, y + top - 0.01, z], [T, W], { up: [1, 0, 0], dice: roll, ...lumber, tie: true }); }
+  for (const [x, e, far] of [[x0, -1, ox0], [x1, 1, ox1]]) for (let z = z0 + 0.6; far && z < z1 - 0.2; z += 0.6) { const top = rise * (z - z0) / run; if (top > 0.3) k.board([x - e * deep, y, z], [x - e * deep, y + top - 0.01, z], [T, W], { up: [1, 0, 0], dice: roll, ...lumber, tie: true }); }
 }
 
 /** The triangle of wall under the end of a roof. */
 function gable(k, x, e, z0, z1, y, rise, { tint, skin = SKIN.siding, m = wood }, roll) {
   const w = z1 - z0, rows = Math.max(3, Math.round((rise - 0.1) / 0.175)), h = rise / rows, turn = k.turnTo([0, 0, -e]);
-  for (let u = 0.6; u < w - 0.3; u += 0.6) { const top = rise * (1 - Math.abs(2 * u / w - 1)); if (top > 0.3) k.board([x - e * (SIDE + BOARD + W / 2), y + 0.12, z0 + u], [x - e * (SIDE + BOARD + W / 2), y + top + 0.05, z0 + u], [T, W], { up: [1, 0, 0], dice: roll, ...lumber, tie: true }); }
+  for (let u = 0.6; u < w - 0.3; u += 0.6) { const top = rise * (1 - Math.abs(2 * u / w - 1)); if (top > 0.3) k.board([x - e * (SKINS + T + W / 2), y + 0.12, z0 + u], [x - e * (SKINS + T + W / 2), y + top + 0.05, z0 + u], [T, W], { up: [1, 0, 0], dice: roll, ...lumber, tie: true }); }
   const strip = (dy, count, off, t, long, o) => {
     for (let r = 0; r < count; r++) {
       const a = r * dy, b = Math.min(rise, a + dy), wl = w * (1 - a / rise), wh = w * (1 - b / rise), wide = (wl + wh) / 2, s = (wl - wh) / 2, n = Math.max(1, Math.round(wide / long));
@@ -193,7 +197,8 @@ function gable(k, x, e, z0, z1, y, rise, { tint, skin = SKIN.siding, m = wood },
     }
   };
   strip(h, rows, 0, SIDE, 2.2, { m, skin, tint, inner: SKIN.lumber, innerTint: 0xb0a080, out: 4, nail: [5e3, 2e4], lay: 2, few: 4 });
-  strip(rise / 4, 4, SIDE, BOARD, 1.2, osb);
+  const few = Math.max(4, Math.round(rise / 0.32)); // they are cut at a slant, too
+  strip(rise / few, few, SIDE, BOARD, 1.2, osb);
 }
 
 /** A chimney of real courses: a shaft with a hollow inside. */

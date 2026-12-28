@@ -69,3 +69,13 @@ test('a tall house in parts gets them, each carried by what is under it', () => 
   assert.equal(high.from, low.to);
   assert.equal(high.to, r.floors);
 });
+
+test('every kind of roof is made of wood, shingles and siding, and closes', () => {
+  for (const [kind, way] of [['gable', 0], ['gable', 1], ['hip', 0], ['lean', 0], ['lean', 1], ['lean', 2], ['lean', 3]]) for (const shut of [[], [false, true, false, false], [true, false, false, true]]) {
+    const box = [-6, -4, 6, 4], poly = [[-6, -4], [6, -4], [6, 4], [-6, 4]].reverse(), blocks = raise({ kind: 'house', poly, floors: 1, H: 2.9, base: 0.4, rise: 2, seed: 5, made: 'wood', wings: [{ box, floors: 1, kind, way, rise: 2.2, shut }] });
+    const roof = blocks.filter((b) => b.skin === SKIN.shingles && Math.min(...b.s) < 0.02), high = blocks.filter((b) => b.p[1] > 3.4);
+    assert.ok(high.every((b) => b.m === high[0].m || b.skin === SKIN.wool), `${kind} ${way}: something up there is not of wood`);
+    const flat = roof.reduce((n, b) => n + b.s[0] * b.s[1] * b.s[2] / Math.min(...b.s), 0), slope = kind === 'lean' ? Math.hypot(1, 2.2 / (way < 2 ? 12 : 8)) : Math.hypot(1, 2.2 / (kind === 'gable' && way ? 6 : 4)); // shingles there are, and shingles it takes
+    assert.ok(flat > 0.9 * 96 * slope && flat < 1.35 * 96 * slope, `${kind} ${way} ${shut}: ${flat.toFixed(0)} m2 of shingles for ${(96 * slope).toFixed(0)}`);
+  }
+});
