@@ -120,6 +120,7 @@ export class Wreck {
   #ruins = new Set(); // names of those that were broken and cleared away
   #kept = []; // names of real houses that are ready, the latest last
   #nextEye = 0;
+  #nextComing = 0;
   #since = 0;
   #blown = new Set(); // fronts whose windows are gone
   #cooks = 0; // how many are being made ready ahead of time
@@ -627,6 +628,25 @@ export class Wreck {
     return this.#waking.get(h.name);
   }
 
+  /** The ball on the cable gets the houses ready it is about to hit. */
+  #coming() {
+    const i = this.#single.get(this.#hung), now = performance.now(), dt = this.#t1 - this.#t0;
+    if (i === undefined || !(dt > 0) || now < this.#nextComing) return;
+    this.#nextComing = now + 120;
+    const a = this.older, b = this.newer, o = 8 * i, y = b[o + 1], r = this.#balls.get(this.#hung)?.r ?? 1;
+    for (const s of [0, 0.5, 1, 1.6, 2.4]) {
+      const x = b[o] + (b[o] - a[o]) / dt * s, z = b[o + 2] + (b[o + 2] - a[o + 2]) / dt * s;
+      for (const { home } of this.town.near(x, z, r + 1.5).slice(0, 3)) {
+        const part = this.town.part(home, x, z), name = `${home.id}/${part}`;
+        if (this.#waking.has(name) || this.#ruins.has(name) || this.built.some((q) => q.kind === name)) continue;
+        const eye = this.#out(new Vector3(home.x, y + 40, home.z)), roof = this.world.hit(eye, this.#out(new Vector3(home.x, y + 39, home.z)).sub(eye).normalize(), 120);
+        if (!roof || this.#in(roof).y < y - r - 2) continue; // it passes high over it
+        this.#wake({ home, part, name }, new Vector3(x, y, z));
+        return; // one after the other
+      }
+    }
+  }
+
   /** The same for a spot of the scene, without anything that hits it. */
   open(spot) { this.#anchor(spot); const p = this.#in(spot), h = this.#homeAt(p); return h ? this.#wake(h, p) : Promise.resolve(null); }
 
@@ -1094,6 +1114,7 @@ export class Wreck {
     this.loud *= Math.exp(-dt / 0.35);
     dt *= this.slow ? SLOW : this.pace * (1 - (1 - SLOW) * this.hold);
     this.#survey();
+    this.#coming();
     this.#share(dt);
     this.#owed = Math.min(0.05, this.#owed + dt);
     if (!this.#waiting && !this.failed) { // one question at a time: if the graphics card is behind, time runs slower instead of piling up

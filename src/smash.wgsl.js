@@ -519,7 +519,7 @@ fn add(e: vec2u, x: u32, l0: vec3f, a0: vec3f, k0: f32, reach: f32) {
 
 @compute @workgroup_size(${wide ? 32 : 64}) fn solve(${wide ? '@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) lane: u32' : '@builtin(global_invocation_id) id: vec3u'}) {
   if (id.x >= THINGS) { return; }
-  let i = links[TURNS + COLOR * THINGS + id.x].x; let me = go[i]; if (me.a.w != f32(COLOR + 16u * id.x)) { return; } // an old entry
+  let i = links[TURNS + COLOR * THINGS + id.x].x; let me = go[i]; if (i < 2u || me.a.w != f32(COLOR + 16u * id.x)) { return; } // an old entry, or none yet: that would be the ground, which has no mass
   let t = things[i]; let m = motion[i]; let h = now.h; let k0 = t.mass / (h * h); let R = axes(pose[i].q); let l0 = me.l.xyz; let a0 = me.a.xyz;
   var fl = h * m.l.xyz - l0; if (!APART) { fl += h * h * now.push.xyz; } let da = h * m.a.xyz - a0; let reach = length(fl) + length(da) * length(t.half) + 1e-5;
   let many = u32(me.l.w); let base = SIDE + NEAR * i; var more = NONE; if (many == NEAR) { more = links[FIRST + i].y; }

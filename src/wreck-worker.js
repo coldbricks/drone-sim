@@ -116,6 +116,7 @@ const jobs = {
     if (back) spare.push(back);
     if (p && !there) there = true;
     if (p && bounds && !awake) { const far = 1.5 + 0.15 * Math.hypot(...v); if (p.every((x, i) => x > bounds[i] - far && x < bounds[i + 3] + far)) wake(); }
+    if (p && hung >= 0 && !awake && Math.hypot(...v) > 0.15) wake(); // the ball on the cable has to come along
     owed = Math.min(owed + dt, 6 * STEP);
     if (!awake) { owed = 0; return null; }
     let n = Math.floor(owed / STEP + 1e-6);

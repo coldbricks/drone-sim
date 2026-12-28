@@ -9,6 +9,24 @@ const far = (blocks, r, first) => Math.max(...blocks.map((b, i) => { const o = 8
 window.kinds = Object.keys(PLANS);
 window.start = async (plain) => { window.S = await Smash.create({ plain }); window.stage = S.twin(); for (const s of [S, stage]) s.ground(new Float32Array(1024 * 1024), -128, -128, 0.25); return `${S.card}${S.wide ? '' : ', without subgroups'}`; };
 
+/** Balls alone, where nothing was built: one is thrown at a wall in the ground, one falls on the lawn, one hangs on the cable and is dragged along. Gives what went wrong. */
+window.alone = async () => {
+  const N = 1024, land = new Float32Array(N * N), wrong = [], look = async (name, i, where) => { const r = await S.report(), p = [...r.pose.slice(8 * i, 8 * i + 3)]; if (!p.every(Number.isFinite)) wrong.push(`${name}: lost`); else if (!where(p)) wrong.push(`${name}: at ${p.map((v) => v.toFixed(1))}`); };
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) if (-128 + (x + 0.5) * 0.25 > 6) land[z * N + x] = 5; // a wall of 5 m
+  S.ground(land, -128, -128, 0.25);
+  const ball = { w: [0, 0, 0], ball: 0.31, mass: 1000, made: MADE.steel, grip: 0.5 };
+  for (const [name, p, v, where] of [['thrown at a wall', [0, 3, 0], [12, 3, 0], (q) => q[0] < 6 && q[1] > 0], ['dropped', [-20, 6, 3], [0, 0, 0], (q) => Math.abs(q[1] - 0.31) < 0.1]]) { S.clear(); const i = S.put({ ...ball, p, v }); for (let k = 0; k < 12; k++) S.steps(20); await look(name, i, where); }
+  S.clear();
+  const i = S.put({ ...ball, p: [0, 2, 0], v: [0, 0, 0] });
+  S.rope = { i, length: 7.31 };
+  for (let k = 0, x = 0; k < 300; k++) { x += 0.1; S.fly([x, 9.31, 0], [6, 0, 0]); S.steps(2); }
+  await look('dragged over a wall', i, (q) => q[0] > 6 && q[1] > 5);
+  S.clear();
+  S.rope = null;
+  S.ground(new Float32Array(N * N), -128, -128, 0.25);
+  return wrong;
+};
+
 window.check = async (kind) => {
   const blocks = PLANS[kind].blocks(), { list, bonds, at: stood, colors, steps } = await settle(stage, blocks, PLANS[kind]), n = blocks.length, out = { kind, blocks: n, tall: Math.max(...blocks.map((b) => b.p[1])) };
   S.clear();

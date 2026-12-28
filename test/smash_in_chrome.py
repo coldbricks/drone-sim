@@ -25,6 +25,9 @@ def main(only, plain):
         page.goto(f"http://127.0.0.1:{server.server_port}/")
         page.wait_for_function("()=>window.check")
         print("on", page.evaluate("(plain)=>start(plain)", plain))
+        lost = page.evaluate("()=>alone()")
+        bad += bool(lost)
+        print("BAD" if lost else "ok ", "balls where nothing stands", *lost, sep="  ")
         for kind in only or page.evaluate("()=>kinds"):
             r = page.evaluate("(k)=>check(k)", kind)
             wrong = [w for w, ok in {"does not come to rest": r["fast"] < .1, "breaks by itself": r["broke"] <= .002 * r["blocks"], "moves by itself": r["moved"] < .15 + .002 * r["tall"],  # what is tall gives a little under its own weight
