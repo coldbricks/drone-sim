@@ -1,6 +1,6 @@
 // What really stands around here: outlines of houses from public lists (server.py asks OpenStreetMap and FEMA, a square kilometer at a time), in the
 // measure of the smashing. For every house it knows how it would be built (real.js), so the wrecking ball can open it.
-import { beside, measured, survey, within } from './real.js';
+import { beside, survey, within } from './real.js';
 
 const FAR = 110; // meters: once the drone is that far from where it last asked, it asks again
 const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
@@ -39,10 +39,7 @@ export class Town {
 
   #home(b) { const [lon, lat] = b.ring[0]; return { id: b.id, lat, lon, b, frame: -1 }; }
 
-  /** How it is built, worked out when it is needed for the first time. */
-  shape(h) { return h.shape ??= (this.plan(h) && measured(this.plan(h))) || 0; }
-
-  /** The same without a close look at its roof, which is all one needs to know where it stands and about how high it is. */
+  /** How it is built, worked out when it is needed for the first time: where it stands and about how high it is. Its roof is only looked at closely when it gets built (measured() in real.js). */
   plan(h) { const flat = (ring) => ring.map(([lon, lat]) => [(lon - h.lon) * east(h.lat), -(lat - h.lat) * north]); return h.plan ??= survey(h.b, flat(h.b.ring), h.b.parts?.map((p) => ({ ...p, ring: flat(p.ring) }))) ?? 0; }
 
   /** The frame everything is counted in changed: place(lat, lon) gives x and z in it. */

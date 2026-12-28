@@ -99,7 +99,7 @@ async function look(photo, row, col) {
   return { data, at: (lon, lat) => { const i = Math.floor((lon - x0) / (0.01 + 2 * ROOM) * width), j = Math.floor((y1 - yOf(lat)) / (y1 - y0) * height); return i < 0 || j < 0 || i >= width || j >= height ? -1 : 4 * (j * width + i); } };
 }
 
-/** Photos from high up are too blue. Most roofs are gray, so the colors are shifted until the usual roof of the square is a gray with some warmth to it. */
+/** Photos from high up are too blue. Most roofs are gray, so the colors are shifted until the usual roof of the square is gray. */
 function balance(all, { at, data }) {
   const red = [], blue = [];
   for (const h of all) for (let z = h.z + 1.5; z < h.z + h.d; z += 2.5) for (let x = h.x + 1.5; x < h.x + h.w; x += 2.5) {
@@ -110,7 +110,7 @@ function balance(all, { at, data }) {
     blue.push(data[o + 2] / data[o + 1]);
   }
   const fit = (v) => Math.max(0.75, Math.min(1.35, v));
-  return red.length < 60 ? [1, 1, 1] : [fit(1.02 / middle(red)), 1, fit(0.97 / middle(blue))];
+  return red.length < 60 ? [1, 1, 1] : [fit(1.005 / middle(red)), 1, fit(0.99 / middle(blue))];
 }
 
 /** Its colors in the photo, as text: red, green and blue of every spot, all 0 where there is nothing to see. */

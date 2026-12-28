@@ -1,6 +1,7 @@
 // What a laser saw of a house, and what is made of it: does it find the roof that is really there?
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { within } from '../src/real.js';
 import { over, paints, roofOf, roofs, spots } from '../src/roof.js';
 
 const dice = (s) => () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
@@ -26,8 +27,9 @@ test('too little to see is nothing at all', () => { assert.equal(roofOf([[0, 0, 
 
 test('cuts a house where a lower part begins, and leaves a plain one whole', () => {
   const high = { kind: 'gable', way: 0, eave: 5.5, rise: 2.4 }, low = { kind: 'flat', way: 0, eave: 3, rise: 0 };
-  assert.equal(roofs(seen(BOX, high), [BOX]).length, 1);
-  const two = roofs([...seen([-6, -4, 2, 4], high), ...seen([2, -4, 6, 4], low, { roll: dice(9) })], [BOX]).sort((a, b) => a.box[0] - b.box[0]);
+  const corners = [[-6, -4], [6, -4], [6, 4], [-6, 4]], in6 = (x, z) => Math.abs(x) < 6 && Math.abs(z) < 4;
+  assert.deepEqual(roofs(seen(BOX, high), corners, in6).map((w) => w.box), [BOX]);
+  const two = roofs([...seen([-6, -4, 2, 4], high), ...seen([2, -4, 6, 4], low, { roll: dice(9) })], corners, in6).sort((a, b) => a.box[0] - b.box[0]);
   assert.equal(two.length, 2);
   assert.ok(Math.abs(two[0].box[2] - 2) < 0.5 && two[0].box[2] === two[1].box[0], `cut at ${two[0].box[2]}`);
   assert.deepEqual(two.map((w) => w.roof.kind), ['gable', 'flat']);
@@ -45,4 +47,13 @@ test('heights and colors come out of their text again', () => {
   assert.deepEqual(at(0.25, 2.75).map(Math.round), [90, 90, 90]);
   assert.equal(at(9, 9), null);
   assert.deepEqual(at(-0.4, 2.25).map(Math.round), [200, 100, 50], 'a spot nobody saw does not count');
+});
+
+test('one roof over an outline with corners in it, and two over an L', () => {
+  const jagged = [[-6, -4], [6, -4], [6, 3], [3, 3], [3, 4], [-6, 4]], one = { kind: 'gable', way: 0, eave: 5.5, rise: 2.4 };
+  assert.equal(roofs(seen(BOX, one).filter(([x, z]) => within(jagged, x, z)), jagged, (x, z) => within(jagged, x, z)).length, 1);
+  const L = [[0, 0], [14, 0], [14, 8], [6, 8], [6, 14], [0, 14]], a = [0, 0, 14, 8], b = [0, 8, 6, 14], other = { kind: 'gable', way: 1, eave: 3, rise: 1.6 };
+  const r = roofs([...seen(a, one), ...seen(b, other, { roll: dice(3) })], L, (x, z) => within(L, x, z)).sort((x, y) => y.roof.eave - x.roof.eave);
+  assert.deepEqual(r.map((w) => w.box.map(Math.round)), [a, b]);
+  assert.deepEqual(r.map((w) => `${w.roof.kind} ${w.roof.way}`), ['gable 0', 'gable 1']);
 });

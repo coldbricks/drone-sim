@@ -1,6 +1,7 @@
 // What stands around the drone: asked for once, put where it belongs, better as soon as the laser scan was read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { measured } from '../src/real.js';
 import { Town } from '../src/town.js';
 
 const LAT = 42.66, LON = -73.8, east = 111320 * Math.cos(LAT * Math.PI / 180), ring = (x, z, w = 12, d = 9) => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]].map(([a, b]) => [LON + a / east, LAT - b / 110950]);
@@ -26,18 +27,18 @@ test('reads the scan of a square nobody has read, then knows the houses better, 
   const t = new Town(async () => ({ buildings: ['a', 'b'].map((id, i) => house(id, 40 * i, 0, known ? { scan: g } : {})), new: known ? [] : [[4266, -7380]] }), { read: async (...at) => { read.push(at); known = true; return true; }, changed: (ids) => changed.push(...ids) });
   await t.look({ lat: LAT, lon: LON });
   settled(t);
-  const old = t.shape(t.homes.get('a'));
+  const old = measured(t.plan(t.homes.get('a')));
   assert.equal(old.wings, undefined);
   t.homes.get('b').busy = true;
   await rest();
   await t.look({ lat: LAT, lon: LON });
   assert.deepEqual(read, [[4266, -7380]]);
   assert.deepEqual(changed, ['a']);
-  assert.ok(t.shape(t.homes.get('a')).wings, 'it has the roof the laser saw');
-  assert.equal(t.shape(t.homes.get('b')).wings, undefined);
+  assert.ok(measured(t.plan(t.homes.get('a'))).wings, 'it has the roof the laser saw');
+  assert.equal(measured(t.plan(t.homes.get('b'))).wings, undefined);
   t.rest(); // all is whole again
   await t.look({ lat: LAT, lon: LON });
-  assert.ok(t.shape(t.homes.get('b')).wings);
+  assert.ok(measured(t.plan(t.homes.get('b'))).wings);
 });
 
 test('moves a house to where its walls stand in the picture', async () => {

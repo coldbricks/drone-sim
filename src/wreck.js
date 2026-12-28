@@ -600,7 +600,7 @@ export class Wreck {
     this.#anchor(at);
     const h = this.#homeAt(this.#in(at));
     if (h?.name !== this.aimed?.name) { this.aimed = h; this.#since = now; return; }
-    if (h && !this.#cooks && !this.#cooking.has(h.name) && now - this.#since > 250 && town.shape(h.home)) { this.#cooks++; if (!this.#known(this.#in(at), 14)) this.#load(this.#in(at)); this.#cook(h.name, { shape: town.shape(h.home), part: h.part }).catch(() => {}).finally(() => { this.#cooks--; }); }
+    if (h && !this.#cooks && !this.#cooking.has(h.name) && now - this.#since > 250 && town.plan(h.home)) { this.#cooks++; if (!this.#known(this.#in(at), 14)) this.#load(this.#in(at)); this.#cook(h.name, { plan: town.plan(h.home), part: h.part }).catch(() => {}).finally(() => { this.#cooks--; }); }
   }
 
   /** Google's tiles of a whole place, whether one looks there or not: there has to be a ground behind the houses, too. */
@@ -617,11 +617,11 @@ export class Wreck {
   #wake(h, to, room = true) { // room: may something older be cleared away for it?
     const up = this.built.find((b) => b.kind === h.name), run = this.#run;
     if (up || this.#ruins.has(h.name)) return Promise.resolve(up ?? null);
-    const shape = this.town.shape(h.home);
-    if (!shape) return Promise.resolve(null);
+    const plan = this.town.plan(h.home);
+    if (!plan) return Promise.resolve(null);
     h.home.busy = true;
     if (!this.#waking.has(h.name)) {
-      const p = this.#cook(h.name, { shape, part: h.part }).then((c) => (this.#line = this.#line.then(() => (this.on && this.#runs(run) ? this.#enter(h, to, shape, c, room) : null)))).catch(() => null).finally(() => { if (this.#waking.get(h.name) === p) this.#waking.delete(h.name); });
+      const p = this.#cook(h.name, { plan, part: h.part }).then((c) => (this.#line = this.#line.then(() => (this.on && this.#runs(run) ? this.#enter(h, to, c.shape, c, room) : null)))).catch((err) => { console.warn('A building could not be put up:', err.message); return null; }).finally(() => { if (this.#waking.get(h.name) === p) this.#waking.delete(h.name); });
       this.#waking.set(h.name, p);
     }
     return this.#waking.get(h.name);
@@ -650,7 +650,7 @@ export class Wreck {
     if (!this.#lots.has(home.id)) this.#align(home);
     const { gap, town } = this, a = this.#arena, top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? to.y;
     if (!gap.on) gap.place(a.x, top - 14, a.z, Math.max(...town.near(a.x, a.z, HALF).map((n) => town.plan(n.home).tall || 0), cooked.tall) + 26, this.group.matrixWorld);
-    const size = Math.min(60, home.r), item = { kind: name, home, part, at: [home.x, top, home.z], low: top - 1, turn: shape.turn, size, tall: cooked.tall, atOnce: shape.floors < 5, opens: cooked.opens, gone: new Uint8Array(cooked.n), lost: 0, last: null, unpin: this.world.pin(this.#out(new Vector3(home.x, top, home.z)), size + 8) };
+    const size = Math.min(60, home.r), item = { kind: name, home, part, at: [home.x, top, home.z], low: top - 1, turn: shape.turn, size, tall: cooked.tall, shape, atOnce: shape.floors < 5, opens: cooked.opens, gone: new Uint8Array(cooked.n), lost: 0, last: null, unpin: this.world.pin(this.#out(new Vector3(home.x, top, home.z)), size + 8) };
     if (!this.#lots.has(home.id)) { const lot = { home, top, dirt: this.#dirt(home, top) }; this.#lots.set(home.id, lot); { const others = this.#next2(home); gap.keep(home.out, top + 0.3, 4.2, (x, z, d) => (d > 0.6 && others.some((o) => within(o.out, x, z)) ? Infinity : this.#earth(x, z, d, top) + 0.4)); } this.#level(lot); this.#tellGround(); for (const o of this.#lots.values()) if (o === lot || Math.hypot(o.home.x - home.x, o.home.z - home.z) < o.home.r + home.r + 3) this.#edges(o); }
     const real = this.built.filter((b) => b.home);
     if (real.length >= SITES - PADS) { if (!room) return null; this.#drop(real[0]); }
@@ -704,7 +704,7 @@ export class Wreck {
       for (let k = 0; k < m; k++) {
         const s = (k + 0.5) / m * l, p = (far) => [a + u * s - v * far, b + v * s + u * far], next = this.town.near(...p(0.9), 0.35).find((o) => o.home !== home)?.home; // out of the wall is [-v, u]
         let to = top, what = 0;
-        if (next) { if (this.#lots.has(next.id)) continue; const shape = this.town.plan(next); to = Math.min(high(...p(1)), high(...p(1.8)), top + (shape.tall || 0) - (shape.rise || 0) + 1) - 0.25; what = 1; } else { const l = [1.2, 2.2, 3.5, 5, 7, 10].map((far) => high(...p(far))).sort((g, h) => g - h); to = (l[4] - l[1] < 1.5 ? l[0] : Math.min(l[0], top + 1)) - 0.12; } // trees are rough, ground is not
+        if (next) { if (this.#lots.has(next.id)) continue; const shape = this.town.plan(next); to = Math.min(high(...p(1)), high(...p(1.8)), top + (shape.tall || 0) - (shape.rise || 0) + 1) - 0.25; what = 1; } else { const l = [1.2, 2.2, 3.5, 5, 7, 10].map((far) => high(...p(far))).sort((g, h) => g - h); to = Math.min(top + 2.6, l[4] - l[1] < 1.5 ? l[0] : Math.min(l[0], top + 1)) - 0.12; } // trees are rough, ground is not, and nobody builds right under a cliff
         if (to < top + 0.7) continue;
         const o = at.length / 3, e = 0.03, [s0, s1] = [k / m * l, (k + 1) / m * l], x0 = a + u * s0 - v * e, z0 = b + v * s0 + u * e, x1 = a + u * s1 - v * e, z1 = b + v * s1 + u * e;
         at.push(x0, top - 0.4, z0, x1, top - 0.4, z1, x1, to, z1, x0, to, z0);
@@ -746,7 +746,7 @@ export class Wreck {
       }
     });
     this.#next = list.length ? { cells, list, n } : null;
-    for (const h of list.slice(0, 4)) if (h.far < 14) this.#cook(h.name, { shape: this.town.shape(h.home), part: h.part }).catch(() => {});
+    for (const h of list.slice(0, 4)) if (h.far < 14) this.#cook(h.name, { plan: this.town.plan(h.home), part: h.part }).catch(() => {});
   }
 
   /** Does anything fall on a house that is still whole? */
@@ -903,7 +903,7 @@ export class Wreck {
       this.opening = false;
       if (round !== this.#since0 || !this.on) return;
       const b = this.built.find((x) => x.kind === near[0].name); // the lists do not always know how high a house is: when ours is lower than the one in the picture, the ball goes for ours
-      if (b) { const s = this.town.shape(b.home); aim.y = Math.min(aim.y, b.at[1] + s.floors * s.H + 0.3 * s.rise - 0.2); }
+      if (b) { const s = b.shape; aim.y = Math.min(aim.y, b.at[1] + s.floors * s.H + 0.3 * s.rise - 0.2); }
     }
     const { dir } = ray, r = arm.r ?? radius(arm.mass), from = this.#in(_v.copy(drone.pos).addScaledVector(dir, r + 0.5).addScaledVector(_up, -0.35 * r)), to = aim;
     const v = dir.clone().multiplyScalar(SPEED).applyQuaternion(_q.setFromRotationMatrix(_inv));

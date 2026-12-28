@@ -2,7 +2,7 @@
 import { yaw } from './glue.js';
 import { MADE, form } from './kit.js';
 import { PLANS } from './plans.js';
-import { openings, raise as realBlocks } from './real.js';
+import { measured, openings, raise as realBlocks } from './real.js';
 import { settle } from './settle.js';
 import { STEP, Smash } from './smash.js';
 import { SIZES } from './smash.wgsl.js';
@@ -23,11 +23,11 @@ const turn = (q, v) => { const t = cross(q, v).map((x) => 2 * x), u = cross(q, t
 const spin = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const side1 = (n) => { const s = n[2] >= 0 ? 1 : -1, a = -1 / (s + n[2]); return [1 + s * n[0] * n[0] * a, s * n[0] * n[1] * a, -s * n[0]]; }; // the same two directions as in smash.wgsl.js
 
-/** Gets a building ready to be put somewhere. Gives back what the picture needs of it. */
+/** Gets a building ready to be put somewhere. real: { plan, part } of one that stands on the map (town.js). Gives back what the picture needs of it. */
 function cook(kind, real = null) {
   if (!ready.has(kind)) ready.set(kind, line = line.then(async () => {
-    const plan = PLANS[kind], blocks = plan ? plan.blocks() : realBlocks(real.shape, real.part), c = await settle(stage, blocks, plan ?? { firm: real.shape.firm, sound: true });
-    return { kind, ...c, look: looks(blocks, c.at), opens: real && openings(real.shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)) };
+    const plan = PLANS[kind], shape = real && measured(real.plan), blocks = plan ? plan.blocks() : realBlocks(shape, real.part), c = await settle(stage, blocks, plan ?? { firm: shape.firm, sound: true });
+    return { kind, ...c, shape, look: looks(blocks, c.at), opens: real && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)) };
   }));
   return ready.get(kind);
 }
@@ -82,7 +82,7 @@ const jobs = {
   forget({ kinds }) { for (const k of kinds) if (!built.some((b) => b.kind === k)) ready.delete(k); },
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },
   /** real: { shape, part } of a real building (real.js) instead of one of the plans. */
-  async cook({ kind, real }) { const c = await cook(kind, real); return { cooked: { kind, n: c.n, look: c.look, opens: c.opens, tall: c.tall, still: c.still } }; },
+  async cook({ kind, real }) { const c = await cook(kind, real); return { cooked: { kind, n: c.n, look: c.look, opens: c.opens, tall: c.tall, still: c.still, shape: c.shape } }; },
   /** Heights as the graphics card read them back: rows from south to north, 5000 added, 0 for nothing. pads: the concrete under buildings, { x, z, w, d, turn, top }. */
   ground({ px, x, z, half, pads, which }) {
     const y = new Float32Array(GRID * GRID), cell = 2 * half / GRID;

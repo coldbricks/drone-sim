@@ -65,19 +65,84 @@ export function roofOf(all, [x0, z0, x1, z1], rough = 0) {
   return best.kind !== 'flat' && best.rise < 0.45 ? { ...best, kind: 'flat', way: 0, eave: best.eave + best.rise / 2, rise: 0 } : best;
 }
 
-/** Cuts boxes where one roof ends and the next begins, as long as that fits much better to what the laser saw. boxes: where to begin, room: how many there may be. Gives [{ box, roof }]. */
-export function roofs(all, boxes, room = 8) {
-  const out = boxes.map((box) => ({ box, roof: roofOf(all, box) }));
-  while (out.length < room) {
+const area = ([a, b, c, d]) => (c - a) * (d - b), CELL = 0.5;
+
+/** Which roofs lie over an outline: it starts with one over everything and cuts wherever two fit much better to what the laser saw. all: spots, p: the outline, both in the measure of the walls, so that these run
+ *  along x and z; inside(x, z): is that in it? room: how many roofs there may be. Gives [{ box, roof }]; such a box may reach a little over a corner the outline has there. */
+export function roofs(all, p, inside, room = 8) {
+  const line = [0, 1].map((k) => [...new Set(p.map((a) => a[k]))].sort((a, b) => a - b)), cells = [];
+  for (let z = line[1][0] + CELL / 2; z < line[1].at(-1); z += CELL) for (let x = line[0][0] + CELL / 2; x < line[0].at(-1); x += CELL) if (inside(x, z)) cells.push([x, z]);
+  const trim = (box) => { // only as far as there is a house. full: how much of it that is
+    let n = 0;
+    const e = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, z] of cells) if (x > box[0] && x < box[2] && z > box[1] && z < box[3]) { n++; e[0] = Math.min(e[0], x); e[1] = Math.min(e[1], z); e[2] = Math.max(e[2], x); e[3] = Math.max(e[3], z); }
+    if (n < 6) return null;
+    const out = e.map((v, i) => { const w = v + (i < 2 ? -CELL / 2 : CELL / 2); if (Math.abs(w - box[i]) < 0.6) return box[i]; const l = line[i % 2].reduce((a, b) => (Math.abs(b - w) < Math.abs(a - w) ? b : a)); return Math.abs(l - w) < 0.6 ? l : w; });
+    return { box: out, n, full: Math.min(1, n * CELL * CELL / area(out)) };
+  };
+  const cost = (q, rough) => (roofOf(all, q.box, rough)?.cost ?? 0.45) + 0.5 * (1 - q.full), whole = trim([line[0][0], line[1][0], line[0].at(-1), line[1].at(-1)]), out = whole ? [whole] : [];
+  const cut = (w) => {
+    const one = cost(w, 150), { box } = w;
+    if (one < 0.12) return null;
     let best = null;
-    for (const w of out) {
-      if (w.cut === undefined) w.cut = w.roof ? cutOf(all, w) : null;
-      if (w.cut && !(w.cut.gain <= best?.cut.gain)) best = w;
+    for (const k of [0, 1]) {
+      const own = line[k].filter((v) => v > box[k] + 1.4 && v < box[k + 2] - 1.4), at = [...own.map((v) => [v, 0.96]), ...Array.from({ length: Math.max(0, Math.floor((box[k + 2] - box[k] - 3.4) / 0.7) + 1) }, (_, i) => [box[k] + 1.7 + 0.7 * i, 1])]; // where the outline has a corner anyway is a good place
+      for (const [x, good] of at) {
+        const a = trim(box.map((v, i) => (i === k + 2 ? x : v))), b = trim(box.map((v, i) => (i === k ? x : v)));
+        if (!a || !b) continue;
+        const r = roofOf(all, a.box, 80), s = roofOf(all, b.box, 80), ridge = r?.kind === 'lean' && s?.kind === 'lean' && r.way === 2 * k && s.way === 2 * k + 1; // cut along its ridge a plain roof only becomes two halves
+        const sum = (((r?.cost ?? 0.45) + 0.5 * (1 - a.full)) * a.n + ((s?.cost ?? 0.45) + 0.5 * (1 - b.full)) * b.n) / (a.n + b.n) * good * (ridge ? 1.6 : 1);
+        if (!best || sum < best.sum) best = { sum, k, x, a, b, r, s, free: good === 1 };
+      }
     }
+    if (!best) return null;
+    const gain = (one - best.sum) * area(box);
+    if (!(best.sum < 0.74 * one && gain > 2.5) && !(w.full < 0.86 && best.sum < one - 0.03)) return null;
+    let { x } = best;
+    if (best.free && best.r && best.s) { // now to the hand's breadth: every spot there belongs to one of the two
+      const near = all.filter((q) => q[0] > box[0] && q[0] < box[2] && q[1] > box[1] && q[1] < box[3] && Math.abs(q[best.k] - x) < 1.3).map((q) => [q[best.k], ...[[best.r, best.a], [best.s, best.b]].map(([r, t]) => Math.min(1, Math.abs(q[2] - over(r, t.box, q[0], q[1]))))]), tried = [];
+      for (let y = Math.max(box[best.k] + 1.4, x - 1.2); y <= Math.min(box[best.k + 2] - 1.4, x + 1.2); y += 0.1) tried.push([y, near.reduce((sum, q) => sum + (q[0] < y ? q[1] : q[2]), 0)]);
+      const low = Math.min(...tried.map((t) => t[1])), same = tried.filter((t) => t[1] < low + 0.01).map((t) => t[0]);
+      if (same.length) x = (same[0] + same.at(-1)) / 2;
+    }
+    const parts = [trim(box.map((v, i) => (i === best.k + 2 ? x : v))), trim(box.map((v, i) => (i === best.k ? x : v)))];
+    return parts.every(Boolean) ? { gain, parts } : null;
+  };
+  while (out.length < room) {
+    for (const w of out) if (w.cut === undefined) w.cut = cut(w);
+    const best = out.reduce((a, w) => (w.cut && !(w.cut.gain <= a?.cut.gain) ? w : a), null);
     if (!best) break;
-    out.splice(out.indexOf(best), 1, ...best.cut.parts.map((box) => ({ box, roof: roofOf(all, box) })));
+    out.splice(out.indexOf(best), 1, ...best.cut.parts);
   }
-  return out.map(({ box, roof }) => ({ box, roof }));
+  return out.map(({ box }) => ({ box, roof: roofOf(all, box) }));
+}
+
+/** Puts boxes together again that one roof covers as well as two: an outline has corners where the roof over it has none. A strip along a house gets the slope of the roof next to it. */
+export function joined(all, list) {
+  const out = list.map((w) => ({ ...w }));
+  const both = (a, b) => { for (const k of [0, 1]) if (Math.abs(a[k] - b[k]) < 0.45 && Math.abs(a[k + 2] - b[k + 2]) < 0.45 && Math.min(Math.abs(a[3 - k] - b[1 - k]), Math.abs(b[3 - k] - a[1 - k])) < 0.05) return [0, 1, 2, 3].map((i) => (i < 2 ? Math.min : Math.max)(a[i], b[i])); return null; }; // they share a whole side
+  for (let again = true; again;) {
+    again = false;
+    search: for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+      const box = both(out[i].box, out[j].box), a = out[i].roof, b = out[j].roof, one = box && (a || b) ? roofOf(all, box) : null, s = area(out[i].box), t = area(out[j].box);
+      if (!one || one.cost > 1.25 * ((a?.cost ?? 0.4) * s + (b?.cost ?? 0.4) * t) / (s + t) + 0.03) continue;
+      out.splice(j, 1);
+      out[i] = { box, roof: one };
+      again = true;
+      break search;
+    }
+  }
+  for (const w of out) {
+    const [x0, z0, x1, z1] = w.box, k = x1 - x0 < z1 - z0 ? 0 : 1, wide = w.box[k + 2] - w.box[k];
+    if (wide > 1.9) continue;
+    const mid = [(x0 + x1) / 2, (z0 + z1) / 2], next = [-1, 1].map((e) => { const at = [...mid]; at[k] += e * (wide / 2 + 0.2); const o = out.find((q) => q !== w && q.roof && area(q.box) > 2 * area(w.box) && at[0] > q.box[0] && at[0] < q.box[2] && at[1] > q.box[1] && at[1] < q.box[3]); return o && { o, e, at }; }).filter(Boolean)[0];
+    if (!next || next.o.roof.kind === 'flat') continue;
+    const { o, e, at } = next, near = over(o.roof, o.box, ...at), into = [...at];
+    into[k] += e * 0.6;
+    const slope = Math.max(0, Math.min(0.8, (over(o.roof, o.box, ...into) - near) / 0.6)), seen = all.filter(([x, z]) => x > x0 && x < x1 && z > z0 && z < z1), high = seen.length > 2 ? level(seen) : near - slope * wide / 2;
+    if (slope > 0.12 && Math.abs(high - (near - slope * wide / 2)) < 1.3) w.roof = { kind: 'lean', way: k ? (e > 0 ? 2 : 3) : e > 0 ? 0 : 1, eave: near - slope * wide, rise: slope * wide, off: 0.2, cost: 0.2, n: seen.length };
+  }
+  return out;
 }
 
 /** The best place to cut a box, or null when it is better left whole. */
