@@ -1,0 +1,487 @@
+// Real buildings: the lists on the server know the outline of a house, how high it is and what it is for. From that this builds everything one cannot see
+// from outside: floors, columns, stairs, rooms, and walls in the way such houses are built. Google's picture stays in front of it until something
+// breaks. Nothing in here comes from Google: only the outlines (OpenStreetMap, FEMA's USA Structures) and what is usual for a building of that kind.
+import { BACK, FURNITURE, dice, framed, joists, trusses } from './house.js';
+import { MADE, SKIN, kit } from './kit.js';
+
+const { concrete, wood, steel, glass, brick, plaster, sheet, stone } = MADE;
+const BUDGET = 9000; // so many pieces at most per part of a building
+const LONGEST = 5.5; // the physics looks for what touches in its cells, and takes anything longer for something else
+const paint = (tint, m = plaster, more = {}) => ({ m, skin: SKIN.paint, tint, ...more });
+
+// ------------------------------------------------ outlines
+
+const cross2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+export const areaOf = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+/** Is a spot inside an outline? */
+export const within = (p, x, z) => { let hit = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[i], [c, d] = p[j]; if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) hit = !hit; } return hit; };
+/** How far a spot is from the line of an outline. */
+export const beside = (p, x, z) => { let best = Infinity; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], [c, d] = p[i], l = (c - a) ** 2 + (d - b) ** 2, t = l ? Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / l)) : 0; best = Math.min(best, Math.hypot(x - a - t * (c - a), z - b - t * (d - b))); } return best; };
+
+/** Without corners that are none: never farther than `off` from where the line really runs (Douglas and Peucker), and without edges too short to matter. */
+function tidy(p, least = 0.7, off = 0.25) {
+  const n = p.length, far = (a, b, c) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return l ? Math.abs(cross2(a, b, c)) / l : Math.hypot(c[0] - a[0], c[1] - a[1]); }, keep = new Uint8Array(n);
+  let one = 0, two = 0;
+  p.forEach((a, i) => { if (Math.hypot(a[0] - p[0][0], a[1] - p[0][1]) > Math.hypot(p[one][0] - p[0][0], p[one][1] - p[0][1])) one = i; });
+  p.forEach((a, i) => { if (Math.hypot(a[0] - p[one][0], a[1] - p[one][1]) > Math.hypot(p[two][0] - p[one][0], p[two][1] - p[one][1])) two = i; });
+  keep[one] = keep[two] = 1;
+  const part = (a, b) => { let best = off, at = -1; for (let i = (a + 1) % n; i !== b; i = (i + 1) % n) { const d = far(p[a], p[b], p[i]); if (d > best) { best = d; at = i; } } if (at >= 0) { keep[at] = 1; part(a, at); part(at, b); } };
+  if (one !== two) { part(one, two); part(two, one); }
+  let q = p.filter((_, i) => keep[i]).map((x) => [...x]);
+  for (let again = true; again && q.length > 4;) {
+    again = false;
+    for (let i = 0; i < q.length && q.length > 4; i++) {
+      const b = q[i], c = q[(i + 1) % q.length];
+      if (Math.hypot(b[0] - c[0], b[1] - c[1]) >= least) continue;
+      const m = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+      if (i + 1 < q.length) q.splice(i, 2, m); else { q.pop(); q[0] = m; }
+      again = true;
+      break;
+    }
+  }
+  return q;
+}
+
+/** Which way a building stands: the right angles that fit its walls best. */
+function facing(p) {
+  let c = 0, s = 0;
+  p.forEach((a, i) => { const b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), t = 4 * Math.atan2(b[1] - a[1], b[0] - a[0]); c += l * Math.cos(t); s += l * Math.sin(t); });
+  return Math.atan2(s, c) / 4;
+}
+
+/** Walls that are nearly at right angles become exactly so, as long as nothing moves farther than `most`. */
+function square(p, tilt = 0.16, most = 0.5) {
+  const n = p.length, out = p.map((x) => [...x]), loose = new Set();
+  for (let again = true; again;) { // walls that would have to move too far stay slanted
+    again = false;
+    const root = [0, 1].map(() => p.map((_, i) => i)), top = (r, i) => { while (r[i] !== i) i = r[i]; return i; };
+    p.forEach((a, i) => { const j = (i + 1) % n, b = p[j], dx = Math.abs(b[0] - a[0]), dz = Math.abs(b[1] - a[1]); if (loose.has(i)) return; if (dz < tilt * dx && dz < 2 * most) root[1][top(root[1], i)] = top(root[1], j); else if (dx < tilt * dz && dx < 2 * most) root[0][top(root[0], i)] = top(root[0], j); });
+    for (const k of [0, 1]) { const sum = new Map(); p.forEach((a, i) => { const r = top(root[k], i), s = sum.get(r) ?? [0, 0]; s[0] += a[k]; s[1]++; sum.set(r, s); }); p.forEach((_, i) => { const s = sum.get(top(root[k], i)); out[i][k] = s[0] / s[1]; }); }
+    const bad = p.findIndex((a, i) => Math.hypot(out[i][0] - a[0], out[i][1] - a[1]) > most);
+    if (bad >= 0) { for (const i of [bad, (bad + n - 1) % n]) if (!loose.has(i)) { loose.add(i); again = true; } if (!again) return p; }
+  }
+  return out;
+}
+
+/** The same outline, d meters further in. */
+function inset(p, d) {
+  const n = p.length, line = p.map((a, i) => { const b = p[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; return { a: [a[0] + u[1] * d, a[1] - u[0] * d], u }; });
+  return p.map((b, i) => { const s = line[(i + n - 1) % n], t = line[i], k = s.u[0] * t.u[1] - s.u[1] * t.u[0]; if (Math.abs(k) < 0.05) return [...t.a]; const w = ((t.a[0] - s.a[0]) * t.u[1] - (t.a[1] - s.a[1]) * t.u[0]) / k; return [s.a[0] + s.u[0] * w, s.a[1] + s.u[1] * w]; });
+}
+
+/** The walls along an outline, t thick, so that they meet at the corners without getting into each other. posts: what goes into square outer corners, as [x, z, along x, along z of one side]; otherwise one wall runs on to the end there. */
+function sides(p, t, posts = null) {
+  const n = p.length, way = p.map((a, i) => { const b = p[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }), long = p.map((a, i) => { const b = p[(i + 1) % n]; return Math.hypot(b[0] - a[0], b[1] - a[1]); });
+  const corner = p.map((b, i) => { const u = way[(i + n - 1) % n], v = way[i], out = u[0] * v[1] - u[1] * v[0] < 0, square = out && Math.abs(u[0] * v[0] + u[1] * v[1]) < 0.3 && Math.min(long[i], long[(i + n - 1) % n]) > 2.5 * t; if (posts && square) posts.push([b[0] + (v[0] - u[0]) * t / 2, b[1] + (v[1] - u[1]) * t / 2, v[0], v[1]]); else if (posts && !out) posts.push([b[0] + (u[0] + u[1]) * t / 2, b[1] + (u[1] - u[0]) * t / 2, v[0], v[1]]); return { out, post: posts && square }; });
+  return p.map((a, i) => {
+    const b = p[(i + 1) % n], u = way[i], c = corner[i], d = corner[(i + 1) % n], from = c.out ? t : 0, to = d.post ? t : d.out || posts ? 0 : -t;
+    return { a: [a[0] + u[0] * from, a[1] + u[1] * from], b: [b[0] - u[0] * to, b[1] - u[1] * to], l: long[i] - from - to, i };
+  }).filter((s) => s.l > 0.25);
+}
+
+/** The largest upright rectangles that fit into an outline, one after the other: [x0, z0, x1, z1]. */
+function rectangles(p, most = 4, least = 7, thin = 2) {
+  const lines = (k) => [...new Set(p.map((a) => Math.round(a[k] * 20) / 20))].sort((a, b) => a - b), X = lines(0), Z = lines(1), out = [];
+  const free = Z.slice(1).map((_, j) => X.slice(1).map((_, i) => within(p, (X[i] + X[i + 1]) / 2, (Z[j] + Z[j + 1]) / 2)));
+  while (out.length < most) {
+    let best = null;
+    for (let j = 0; j < free.length; j++) for (let i = 0; i < free[j].length; i++) if (free[j][i]) for (let w = free[j].length, h = j; h < free.length; h++) {
+      let k = i;
+      while (k < w && free[h][k]) k++;
+      w = k;
+      if (w <= i) break;
+      const a = X[w] - X[i], b = Z[h + 1] - Z[j];
+      if (Math.min(a, b) >= thin && a * b > (best?.a ?? least)) best = { a: a * b, i, j, w, h };
+    }
+    if (!best) break;
+    for (let h = best.j; h <= best.h; h++) for (let k = best.i; k < best.w; k++) free[h][k] = false;
+    out.push([X[best.i], Z[best.j], X[best.w], Z[best.h + 1]]);
+  }
+  return out;
+}
+
+/** Pieces of a floor that fill an outline: [x, z, w, d], none larger than c. What sticks out over a slanted wall is cut shorter. box: only what lies in there. */
+function tiles(p, c, box = null) {
+  const lines = (k) => { const v = [...new Set(p.map((a) => Math.round(a[k] * 50) / 50)), ...(box ? [box[k], box[k + 2]] : [])].sort((a, b) => a - b), out = [v[0]]; for (const x of v.slice(1)) { if (x - out.at(-1) < Math.max(0.5, 0.3 * c) && x !== v.at(-1)) continue; const from = out.at(-1), n = Math.max(1, Math.ceil((x - from) / c - 0.02)); for (let i = 1; i <= n; i++) out.push(from + (x - from) * i / n); } return out; }, X = lines(0), Z = lines(1), out = [];
+  for (let j = 1; j < Z.length; j++) for (let i = 1; i < X.length; i++) {
+    let [a, b, d, e] = [X[i - 1], Z[j - 1], X[i], Z[j]];
+    const x = (a + d) / 2, z = (b + e) / 2;
+    if (box && (x < box[0] || x > box[2] || z < box[1] || z > box[3])) continue;
+    if (!within(p, x, z)) continue;
+    for (let k = 0; k < 6 && Math.min(d - a, e - b) > 0.35; k++) { // corners that lie outside
+      const bad = [[a, b], [d, b], [d, e], [a, e]].map(([u, v]) => !within(p, u + 0.02 * Math.sign(x - u), v + 0.02 * Math.sign(z - v)));
+      if (!bad.some(Boolean)) break;
+      const s = 0.15 * (d - a), t = 0.15 * (e - b);
+      if (bad[0] || bad[3]) a += s;
+      if (bad[1] || bad[2]) d -= s;
+      if (bad[0] || bad[1]) b += t;
+      if (bad[2] || bad[3]) e -= t;
+    }
+    if (d - a > 0.2 && e - b > 0.2) out.push([(a + d) / 2, (b + e) / 2, d - a, e - b]);
+  }
+  return out.filter(([x, z, w, d]) => out.length < 3 || out.some(([a, b, c, e]) => (a !== x || b !== z) && Math.abs(a - x) < (w + c) / 2 + 0.02 && Math.abs(b - z) < (d + e) / 2 + 0.02 && Math.min((w + c) / 2 - Math.abs(a - x), (d + e) / 2 - Math.abs(b - z)) > -0.02 && Math.max((w + c) / 2 - Math.abs(a - x), (d + e) / 2 - Math.abs(b - z)) > 0.15)); // none that hangs in the air by itself
+}
+
+/** The parts of a line that lie inside an outline and a box: pairs of [from, to] along it. */
+function cutLine(p, a, b, box) {
+  const at = [0, 1], d = [b[0] - a[0], b[1] - a[1]];
+  p.forEach((q, i) => { const r = p[(i + 1) % p.length], e = [r[0] - q[0], r[1] - q[1]], k = d[0] * e[1] - d[1] * e[0]; if (Math.abs(k) < 1e-9) return; const t = ((q[0] - a[0]) * e[1] - (q[1] - a[1]) * e[0]) / k, s = ((q[0] - a[0]) * d[1] - (q[1] - a[1]) * d[0]) / k; if (t > 0 && t < 1 && s >= 0 && s <= 1) at.push(t); });
+  if (box) for (const k of [0, 1]) for (const v of [box[k], box[k + 2]]) if (Math.abs(d[k]) > 1e-9) { const t = (v - a[k]) / d[k]; if (t > 0 && t < 1) at.push(t); }
+  at.sort((x, y) => x - y);
+  const out = [];
+  for (let i = 1; i < at.length; i++) { const m = (at[i - 1] + at[i]) / 2, x = a[0] + d[0] * m, z = a[1] + d[1] * m; if (at[i] - at[i - 1] < 1e-6 || !within(p, x, z) || (box && (x < box[0] || x > box[2] || z < box[1] || z > box[3]))) continue; if (out.length && Math.abs(out.at(-1)[1] - at[i - 1]) < 1e-9) out.at(-1)[1] = at[i]; else out.push([at[i - 1], at[i]]); }
+  return out;
+}
+
+// ------------------------------------------------ what the lists say, and what is usual
+
+const chance = (text) => { let h = 2166136261; for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const STOREY = { house: 2.75, flats: 3.05, office: 3.9, school: 4, shop: 4.6, church: 9, works: 7.5, shed: 2.7, parking: 3.1 };
+
+/** A building in its own measure. ring: its outline in the frame of the smashing, [x, z] in meters. Gives where it stands, how it is turned, and what the parts of it need to be built. */
+export function survey(b, ring, pieces = []) { // pieces: the parts of a tall house, { ring, from, to }, when it is not the same all the way up
+  let p = tidy(ring);
+  if (p.length < 3 || Math.abs(areaOf(p)) < 9) return null;
+  if (areaOf(p) > 0) p.reverse(); // from now on inside is to the right of the way
+  const a = facing(p), c = Math.cos(a), s = Math.sin(a), mid = [0, 1].map((k) => (Math.min(...p.map((x) => x[k])) + Math.max(...p.map((x) => x[k]))) / 2);
+  const own = ([x, z]) => { const u = x - mid[0], v = z - mid[1]; return [u * c + v * s, v * c - u * s]; };
+  p = square(p.map(own));
+  p = tidy(p, 0.5, 0.12);
+  const size = Math.abs(areaOf(p)), seed = chance(b.id), roll = dice(seed);
+  let kind = b.kind || (size < 45 ? 'shed' : size < 330 && !(b.h > 13) && !(b.floors > 3) ? 'house' : size > 2500 && !(b.h > 14) ? 'works' : 'office');
+  if (kind === 'flats' && size < 320 && !(b.h > 10.5) && !(b.floors > 3)) kind = 'house';
+  if (kind === 'house' && (size > 520 || b.h > 14.5 || b.floors > 4)) kind = 'flats';
+  if (kind === 'shed' && size > 160) kind = 'works';
+  if (kind === 'works' && (b.h > 17 || b.floors > 3)) kind = 'office'; // the lists call some towers industrial
+  let H = STOREY[kind], floors, rise = 0; // rise: how high the roof is over the walls
+  const h = b.h ? Math.max(2.4, b.h - (b.from || 0)) : null, X = Math.max(...p.map((x) => x[0])), Z = Math.max(...p.map((x) => x[1]));
+  if (kind === 'house' || kind === 'shed') {
+    rise = Math.min(kind === 'shed' ? 1.4 : 3.2, 0.36 * Math.min(2 * X, 2 * Z));
+    floors = kind === 'shed' ? 1 : b.floors ? Math.max(1, Math.round(b.floors)) : h ? Math.max(1, Math.min(3, Math.round((h - rise * 0.6) / 2.9))) : size > 150 && roll() < 0.6 ? 1 : 2;
+  } else if (kind === 'church') { floors = 1; H = h ? Math.max(4, h * 0.62) : H; rise = Math.min(8, 0.5 * Math.min(2 * X, 2 * Z)); } else if (kind === 'works') { floors = 1; H = h ? Math.max(3.5, Math.min(14, h)) : H; } else {
+    floors = b.floors ? Math.max(1, Math.round(b.floors)) : h ? Math.max(1, Math.round((h - 0.6) / H)) : { flats: 3, office: size > 1500 ? 3 : 2, school: 2, shop: 1, parking: 4 }[kind] ?? 2;
+    if (h) H = Math.max(2.7, Math.min(6.5, (h - 0.6) / floors));
+    else if (floors > 12) H *= 1.03;
+  }
+  let layers = null;
+  const base = b.from || (pieces.length ? Math.min(...pieces.map((q) => q.from)) : 0), top = Math.max(...pieces.map((q) => q.to));
+  if (pieces.length && !['house', 'shed', 'church', 'works', 'parking'].includes(kind) && top - base > 7) {
+    layers = pieces.map((q) => { let o = tidy(q.ring); if (areaOf(o) > 0) o.reverse(); o = tidy(square(o.map(own)), 0.5, 0.12); return { poly: inset(o, 0.12), y0: Math.max(0, q.from - base), y1: q.to - base, a: Math.abs(areaOf(o)) }; }).filter((q) => q.poly.length > 2 && q.a > 40).sort((x, y) => y.a - x.a);
+    layers = layers.filter((q, i) => !layers.some((o, j) => j < i && o.y0 <= q.y0 + 1 && o.y1 >= q.y1 - 1 && q.poly.every(([x, z]) => within(o.poly, x, z) || beside(o.poly, x, z) < 0.5))); // none inside of another
+    if (tiles(p, 4).reduce((sum, [x, z, w, d]) => sum + (layers.some((q) => within(q.poly, x, z)) ? w * d : 0), 0) < 0.55 * size) layers = null; // they do not make up the whole of it
+    else { floors = Math.max(1, Math.round((top - base) / H)); H = (top - base) / floors; layers = stacked(layers, H, floors); }
+  }
+  p = inset(p, kind === 'house' ? 0.4 : kind === 'shed' ? 0.25 : 0.12); // outlines are drawn along the roof
+  return { id: b.id, name: b.name, kind, at: mid, turn: -a, poly: p, floors, H, rise, tall: floors * H + rise + (rise ? 0.4 : 0.8), size, seed, made: b.made ?? '', layers, firm: kind === 'house' || kind === 'shed' ? 2 : 1, parts: parts(p, kind, floors, size) };
+}
+
+/** The parts of a tall house in storeys, `from` up to `to`, each carried by what is under it. What hangs over an open space gets a hall of glass under it, a few steps back. */
+function stacked(list, H, floors) {
+  const out = list.map((q) => { const from = Math.min(floors - 1, Math.round(q.y0 / H)); return { ...q, from, to: Math.min(floors, Math.max(from + 1, Math.round(q.y1 / H))) }; });
+  for (const q of [...out]) if (q.from) {
+    const spots = tiles(q.poly, 3), held = (f) => (f ? spots.filter(([x, z]) => out.some((o) => o !== q && o.from < f && o.to >= f && within(o.poly, x, z))).length / spots.length : 1);
+    let f = q.from;
+    while (held(f) <= 0.35) f--;
+    for (let g = f - 1; g >= Math.max(0, q.from - 2); g--) if (held(g) > held(f) + 0.2) f = g; // right on top of what is under it
+    if (q.from - f > 2) { const less = inset(q.poly, 1.4), a = Math.abs(areaOf(less)); if (areaOf(less) < 0 && a > 0.3 * q.a && a < q.a) { out.push({ poly: less, a, from: f, to: q.from, hall: true }); continue; } }
+    q.from = f;
+  }
+  return out.sort((x, y) => y.a - x.a).map((q) => ({ ...q, y0: q.from * H, y1: q.to * H }));
+}
+
+/** Very large ones are cut into parts that stand on their own: boxes [x0, z0, x1, z1]. */
+function parts(p, kind, floors, size) {
+  if (kind === 'house' || kind === 'shed' || kind === 'church') return [null];
+  const [x0, z0, x1, z1] = [0, 1].map((k) => Math.min(...p.map((a) => a[k]))).concat([0, 1].map((k) => Math.max(...p.map((a) => a[k])))), room = Math.max(floors > 8 ? 700 : 500, Math.min(floors > 12 ? 2800 : 1200, 5200 / floors ** 0.5)); // a tower falls as one if it can
+  if (size < room * 1.3 || (floors > 12 && size * floors < 130000)) return [null];
+  const s = Math.sqrt(room), nx = Math.max(1, Math.round((x1 - x0) / s)), nz = Math.max(1, Math.round((z1 - z0) / s)), out = [];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const box = [x0 + (x1 - x0) * i / nx, z0 + (z1 - z0) * j / nz, x0 + (x1 - x0) * (i + 1) / nx, z0 + (z1 - z0) * (j + 1) / nz]; if (tiles(p, 4, box).length > 3) out.push(box); }
+  return out.length ? out : [null];
+}
+
+/** What is gone from Google's picture once a piece is not in its place anymore: [x, y, z, half sizes] in the building's own measure, and 1 when it stands so close behind the
+ *  picture that the two could get in each other's way. Pictures never fit to the centimeter: walls open outward, roofs upward. */
+export function openings(r, blocks) {
+  const out = new Float32Array(7 * blocks.length), { poly: p, floors, H, layers } = r, eaves = floors * H - 0.6, line = (layers ?? [{ poly: p, y0: -1, y1: 1e9 }]).flatMap(({ poly, y0, y1 }) => poly.map((a, i) => { const b = poly[(i + 1) % poly.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return { a, l, u: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], y0: y0 - 1, y1: y1 + 1 }; }));
+  blocks.forEach((b, i) => {
+    const q = b.q, h = b.s.map((x) => x / 2), e = q ? [0, 1, 2].map((k) => { const [x, y, z, w] = q, m = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]][k]; return Math.abs(m[0]) * h[0] + Math.abs(m[1]) * h[1] + Math.abs(m[2]) * h[2]; }) : h;
+    const lo = b.p.map((x, k) => x - e[k] - 0.35), hi = b.p.map((x, k) => x + e[k] + 0.35);
+    let near = 0;
+    for (const { a, u, l, y0, y1 } of line) { // how far it is from every wall
+      if (b.p[1] < y0 || b.p[1] > y1) continue;
+      const x = b.p[0] - a[0], z = b.p[2] - a[1], along = x * u[0] + z * u[1], reach = Math.abs(u[0]) * e[0] + Math.abs(u[1]) * e[2], deep = x * u[1] - z * u[0] - Math.abs(u[1]) * e[0] - Math.abs(u[0]) * e[2];
+      if (along < -reach - 0.8 || along > l + reach + 0.8 || deep > 0.9 || deep < -4) continue;
+      near = 1;
+      for (const [k, n] of [[0, -u[1]], [2, u[0]]]) if (n > 0.2) hi[k] += 1.6 * n; else if (n < -0.2) lo[k] += 1.6 * n;
+    }
+    if (b.p[1] + e[1] > eaves || layers?.some((q) => b.p[1] > q.y1 - 0.8 && b.p[1] < q.y1 + 3 && within(q.poly, b.p[0], b.p[2]))) { hi[1] += r.rise ? 4 : 9; near = 1; } else if (e[1] < 0.3 && Math.min(e[0], e[2]) > 0.3) { lo[1] -= H / 2; hi[1] += H / 2; } // where Google's roof lies lower than this one
+    out.set([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2, near], 7 * i);
+  });
+  return out;
+}
+
+/** The blocks of one part, as fine as there is room for. */
+export function raise(r, part = 0) {
+  if (r.kind === 'house' || r.kind === 'shed') return fit(kit((k) => home(k, r))());
+  let last = null;
+  for (const c of [1.15, 1.5, 2, 2.7, 3.6, 4.6, 5.35]) {
+    if (r.size * r.floors / (r.parts.length * c * c) > BUDGET * 0.7 && c < 5) continue;
+    last = kit((k) => (r.kind === 'works' ? hall : r.kind === 'church' ? church : storeys)(k, r, r.parts[part], c))();
+    if (last.length < BUDGET) break;
+  }
+  return fit(last);
+}
+
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** Roofs run into each other, a table stands in a wall: what is built into something else is sawn off there, or left out. Pieces that share the same space would tear each other apart. */
+export function fit(all, least = 0.012) {
+  const list = Object.assign(all.flatMap((b) => { const k = b.s.indexOf(Math.max(...b.s)), n = Math.ceil(b.s[k] / LONGEST); if (n < 2) return [b]; const t = [0, 1, 2].map((i) => (i === k ? 1 : 0)), d = b.q ? (() => { const u = cross3(b.q, t).map((x) => 2 * x), v = cross3(b.q, u); return t.map((x, i) => x + b.q[3] * u[i] + v[i]); })() : t; return Array.from({ length: n }, (_, i) => ({ ...b, s: b.s.map((x, j) => (j === k ? x / n : x)), p: b.p.map((x, j) => x + d[j] * b.s[k] * ((i + 0.5) / n - 0.5)) })); }), { links: all.links ?? [] });
+  const n = list.length, out = new Uint8Array(n), gone = new Set(), cell = 1.6, cells = new Map(), base = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const axes = list.map((b) => (b.q ? base.map((v) => { const t = cross3(b.q, v).map((x) => 2 * x), u = cross3(b.q, t); return v.map((x, i) => x + b.q[3] * t[i] + u[i]); }) : base)), wide = (i, d) => { const { s } = list[i], A = axes[i]; return (s[0] * Math.abs(dot3(A[0], d)) + s[1] * Math.abs(dot3(A[1], d)) + s[2] * Math.abs(dot3(A[2], d))) / 2; };
+  const deep = (i, j) => { // how far two are in each other, the shortest way
+    const A = axes[i], B = axes[j], d = [0, 1, 2].map((k) => list[i].p[k] - list[j].p[k]);
+    let best = Infinity;
+    for (const x of [...A, ...B]) { const s = wide(i, x) + wide(j, x) - Math.abs(dot3(d, x)); if (s < best) best = s; if (best <= least) return 0; }
+    for (const x of A) for (const y of B) { const c = cross3(x, y), l = Math.hypot(...c); if (l < 0.05) continue; const v = c.map((z) => z / l), s = wide(i, v) + wide(j, v) - Math.abs(dot3(d, v)); if (s < best) best = s; if (best <= least) return 0; }
+    return best;
+  };
+  const saw = (i, j) => { // what it costs to cut i off where j begins: the cheapest side
+    const b = list[i], v = b.s[0] * b.s[1] * b.s[2];
+    let best = null;
+    for (let k = 0; k < 3; k++) { const x = axes[i][k], c = dot3([0, 1, 2].map((q) => list[j].p[q] - b.p[q]), x), r = wide(j, x); for (const e of [-1, 1]) { const cut = b.s[k] / 2 - (e * c - r) + 0.001, part = cut / b.s[k]; if (part > 0 && part < 0.72 && (!best || part * v < best.cost)) best = { i, k, e, cut, cost: part * v }; } }
+    return best;
+  };
+  const order = list.map((_, i) => i).sort((a, b) => (list[b].item ? 0 : 1) - (list[a].item ? 0 : 1) || list[b].s[0] * list[b].s[1] * list[b].s[2] - list[a].s[0] * list[a].s[1] * list[a].s[2]); // the building first, large pieces first, furniture last
+  for (const i of order) {
+    const b = list[i];
+    if (gone.has(b.item)) { out[i] = 1; continue; }
+    if (b.round || b.bend) continue;
+    for (let again = 0; again < 6; again++) {
+      const lo = [0, 1, 2].map((k) => Math.floor((b.p[k] - wide(i, base[k])) / cell)), hi = [0, 1, 2].map((k) => Math.floor((b.p[k] + wide(i, base[k])) / cell)), seen = new Set();
+      let hit = -1;
+      search: for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) for (const j of cells.get(x * 4e6 + y * 2e3 + z) ?? []) { if (out[j] || seen.has(j) || (b.item && b.item === list[j].item)) continue; seen.add(j); if (deep(i, j)) { hit = j; break search; } }
+      if (hit < 0) { for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const k = x * 4e6 + y * 2e3 + z, l = cells.get(k); if (l) l.push(i); else cells.set(k, [i]); } break; }
+      if (b.item) { gone.add(b.item); out[i] = 1; break; }
+      const a = saw(i, hit), c = b.slant ? null : a; // what is cut at a slant stays as it is or goes
+      if (!c || again === 5 || Math.min(...b.s.map((s, k) => (k === c.k ? s - c.cut : s))) < 0.012) { out[i] = 1; break; }
+      b.s = b.s.map((s, k) => (k === c.k ? s - c.cut : s));
+      b.p = b.p.map((x, q) => x - c.e * axes[i][c.k][q] * c.cut / 2);
+    }
+  }
+  return Object.assign(list.filter((b, i) => !out[i] && !gone.has(b.item)), { links: list.links ?? [] });
+}
+
+// ------------------------------------------------ houses of wood
+
+const SIDINGS = [0x8d979b, 0xa9a79c, 0x9a8f78, 0x6f7f74, 0xb1aea2, 0x77848f, 0x8b7d6b, 0x9fa58f], ROOFS = [0x3a3c40, 0x4a3f36, 0x35383a, 0x4c4a47];
+
+function home(k, { poly: p, floors, H, rise, seed, kind, made }) {
+  const roll = dice(seed), pick = (l) => l[Math.floor(roll() * l.length)], deck = 0.28, base = 0.25, inner = H - deck, S = 0.151, bricks = /brick/i.test(made) || roll() < 0.16, shed = kind === 'shed';
+  const side = { tint: pick(SIDINGS), trim: 0xb9b7ae, ...(bricks ? { m: brick, skin: SKIN.brick, row: 0.2, long: 0.9, nail: [4e4, 9e4], tint: 0 } : {}) }, roof = pick(ROOFS), rooms = rectangles(p, 7, 1.2, 0.6), door = 0x4a2f26;
+  if (!rooms.length) rooms.push([Math.min(...p.map((a) => a[0])), Math.min(...p.map((a) => a[1])), Math.max(...p.map((a) => a[0])), Math.max(...p.map((a) => a[1]))]);
+  for (const [x, z, w, d] of tiles(p, 1.7)) k.one([x, base / 2, z], [w, base, d], { m: concrete, skin: SKIN.formed, firm: 1.5 });
+  if (!bricks) p.forEach((b, i) => { // boards on the outer corners
+    const a = p[(i + p.length - 1) % p.length], c = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.hypot(c[0] - b[0], c[1] - b[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], v = [(c[0] - b[0]) / m, (c[1] - b[1]) / m];
+    if (u[0] * v[1] - u[1] * v[0] > -0.7 || Math.min(l, m) < 0.6) return;
+    const o = { m: wood, skin: SKIN.paint, tint: side.trim, nail: [1.5e4, 3e4], lay: 3, few: 4 };
+    for (let f = 0; f < floors; f++) {
+      const y0 = base + f * H - (f ? deck : 0), y1 = base + f * H + inner, y = (y0 + y1) / 2, h = y1 - y0 - 0.004;
+      k.one([b[0] + v[0] * (S - 0.024) / 2 - v[1] * 0.012, y, b[1] + v[1] * (S - 0.024) / 2 + v[0] * 0.012], [S + 0.024, h, 0.024], { q: k.turnTo([v[0], 0, v[1]]), ...o });
+      k.one([b[0] - u[0] * 0.05 - u[1] * 0.012, y, b[1] - u[1] * 0.05 + u[0] * 0.012], [0.1, h, 0.024], { q: k.turnTo([u[0], 0, u[1]]), ...o });
+    }
+  });
+  const walls = sides(p, S), long = walls.reduce((a, b) => (b.l > a.l ? b : a));
+  for (let f = 0; f < floors; f++) {
+    const y = base + f * H;
+    for (const w of walls) {
+      const holes = [], win = (at, ww, up = 0.8, h = 1.35, pane = 1) => holes.push({ at, w: ww, y: up, h, pane, frame: 0xb9b7ae });
+      if (shed) { if (w === long && w.l > 3) holes.push({ at: w.l / 2 - Math.min(2.4, w.l - 1) / 2, w: Math.min(2.4, w.l - 1), y: 0, h: 2.05, door: 0xa9a79c }); } else {
+        if (w === long && !f && w.l > 4) holes.push({ at: w.l * 0.42, w: 0.95, y: 0, h: 2.05, door });
+        for (let n = Math.max(1, Math.floor(w.l / 2.7)), i = 0; i < n; i++) { const at = w.l * (i + 0.5) / n - 0.5, big = !f && roll() < 0.3; if (w.l < 2 || roll() < 0.12 || holes.some((g) => at < g.at + g.w + 0.4 && at + 1.7 > g.at - 0.4)) continue; win(at, big && w.l / n > 2.6 ? 1.6 : 1, big ? 0.6 : 0.85, big ? 1.5 : 1.25, big && w.l / n > 2.6 ? 2 : 1); }
+        holes.sort((a, b) => a.at - b.at);
+      }
+      framed(k, w.a, w.b, y, inner, { holes: holes.filter((g) => g.at > 0.2 && g.at + g.w < w.l - 0.2), siding: side, inside: shed ? null : pick([0xa39f92, 0x9aa19a, 0xa3a097]), roll, below: f ? deck : 0, filled: !shed });
+    }
+    if (!shed) rooms.forEach(([x0, z0, x1, z1], n) => {
+      const w = x1 - x0 - 2 * S, d = z1 - z0 - 2 * S, a = [x0 + S, z0 + S], inside = pick([0xa39f92, 0x9aa19a, 0xa3a097]), wide = w >= d, m = [(x0 + x1) / 2, (z0 + z1) / 2];
+      const wall = (u, v, at) => { const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l > 1.6) framed(k, u, v, y, inner, { holes: [{ at: Math.max(0.3, Math.min(l - 1.3, l * at)), w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 }); };
+      if (Math.min(w, d) > 5) { // the wall in the middle that carries the floor, and one across on both sides of it
+        if (wide) { wall([a[0], m[1] + 0.063], [a[0] + w, m[1] + 0.063], 0.25); wall([m[0] - 0.4 - w * 0.1, z1 - S], [m[0] - 0.4 - w * 0.1, m[1] + 0.064], 0.3); wall([m[0] + w * 0.12, m[1] - 0.063], [m[0] + w * 0.12, a[1]], 0.3); } else { wall([m[0] - 0.063, a[1]], [m[0] - 0.063, a[1] + d], 0.25); wall([a[0], m[1] + d * 0.1], [m[0] - 0.064, m[1] + d * 0.1], 0.3); wall([m[0] + 0.063, m[1] - d * 0.12], [x1 - S, m[1] - d * 0.12], 0.3); }
+      } else if (n && !f) wall(wide ? [m[0], z1 - S] : [a[0], m[1]], wide ? [m[0], a[1]] : [x1 - S, m[1]], 0.3);
+      for (let i = 0, want = Math.min(9, Math.round(w * d / 9)); i < want; i++) { // furniture along the walls
+        const what = pick(f ? ['bed', 'dresser', 'shelf', 'bed'] : ['sofa', 'table', 'shelf', 'tv', 'chair', 'kitchen', 'fridge']), e = roll() < 0.5 ? -1 : 1, across = roll() < 0.5, u = (roll() - 0.5) * 0.7;
+        const off = BACK(what) + 0.004, at = across ? [m[0] + u * w, m[1] + e * (d / 2 - off)] : [m[0] + e * (w / 2 - off), m[1] + u * d], turn = across ? (e < 0 ? 0 : Math.PI) : (e < 0 ? Math.PI / 2 : -Math.PI / 2);
+        if (within(p, ...at)) FURNITURE(k, what, [at[0], y + 0.001, at[1]], turn, roll);
+      }
+      if (f < floors - 1) { if (wide) joists(k, [x0, z0], [x1, z1], y + H, { deep: deck - 0.038, roll }); else k.at([m[0], 0, m[1]], Math.PI / 2, () => joists(k, [z0 - m[1], x0 - m[0]], [z1 - m[1], x1 - m[0]], y + H, { deep: deck - 0.038, roll })); }
+    });
+  }
+  const top = base + floors * H - deck;
+  rooms.forEach(([x0, z0, x1, z1], n) => { // a roof over each
+    const w = x1 - x0, d = z1 - z0, wide = w >= d, m = [(x0 + x1) / 2, (z0 + z1) / 2], up = Math.min(rise, 0.36 * Math.min(w, d)) - (n ? 0.05 * n : 0), o = { roof, roll, over: n ? 0.25 : 0.35, ends: { tint: side.tint || 0x9a8f78 } };
+    if (up < 0.5) { for (const [x, z, a, b] of tiles([[x0, z0], [x0, z1], [x1, z1], [x1, z0]], 1.2)) k.one([x, top + 0.06, z], [a, 0.12, b], { m: wood, skin: SKIN.bitumen, inner: SKIN.lumber }); return; }
+    if (wide) trusses(k, [x0, z0], [x1, z1], top, up, o); else k.at([m[0], 0, m[1]], Math.PI / 2, () => trusses(k, [-d / 2, -w / 2], [d / 2, w / 2], top, up, o));
+  });
+}
+
+// ------------------------------------------------ houses with floors of concrete
+
+const STYLES = {
+  flats: [['brick', 0], ['oldbrick', 0], ['palebrick', 0], ['brick', 0x7a4a38]], office: [['panels', 0xa9a69c], ['bands', 0xb4b0a4], ['brick', 0], ['glass', 0x20282d], ['panels', 0x8f8c84], ['palebrick', 0]], school: [['brick', 0], ['palebrick', 0], ['brick', 0x8a5a42]], shop: [['brick', 0], ['stucco', 0xa8a294], ['palebrick', 0]], parking: [['panels', 0x9c998f]],
+};
+const SKINS = { brick: [brick, SKIN.brick], oldbrick: [brick, SKIN.oldbrick], palebrick: [brick, SKIN.palebrick], panels: [concrete, SKIN.panels], stucco: [brick, SKIN.stucco], bands: [concrete, SKIN.panels], glass: [concrete, SKIN.panels], fins: [stone, SKIN.panels] };
+
+function storeys(k, { poly: p, floors, H, seed, kind, made, layers }, box, c) {
+  const roll = dice(seed), tower = floors > 8, list = STYLES[kind] ?? STYLES.office; // the same dice for every part, so they match
+  let [style, tint] = tower && kind !== 'flats' ? [['fins', 0xd9d6cc], ['glass', 0x20282d], ['bands', 0xb8b4aa], ['fins', 0xcfc8b8]][Math.floor(roll() * 4)] : list[Math.floor(roll() * list.length)];
+  if (/brick/i.test(made)) style = 'brick'; else if (/glass/i.test(made)) style = 'glass'; else if (/stone|marble|granite/i.test(made)) style = 'fins';
+  const [m, skin] = SKINS[style], open = kind === 'parking', slab = tower ? 0.28 : 0.22, t = m === brick ? 0.3 : 0.2, cut = Math.min(5.5, Math.max(1, c)), high0 = c > 2.6 && floors > 5 && !open, rowH = m === brick ? Math.min(1.3, Math.max(0.5, c * 0.42)) : Math.min(2, Math.max(0.8, c * 0.6));
+  const frame = paint(style === 'glass' ? 0x2b3034 : 0x6d7074, steel, { firm: 0.35 }), inside = { inner: SKIN.paint, innerTint: 0xa8a69c }, wall = { m, skin, tint, ...inside }, bare = { ...wall, inner: undefined, innerTint: undefined, out: 6 };
+  const cover = open ? { skin: SKIN.formed } : { skin: [SKIN.carpet, SKIN.floor, SKIN.tile][Math.floor(roll() * 3)], tint: [0x4f5760, 0x5a5348, 0x46505a][Math.floor(roll() * 3)], inner: SKIN.ceiling, innerTint: 0xaeaca4 };
+  const inBox = (x, z) => !box || (x > box[0] && x < box[2] && z > box[1] && z < box[3]), grid = Math.max(1, Math.round((high0 ? 9 : 6.2) / c)), w = tower ? 0.75 : 0.42, all = []; // all: where columns stand
+  const halls = [], levels = (layers ?? [{ poly: p, from: 0, to: floors }]).map(({ poly, from, to, hall }) => { // what every part of it needs, from the ground up
+    const floor = tiles(inset(poly, t), c, box), under = (x, z) => [[-0.1, -0.1], [0.1, -0.1], [-0.1, 0.1], [0.1, 0.1]].filter(([u, v]) => floor.some(([a, b, c0, d]) => Math.abs(a - x - u) < c0 / 2 && Math.abs(b - z - v) < d / 2)).length > 2; // is there a floor to carry?
+    const X = [...new Set(floor.map((f) => +(f[0] - f[2] / 2).toFixed(2)))].sort((a, b) => a - b), Z = [...new Set(floor.map((f) => +(f[1] - f[3] / 2).toFixed(2)))].sort((a, b) => a - b), posts = all.filter(([x, z]) => within(poly, x, z) && beside(poly, x, z) > 0.9 && under(x, z)); // columns go on from below
+    for (let i = Math.ceil(grid / 2); i < X.length; i += grid) for (let j = Math.ceil(grid / 2); j < Z.length; j += grid) if (within(poly, X[i], Z[j]) && beside(poly, X[i], Z[j]) > 1.2 && inBox(X[i], Z[j]) && under(X[i], Z[j]) && (!(high0 || layers) || posts.every(([x, z]) => Math.hypot(x - X[i], z - Z[j]) > (high0 ? 7 : 4)))) posts.push([X[i], Z[j]]);
+    all.push(...posts.filter((q) => !all.includes(q)));
+    const corners = [], edges = sides(poly, t, corners).flatMap((s) => cutLine(poly.map((a) => a), nudge(s, 0.02), nudge(s, 0.02, true), box).map(([u, v]) => ({ a: along(s, u), b: along(s, v), l: s.l * (v - u), i: s.i }))).filter((s) => s.l > 0.3);
+    const seams = box ? [[[box[0], box[1]], [box[0], box[3]]], [[box[2], box[3]], [box[2], box[1]]], [[box[2], box[1]], [box[0], box[1]]], [[box[0], box[3]], [box[2], box[3]]]].flatMap(([a, b]) => cutLine(inset(poly, t), a.map((x, q) => x + 1e-3 * Math.sign((box[q] + box[q + 2]) / 2 - x)), b.map((x, q) => x + 1e-3 * Math.sign((box[q] + box[q + 2]) / 2 - x)), null).map(([u, v]) => ({ a: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], b: [a[0] + (b[0] - a[0]) * v, a[1] + (b[1] - a[1]) * v] }))).filter((s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 0.6) : [], shaft = [];
+    let core = null;
+    if (floors > 3 && !open) { // elevators and stairs in the middle, in walls of concrete
+      const room = tower ? 6 : 4.5, w0 = tower ? 4.2 : 2.6;
+      core = halls.concat(posts.map((q) => q).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)), [[0, 0]]).find(([x, z]) => within(poly, x, z) && beside(poly, x, z) > room && inBox(x - w0, z) && inBox(x + w0, z) && inBox(x, z + 0.6 + w0)) ?? null;
+      if (core) { const [x, z] = core, x0 = x - w0, x1 = x + w0, z0 = z + 0.6, z1 = z + 0.6 + w0; if (!halls.includes(core)) halls.push(core); shaft.push([[x0, z1], [x1, z1]], [[x1, z0], [x0, z0]], [[x1, z1 - 0.3], [x1, z0 + 0.3]], [[x0, z0 + 0.3], [x0, z1 - 1.5]]); }
+    }
+    return { poly, floor, posts, edges, corners: corners.filter(([x, z]) => inBox(x, z)), seams, shaft, core, from, to, hall };
+  });
+  if (layers) for (const q of levels) for (const o of levels) if (o !== q && q.from && o.to <= q.from) for (const s of q.posts) if (!o.posts.includes(s) && within(o.poly, ...s) && beside(o.poly, ...s) > (o.hall ? 0.45 : 0.9)) o.posts.push(s); // what stands on a lower part goes on down through it
+  /** What a part adds in a storey: where two are in each other only one of them counts. */
+  const views = new Map(), view = (j, f) => {
+    if (!layers) return levels[j];
+    const near = levels.filter((o, i) => i !== j && f >= o.from && f < o.to), key = j + ':' + near.map((o) => levels.indexOf(o)).join();
+    if (!views.has(key)) {
+      const q = levels[j], first = near.filter((o) => levels.indexOf(o) < j), free = (x, z) => !near.some((o) => within(o.poly, x, z) && beside(o.poly, x, z) > 0.3);
+      const pieces = (s) => { let list = [[0, 1]]; for (const o of near) { const cuts = cutLine(o.poly, nudge(s, t / 2), nudge(s, t / 2, true), null).filter(([u, v]) => { const [x, z] = along({ a: nudge(s, t / 2), b: nudge(s, t / 2, true) }, (u + v) / 2); return beside(o.poly, x, z) > 0.3; }); for (const [u, v] of cuts) list = list.flatMap(([a, b]) => [[a, Math.min(b, u)], [Math.max(a, v), b]].filter(([x, y]) => y - x > 1e-6)); } return list.map(([u, v]) => ({ ...s, a: along(s, u), b: along(s, v), l: s.l * (v - u) })).filter((x) => x.l > 0.3); };
+      views.set(key, { ...q, floor: q.floor.filter(([x, z]) => !first.some((o) => within(o.poly, x, z))), posts: q.posts.filter((s) => !first.some((o) => o.posts.includes(s))), edges: q.edges.flatMap(pieces), corners: q.corners.filter(([x, z]) => free(x, z)), seams: q.seams, shaft: first.some((o) => o.core === q.core) ? [] : q.shaft });
+    }
+    return views.get(key);
+  };
+  const fine = c < 2.2, rows = Math.max(1, Math.round(H / (m === brick ? 1.1 : 2.2)));
+  levels.forEach(({ poly, from }, j) => { if (!from) { const first = levels.filter((o, i) => i < j && !o.from); for (const [x, z, a, b] of tiles(poly, c, box)) if (!first.some((o) => within(o.poly, x, z))) k.one([x, 0.1, z], [a, 0.2, b], { m: concrete, ...cover, firm: 1.5, out: 2 }); } });
+  levels.forEach(({ poly, from, to, hall }, j) => {
+    const above = (x, z) => layers && levels.some((o) => o.from <= to && o.to > to && within(o.poly, x, z));
+    if (from) for (const [x, z, a, b] of view(j, from).floor) if (!levels.some((o) => o.from < from && o.to >= from && within(o.poly, x, z))) k.one([x, 0.2 + from * H - slab / 2, z], [a, slab, b], { m: concrete, ...cover, inner: SKIN.panels, innerTint: tint, out: 2, firm: 1.3 }); // the underside of what hangs over
+    for (let f = from; f < to; f++) {
+      const y = 0.2 + f * H, high = H - slab, { floor, posts, edges, corners, seams, shaft } = view(j, f);
+      for (const [x, z] of posts) k.fill([x - w / 2, y, z - w / 2], [x + w / 2, y + high, z + w / 2], [w, fine ? 1.3 : high, w], { firm: 1.4, m: concrete, skin: open ? SKIN.formed : SKIN.paint, tint: open ? 0 : 0xa4a29a });
+      for (const s of edges) facade(k, s, y, H, { f: hall ? 0 : f, floors, style: hall ? 'glass' : style, wall, t, cut, rowH, frame: hall ? paint(0x2b3034, steel, { firm: 0.35 }) : frame, kind, open, roll: dice(seed + s.i * 31), slab, c0: high0 });
+      for (const [x, z, u, v] of corners) for (let j = 0; j < rows; j++) k.one([x, y + (j + 0.5) * H / rows, z], [t, H / rows, t], { q: k.turnTo([u, 0, v]), ...bare });
+      for (const s of seams) k.wall(s.a, s.b, y, high, 0.14, [Math.min(2.4, cut), Math.min(2, high / 2)], { ...paint(0x9c9a90), firm: 0.8 });
+      if (!open && !hall) rooms(k, poly, floor, posts, y, high, c, { roll, box, kind, f, fine });
+      for (const [a, b] of shaft) k.wall(a, b, y, high, 0.3, [Math.min(4.6, Math.max(1.4, cut)), high / (fine ? 2 : 1)], { m: concrete, skin: SKIN.formed, firm: 1.3 });
+      for (const [x, z, a, b] of floor) k.one([x, y + high + slab / 2, z], [a, slab, b], { m: concrete, slab: true, ...cover, ...(f === to - 1 && !above(x, z) ? { skin: SKIN.bitumen, tint: 0 } : {}), out: 2, firm: 1.1 });
+    }
+    if (hall) return;
+    const top = 0.2 + to * H, { floor, edges, corners } = view(j, to); // the rim of the roof, and what stands on it
+    for (const s of edges) k.wall(s.a, s.b, top, 0.7, t, [Math.min(2.6, cut), 0.7], { ...wall, inner: skin, innerTint: tint });
+    for (const [x, z, u, v] of corners) k.one([x, top + 0.35, z], [t, 0.7, t], { q: k.turnTo([u, 0, v]), ...bare });
+    const mid = floor.filter(([x, z]) => beside(poly, x, z) > 3 && !above(x, z));
+    for (let i = 0, n = Math.min(5, Math.ceil(mid.length / 60)); i < n && mid.length; i++) { const [x, z] = mid[Math.floor(roll() * mid.length)], a = 1.6 + roll() * 1.6; k.one([x, top + 0.75, z], [a, 1.5, 1.8], paint(0x8a9094, sheet, { full: 0.4 })).one([x + 0.2, top + 1.62, z], [1.2, 0.24, 1.2], paint(0x33383d, sheet, { round: true, full: 0.4 })); }
+  });
+}
+const along = (s, u) => [s.a[0] + (s.b[0] - s.a[0]) * u, s.a[1] + (s.b[1] - s.a[1]) * u];
+const nudge = (s, d, end = false) => { const l = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) || 1, n = [(s.b[1] - s.a[1]) / l * d, -(s.b[0] - s.a[0]) / l * d], q = end ? s.b : s.a; return [q[0] + n[0], q[1] + n[1]]; };
+
+/** One storey of one side. */
+function facade(k, { a, b, l }, y, H, { f, floors, style, wall, t, cut, rowH, frame, kind, open, roll, slab, c0 }) {
+  const ground = !f && (kind === 'shop' || kind === 'office' || (floors > 8 && kind !== 'flats')), high = H;
+  if (open) { k.wall(a, b, y, 1.1, t, [Math.min(3, cut), 1.1], wall); k.wall(a, b, y + H - slab, slab, t, [Math.min(3, cut), slab], wall); return; }
+  if (c0 && !(ground && l > 5)) { // tall ones: one piece from floor to floor, its windows are only seen (blocks.js)
+    const n = Math.max(1, Math.round(l / cut), Math.ceil(l / LONGEST)), w = l / n, u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], q = k.turnTo([u[0], 0, u[1]]), o = style === 'glass' ? { m: sheet, tint: 0x20262b, full: 1.6 } : { m: wall.m, tint: wall.tint, full: 0.6 };
+    for (let i = 0; i < n; i++) k.one([a[0] + u[0] * (i + 0.5) * w + u[1] * t / 2, y + H / 2, a[1] + u[1] * (i + 0.5) * w - u[0] * t / 2], [w, H, t], { q, out: 4, rim: true, skin: SKIN.front, style: { fins: 0, bands: 1, glass: 3 }[style] ?? 2, inner: SKIN.paint, innerTint: 0xa8a69c, ...o });
+    return;
+  }
+  if (style === 'glass' || style === 'fins' || (ground && l > 5)) { // panes from floor to floor, between strips of wall
+    const bay = style === 'fins' ? Math.min(3, Math.max(1.6, cut)) : Math.min(3.2, Math.max(1.5, cut)), n = Math.max(1, Math.round(l / bay)), w = l / n, fin = style === 'fins' ? 0.42 * w : ground && style !== 'glass' ? 0.25 * w : 0.09, foot = ground ? 0.12 : 0.85, u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], turn = k.turnTo([u[0], 0, u[1]]), nx = u[1], nz = -u[0];
+    const put = (from, to, y0, y1, deep, thick, o) => k.one([a[0] + u[0] * (from + to) / 2 + nx * deep, (y0 + y1) / 2, a[1] + u[1] * (from + to) / 2 + nz * deep], [to - from, y1 - y0, thick], { q: turn, out: 4, ...o });
+    const rows = Math.max(1, Math.ceil(high / Math.min(5.5, Math.max(1.4, cut)))), up = Math.max(1, Math.ceil((high - foot - 0.35) / 3.2)), post = style === 'glass' ? frame : wall;
+    for (let i = 0; i < n; i++) {
+      for (let r = 0; r < rows; r++) put(i * w, i * w + fin, y + high * r / rows, y + high * (r + 1) / rows, t / 2, t, post);
+      put(i * w + fin, (i + 1) * w, y, y + foot, t / 2, t * 0.8, style === 'glass' ? paint(0x2f3a40, sheet, { inner: SKIN.paint, innerTint: 0xa8a69c, firm: 0.5 }) : wall);
+      put(i * w + fin, (i + 1) * w, y + high - 0.35, y + high, t / 2, t * 0.8, style === 'glass' ? paint(0x2f3a40, sheet, { inner: SKIN.paint, innerTint: 0xa8a69c, firm: 0.5 }) : wall);
+      for (let r = 0; r < up; r++) { const y0 = y + foot + (high - foot - 0.35) * r / up, y1 = y + foot + (high - foot - 0.35) * (r + 1) / up; put(i * w + fin, (i + 1) * w, y0, y1, t * 0.35, 0.05, { m: glass }); }
+    }
+    return;
+  }
+  if (style === 'bands' || style === 'panels') { // large panels of concrete with windows between them, in rows or one by one
+    const row = style === 'bands', n = Math.max(1, Math.round(l / (row ? Math.max(3, cut) : Math.max(2.9, cut)))), w = l / n, foot = 0.9, tall = Math.min(row ? 1.75 : 1.6, high - foot - 0.5), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], q = k.turnTo([u[0], 0, u[1]]), jamb = row ? 0 : Math.min(0.7, w * 0.24), bar = 0.06, few = cut > 2.4;
+    const put = (from, to, y0, y1, deep, thick, o) => k.one([a[0] + u[0] * (from + to) / 2 + u[1] * deep, y + (y0 + y1) / 2, a[1] + u[1] * (from + to) / 2 - u[0] * deep], [to - from, y1 - y0, thick], { q, out: 4, ...o });
+    for (let i = 0; i < n; i++) {
+      const c = i * w, d = c + w;
+      put(c, d, 0, foot, t / 2, t, wall);
+      put(c, d, foot + tall, high, t / 2, t, wall);
+      if (jamb) { put(c, c + jamb, foot, foot + tall, t / 2, t, wall); put(d - jamb, d, foot, foot + tall, t / 2, t, wall); }
+      const e = c + jamb, g = d - jamb, m = Math.max(1, Math.round((g - e) / (few ? 3 : 1.5))), x = (g - e) / m;
+      for (let j = 0; j <= m; j++) { const v = Math.min(g - bar, Math.max(e, e + j * x - bar / 2)); put(v, v + bar, foot + bar, foot + tall - bar, t * 0.45, 0.09, frame); }
+      for (const v of [foot, foot + tall - bar]) put(e, g, v, v + bar, t * 0.45, 0.1, frame);
+      for (let j = 0; j < m; j++) { const v = e + j * x + (j ? bar / 2 : bar), z = e + (j + 1) * x - (j === m - 1 ? bar : bar / 2); put(v, z, foot + bar, foot + tall - bar, t * 0.45, 0.03, { m: glass, tint: row ? 0x20282d : 0 }); }
+    }
+    return;
+  }
+  const holes = [], band = false, each = band ? Math.max(3, cut * 1.2) : Math.max(2.4, cut), n = Math.floor((l - 0.8) / each), w = band ? each - 0.35 : kind === 'school' ? Math.min(2.2, each - 0.7) : 1.3, h = band ? 1.7 : kind === 'school' ? 2 : 1.6;
+  const lines = Math.max(1, Math.round(high / rowH)), dy = high / lines, foot = Math.max(1, Math.round(0.85 / dy)) * dy, tall = Math.max(1, Math.round(h / dy)) * dy;
+  for (let i = 0; i < n; i++) if (roll() > 0.06) holes.push({ at: l / 2 + (i + 0.5 - n / 2) * each - w / 2, w, y: foot, h: Math.min(tall, high - foot - 0.3), pane: Math.max(1, Math.round(w / 1.5)), up: 1 });
+  k.wall(a, b, y, high, t, [m1(cut, wall), rowH], { ...wall, holes, frame });
+}
+const m1 = (cut, wall) => (wall.m === brick ? Math.min(2.6, Math.max(0.85, cut * 0.75)) : Math.min(3, cut));
+
+/** What is behind the windows: walls between rooms with gaps for doors, desks, chairs, shelves. */
+function rooms(k, p, floor, posts, y, high, c, { roll, box, kind, f, fine }) {
+  const seen = new Set(), wall = paint([0xa8a59a, 0x9da39c, 0xa6a296][f % 3], plaster, { firm: 0.7 });
+  for (const [x, z] of posts) for (const [dx, dz] of [[1, 0], [0, 1]]) { // from column to column
+    if (roll() < (c > 2.6 ? 0.8 : kind === 'office' || kind === 'shop' ? 0.62 : 0.3)) continue;
+    const to = posts.find(([a, b]) => (dx ? Math.abs(b - z) < 0.05 && a > x : Math.abs(a - x) < 0.05 && b > z) && Math.hypot(a - x, b - z) < 12.5);
+    if (!to) continue;
+    const l = Math.hypot(to[0] - x, to[1] - z), n = Math.max(2, Math.round(l / Math.min(4.2, Math.max(1.3, c)))), gap = Math.floor(roll() * n), q = k.turnTo([dx, 0, dz]);
+    for (let i = 0; i < n; i++) for (let j = 0, m = fine ? 2 : 1; j < m; j++) if (i !== gap || (j && high > 3.4)) { const u = 0.25 + (l - 0.5) * (i + 0.5) / n; k.one([x + dx * u, y + (j + 0.5) * high / m, z + dz * u], [(l - 0.5) / n, high / m, 0.12], { q, ...wall }); }
+  }
+  if (!fine) return;
+  for (const [x, z, a, b] of floor) {
+    if (Math.min(a, b) < 0.9 || roll() > 0.085 || beside(p, x, z) < 0.9 || posts.some((s) => Math.hypot(s[0] - x, s[1] - z) < 1.1)) continue;
+    const key = `${Math.round(x / 1.8)},${Math.round(z / 1.8)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    FURNITURE(k, kind === 'flats' ? ['sofa', 'bed', 'table', 'shelf', 'dresser'][Math.floor(roll() * 5)] : ['desk', 'desk', 'cabinet', 'shelf', 'desk'][Math.floor(roll() * 5)], [x, y + 0.001, z], Math.floor(roll() * 4) * Math.PI / 2, roll);
+  }
+}
+
+// ------------------------------------------------ halls and churches
+
+/** A hall of steel: columns, beams, metal sheets. */
+function hall(k, { poly: p, H, floors, seed }, box, c) {
+  const roll = dice(seed), t = 0.12, tint = [0x7d8a92, 0x9aa0a0, 0x8a8f7f, 0x6f7c86][Math.floor(roll() * 4)], cut = Math.max(1.2, Math.min(3, c)), high = H * floors, bay = Math.max(1, Math.round(6.5 / cut)), low = roll() < 0.5;
+  const floor = tiles(inset(p, t), cut, box), inBox = (x, z) => !box || (x > box[0] && x < box[2] && z > box[1] && z < box[3]), bone = paint(0x7a5a3c, steel, { firm: 1 });
+  for (const [x, z, a, b] of floor) k.one([x, 0.1, z], [a, 0.2, b], { m: concrete, skin: SKIN.formed, firm: 1.5 });
+  const X = [...new Set(floor.map((f) => +(f[0] - f[2] / 2).toFixed(2)))].sort((a, b) => a - b), Z = [...new Set(floor.map((f) => +(f[1] - f[3] / 2).toFixed(2)))].sort((a, b) => a - b), xs = X.filter((_, i) => i % bay === 0 && i), zs = Z.filter((_, i) => i % bay === 0 && i);
+  for (const x of xs) for (const z of zs) if (within(p, x, z) && beside(p, x, z) > 0.8 && inBox(x, z)) k.fill([x - 0.13, 0.2, z - 0.13], [x + 0.13, 0.2 + high - 0.45, z + 0.13], [0.26, 2.6, 0.26], bone);
+  for (const s of sides(p, t).flatMap((s) => cutLine(p, nudge(s, 0.02), nudge(s, 0.02, true), box).map(([u, v]) => ({ a: along(s, u), b: along(s, v), l: s.l * (v - u) }))).filter((s) => s.l > 0.4)) {
+    const n = Math.max(1, Math.round(s.l / 5)), foot = low ? 1.2 : 0;
+    if (foot) k.wall(s.a, s.b, 0.2, foot, 0.2, [Math.min(2.2, cut), 0.6], { m: brick, skin: SKIN.palebrick });
+    k.wall(s.a, s.b, 0.2 + foot, high - foot, t, [Math.min(1.8, cut), Math.min(2.7, high / 2)], { m: sheet, skin: SKIN.ribs, tint, firm: 1.4 });
+    for (let i = 0; i <= n; i++) { const q = along({ a: nudge(s, t + 0.12), b: nudge(s, t + 0.12, true) }, Math.min(0.995, Math.max(0.005, i / n))); k.fill([q[0] - 0.11, 0.2, q[1] - 0.11], [q[0] + 0.11, 0.2 + high - 0.45, q[1] + 0.11], [0.22, 2.6, 0.22], { ...bone, tie: true }); }
+  }
+  const y = 0.2 + high;
+  for (const x of [X[0] + 0.15, ...xs]) for (const [u, v] of cutLine(inset(p, t + 0.05), [x, -500], [x, 500], box)) k.board([x, y - 0.24, -500 + 1000 * u], [x, y - 0.24, -500 + 1000 * v], [0.16, 0.4], { cut: 5, dice: roll, ...bone });
+  for (const [x, z, a, b] of floor) k.one([x, y, z], [a, 0.09, b], { m: sheet, skin: SKIN.bitumen, inner: SKIN.ribs, innerTint: 0x8a8f92, out: 2, tie: true, firm: 1.2 });
+  for (let i = 0; i < Math.min(40, floor.length / 6); i++) { const [x, z] = floor[Math.floor(roll() * floor.length)], n = 1 + Math.floor(roll() * 3); if (beside(p, x, z) > 1.4) for (let j = 0; j < n; j++) k.one([x + 0.05 * j, 0.2 + 0.5 + j, z], [1.1, 0.98, 1.1], { m: wood, skin: SKIN.planks, tint: 0x8a6a44, full: 0.35, firm: 0.02 }); } // crates
+}
+
+/** Thick walls of stone under a steep roof. */
+function church(k, { poly: p, H, rise, seed }, box, c) {
+  const roll = dice(seed), t = 0.5, tint = [0x8f8a7c, 0x7d776a, 0x9a8f7a][Math.floor(roll() * 3)], bricks = roll() < 0.45, wall = bricks ? { m: brick, skin: SKIN.oldbrick } : { m: stone, skin: SKIN.fieldstone, tint }, cut = Math.max(1.1, c);
+  for (const [x, z, a, b] of tiles(p, Math.max(1.6, c))) k.one([x, 0.1, z], [a, 0.2, b], { m: stone, skin: SKIN.tile, firm: 1.5 });
+  for (const s of sides(p, t)) { const n = Math.floor((s.l - 1) / 4.2), rows = Math.max(1, Math.round(H / 0.75)), dy = H / rows; k.wall(s.a, s.b, 0.2, H, t, [cut, 0.75], { ...wall, holes: Array.from({ length: n }, (_, i) => ({ at: s.l / 2 + (i + 0.5 - n / 2) * 4.2 - 0.55, w: 1.1, y: 2 * dy, h: Math.max(dy, Math.round(H * 0.5 / dy) * dy), pane: 1, tint: 0x141a30 })) }); }
+  rectangles(p, 4, 9).forEach(([x0, z0, x1, z1], n) => { const w = x1 - x0, d = z1 - z0, up = Math.min(rise, 0.55 * Math.min(w, d)) - 0.1 * n, m = [(x0 + x1) / 2, (z0 + z1) / 2], o = { roof: 0x3a3c40, roll, over: 0.3, gap: 1, ends: { m: brick, skin: SKIN.oldbrick, tint: 0 } }; if (up < 0.6) return; if (w >= d) trusses(k, [x0, z0], [x1, z1], 0.2 + H, up, o); else k.at([m[0], 0, m[1]], Math.PI / 2, () => trusses(k, [-d / 2, -w / 2], [d / 2, w / 2], 0.2 + H, up, o)); });
+  const [r] = rectangles(p, 1, 9);
+  if (r) { const wide = r[2] - r[0] >= r[3] - r[1], l = wide ? r[2] - r[0] : r[3] - r[1], m = [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]; for (let i = 0; i < l / 1.1 - 4; i++) for (const e of [-1, 1]) { const u = -l / 2 + 2.4 + i * 1.1, at = wide ? [m[0] + u, m[1] + e * 1.9] : [m[0] + e * 1.9, m[1] + u]; if (within(p, ...at)) k.at([at[0], 0.2, at[1]], wide ? Math.PI / 2 : 0, () => k.one([0, 0.45, 0], [2.4, 0.06, 0.42], { m: wood, skin: SKIN.floor, firm: 0.1 }).one([0, 0.68, -0.2], [2.4, 0.5, 0.05], { m: wood, skin: SKIN.floor, firm: 0.1 }).one([-1.1, 0.21, 0], [0.06, 0.42, 0.42], { m: wood, skin: SKIN.floor, firm: 0.1 }).one([1.1, 0.21, 0], [0.06, 0.42, 0.42], { m: wood, skin: SKIN.floor, firm: 0.1 })); } }
+}

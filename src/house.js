@@ -1,0 +1,224 @@
+// A house the way it is really built: studs, plates and joists nailed together, boards of wood chips on the outside, siding over them, wool between the
+// studs, drywall inside, trusses with shingles on top. Every piece is one block, so it also comes apart the way a real one does.
+import { Kit, MADE, SKIN } from './kit.js';
+
+const { concrete, wood, steel, glass, brick, plaster, sheet, plastic } = MADE;
+const T = 0.045, W = 0.09, BOARD = 0.02, WALLBOARD = 0.018, SIDE = 0.022; // how thick a stud is and how deep, then the layers of a wall
+const lumber = { m: wood, skin: SKIN.lumber, firm: 5, lay: 0 }, osb = { m: wood, skin: SKIN.osb, nail: [5e4, 1.3e5], lay: 1 }, drywall = (tint = 0x9d9a90) => ({ m: plaster, skin: SKIN.paint, tint, nail: [3e4, 6e4], lay: 1, few: 9 });
+const wool = { m: plastic, skin: SKIN.wool, tint: 0xc08a94, full: 0.1, nail: [600, 900], lay: 2, few: 2 };
+const paint = (tint, m = wood, more = {}) => ({ m, skin: SKIN.paint, tint, ...more });
+/** Chance that is the same every time. */
+export const dice = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+
+/** One wall. It runs from [x, z] to [x, z], seen from outside from left to right; its outside lies on that line. holes: { at, w, y, h } from its left end and its foot.
+ *  out: what the outside is covered with, inside: the color in there, or null for none. Without `out` both sides are drywall. */
+export function framed(k, [xa, za], [xb, zb], y, h, { holes = [], siding, inside = 0x9d9a90, roll, gap = 0.45, filled = true, below = 0 } = {}) { // below: how far the outside goes down over the floor under it
+  const len = Math.hypot(xb - xa, zb - za), ux = (xb - xa) / len, uz = (zb - za) / len, nx = uz, nz = -ux; // [nx, nz] points in
+  const at = (u, v, n) => [xa + ux * u + nx * n, y + v, za + uz * u + nz * n], along = [ux, 0, uz], deep = siding ? SIDE + BOARD : WALLBOARD, mid = deep + W / 2;
+  const board = (u0, v0, u1, v1, o = {}) => k.board(at(u0, v0, mid), at(u1, v1, mid), [T, W], { up: [nx, 0, nz], dice: roll, ...lumber, ...o }); // a piece of the frame: its wide side goes through the wall
+  board(0, T / 2, len, T / 2);
+  board(0, h - T * 1.5, len, h - T * 1.5);
+  board(0, h - T / 2, len, h - T / 2, { cut: 2.2 });
+  const low = T, high = h - 2 * T, taken = [], stud = (u, a = low, b = high) => { if (b - a > 0.06 && !taken.some(([v, c, d]) => Math.abs(v - u) < T * 0.9 && c < b && d > a)) { taken.push([u, a, b]); board(u, a, u, b, { cut: 1.75 }); } };
+  stud(T / 2);
+  stud(len - T / 2);
+  for (const g of holes) {
+    const l = g.at, r = g.at + g.w, top = Math.min(high, g.y + g.h);
+    stud(l - T * 0.5);
+    stud(r + T * 0.5);
+    if (high - top > 0.05) { const beam = Math.min(0.24, high - top); k.board(at(l, top + beam / 2, mid), at(r, top + beam / 2, mid), [W, beam], { up: [0, 1, 0], dice: roll, ...lumber }); if (high - top - beam > 0.1) stud((l + r) / 2, top + beam, high); }
+    if (g.y > 0.1) { board(l, g.y - T / 2, r, g.y - T / 2); for (let u = l + g.w / 3; u < r - 0.1; u += g.w / 3) stud(u, low, g.y - T); }
+  }
+  const free = (u) => !holes.some((g) => u > g.at - T * 1.4 && u < g.at + g.w + T * 1.4), stops = [];
+  for (let u = gap; u < len - T * 1.5; u += gap) if (free(u)) stud(u);
+  for (const [u, a, b] of taken) if (b - a > h * 0.7) stops.push(u);
+  stops.sort((a, b) => a - b);
+  if (siding && filled) for (let i = 1; i < stops.length; i++) { // wool between the studs
+    const a = stops[i - 1] + T / 2, b = stops[i] - T / 2, m = (a + b) / 2;
+    if (b - a < 0.12 || holes.some((g) => m > g.at && m < g.at + g.w)) continue;
+    k.one(at(m, (low + high) / 2, mid), [b - a - 0.004, high - low - 0.004, W - 0.004], { q: k.turnTo(along), ...wool });
+  }
+  // the layers: rows of sheets, cut out around the holes
+  const layer = (n, t, rowH, long, o, half = true, low = 0) => {
+    const rows = Math.max(1, Math.round((h + low) / rowH)), dy = (h + low) / rows;
+    for (let r = 0; r < rows; r++) {
+      const v0 = r * dy - low, v1 = v0 + dy, shift = half ? (r % 2 ? 0.5 : 0) + (roll() - 0.5) * 0.3 : 0, cuts = [0];
+      for (let u = (0.5 + shift * 0.5 + 0.25) * long; u < len - 0.25; u += long) cuts.push(u);
+      cuts.push(len);
+      for (let i = 1; i < cuts.length; i++) {
+        let parts = [[cuts[i - 1], cuts[i], v0, v1]]; // sawn out around the holes, to the centimeter
+        for (const g of holes) parts = parts.flatMap((p) => { const [a, b, c, d] = p, l = g.at, r = g.at + g.w, e = g.y, f = g.y + g.h; return b <= l || a >= r || d <= e || c >= f ? [p] : [[a, l, c, d], [r, b, c, d], [Math.max(a, l), Math.min(b, r), c, e], [Math.max(a, l), Math.min(b, r), f, d]].filter(([s, x, u, v]) => x - s > 0.03 && v - u > 0.03); });
+        for (const [a, b, c, d] of parts) k.one(at((a + b) / 2, (c + d) / 2, n + t / 2), [b - a, d - c, t], { q: k.turnTo(along), ...o });
+      }
+    }
+  };
+  if (siding) {
+    layer(0, SIDE, siding.row ?? 0.175, siding.long ?? 2.3, { m: siding.m ?? wood, skin: siding.skin ?? SKIN.siding, tint: siding.tint, inner: SKIN.lumber, innerTint: 0xb0a080, out: 4, nail: siding.nail ?? [5e3, 2e4], lay: 2, few: 4 }, true, below);
+    layer(SIDE, BOARD, h / 4, 1.2, osb, true, below);
+    for (const g of holes) { // boards around windows and doors
+      const b = 0.12, o = { q: k.turnTo(along), m: wood, skin: SKIN.paint, tint: siding.trim ?? 0xb9b7ae, nail: [1.5e4, 3e4], lay: 3, few: 4 }, n = -0.013;
+      for (const u of [g.at - b / 2 + 0.03, g.at + g.w + b / 2 - 0.03]) k.one(at(u, g.y + g.h / 2, n), [b, g.h - 0.06, 0.026], o);
+      for (const v of [g.y + g.h + b / 2 - 0.03, ...(g.y > 0.1 ? [g.y - b / 2 + 0.03] : [])]) k.one(at(g.at + g.w / 2, v, n), [g.w + 2 * b - 0.06, b, 0.026], o);
+    }
+  } else layer(0, WALLBOARD, h / 2, 1.2, drywall(inside));
+  if (inside !== null) layer(deep + W, WALLBOARD, h / 2, 1.2, drywall(inside));
+  for (const g of holes) if (g.pane) pane(k, at, along, g, siding ? deep + W + WALLBOARD : 2 * WALLBOARD + W, g.frame ?? 0xb9b7ae); else if (g.door) k.one(at(g.at + g.w / 2, g.y + g.h / 2, deep * 0.6 + 0.03), [g.w - 0.03, g.h - 0.03, 0.045], { q: k.turnTo(along), ...paint(g.door, wood, { nail: [6e4, 6e4] }) });
+}
+
+/** A window: a frame of four boards, a cross bar, and the glass. */
+function pane(k, at, along, g, deep, tint) {
+  const b = 0.05, n = g.pane, w = (g.w - b * (n + 1)) / n, up = g.up ?? 2, v = (g.h - b * 2 - (up - 1) * 0.035) / up, q = k.turnTo(along), trim = paint(tint, wood, { firm: 2 }), mid = deep / 2, put = (u, y, x, z, t, o) => k.one(at(g.at + u, g.y + y, o.deep ?? mid), [x, z, t], { q, ...o });
+  for (const y of [b / 2, g.h - b / 2]) put(g.w / 2, y, g.w - 0.004, b, 0.11, trim);
+  for (let i = 0; i <= n; i++) put(b / 2 + i * (w + b), g.h / 2, b, g.h - 2 * b, 0.1, trim);
+  for (let i = 0; i < n; i++) for (let j = 0; j < up; j++) {
+    const u = b + w / 2 + i * (w + b), y = b + v / 2 + j * (v + 0.035);
+    if (j) put(u, y - v / 2 - 0.0175, w, 0.035, 0.05, trim);
+    put(u, y, w, v, 0.012, { m: glass });
+  }
+}
+
+/** A floor of joists with boards on top and drywall under it, from [x0, z0] to [x1, z1]. y: its upper side. hole: { x0, z0, x1, z1 } for the stairs. */
+export function joists(k, [x0, z0], [x1, z1], y, { deep = 0.24, gap = 0.45, top = { skin: SKIN.floor }, hole, roll, under = 0xa8a59a, beams = [] } = {}) {
+  const n = Math.round((x1 - x0) / gap), yj = y - BOARD - deep / 2, inHole = (x, z) => hole && x > hole.x0 && x < hole.x1 && z > hole.z0 && z < hole.z1;
+  for (const z of [z0 + T / 2, z1 - T / 2]) k.board([x0, yj, z], [x1, yj, z], [T, deep], { dice: roll, ...lumber });
+  for (let i = 0; i <= n; i++) {
+    const x = Math.max(x0 + T / 2, Math.min(x1 - T / 2, x0 + (x1 - x0) * i / n)), from = z0 + T, to = z1 - T;
+    if (hole && x > hole.x0 && x < hole.x1) { if (hole.z0 - from > 0.2) k.board([x, yj, from], [x, yj, hole.z0], [T, deep], { dice: roll, ...lumber }); if (to - hole.z1 > 0.2) k.board([x, yj, hole.z1], [x, yj, to], [T, deep], { dice: roll, ...lumber }); } else k.board([x, yj, from], [x, yj, to], [T, deep], { dice: roll, ...lumber });
+  }
+  if (hole) for (const z of [hole.z0 - T / 2, hole.z1 + T / 2]) k.board([hole.x0, yj, z], [hole.x1, yj, z], [T, deep], { dice: roll, ...lumber });
+  const sheets = (yy, t, o) => {
+    const nx = Math.round((x1 - x0) / 1.2), nz = Math.round((z1 - z0) / 1.2), dx = (x1 - x0) / nx, dz = (z1 - z0) / nz;
+    for (let j = 0; j < nz; j++) for (let i = 0; i <= nx; i++) { // every other row starts with half a sheet
+      const a = Math.max(0, i - (j % 2) / 2) * dx, b = Math.min(nx, i + 1 - (j % 2) / 2) * dx;
+      if (b - a > 0.05 && !inHole(x0 + (a + b) / 2, z0 + (j + 0.5) * dz)) k.one([x0 + (a + b) / 2, yy, z0 + (j + 0.5) * dz], [b - a, t, dz], o);
+    }
+  };
+  sheets(y - BOARD / 2, BOARD, { ...osb, ...top, out: 2, inner: SKIN.osb, nail: [6e4, 1.6e5], lay: 1 });
+  if (under !== null) sheets(y - BOARD - deep - WALLBOARD / 2, WALLBOARD, drywall(under));
+  for (const b of beams) k.board(b[0], b[1], [0.14, 0.24], { dice: roll, ...lumber });
+}
+
+/** A roof of trusses over a rectangle, its ridge along x. y: the top of the walls, rise: how much higher the ridge is. */
+export function trusses(k, [x0, z0], [x1, z1], y, rise, { over = 0.4, roof = 0x3c3f45, roll, ends, gap = 0.6 } = {}) {
+  const half = (z1 - z0) / 2, zm = (z0 + z1) / 2, pitch = rise / half, l = Math.hypot(half, rise), c = half / l, s = rise / l, n = Math.round((x1 - x0) / gap), D = 0.14, P = 0.12, up = (e) => [0, c, e * s];
+  const lie = (e, d, off) => [y + P / 2 + off * c + (half - d * c) * 0 + d * s, zm + e * (half - d * c) + e * off * s]; // on the slope: d along it from the wall, off above it
+  for (let i = 0; i <= n; i++) {
+    const x = Math.max(x0 + T / 2, Math.min(x1 - T / 2, x0 + (x1 - x0) * i / n));
+    k.board([x, y + P / 2, z0], [x, y + P / 2, z1], [T, P], { dice: roll, ...lumber });
+    for (const e of [-1, 1]) {
+      const a = lie(e, -over, P / 2 + D * 0.42), b = lie(e, l - 0.03, P / 2 + D * 0.42);
+      k.board([x, a[0], a[1]], [x, b[0], b[1]], [T, D], { up: up(e), dice: roll, ...lumber, tie: true });
+      if (i > 0 && i < n) { const m = lie(e, l * 0.5, P / 2 - 0.02); k.board([x, y + P, zm + e * half * 0.28], [x, m[0], m[1]], [T, 0.09], { up: [1, 0, 0], ...lumber, tie: true }).board([x, y + P, zm + e * half * 0.28], [x, y + P / 2 + rise - 0.02, zm + e * 0.03], [T, 0.09], { up: [1, 0, 0], dice: roll, ...lumber, tie: true }); }
+    }
+  }
+  const q = (e) => k.turnBy([1, 0, 0], [0, c, e * s], [0, -e * s, c]), long = l + over, cover = (off, t, cw, cl, o) => { // boards, and shingles over them
+    const nx = Math.round((x1 - x0 + 2 * over) / cw), nl = Math.round(long / cl), dx = (x1 - x0 + 2 * over) / nx, dl = long / nl;
+    for (const e of [-1, 1]) for (let j = 0; j < nl; j++) for (let i = 0; i <= nx; i++) {
+      const a = Math.max(0, i - (j % 2) / 2) * dx, b = Math.min(nx, i + 1 - (j % 2) / 2) * dx, p = lie(e, -over + (j + 0.5) * dl, off + t / 2);
+      if (b - a > 0.05) k.one([x0 - over + (a + b) / 2, p[0], p[1]], [b - a, t, dl], { q: q(e), ...o });
+    }
+  };
+  const base = P / 2 + D * 0.92;
+  cover(base, BOARD, 1.2, 1.2, { ...osb, tie: true });
+  cover(base + BOARD, 0.018, 1.1, 0.59, { m: wood, skin: SKIN.shingles, inner: SKIN.bitumen, tint: roof, innerTint: 0x17181a, out: 2, nail: [9e3, 3e4], lay: 2, few: 3 });
+  const ridge = y + P / 2 + rise + (base + BOARD + 0.018) / c;
+  for (let i = 0, m = Math.round((x1 - x0 + 2 * over) / 1.1), d = (x1 - x0 + 2 * over) / m; i < m; i++) k.one([x0 - over + (i + 0.5) * d, ridge - 0.02, zm], [d, 0.03, 0.26], { m: wood, skin: SKIN.shingles, tint: roof, tie: true, nail: [9e3, 3e4], lay: 3, few: 4 });
+  for (const e of [-1, 1]) { const a = lie(e, -over, P / 2 + D * 0.42); k.board([x0 - over, a[0] - 0.02, a[1] + e * 0.015], [x1 + over, a[0] - 0.02, a[1] + e * 0.015], [0.025, 0.17], { dice: roll, ...paint(0xb9b7ae, wood, { firm: 2 }), tie: true, lay: 0 }); }
+  for (const x of [x0 - over - 0.013, x1 + over + 0.013]) for (const e of [-1, 1]) { const a = lie(e, -over, P / 2 + D * 0.52), b = lie(e, l, P / 2 + D * 0.52); k.board([x, ...a], [x, ...b], [0.025, 0.2], { up: up(e), cut: 3, dice: roll, ...paint(0xb9b7ae, wood, { nail: [2e4, 4e4] }), tie: true, lay: 3, few: 4 }); }
+  if (ends) for (const [x, e] of [[x0, -1], [x1, 1]]) gable(k, x, e, z0, z1, y, rise, ends, roll);
+}
+
+/** The triangle of wall under the end of a roof. */
+function gable(k, x, e, z0, z1, y, rise, { tint, skin = SKIN.siding, m = wood }, roll) {
+  const w = z1 - z0, rows = Math.max(3, Math.round((rise - 0.1) / 0.175)), h = rise / rows, turn = k.turnTo([0, 0, -e]);
+  for (let u = 0.6; u < w - 0.3; u += 0.6) { const top = rise * (1 - Math.abs(2 * u / w - 1)); if (top > 0.3) k.board([x - e * (SIDE + BOARD + W / 2), y + 0.12, z0 + u], [x - e * (SIDE + BOARD + W / 2), y + top + 0.05, z0 + u], [T, W], { up: [1, 0, 0], dice: roll, ...lumber, tie: true }); }
+  const strip = (dy, count, off, t, long, o) => {
+    for (let r = 0; r < count; r++) {
+      const a = r * dy, b = Math.min(rise, a + dy), wl = w * (1 - a / rise), wh = w * (1 - b / rise), wide = (wl + wh) / 2, s = (wl - wh) / 2, n = Math.max(1, Math.round(wide / long));
+      for (let i = 0; i < n; i++) k.one([x - e * (off + t / 2), y + 0.004 + (a + b) / 2, (z0 + z1) / 2 + -e * ((i + 0.5) / n - 0.5) * wide], [wide / n, b - a, t], { q: turn, ...(!i || i === n - 1 ? { slant: [i ? 0 : s, i === n - 1 ? s : 0] } : {}), tie: true, ...o });
+    }
+  };
+  strip(h, rows, 0, SIDE, 2.2, { m, skin, tint, inner: SKIN.lumber, innerTint: 0xb0a080, out: 4, nail: [5e3, 2e4], lay: 2, few: 4 });
+  strip(rise / 4, 4, SIDE, BOARD, 1.2, osb);
+}
+
+/** A chimney of real courses: a shaft with a hollow inside. */
+export function chimney(k, [x, z], w, d, h, { roll, skin = SKIN.brick } = {}) {
+  const t = 0.21, c = 0.2, rows = Math.round(h / c), m = { m: brick, skin, firm: 0.9 };
+  for (let r = 0; r < rows; r++) {
+    const y = (r + 0.5) * h / rows, dy = h / rows, a = r % 2;
+    for (const s of [-1, 1]) {
+      const L = a ? w : w - 2 * t, M = a ? d - 2 * t : d, n = Math.max(1, Math.round(L / 0.45)), o = Math.max(1, Math.round(M / 0.45));
+      for (let i = 0; i < n; i++) k.one([x + ((i + 0.5) / n - 0.5) * L, y, z + s * (d - t) / 2], [L / n, dy, t], m);
+      for (let i = 0; i < o; i++) k.one([x + s * (w - t) / 2, y, z + ((i + 0.5) / o - 0.5) * M], [t, dy, M / o], m);
+    }
+  }
+  k.one([x, h + 0.05, z], [w + 0.12, 0.1, d + 0.12], { m: concrete, skin: SKIN.formed, firm: 1 });
+}
+
+// ------------------------------------------------ what people have in their houses
+
+const cloth = (tint) => ({ m: plastic, skin: SKIN.carpet, tint, full: 0.2 }), stand = (tint, m = wood) => paint(tint, m, { full: 0.35 });
+const THINGS = {
+  sofa: (k) => k.one([0, 0.17, 0], [2, 0.34, 0.85], cloth(0x4a5568)).one([0, 0.62, -0.33], [2, 0.56, 0.2], cloth(0x4a5568)).one([-0.9, 0.45, 0.06], [0.2, 0.22, 0.72], cloth(0x434d5f)).one([0.9, 0.45, 0.06], [0.2, 0.22, 0.72], cloth(0x434d5f)),
+  bed: (k) => k.one([0, 0.14, 0], [1.5, 0.28, 2], stand(0x4a3626)).one([0, 0.4, 0], [1.48, 0.24, 1.98], cloth(0xa9a59b)).one([0, 0.55, 0.22], [1.52, 0.06, 1.5], cloth(0x3f5a73)).one([-0.38, 0.6, -0.72], [0.62, 0.14, 0.4], cloth(0xb5b2a8)).one([0.38, 0.6, -0.72], [0.62, 0.14, 0.4], cloth(0xb5b2a8)).one([0, 0.55, -1.04], [1.55, 1.1, 0.06], stand(0x4a3626)),
+  table: (k) => { k.one([0, 0.75, 0], [1.6, 0.04, 0.9], { ...stand(0x6b4a2c), skin: SKIN.floor }); for (const x of [-0.72, 0.72]) for (const z of [-0.38, 0.38]) k.one([x, 0.365, z], [0.07, 0.73, 0.07], stand(0x5a3d24)); },
+  chair: (k) => { k.one([0, 0.45, 0], [0.42, 0.04, 0.42], stand(0x5a3d24)).one([0, 0.72, -0.19], [0.4, 0.5, 0.03], stand(0x5a3d24)); for (const x of [-0.18, 0.18]) for (const z of [-0.18, 0.18]) k.one([x, 0.215, z], [0.04, 0.43, 0.04], stand(0x4c331e)); },
+  shelf: (k, roll) => { for (const x of [-0.48, 0.48]) k.one([x, 0.9, 0], [0.03, 1.8, 0.28], stand(0x6b4a2c)); for (let i = 0; i < 5; i++) { k.one([0, 0.05 + 0.42 * i, 0], [0.93, 0.03, 0.27], stand(0x6b4a2c)); if (i < 4) for (let j = 0; j < 3; j++) k.one([-0.3 + 0.3 * j, 0.05 + 0.42 * i + 0.015 + 0.13, 0.01], [0.26, 0.26, 0.19], stand([0x7a2f27, 0x2f4a63, 0x59613a, 0x8a7a55, 0x3b3f45][Math.floor(roll() * 5)])); } },
+  fridge: (k) => k.one([0, 0.55, 0], [0.76, 1.1, 0.7], { ...stand(0x8b9093, sheet) }).one([0, 1.42, 0], [0.76, 0.64, 0.7], { ...stand(0x8b9093, sheet) }),
+  kitchen: (k) => { for (let i = 0; i < 4; i++) k.one([-1.2 + 0.8 * i, 0.43, 0], [0.79, 0.86, 0.58], stand(0xa9a79c)).one([-1.2 + 0.8 * i, 1.75, -0.13], [0.79, 0.62, 0.32], { ...stand(0xa9a79c), hung: true, tie: true, nail: [6e4, 1.2e5], lay: 2, few: 4 }); for (const x of [-0.8, 0.8]) k.one([x, 0.88, 0], [1.6, 0.04, 0.62], { m: MADE.stone, skin: SKIN.stucco, tint: 0x4c4a48 }); },
+  bath: (k) => k.one([0, 0.28, 0], [1.6, 0.56, 0.72], { m: MADE.sheet, skin: SKIN.paint, tint: 0xb9b8b2 }),
+  toilet: (k) => k.one([0, 0.2, 0.02], [0.36, 0.4, 0.66], { m: MADE.stone, skin: SKIN.paint, tint: 0xb9b8b2 }).one([0, 0.58, -0.22], [0.42, 0.36, 0.18], { m: MADE.stone, skin: SKIN.paint, tint: 0xb9b8b2 }),
+  tv: (k) => k.one([0, 0.24, 0], [1.4, 0.48, 0.4], stand(0x33302c)).one([0, 0.5, 0], [0.5, 0.04, 0.26], stand(0x0c0d0f, plastic)).one([0, 0.9, 0], [1.3, 0.76, 0.05], stand(0x0c0d0f, plastic)),
+  dresser: (k) => k.one([0, 0.45, 0], [1.1, 0.9, 0.48], stand(0x5d452d)),
+  desk: (k) => { k.one([0, 0.74, 0], [1.5, 0.035, 0.75], stand(0x8f8a7c)); for (const x of [-0.72, 0.72]) k.one([x, 0.36, 0], [0.035, 0.72, 0.7], stand(0x4c4f52)); k.one([0.1, 0.94, 0.1], [0.55, 0.36, 0.05], { ...stand(0x0e0f11, plastic), full: 0.3 }); k.at([0, 0, -0.75], 0, () => THINGS.chair(k)); },
+  cabinet: (k) => k.one([0, 0.66, 0], [0.9, 1.32, 0.45], { ...stand(0x777b7c, sheet) }),
+};
+/** Puts a piece of furniture somewhere. */
+const backs = {};
+/** How far a piece of furniture reaches back from its middle: its back goes to the wall. */
+export const BACK = (what) => backs[what] ??= (() => { const k = new Kit(); THINGS[what](k, () => 0.5); return Math.max(...k.list.map((b) => b.s[2] / 2 - b.p[2])); })();
+let items = 0;
+export const FURNITURE = (k, what, at, turn, roll) => { const from = k.list.length; items++; k.at(at, turn, () => THINGS[what](k, roll)); for (let i = from; i < k.list.length; i++) k.list[i].item = items; }; // item: which pieces belong together
+
+/** A whole house. w: along the front, d: deep. */
+export function house(k, { w = 11, d = 8.2, floors = 2, rise = 2.7, siding = 0x8d979b, roof = 0x3a3c40, trim = 0xb9b7ae, front, seed = 7 } = {}) {
+  const roll = dice(seed), X = w / 2, Z = d / 2, H = 2.625, base = 0.3, deck = 0.3, side = { tint: siding, trim }, win = (at, ww = 1, y = 0.75, h = 1.35, pane = 1) => ({ at, w: ww, y, h, pane, frame: trim });
+  k.fill([-X - 0.05, 0, -Z - 0.05], [X + 0.05, base, Z + 0.05], [1.3, base, 1.3], { m: concrete, skin: SKIN.formed, firm: 1.5 });
+  const i0 = SIDE + BOARD + W + WALLBOARD, y = (f) => base + f * (H + deck);
+  for (let f = 0; f < floors; f++) {
+    const y0 = y(f), inside = [0xa39f92, 0x9aa19a, 0xa3a097][f % 3];
+    const rows = { front: f ? [win(1, 1.1), win(w / 2 - 0.55, 1.1), win(w - 2.1, 1.1)] : front ?? [win(0.9, 1.5, 0.6, 1.5, 2), { at: w / 2 - 0.5, w: 1, y: 0, h: 2.05, door: 0x6e2f26 }, win(w - 2.8, 1.9, 0.6, 1.5, 2)], back: f ? [win(1.2), win(w - 2.2)] : [win(1.2, 1.4, 0.95, 1.1, 2), { at: w / 2 + 0.6, w: 1.8, y: 0.05, h: 2, pane: 2, up: 1, frame: trim }], left: [win(1.4), win(d - 2.6)], right: [win(1.4), win(d - 2.6)] };
+    framed(k, [-X, Z], [X, Z], y0, H, { holes: rows.front, siding: side, inside, roll, below: f ? deck : 0 });
+    framed(k, [X, -Z], [-X, -Z], y0, H, { holes: rows.back, siding: side, inside, roll, below: f ? deck : 0 });
+    const s = SIDE + BOARD + W + WALLBOARD;
+    framed(k, [X, Z - s], [X, -Z + s], y0, H, { holes: rows.right, siding: side, inside, roll, below: f ? deck : 0 });
+    framed(k, [-X, -Z + s], [-X, Z - s], y0, H, { holes: rows.left, siding: side, inside, roll, below: f ? deck : 0 });
+    for (const x of [-X, X]) for (const z of [-Z, Z]) for (let j = 0; j < 2; j++) k.one([x + Math.sign(x) * 0.012, y0 + (j + 0.5) * H / 2, z + Math.sign(z) * 0.012 * 0], [0.024, H / 2, 0.12], { ...paint(trim), tie: true, nail: [2e4, 4e4], lay: 3, few: 5 }); // corner boards
+    // the walls inside: one that carries the joists, and two across
+    framed(k, [-X + i0, 0.35], [X - i0, 0.35], y0, H, { holes: [{ at: 1.6, w: 0.95, y: 0, h: 2.05 }, { at: w - 3.4, w: 0.95, y: 0, h: 2.05 }], inside, roll, gap: 0.55 });
+    framed(k, [-0.9, Z - i0], [-0.9, 0.35 + 0.001], y0, H, { holes: [{ at: 1.2, w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 });
+    framed(k, [1.6, 0.35 - 0.126], [1.6, -Z + i0], y0, H, { holes: [{ at: 1, w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 });
+    if (f < floors - 1) joists(k, [-X, -Z], [X, Z], y(f + 1), { deep: deck - BOARD - WALLBOARD, roll, hole: { x0: -0.75, x1: 1.45, z0: -Z + 0.6, z1: -0.1 } });
+    const put = (what, x, z, a = 0) => FURNITURE(k, what, [x, y0 + 0.001, z], a, roll), pi = Math.PI;
+    if (!f) {
+      put('sofa', 3.2, 0.95); put('tv', 3.2, Z - 0.55, pi); put('table', -3.2, 2.1); put('chair', -3.6, 1.3); put('chair', -2.8, 1.3); put('chair', -3.6, 2.9, pi); put('chair', -2.8, 2.9, pi);
+      put('kitchen', -2.84, -Z + i0 + 0.3); put('fridge', -X + 0.65, -Z + 0.62); put('shelf', 4.4, -0.05, pi); put('toilet', 2.4, -Z + 0.6); put('dresser', 4.6, -Z + 0.5);
+      for (let i = 0; i < 12; i++) k.one([0.35, 0.3 + y0 - base + 0.0 + (i + 1) * (H + deck) / 13 - 0.02, -0.35 - 0.02 - i * 0.24], [1, 0.04, 0.27], { ...lumber, skin: SKIN.floor, tie: true }); // the stairs
+      for (const x of [-0.17, 0.87]) k.board([x, y0 + 0.1, -0.12], [x, y(1) - 0.32, -0.35 - 12 * 0.24], [0.04, 0.26], { dice: roll, ...lumber, tie: true });
+    } else {
+      put('bed', -3.4, 2.05, pi / 2); put('dresser', -1.6, Z - 0.5, pi); put('bed', 3.2, 2.4); put('shelf', X - 0.4, 1.1, -pi / 2); put('bed', -3.6, -2.2, pi / 2); put('bath', 3.9, -Z + 0.6); put('toilet', 2.2, -Z + 0.55); put('dresser', 3.6, -0.15, pi);
+    }
+  }
+  const top = y(floors) - deck;
+  trusses(k, [-X, -Z], [X, Z], top, rise, { roof, roll, ends: { tint: siding } });
+  const nx = Math.round((w - 2 * i0) / 1.2), nz = Math.round((d - 2 * i0) / 1.2);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) k.one([-X + i0 + (i + 0.5) * (w - 2 * i0) / nx, top - WALLBOARD / 2, -Z + i0 + (j + 0.5) * (d - 2 * i0) / nz], [(w - 2 * i0) / nx, WALLBOARD, (d - 2 * i0) / nz], { ...drywall(0xa8a59a), tie: true });
+  chimney(k, [X + 0.42, -0.9], 0.8, 1, top + rise + 1.1, { roll });
+  // the porch
+  k.fill([-1.7, 0, Z + 0.05], [1.7, base, Z + 1.7], [1.13, base, 0.83], { m: concrete, skin: SKIN.formed }).fill([-0.9, 0, Z + 1.7], [0.9, 0.15, Z + 2.05], [0.9, 0.15, 0.35], { m: concrete, skin: SKIN.formed });
+  for (const x of [-1.5, 1.5]) k.drums([x, Z + 1.5], [[0.09, base], [0.085, base + 1.25], [0.08, base + 2.5]], paint(trim, wood, { firm: 2 }));
+  k.board([-1.65, base + 2.59, Z + 1.5], [1.65, base + 2.59, Z + 1.5], [0.14, 0.18], { ...paint(trim, wood, { firm: 3 }), dice: roll });
+  for (let i = 0; i < 6; i++) k.board([-1.6 + 0.64 * i, base + 2.73, Z], [-1.6 + 0.64 * i, base + 2.73, Z + 1.75], [T, 0.1], { ...lumber, tie: true });
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) k.one([-1.17 + 1.17 * i, base + 2.79, Z + 0.44 + 0.88 * j], [1.17, BOARD, 0.88], osb).one([-1.17 + 1.17 * i, base + 2.809, Z + 0.44 + 0.88 * j], [1.17, 0.018, 0.88], { m: wood, skin: SKIN.shingles, tint: roof, out: 2, nail: [9e3, 3e4], lay: 2 });
+}

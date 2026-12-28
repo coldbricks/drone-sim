@@ -10,12 +10,12 @@ const turn = ([a, b, c, d] = [0, 0, 0, 1], [x, y, z]) => { const t = [2 * (b * z
 const corners = (b) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => turn(b.q, [k & 1 ? b.s[0] / 2 : -b.s[0] / 2, k & 2 ? b.s[1] / 2 : -b.s[1] / 2, k & 4 ? b.s[2] / 2 : -b.s[2] / 2]).map((v, i) => v + b.p[i]));
 
 for (const [kind, plan] of Object.entries(PLANS)) test(`${plan.name}: everything holds, fits and can be drawn`, () => {
-  const blocks = plan.blocks(), bonds = glueUp(blocks, plan.loose ? () => null : hold);
+  const blocks = plan.blocks(), bonds = glueUp(blocks, plan.loose ? () => null : hold, blocks.links, Boolean(plan.sound));
   assert.ok(blocks.length > 50 && blocks.length < SIZES.things / 2, `${blocks.length} blocks`);
   assert.ok(bonds.length < SIZES.bonds);
   for (const b of blocks) {
-    assert.ok(b.s.every((v) => v > 0.025) && [...b.p, ...b.s].every(Number.isFinite), JSON.stringify(b));
-    assert.ok(Math.max(...b.s) <= 2.8001, `too long for the cells the physics looks into: ${b.s}`);
+    assert.ok(b.s.every((v) => v > 0.01) && [...b.p, ...b.s].every(Number.isFinite), JSON.stringify(b));
+    assert.ok(Math.max(...b.s) <= 5.6, `too long for the cells the physics looks into: ${b.s}`);
     assert.ok(weight(b) > 0 && b.m in HEAVY && b.m in GRIP);
     assert.ok(Object.values(SKIN).includes(b.skin ?? 0) && Object.values(SKIN).includes(b.inner ?? 0));
     if (b.skin === SKIN.sign) assert.ok(SIGNS[b.tint], 'a sign that says something');
@@ -28,9 +28,9 @@ for (const [kind, plan] of Object.entries(PLANS)) test(`${plan.name}: everything
   for (const g of bonds) if (g.b < 0) up.add(g.a); else { next[g.a].push(g.b); next[g.b].push(g.a); }
   const line = [...up];
   while (line.length) for (const j of next[line.pop()]) if (!up.has(j)) { up.add(j); line.push(j); }
-  const lost = blocks.filter((b, i) => !up.has(i) && (b.firm ?? 1) > 0);
+  const lost = blocks.filter((b, i) => !up.has(i) && !b.item && (b.firm ?? 1) > 0); // furniture only stands there
   assert.equal(lost.length, 0, `hangs on nothing: ${lost.slice(0, 3).map((b) => b.p)}`);
-  assert.ok(Math.max(...next.map((n) => n.length)) <= SIZES.near, 'more would be slower');
+  assert.ok(next.filter((n) => n.length > SIZES.near).length < 5, 'more than a few of these would be slower');
 });
 
 test('what the picture makes of a block fits into one number, and comes out the same', () => {

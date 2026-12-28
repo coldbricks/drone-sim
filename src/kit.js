@@ -4,7 +4,7 @@
 import { yaw } from './glue.js';
 
 export const MADE = { brick: 0, concrete: 1, wood: 2, steel: 3, plastic: 4, glass: 5, stone: 6, plaster: 7, sheet: 8 };
-export const SKIN = { raw: 0, brick: 1, siding: 2, stucco: 3, shingles: 4, planks: 5, panels: 6, paint: 7, ashlar: 8, gravel: 9, bands: 10, ribs: 11, tile: 12, sign: 13, tank: 14 };
+export const SKIN = { raw: 0, brick: 1, siding: 2, stucco: 3, shingles: 4, planks: 5, panels: 6, paint: 7, ashlar: 8, gravel: 9, bands: 10, ribs: 11, tile: 12, sign: 13, tank: 14, oldbrick: 15, palebrick: 16, lumber: 17, osb: 18, carpet: 19, ceiling: 20, floor: 21, bitumen: 22, rust: 23, formed: 24, fieldstone: 25, wool: 26, front: 27 }; // front: a whole storey of a tall house in one piece, with windows in it
 /** What a sign says, and how much wider than high it is. The tint of a sign is its number in here, innerTint the color behind the letters. */
 export const SIGNS = [['GAS', 1.3], ['COLDBRICKS', 6], ['P', 1], ['OPEN 24 HOURS', 3.7], ['DINER', 3], ['EXIT 12', 1.55]];
 //                    brick concrete wood steel plastic glass stone plaster sheet. Steel things are hollow, so they weigh less than solid steel, and cars are mostly air.
@@ -13,8 +13,10 @@ export const HEAVY = [1900, 2300, 620, 2400, 420, 2500, 2500, 850, 330], GRIP = 
 const HOLD = [[2.6e5, 4.5e5], [9e5, 1.4e6], [6e5, 8e5], [9e6, 9e6], [1e6, 1e6], [5e4, 8e4], [1.1e5, 3e5], [1.2e5, 2e5], [6e5, 9e5]];
 const { concrete, wood, steel, glass, sheet, plastic } = MADE;
 
-/** How well two blocks hold together: as well as the weaker one. b is null for the ground. */
-export const hold = (a, b) => { const h = HOLD[a.m], g = b ? HOLD[b.m] : HOLD[concrete], k = (a.firm ?? 1) * (b?.firm ?? 1); return [Math.min(h[0], g[0]) * k, Math.min(h[1], g[1]) * k]; };
+/** How well two blocks hold together: as well as the weaker one, or as well as the nails of the one that is nailed on: [pulled, sideways] in newtons per square meter. b is null for the ground.
+ *  item: furniture only holds to itself, unless it hangs on a wall.
+ *  lay: in which layer of a wall something is: 0 the frame, 1 the boards on it, 2 what covers those, 3 trim. Everything is nailed to the layer under it, and only the frame to itself. */
+export const hold = (a, b) => { if (a.item !== b?.item && ((a.item && !a.hung) || (b?.item && !b.hung))) return null; if (a.lay !== undefined && b?.lay !== undefined && Math.abs(a.lay - b.lay) !== 1 && (a.lay || b.lay)) return null; if (a.nail || b?.nail) return [Math.min(a.nail?.[0] ?? 1e9, b?.nail?.[0] ?? 1e9), Math.min(a.nail?.[1] ?? 1e9, b?.nail?.[1] ?? 1e9)]; const h = HOLD[a.m], g = b ? HOLD[b.m] : HOLD[concrete], k = (a.firm ?? 1) * (b?.firm ?? 1); return [Math.min(h[0], g[0]) * k, Math.min(h[1], g[1]) * k]; };
 /** What a block weighs. full: how much of it is really there. */
 export const weight = (b) => b.s[0] * b.s[1] * b.s[2] * HEAVY[b.m] * (b.full ?? 1);
 
@@ -33,6 +35,15 @@ export function form({ s, round, taper = 0, bend, lean = 0, slant }) {
 export const spin = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 export const about = (x, y, z, a) => [x * Math.sin(a / 2), y * Math.sin(a / 2), z * Math.sin(a / 2), Math.cos(a / 2)];
 const turned = (q, [x, y, z]) => { const r = spin(spin(q, [x, y, z, 0]), [-q[0], -q[1], -q[2], q[3]]); return [r[0], r[1], r[2]]; };
+/** How something is turned whose own axes lie along these three. */
+const facing = (x, y, z) => {
+  const [a, b, c, d, e, f, g, h, i] = [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]], t = a + e + i;
+  if (t > 0) { const s = 2 * Math.sqrt(t + 1); return [(h - f) / s, (c - g) / s, (d - b) / s, s / 4]; }
+  if (a > e && a > i) { const s = 2 * Math.sqrt(1 + a - e - i); return [s / 4, (b + d) / s, (c + g) / s, (h - f) / s]; }
+  if (e > i) { const s = 2 * Math.sqrt(1 + e - a - i); return [(b + d) / s, s / 4, (f + h) / s, (c - g) / s]; }
+  const s = 2 * Math.sqrt(1 + i - a - e);
+  return [(c + g) / s, (f + h) / s, s / 4, (d - b) / s];
+};
 /** Where to cut 0 to n: every other course starts with half a piece, like bricks. */
 const joints = (n, half) => (half && n > 1 ? [0, ...Array.from({ length: n }, (_, i) => i + 0.5), n] : Array.from({ length: n + 1 }, (_, i) => i)).map((x) => x / n);
 
@@ -151,6 +162,18 @@ export class Kit {
   strut(a, b, t, { cut = 2.4, ...o } = {}) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), n = Math.max(1, Math.ceil(l / cut - 0.05)), q = spin(yaw(Math.atan2(d[0], d[2])), about(1, 0, 0, Math.atan2(Math.hypot(d[0], d[2]), d[1])));
     for (let i = 0; i < n; i++) this.one([0, 1, 2].map((k) => a[k] + d[k] * (i + 0.5) / n), [t, l / n, t], { q, m: steel, tie: true, ...o });
+    return this;
+  }
+
+  /** How something is turned that lies along a level direction and stands upright. */
+  turnTo([x, , z]) { return yaw(Math.atan2(-z, x)); }
+  turnBy(x, y, z) { return facing(x, y, z); }
+
+  /** A board from point to point: t thick, w wide (that way lies `up`, more or less), in pieces no longer than `cut`, broken where chance has it. */
+  board(a, b, [t, w], { up = [0, 1, 0], cut = 2.5, dice = Math.random, ...o } = {}) {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), x = d.map((v) => v / l), k = up[0] * x[0] + up[1] * x[1] + up[2] * x[2], y0 = up.map((v, i) => v - k * x[i]), m = Math.hypot(...y0), y = y0.map((v) => v / m), z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    const q = facing(x, y, z), n = Math.max(1, Math.ceil(l / cut - 1e-6)), at = [0, ...Array.from({ length: n - 1 }, (_, i) => (i + 1 + (dice() - 0.5) * 0.5 * Math.min(1, n * cut / l - 1 + 0.3)) / n * l), l];
+    for (let i = 0; i < n; i++) { const c = (at[i] + at[i + 1]) / 2 / l; this.one([a[0] + d[0] * c, a[1] + d[1] * c, a[2] + d[2] * c], [at[i + 1] - at[i], w, t], { q, m: wood, skin: SKIN.lumber, ...o }); }
     return this;
   }
 

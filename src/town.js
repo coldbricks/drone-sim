@@ -1,0 +1,87 @@
+// What really stands around here: outlines of houses from public lists (server.py asks OpenStreetMap and FEMA, a square kilometer at a time), in the
+// measure of the smashing. For every house it knows how it would be built (real.js), so the wrecking ball can open it.
+import { beside, survey, within } from './real.js';
+
+const FAR = 110; // meters: once the drone is that far from where it last asked, it asks again
+const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
+
+export class Town {
+  homes = new Map(); // id -> { id, lat, lon, shape, x, z, out }: out is the outline as it lies in the frame
+  #at = null;
+  #asking = null;
+  #frame = 0;
+
+  /** ask(lat, lon): the list around a spot. */
+  constructor(ask) { this.ask = ask; }
+
+  /** Finds out what stands around a spot on Earth. Does nothing as long as it is still close to the last one. */
+  look({ lat, lon }) {
+    if (this.#asking || (this.#at && Math.hypot((lat - this.#at.lat) * north, (lon - this.#at.lon) * east(lat)) < FAR) || performance.now() < (this.again ?? 0)) return this.#asking;
+    const at = { lat, lon };
+    return this.#asking = this.ask(lat, lon).then(({ buildings }) => {
+      this.#at = at;
+      const now = new Map();
+      for (const b of buildings) now.set(b.id, this.homes.get(b.id) ?? this.#home(b));
+      this.homes = now;
+      this.lost = null;
+    }, (err) => { this.lost = err.message; this.again = performance.now() + 15000; }).finally(() => { this.#asking = null; });
+  }
+
+  /** Asks again next time. */
+  forget() { this.homes = new Map(); this.#at = null; }
+
+  #home(b) { const [lon, lat] = b.ring[0]; return { id: b.id, lat, lon, b, frame: -1 }; }
+
+  /** How it is built, worked out when it is needed for the first time. */
+  shape(h) { const flat = (ring) => ring.map(([lon, lat]) => [(lon - h.lon) * east(h.lat), -(lat - h.lat) * north]); return h.shape ??= survey(h.b, flat(h.b.ring), h.b.parts?.map((p) => ({ ...p, ring: flat(p.ring) }))) ?? 0; }
+
+  /** The frame everything is counted in changed: place(lat, lon) gives x and z in it. */
+  settle(place) { this.place = place; this.#frame++; }
+
+  /** Where it stands, in the frame. */
+  put(h) {
+    if (h.frame === this.#frame) return h;
+    const s = this.shape(h), [x0, z0] = this.place(h.lat, h.lon), x = x0 + (h.dx ?? 0), z = z0 + (h.dz ?? 0);
+    h.frame = this.#frame;
+    if (!s) return Object.assign(h, { x: Infinity, z: Infinity, out: [], r: 0 });
+    const c = Math.cos(s.turn), n = Math.sin(s.turn);
+    return Object.assign(h, { x: x + s.at[0], z: z + s.at[1], out: s.poly.map(([u, v]) => [x + s.at[0] + u * c + v * n, z + s.at[1] + v * c - u * n]), r: Math.max(...s.poly.map((p) => Math.hypot(...p))) });
+  }
+
+  /** The lists and Google's pictures lie a meter or two beside each other, in a whole neighborhood by about the same. This moves a house, as it is, by the small step with which its walls stand where the ground drops. high(x, z): how high it is there, or null. */
+  align(home, high, map) {
+    const N = 7, W = 2 * N + 1, STEP = 0.5, around = [...this.homes.values()].filter((h) => this.put(h).out.length && Math.hypot(h.x - home.x, h.z - home.z) < Math.max(55, home.r + 20)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
+    for (const h of around) {
+      if (h.map === map) continue;
+      const fit = h.fit = new Float32Array(W * W), dx = h.dx ?? 0, dz = h.dz ?? 0, spots = [], step = Math.max(1.1, h.r / 12);
+      h.out.forEach(([a, b], i) => { const [c, d] = h.out[(i + 1) % h.out.length], l = Math.hypot(c - a, d - b), u = (c - a) / l, v = (d - b) / l; for (let t = 0.7; t < l - 0.5; t += step) spots.push([a - dx + u * t, b - dz + v * t, v, -u]); }); // and the way in
+      for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP; let sum = 0; for (const [p, q, u, v] of spots) { const a = high(p + x + 0.9 * u, q + z + 0.9 * v), b = high(p + x - 0.9 * u, q + z - 0.9 * v); if (a !== null && b !== null) sum += Math.max(-1, Math.min(5, a - b)); } fit[j * W + i] = sum / Math.max(1, spots.length); }
+      h.map = map;
+    }
+    let best = -Infinity, dx = 0, dz = 0;
+    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP, k = j * W + i, good = around.reduce((s, h) => s + h.fit[k], 0) / around.length + 0.6 * home.fit[k] - 0.025 * (x * x + z * z); if (good > best) { best = good; dx = x; dz = z; } }
+    if (dx === (home.dx ?? 0) && dz === (home.dz ?? 0)) return;
+    home.dx = dx;
+    home.dz = dz;
+    home.frame = -1;
+    this.put(home);
+  }
+
+  /** The houses within reach of a spot, the closest first: { home, far }. far is 0 inside of one. */
+  near(x, z, reach) {
+    const out = [];
+    for (const h of this.homes.values()) {
+      const p = this.put(h);
+      if (Math.hypot(p.x - x, p.z - z) > p.r + reach) continue;
+      const far = within(p.out, x, z) ? 0 : beside(p.out, x, z);
+      if (far <= reach) out.push({ home: h, far });
+    }
+    return out.sort((a, b) => a.far - b.far || a.home.r - b.home.r);
+  }
+
+  /** Which part of a large one lies there. */
+  part(h, x, z) {
+    const s = this.shape(h), c = Math.cos(s.turn), n = Math.sin(s.turn), u = (x - h.x) * c - (z - h.z) * n, v = (x - h.x) * n + (z - h.z) * c, off = (b) => Math.hypot(Math.max(b[0] - u, 0, u - b[2]), Math.max(b[1] - v, 0, v - b[3]));
+    return s.parts.reduce((best, b, i) => (b && off(b) < off(s.parts[best]) ? i : best), 0);
+  }
+}

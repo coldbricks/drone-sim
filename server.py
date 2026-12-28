@@ -7,7 +7,8 @@ Google key: read from ..\\siteshot\\key.txt (Dave's own key) every time, never c
 as one billable "root tileset request", good for three hours of flying; the first 1,000 a month are free, then $6 per 1,000
 (developers.google.com/maps/billing-and-pricing/pricing, read 2026-12-27). This server counts them and stops at CAP, so it cannot cost money.
 """
-import json, os, re, subprocess, sys, threading, time, urllib.parse, urllib.request, webbrowser
+import json, math, os, re, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,10 +17,10 @@ PORT = int(os.environ.get("DRONE_SIM_PORT", 8107))
 DATA = Path(os.environ.get("DRONE_SIM_DATA", HERE / "data"))
 KEY = Path(os.environ.get("DRONE_SIM_KEY", HERE.parent / "siteshot" / "key.txt"))
 CAP = 900  # of Google's 1,000 free loads a month; the rest is left for siteshot, which uses the same key
-AGENT = "drone-sim/1.0 (personal use)"
+AGENT = "map-lookup/1.0 (personal use)"
 ROOTS = {"/scope/": HERE.parent / "osm_power" / "out", "/models/": DATA / "models", "/": HERE / "web"}
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".glb": "model/gltf-binary",
-        ".png": "image/png", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".css": "text/css"}
+        ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".css": "text/css"}
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' blob: data:; font-src data:; connect-src 'self' blob: data: https://tile.googleapis.com; frame-ancestors 'none'")
 LOCK = threading.Lock()
@@ -192,8 +193,8 @@ def put_model(name, body):
 
 # ---------------------------------------------------------------- finding a place
 
-def get(url, limit=2_000_000):
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": AGENT}), timeout=12) as r:
+def get(url, limit=2_000_000, data=None, patience=12):
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers={"User-Agent": AGENT}), timeout=patience) as r:
         return r.geturl(), r.read(limit)
 
 
@@ -232,6 +233,177 @@ def find(q, near=None):
     if not hits:
         raise Refused(404, f"Nothing found for {q!r}. A town behind it helps, or paste a Google Maps link.")
     return place(hits[0]["lat"], hits[0]["lon"], (hits[0].get("name") or hits[0]["display_name"].split(",")[0]).strip() or q)
+
+
+# ---------------------------------------------------------------- the outlines of real buildings
+
+# Where buildings stand comes from two public lists: OpenStreetMap (every house on its own, some with floors and heights) and USA Structures by FEMA and Oak
+# Ridge National Laboratory (what a building is for, many heights). Nothing of it comes from Google. Both are only ever asked for a square of 0.01 degrees,
+# about a kilometer, never for the spot one flies at, and the answer is kept in data/buildings.
+OSM = "https://overpass-api.de/api/interpreter"
+FEMA = "https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0/query"
+KINDS = {"house": "house detached residential semidetached_house terrace bungalow cabin farm static_caravan", "flats": "apartments dormitory hotel", "shed": "garage garages shed carport barn greenhouse hut farm_auxiliary stable",
+         "school": "school university college kindergarten", "church": "church cathedral chapel mosque synagogue temple religious", "office": "office commercial government public civic hospital fire_station train_station library",
+         "shop": "retail supermarket kiosk shop", "works": "industrial warehouse manufacture hangar storage_tank service", "parking": "parking"}
+KIND = {word: kind for kind, words in KINDS.items() for word in words.split()}
+SQUARES = threading.Lock()
+
+
+def number(v):
+    m = re.match(r"\s*(\d+(?:\.\d+)?)", str(v or ""))
+    return float(m[1]) if m else None
+
+
+def area_of(ring):
+    """In square meters. ring: [lon, lat] each."""
+    k = 111_320 * math.cos(math.radians(ring[0][1]))
+    p = [((x - ring[0][0]) * k, (y - ring[0][1]) * 110_950) for x, y in ring]
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1]))) / 2
+
+
+def inside(x, y, ring):
+    hit = False
+    for (a, b), (c, d) in zip(ring, ring[1:] + ring[:1]):
+        if (b > y) != (d > y) and x < (c - a) * (y - b) / (d - b) + a:
+            hit = not hit
+    return hit
+
+
+def rings(e):
+    """The outer lines of a building in OpenStreetMap; some come in pieces."""
+    if e["type"] == "way":
+        return [[[p["lon"], p["lat"]] for p in e.get("geometry", [])]]
+    parts, out = [[[p["lon"], p["lat"]] for p in m.get("geometry", [])] for m in e.get("members", []) if m.get("role") == "outer"], []
+    while parts:
+        line = parts.pop()
+        while line and line[0] != line[-1]:
+            more = next((q for q in parts if q and (q[0] == line[-1] or q[-1] == line[-1])), None)
+            if not more:
+                break
+            parts.remove(more)
+            line += (more if more[0] == line[-1] else more[::-1])[1:]
+        out.append(line)
+    return out
+
+
+def from_osm(south, west, north, east):
+    box = f"({south:.2f},{west:.2f},{north:.2f},{east:.2f})"
+    ask = f'[out:json][timeout:20];(way["building"]{box};relation["building"]{box};way["building:part"]{box};relation["building:part"]{box};);out tags geom;'
+    out, parts = [], []
+    for e in json.loads(get(OSM, 60_000_000, urllib.parse.urlencode({"data": ask}).encode(), 25)[1])["elements"]:
+        t = e.get("tags", {})
+        if "building" not in t:  # a tall house is often drawn in parts: a base, a tower on it, wings that are lower
+            high, low = number(t.get("height")) or (number(t.get("building:levels")) or 0) * 3.9 + (number(t.get("min_height")) or 0), number(t.get("min_height")) or (number(t.get("building:min_level")) or 0) * 3.9
+            for ring in rings(e):
+                ring = [[round(x, 7), round(y, 7)] for x, y in (ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring)]
+                if t["building:part"] not in ("no", "roof") and len(ring) >= 3 and high - low > 3 and area_of(ring) >= 40:
+                    parts.append({"ring": ring, "from": low, "to": high})
+            continue
+        if t.get("building") in ("no", "roof", "ruins", "construction", "collapsed", "bridge") or t.get("location") == "underground":
+            continue
+        for i, ring in enumerate(rings(e)):
+            ring = [[round(x, 7), round(y, 7)] for x, y in (ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring)]
+            if len(ring) < 3 or area_of(ring) < 12:
+                continue
+            out.append({"id": f"{e['type'][0]}{e['id']}" + (f"-{i}" if i else ""), "ring": ring, "kind": KIND.get(t.get("building"), ""), "h": number(t.get("height")) or None, "floors": number(t.get("building:levels")) or None, "from": number(t.get("min_height")) or 0,
+                        **({"name": t["name"][:60]} if t.get("name") else {}), **({"made": t["building:material"][:20]} if t.get("building:material") else {}), **({"roof": t["roof:shape"][:20]} if t.get("roof:shape") else {})})
+    for p in parts:
+        n = len(p["ring"])
+        x, y = sum(q[0] for q in p["ring"]) / n, sum(q[1] for q in p["ring"]) / n
+        home = min((b for b in out if inside(x, y, b["ring"])), key=lambda b: area_of(b["ring"]), default=None)
+        if home:
+            home.setdefault("parts", []).append(p)
+    for b in out:
+        if "parts" in b:
+            b["parts"] = sorted(b["parts"], key=lambda p: -area_of(p["ring"]))[:12]
+            b["h"] = b["h"] or max(p["to"] for p in b["parts"])
+    return out
+
+
+def from_fema(south, west, north, east):
+    ask = {"where": "1=1", "geometry": f"{west:.2f},{south:.2f},{east:.2f},{north:.2f}", "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outFields": "BUILD_ID,HEIGHT,OCC_CLS,PRIM_OCC", "returnGeometry": "true", "outSR": 4326, "f": "geojson"}
+    out = []
+    for f in json.loads(get(FEMA + "?" + urllib.parse.urlencode(ask), 60_000_000, None, 25)[1]).get("features", []):
+        p, g = f["properties"], f.get("geometry") or {}
+        cls, use = str(p.get("OCC_CLS") or ""), str(p.get("PRIM_OCC") or "")
+        kind = {"Education": "school", "Industrial": "works", "Government": "office", "Agriculture": "shed", "Utility and Misc": "works", "Assembly": "church" if "Relig" in use else "office",
+                "Residential": "house" if "Single" in use or "Manufactured" in use else "flats", "Commercial": "parking" if "Parking" in use else "shop" if "Retail" in use else "office"}.get(cls, "")
+        for i, poly in enumerate([g.get("coordinates", [])] if g.get("type") == "Polygon" else g.get("coordinates", [])):
+            ring = [[round(x, 7), round(y, 7)] for x, y in (poly[0][:-1] if poly else [])]
+            if len(ring) >= 3 and area_of(ring) >= 12:
+                out.append({"id": f"f{p['BUILD_ID']}" + (f"-{i}" if i else ""), "ring": ring, "kind": kind, "h": number(p.get("HEIGHT")) or None, "floors": None, "from": 0})
+    return out
+
+
+def square(row, col):
+    """All buildings of one square, from both lists: an outline from OpenStreetMap where there is one, with what FEMA knows about it."""
+    name = f"buildings/{row}_{col}.json"
+    with SQUARES:
+        if (known := load(name, None)) is not None:
+            return known
+        box = (row / 100, col / 100, (row + 1) / 100, (col + 1) / 100)
+        with ThreadPoolExecutor(2) as pool:
+            jobs, found, lost = [pool.submit(f, *box) for f in (from_osm, from_fema)], [], []
+            for job in jobs:
+                try:
+                    found.append(job.result())
+                except (OSError, ValueError, KeyError) as e:
+                    found.append([])
+                    lost.append(e)
+        if len(lost) == 2:
+            raise Refused(502, "The lists of buildings do not answer")
+        osm, fema = found
+        cells = {}
+        for b in osm:  # to find quickly what stands where
+            xs, ys = [p[0] for p in b["ring"]], [p[1] for p in b["ring"]]
+            for i in range(math.floor(min(xs) * 2000), math.floor(max(xs) * 2000) + 1):
+                for j in range(math.floor(min(ys) * 2000), math.floor(max(ys) * 2000) + 1):
+                    cells.setdefault((i, j), []).append(b)
+        more, both, most = [], {}, {}  # how much of a house the other list's outline of it covers, so the best one tells what it is
+        for f in fema:
+            xs, ys = [p[0] for p in f["ring"]], [p[1] for p in f["ring"]]
+            spots = [(x, y) for u in range(1, 14, 2) for v in range(1, 14, 2) if inside(x := min(xs) + (max(xs) - min(xs)) * u / 14, y := min(ys) + (max(ys) - min(ys)) * v / 14, f["ring"])]
+            hits = {}
+            for x, y in spots:
+                for b in cells.get((math.floor(x * 2000), math.floor(y * 2000)), []):
+                    if inside(x, y, b["ring"]):
+                        hits.setdefault(b["id"], [b, 0])[1] += 1
+                        break
+            for b, n in hits.values():
+                if n > most.get(b["id"], 0) and (n > 2 or n > 0.15 * len(spots)):
+                    most[b["id"]] = n
+                    b["use"] = (f["kind"], f["h"])
+            if not hits and not any(inside(*p, f["ring"]) for i in range(math.floor(min(xs) * 2000), math.floor(max(xs) * 2000) + 1) for j in range(math.floor(min(ys) * 2000), math.floor(max(ys) * 2000) + 1) for b in cells.get((i, j), []) for p in b["ring"]):
+                more.append(f)  # nobody has drawn it in OpenStreetMap yet
+            both.setdefault((math.floor(xs[0] * 400), math.floor(ys[0] * 400)), []).append(f not in more[-1:])
+        for f in more:  # where nearly every house is in both lists, what only this one has is a tree, or a house that is drawn next to where it stands
+            i, j = math.floor(f["ring"][0][0] * 400), math.floor(f["ring"][0][1] * 400)
+            around = [hit for di in (-1, 0, 1) for dj in (-1, 0, 1) for hit in both.get((i + di, j + dj), [])]
+            if sum(around) < 0.7 * len(around):
+                osm.append(f)
+        for b in osm:
+            kind, h = b.pop("use", ("", None))
+            b["kind"], b["h"] = b["kind"] or kind, b["h"] or (h if not b.get("floors") else None)
+        if not lost:
+            (DATA / "buildings").mkdir(parents=True, exist_ok=True)
+            save(name, osm)
+        return osm
+
+
+def buildings(lat, lon, reach=180):
+    """What stands within reach (meters) of a spot, from the squares around it."""
+    if not (-85 <= lat <= 85 and -180 <= lon <= 180):
+        raise Refused(400, "Those coordinates are not on Earth")
+    dy, dx = reach / 110_950, reach / 111_320 / math.cos(math.radians(lat))
+    out = {}
+    for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
+        for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1):
+            for b in square(row, col):
+                if any(abs(x - lon) < dx and abs(y - lat) < dy for x, y in b["ring"]) or inside(lon, lat, b["ring"]):
+                    if (was := out.get(b["id"])) and "parts" in was:  # it stands in two squares, and each knows some of its parts
+                        b = {**b, "parts": was["parts"] + [p for p in b.get("parts", []) if p not in was["parts"]], "h": max(was["h"] or 0, b["h"] or 0) or None}
+                    out[b["id"]] = b
+    return {"buildings": list(out.values())}
 
 
 # ---------------------------------------------------------------- the server
@@ -304,6 +476,8 @@ class Page(BaseHTTPRequestHandler):
                 return (put_model(ask.get("name", ""), body),)
             case "GET", "/api/find":
                 return (find(ask.get("q", ""), [float(x) for x in ask["near"].split(",")] if "near" in ask else None),)
+            case "GET", "/api/buildings":
+                return (buildings(float(ask["lat"]), float(ask["lon"])),)
             case ("GET" | "HEAD"), _ if not path.startswith("/api/"):
                 for prefix, root in ROOTS.items():
                     if path.startswith(prefix):

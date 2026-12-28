@@ -3,6 +3,7 @@
 // and puts in the light of the time that is shown. Shadows come from the real shapes of buildings and trees, for both suns.
 import { BufferAttribute, BufferGeometry, DataTexture, DepthTexture, DoubleSide, FloatType, LessEqualCompare, LinearFilter, Matrix4, Mesh, HalfFloatType, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, ShaderChunk, ShaderMaterial, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { AIR_PARS, SH, direction } from './air.js';
+import { GAP } from './gap.js';
 
 const WHITE = [0.94, 1.03, 0.95]; // Google's cameras see a little too much red and blue there
 const VEIL = [0.0072, 0.0148, 0.0375]; // the blue haze between the airplane and the ground, as it lies over the pictures around Albany
@@ -46,7 +47,9 @@ export const VERTEX = /* glsl */`
 
 /** How the picture is developed: bright things run softly into white instead of being cut off. */
 export const DEVELOP = /* glsl */`
+  uniform float raw; // 1: not yet, that happens at the end, in finish.js
   vec3 develop(vec3 c) {
+    if (raw > .5) return c;
     float m = max(max(c.r, c.g), max(c.b, 1e-5)), s = m < .7 ? m : .7 + .3 * (1. - exp(-(m - .7) / .3));
     return mix(c * s / m, vec3(s), smoothstep(1., 6., m) * .7);
   }`;
@@ -65,9 +68,14 @@ export const OPEN = /* glsl */`
     return 1.;
   }`;
 
+/** The light of a fire or an explosion: where it is and how big, and how bright. */
+export const FLASH = /* glsl */`
+  uniform vec4 flash; uniform vec3 flashLight;
+  vec3 flashed(vec3 p, vec3 n) { if (flashLight.r <= 0.) return vec3(0.); vec3 d = flash.xyz - p; float l = dot(d, d); return flashLight * max(0., .12 + .88 * dot(n, d) / sqrt(l + .01)) * flash.w * flash.w / (l + flash.w * flash.w); }`;
+
 /** What is built and smashed has a shadow map of its own, new for every picture. Google's pictures know nothing of these things, so their shade is kept apart.
  *  A second map from straight above says how high things stand: next to them and under them less of the sky is seen. */
-const BLOCKS = /* glsl */`
+export const BLOCKS = /* glsl */`
   uniform mat4 blockBox; uniform highp sampler2DShadow blockDepth; uniform float blockOn; // 0, or the size of one pixel of the map in meters
   uniform sampler2D blockTop; uniform vec4 blockPlan; // x and z of the corner, 1 / its size or 0, the height it counts from
   float blocks(vec3 p, vec3 n, float slope) {
@@ -112,9 +120,12 @@ const FRAGMENT = /* glsl */`
 
   ${OPEN}
   ${BLOCKS}
+  ${FLASH}
+  ${GAP}
   vec3 clean(vec3 c) { vec3 v = veil * (1. - smoothstep(.25, .9, dot(c, LUMA))), d = c - v; return .5 * (d + sqrt(d * d + .18 * v * v)) * mix(white, vec3(1.), smoothstep(.55, .95, max(c.r, max(c.g, c.b)))); }
 
   void main() {
+    if (opened(cameraPosition + way)) discard;
     // between the picture's own pixels: a curve through them instead of straight lines, so close things stay smooth and crisp
     vec2 px = at * 512., dx = dFdx(px), dy = dFdy(px); float near = 1. - smoothstep(.5, 1., max(dot(dx, dx), dot(dy, dy)));
     vec3 c = PIC(at).rgb;
@@ -161,16 +172,21 @@ const FRAGMENT = /* glsl */`
     clear = mix(smoothstep(.15, .85, clear), clear, step(.5, face.w)); // the sun is small, so the edge of a shadow is sharper than its map
     if (drone.w > 0. && clear > 0.) { vec3 q = drone.xyz - p; float along = dot(q, airSun); clear *= along > 0. ? smoothstep(.06 + along * .003, .2 + along * .006, length(q - airSun * along)) : 1.; } // the drone's own shadow
     float same = smoothstep(.9994, .99996, dot(photoSun, airSun)); // under the sun of the pictures their own shadows stay as they are
+    #ifdef GAP
+    same *= 1. - smoothstep(.55, .95, clear - free); // what threw this shadow is gone, so the sun gets here now
+    #endif
     float built = sunLight.g > 0. ? blocks(p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1))) : 1.;
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
-    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * roomy(p, n) + sunLight * mix(get * clear, hit * lit, same) * built; // a camera set for daylight, with the light that bounces between houses
+    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * roomy(p, n) + sunLight * mix(get * clear, hit * lit, same) * built + flashed(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose;
     c = airBetween(c, way);
     gl_FragColor = vec4(develop(c), 1.);
     #include <colorspace_fragment>
   }`;
 
-const CASTER = 'void main(){gl_FragColor=vec4(1.);}';
+const CASTER = `varying vec3 way;
+  ${GAP}
+  void main() { if (opened(cameraPosition + way)) discard; gl_FragColor = vec4(1.); }`;
 
 /** The shadow map of what is built: one square around it. */
 class BlockShade {
@@ -209,13 +225,16 @@ class BlockShade {
     above.lookAt(mid.x, base, mid.z);
     above.updateMatrixWorld();
     above.updateProjectionMatrix();
+    const flat = stage.children[0].children.filter((x) => x.visible && x.userData.shade && !x.userData.high); // too small to count
     for (const x of stage.children[0].children) x.material = x.userData.high ?? this.height;
+    for (const x of flat) x.visible = false;
     renderer.setRenderTarget(this.top);
     renderer.setClearColor(0, 0);
     renderer.clear();
     renderer.render(stage, above);
     renderer.setClearColor(0, 1);
     for (const x of stage.children[0].children) x.material = x.userData.shade ?? this.caster;
+    for (const x of flat) x.visible = true;
   }
 
   /** stage: a scene of its own with what throws shadows. mid, half: the square it covers. dir: toward the sun. base: the height of the ground. Without a stage it is off. */
@@ -315,14 +334,30 @@ export class Light {
   constructor(renderer, air) {
     this.renderer = renderer;
     this.air = air;
-    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() } };
+    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() } };
     this.sun = new Shade(renderer, 'sun', u);
     this.photo = new Shade(renderer, 'photo', u);
     this.caster = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, vertexShader: VERTEX, fragmentShader: CASTER, uniforms: {}, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2 });
     this.caster.colorWrite = false;
+    this.holes = this.caster.clone(); // for a shell with holes in it
+    this.holes.defines = { CAST: 1, GAP: 1 };
     this.blocks = new BlockShade(renderer, u, this.caster);
-    this.stack = this.#material({ value: null }, { STACK: 1 }); // the last one: it takes everything the others put into the uniforms
+    this.map = { value: null };
+    this.stack = this.#material(this.map, { STACK: 1 }); // the last one: it takes everything the others put into the uniforms
   }
+
+  /** From now on there may be holes in Google's buildings (gap.js). */
+  useGap(gap) {
+    Object.assign(this.uniforms, gap.uniforms);
+    this.holes.uniforms = { ...gap.uniforms };
+    this.stackHoles = this.#material(this.map, { STACK: 1, GAP: 1 });
+  }
+
+  /** Are there any? Without them the plain material is faster. mesh: the one with all the tiles. */
+  setHoles(on, mesh) { if (mesh) mesh.material = on ? this.stackHoles : this.stack; if (this.gapped === on) return; this.gapped = on; for (const m of this.sun.maps) m.seen = -1; }
+
+  /** New holes: what throws shadows changed. */
+  opened() { this.holed = (this.holed ?? 0) + 1; }
 
   /** Has the graphics card translate the light and the shadows of single tiles now, for this very scene. In flight that would stop the picture for a moment. */
   warm(scene) {
@@ -341,15 +376,15 @@ export class Light {
   dress(material) {
     if (material.userData.dressed || !material.isMeshStandardMaterial) return;
     material.userData.dressed = true;
-    const { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose } = this.uniforms;
+    const { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight } = this.uniforms;
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose });
+      Object.assign(s.uniforms, { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose;\n${OPEN}\n${BLOCKS}\n${SH}`)
-        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\ndirectLight.color *= open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8);'))
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose; float ownShut = 1., ownLit = 1.; // what a surface knows about its own corners\n${OPEN}\n${BLOCKS}\n${FLASH}\n${SH}`)
+        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\ndirectLight.color *= open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit;'))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-          { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing);
-            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free;
+          { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing) * ownShut;
+            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + flashed(inWorld, facing) * expose * ownShut;
             radiance = mix(radiance, vec3(dot(radiance, luma)), .7 * material.roughness) * free; }`);
     };
     material.needsUpdate = true;
@@ -359,7 +394,7 @@ export class Light {
   async measure(world, scene, hide, { half = 160, n = 320, cell = 1 } = {}) {
     const { renderer } = this, done = await world.fine(half * 1.45, 4.5), y = world.floorAt(0, 0);
     if (y === null) return done();
-    const map = this.stack.uniforms.map, cam = new OrthographicCamera(-half, half, half, -half, 1, 1200), target = new WebGLRenderTarget(n, n, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter });
+    const map = this.map, cam = new OrthographicCamera(-half, half, half, -half, 1, 1200), target = new WebGLRenderTarget(n, n, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter });
     this.above ??= new ShaderMaterial({ side: DoubleSide, defines: { STACK: 1 }, uniforms: { map, middle: { value: 0 } }, vertexShader: VERTEX, fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray map; uniform float middle; varying vec2 at; varying vec3 way; flat varying float layer;
       void main() { gl_FragColor = vec4(layer < 0. ? vec3(-1.) : texture(map, vec3(at, layer)).rgb, cameraPosition.y + way.y - middle + 5000.); } // tiles that did not fit into the stack count with their height only` });
     this.above.uniforms.middle.value = y;
@@ -388,7 +423,7 @@ export class Light {
   #material(map, defines = {}) { return new ShaderMaterial({ side: DoubleSide, defines, uniforms: { ...this.uniforms, map }, vertexShader: VERTEX, fragmentShader: FRAGMENT }); }
 
   /** A tile that is drawn on its own, because the stack is full. */
-  single(texture) { return this.#material({ value: texture }); }
+  single(texture) { return this.#material({ value: texture }, this.stackHoles ? { GAP: 1 } : {}); }
 
   /** The sun in Google's pictures of this place. */
   setPhoto(sun) { this.air.setPhoto(sun); this.photo.point(direction(sun)); this.uniforms.veil.value.fromArray(sun.veil ?? VEIL); this.uniforms.white.value.fromArray(sun.white ?? WHITE); this.uniforms.expose.value = sun.expose ?? 1; }
@@ -403,22 +438,21 @@ export class Light {
   update(scene, eye, hide, all = false) {
     if (!this.on) return;
     const { renderer } = this, now = performance.now();
-    const u = this.uniforms, dir = u.airSun.value, same = dir.distanceToSquared(this.photo.dir) < 1e-8, jobs = [];
+    const u = this.uniforms, dir = u.airSun.value, same = !this.gapped && dir.distanceToSquared(this.photo.dir) < 1e-8, jobs = [], seen = (s) => this.version + (s === this.sun ? (this.holed ?? 0) * 1e6 : 0);
     this.sun.point(dir);
     // the sun of the pictures itself: one set of maps does for both
     u.sunBox.value = same ? this.photo.box : this.sun.box;
     u.sunDepth.value = same ? this.photo.depth : this.sun.depth;
     for (const s of [this.photo, this.sun]) {
       if (s === this.sun && (same || u.sunLight.value.y <= 0)) continue;
-      for (let i = 0; i < 4; i++) { const n = s.need(i, eye, this.version, now); if (n > 0) jobs.push([n, s, i]); }
+      for (let i = 0; i < 4; i++) { const n = s.need(i, eye, seen(s), now); if (n > 0) jobs.push([n, s, i]); }
     }
     if (!jobs.length) return;
     jobs.sort((a, b) => b[0] - a[0]);
     const was = hide.map((o) => o.visible), clear = renderer.autoClear;
     hide.forEach((o) => { o.visible = false; });
-    scene.overrideMaterial = this.caster;
     renderer.autoClear = false;
-    for (const [, s, i] of all ? jobs : jobs.slice(0, 1)) { s.draw(i, eye, this.version, now, renderer, scene); this.drawn++; }
+    for (const [, s, i] of all ? jobs : jobs.slice(0, 1)) { scene.overrideMaterial = s === this.sun && this.gapped ? this.holes : this.caster; s.draw(i, eye, seen(s), now, renderer, scene); this.drawn++; }
     scene.overrideMaterial = null;
     renderer.autoClear = clear;
     renderer.setRenderTarget(null);

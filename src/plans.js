@@ -2,6 +2,7 @@
 // pad: how much ground it needs. firm: how strong all its joints are. loose: nothing holds it together but its weight. boom: a block that blows up when it breaks.
 import { MADE, SKIN, about, kit, spin, windows } from './kit.js';
 import { yaw } from './glue.js';
+import { house } from './house.js';
 
 const { brick, concrete, wood, steel, glass, stone, plaster, sheet, plastic } = MADE;
 const paint = (tint, m = steel, more = {}) => ({ m, skin: SKIN.paint, tint, ...more });
@@ -9,27 +10,7 @@ const WHITE = 0xbbb8af, SLATE = { m: wood, skin: SKIN.shingles, inner: SKIN.plan
 const SIDES = ['front', 'right', 'back', 'left'], each = (f) => Object.fromEntries(SIDES.map((s, i) => [s, f(i)]));
 
 export const PLANS = {
-  house: {
-    name: 'HOUSE', pad: [15, 13], firm: 0.6, blocks: kit((k) => {
-      const w = 11, d = 8, t = 0.25, white = { m: wood, skin: SKIN.siding, inner: SKIN.paint, tint: 0xc6c2b7, innerTint: 0xbcb6a8 }, roof = { ...SLATE, firm: 1.6 };
-      for (const [f, y] of [[0, 0.25], [1, 3.1]]) {
-        k.walls([0, 0], w, d, y, 2.6, t, [1.1, 0.65], { ...white, sides: {
-          front: { holes: f ? windows([[0.9, 1.7], [4.65, 1.7], [8.4, 1.7]], 0.65, 1.3) : [...windows([[0.9, 1.7], [7.6, 2.5, 3]], 0.65, 1.3), { at: 4.8, w: 1.2, y: 0, h: 1.95 }] },
-          back: { holes: windows(f ? [[1.2, 1.7], [8, 1.7]] : [[1.2, 1.7], [5, 2.6, 3]], 0.65, 1.3) }, right: { holes: windows([[1.3, 1.5], [4.6, 1.5]], 0.65, 1.3) }, left: { holes: windows([[1.3, 1.5], [4.6, 1.5]], 0.65, 1.3) } } });
-        k.fill([-w / 2, y - 0.25, -d / 2], [w / 2, y, d / 2], [1.1, 0.25, 1], f ? { m: wood, skin: SKIN.planks, tint: 0x7d5838, out: 2, inner: SKIN.siding, innerTint: 0xc6c2b7, firm: 1.5 } : { firm: 1.5 });
-        k.fill([-0.1, y, -d / 2 + t], [0.1, y + 2.6, d / 2 - 2.2], [0.2, 0.65, 1.1], { m: plaster, skin: SKIN.paint, tint: 0xbcb6a8, shift: true }); // the wall in the middle
-      }
-      k.fill([-w / 2, 5.7, -d / 2], [w / 2, 5.9, d / 2], [1.1, 0.2, 1], paint(0xbcb6a8, wood, { firm: 1.5 }));
-      const rise = 2.9, over = 0.55, half = d / 2, pitch = rise / half;
-      for (const x of [-w / 2 + t / 2, 0, w / 2 - t / 2]) k.at([x, 5.9, 0], Math.PI / 2, () => k.trap([0, 0, 0], d, 0, rise, t, 5, 1.1, { ...white, firm: 1.4 })); // the gables, and one in the middle that carries the roof
-      for (const s of [0, Math.PI]) k.slope([0, 5.9 - over * pitch + 0.01, (s ? -1 : 1) * (half + over)], [rise + over * pitch, half + over], w + 0.8, 0.14, [1.18, 1], s, roof);
-      k.fill([-w / 2 - 0.4, 8.93, -0.13], [w / 2 + 0.4, 9.05, 0.13], [1.18, 0.12, 0.26], { ...roof, tie: true });
-      k.fill([w / 2 + 0.02, 0, -1.9], [w / 2 + 0.92, 10, -0.6], [0.45, 0.4, 0.65], { m: brick, skin: SKIN.brick, shift: true });
-      k.fill([-1.6, 0, half], [1.6, 0.25, half + 1.6], [1, 0.25, 0.8]); // the porch
-      for (const x of [-1.4, 1.4]) k.drums([x, half + 1.4], [[0.13, 0.25], [0.11, 1.6], [0.1, 2.95]], paint(0xc6c2b7, wood));
-      k.fill([-1.8, 2.95, half], [1.8, 3.1, half + 1.7], [0.9, 0.15, 0.85], { ...roof, inner: SKIN.paint, innerTint: 0xc6c2b7, firm: 1.5 });
-    }),
-  },
+  house: { name: 'HOUSE', pad: [15, 13], sound: true, blocks: kit((k) => house(k)) },
 
   tower: {
     name: 'CONTROL TOWER', pad: [22, 18], firm: 0.35, blocks: kit((k) => {
@@ -322,7 +303,7 @@ export const PLANS = {
   },
 
   skyscraper: {
-    name: 'SKYSCRAPER', pad: [25, 25], firm: 0.1, blocks: kit((k) => {
+    name: 'SKYSCRAPER', pad: [25, 25], firm: 0.1, sound: true, blocks: kit((k) => {
       const H = 3.6, face = { m: stone, skin: SKIN.panels, tint: 0x9f9786 }, steps = [[0, 11, 21.3], [11, 30, 13.3], [30, 36, 5.3]]; // columns stand 4 m apart and right above each other
       for (const [from, to, w] of steps) for (let f = from; f < to; f++) {
         const y = f * H, c = w / 2, n = Math.round((w - 1.3) / 4), bays = Math.round(w / 2.2);

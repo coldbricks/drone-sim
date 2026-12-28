@@ -68,7 +68,7 @@ export class OneDraw extends BatchedTilesPlugin {
     this.indexCount = 10700;
     const b = this.batchedMesh, free = b._freeGeometryIds;
     b.material.dispose();
-    b.material = this.light.stack;
+    b.material = this.light.gapped ? this.light.stackHoles : this.light.stack;
     b.findFreeId = (geometry, vertices, indices) => {
       let best = -1, waste = Infinity;
       free.forEach((id, i) => {
@@ -98,7 +98,7 @@ export class OneDraw extends BatchedTilesPlugin {
     Object.assign(target.texture, { colorSpace: like.colorSpace, wrapS: like.wrapS, wrapT: like.wrapT, magFilter: like.magFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: false, anisotropy: 16,
       mipmaps: Array.from({ length: LEVELS }, () => ({})) });
     this.renderer.initRenderTarget(target);
-    this.light.stack.uniforms.map.value = target.texture;
+    this.light.map.value = target.texture;
   }
 
   setTileVisible(tile, visible) {

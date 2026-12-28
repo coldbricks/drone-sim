@@ -10,3 +10,6 @@ web/app.js
 web/bvh-worker.js
 web/wreck-worker.js
 web/draco/
+
+# made by "python tools/skins.py": 200 MB of photographed surfaces
+web/skins/

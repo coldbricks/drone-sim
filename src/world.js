@@ -198,8 +198,8 @@ export class World extends Touch {
   }
 
   /** Keeps the ground around a spot in full detail, from however far one looks. Returns what lets go of it. */
-  pin(at, radius) {
-    const region = new SphereRegion({ errorTarget: 1.5 });
+  pin(at, radius, coarse = 1.5) {
+    const region = new SphereRegion({ errorTarget: coarse });
     region.sphere.radius = radius;
     region.sphere.center.copy(at).applyMatrix4(this.tiles.group.matrixWorldInverse);
     this.regions.addRegion(region);
@@ -279,7 +279,8 @@ export class World extends Touch {
     const { group, activeTiles } = this.tiles, ray = new Ray(from.clone(), dir.clone()).applyMatrix4(group.matrixWorldInverse), caster = new Raycaster(from, dir, 0, far), hits = [];
     for (const { engineData: e } of activeTiles) if (e.scene && e.boundingVolume.intersectsRay(ray)) caster.intersectObject(e.scene, true, hits);
     for (const s of this.solids.values()) if (!s.tile && s.mesh.visible) caster.intersectObject(s.mesh, false, hits);
-    return hits.length ? Math.min(...hits.map((h) => h.distance)) : null;
+    const solid = this.gap?.used ? hits.filter((h) => !this.gap.at(h.point)) : hits;
+    return solid.length ? Math.min(...solid.map((h) => h.distance)) : null;
   }
 }
 

@@ -4,20 +4,22 @@ import { BALANCE, LEARN, SIZES, WGSL } from './smash.wgsl.js';
 
 export const STEP = 1 / 120;
 const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG } = SIZES;
-const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000;
+const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
-const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things', 'glue']);
+const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things']);
 const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
 
 export class Smash {
   n = 2; // things so far, with the ground and the drone
   bonds = 0;
-  free = []; // places of balls and parts that are gone
+  singles = 0; // so many places at the front are kept for balls and parts
+  free = []; // which of them nobody has
+  ranges = []; // what the buildings have: [first, n, bond, bonds] each, in order
   big = [1]; // what is too large for the cells: the drone, balls, long beams
   rope = null; // { i, length }
   push = [0, -9.81, 0];
-  tune = { rounds: 12, colors: 3, grow: 0.3, fade: 0.98, start: 0.6, top: 60, hold: 1, learn: 0.7, stiff: 4, apart: 0.2, firm: 4, quick: 2, touch: 0.0005, aparts: 1, over: 1.2, calm: 0.03 };
+  tune = { rounds: 12, /* with fewer than 12 a hard hit makes more energy than it brings: a house blows up instead of coming down */ colors: 3, grow: 0.3, fade: 0.98, start: 0.6, top: 60, hold: 1, learn: 0.7, stiff: 4, apart: 0.2, firm: 4, quick: 2, touch: 0.0005, aparts: 1, over: 1.2, calm: 0.03 };
   time = 0;
   colors = COLORS; // in use
   contacts = CONTACTS; // how many there were lately
@@ -47,7 +49,7 @@ export class Smash {
     this.b = Object.fromEntries(ORDER.map((name) => [name, device.createBuffer({ size: BYTES[name], usage: STORAGE | COPY_SRC | COPY_DST })]));
     this.b.now = device.createBuffer({ size: 320, usage: UNIFORM | COPY_DST });
     this.b.args = device.createBuffer({ size: 48, usage: INDIRECT | COPY_DST });
-    this.kept = Object.fromEntries(['pose', 'holds'].map((name) => [name, device.createBuffer({ size: name === 'holds' ? BONDS * 304 : BYTES[name], usage: COPY_SRC | COPY_DST })])); // how it stood
+    this.kept = Object.fromEntries(['pose', 'holds', 'glue'].map((name) => [name, device.createBuffer({ size: name === 'holds' ? BONDS * 304 : BYTES[name], usage: COPY_SRC | COPY_DST })])); // how it stood
     this.map = device.createTexture({ size: [GRID, GRID, 2], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.clear();
   }
@@ -78,37 +80,41 @@ export class Smash {
   /** Everything gone, except the ground. */
   clear() {
     const q = this.device.queue;
-    this.n = 2;
+    this.n = 2 + this.singles;
     this.bonds = 0;
-    this.free = [];
+    this.free = Array.from({ length: this.singles }, (_, i) => 1 + this.singles - i);
+    this.ranges = [];
     this.big = [1];
     this.rope = null;
-    const two = new Float32Array(32); // the ground, and the drone, which is not there yet
-    two[13] = 0.8;
-    q.writeBuffer(this.b.things, 0, two);
-    q.writeBuffer(this.b.pose, 0, new Float32Array([0, 0, 0, 0, 0, 0, 0, 1, 0, -5000, 0, 0, 0, 0, 0, 1]));
-    q.writeBuffer(this.b.motion, 0, new Float32Array(16));
+    const first = new Float32Array(16 * this.n), pose = new Float32Array(8 * this.n); // the ground, and the drone and the others, which are not there yet
+    first[13] = 0.8;
+    for (let i = 0; i < this.n; i++) pose.set([0, i ? -5000 : 0, 0, i > 1 ? 1 : 0, 0, 0, 0, 1], 8 * i);
+    q.writeBuffer(this.b.things, 0, first);
+    q.writeBuffer(this.b.pose, 0, pose);
+    q.writeBuffer(this.b.motion, 0, new Float32Array(8 * this.n));
     q.writeBuffer(this.b.links, FIRST * 8, new Uint32Array(2 * MOST).fill(NONE));
     this.#encode((e) => e.clearBuffer(this.b.hash));
   }
 
   #encode(f) { const e = this.device.createCommandEncoder(); f(e); this.device.queue.submit([e.finish()]); }
 
-  /** The numbers of one thing as the programs want them. t: { p, s: size, ball: radius or 0, mass, made, grip, drag, group, part } */
+  /** The numbers of one thing as the programs want them. t: { p, s: size, ball: radius or 0, mass, made, grip, drag, group, part, apart: stands in a building without being joined to it } */
   static #thing(f, u, o, t) {
     const [x, y, z] = t.ball ? [2 * t.ball, 2 * t.ball, 2 * t.ball] : t.s, m = t.mass / 12;
     f.set([x / 2, y / 2, z / 2, t.ball || 0, ...(t.ball ? [0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2] : [m * (y * y + z * z), m * (x * x + z * z), m * (x * x + y * y)]), t.mass, ...t.p], o);
-    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0);
+    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0) | (t.apart ? APART : 0);
     f[o + 12] = t.drag ?? 0;
     f[o + 13] = t.grip;
   }
 
   /** Adds many things at once, glued together. bonds: [{ a, b, n: direction from b to a as a sees it, la, lb: four points each, pull, shear: how much a point holds, force: what each point carried when it stood before, five numbers each }], a and b counted within the list, b = -1 is the ground. Returns the number of the first one. */
   add(list, bonds = [], colors = null) {
-    const { device: { queue }, b } = this, first = this.n, k0 = this.bonds, n = list.length;
+    const { device: { queue }, b } = this, n = list.length, first = this.#gap(0, 2 + this.singles, n), k0 = this.#gap(2, 0, bonds.length);
     if (first + n > MOST || k0 + bonds.length > BONDS) return -1;
+    this.ranges.push([first, n, k0, bonds.length]);
+    this.last = k0; // where its bonds begin
     const thing = new ArrayBuffer(n * 64), f = new Float32Array(thing), u = new Uint32Array(thing), pose = new Float32Array(n * 8), motion = new Float32Array(n * 8), mark = new Uint32Array(n);
-    list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (t.ball || Math.max(...t.s) > 2.8) this.#big(first + i); });
+    list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (t.ball || Math.max(...t.s) > 5.6) this.#big(first + i); });
     queue.writeBuffer(b.things, first * 64, thing);
     queue.writeBuffer(b.pose, first * 32, pose);
     queue.writeBuffer(b.motion, first * 32, motion);
@@ -133,10 +139,29 @@ export class Smash {
       queue.writeBuffer(b.links, 2 * k0 * 8, next);
       queue.writeBuffer(b.links, (FIRST + first) * 8, start);
     }
-    this.n += n;
-    this.bonds += bonds.length;
+    this.#ends();
     if (n > 1) { this.colors = COLORS; this.contacts = CONTACTS; this.turns = null; } // it has to look again
     return first;
+  }
+
+  /** The first place where so many fit between those that are taken. k: 0 for things, 2 for bonds. */
+  #gap(k, from, n) { for (const r of this.ranges.filter((r) => r[k + 1]).sort((x, y) => x[k] - y[k])) { if (r[k] - from >= n) break; from = Math.max(from, r[k] + r[k + 1]); } return from; }
+  #ends() { this.n = this.ranges.reduce((n, r) => Math.max(n, r[0] + r[1]), 2 + this.singles); this.bonds = this.ranges.reduce((n, r) => Math.max(n, r[2] + r[3]), 0); }
+
+  /** A whole building is cleared away; its places can be used again. */
+  drop(first) {
+    const i = this.ranges.findIndex((r) => r[0] === first);
+    if (i < 0) return;
+    const [[, n, bond, bonds]] = this.ranges.splice(i, 1), pose = new Float32Array(8 * n);
+    for (let k = 0; k < n; k++) pose.set([0, -5000, 0, 1, 0, 0, 0, 1], 8 * k);
+    this.device.queue.writeBuffer(this.b.pose, first * 32, pose);
+    this.#encode((e) => { e.clearBuffer(this.b.things, first * 64, n * 64); e.clearBuffer(this.b.motion, first * 32, n * 32); if (bonds) e.clearBuffer(this.b.holds, bond * 304, bonds * 304); });
+    this.device.queue.writeBuffer(this.b.links, (FIRST + first) * 8, new Uint32Array(2 * n).fill(NONE));
+    this.big = this.big.filter((j) => j < first || j >= first + n);
+    this.#ends();
+    this.colors = COLORS;
+    this.contacts = CONTACTS;
+    this.turns = null;
   }
 
   #big(i) { if (this.big.length < BIG) this.big.push(i); }
@@ -150,7 +175,7 @@ export class Smash {
     queue.writeBuffer(this.b.pose, i * 32, new Float32Array([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])]));
     queue.writeBuffer(this.b.motion, i * 32, new Float32Array([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0]));
     for (const k of [1, 2, 3]) queue.writeBuffer(this.b.marks, (k * MOST + i) * 4, new Uint32Array(1));
-    if (t.ball || Math.max(...t.s) > 2.8) this.#big(i);
+    if (t.ball || Math.max(...t.s) > 5.6) this.#big(i);
     return i;
   }
 
@@ -184,13 +209,13 @@ export class Smash {
   burst(p, reach, v, out) { this.#blast = [...p, reach, ...v, out]; }
 
   /** Remembers how things first to first + n and their bonds stand now. */
-  keep(first, n, bond, bonds) { this.#encode((e) => { e.copyBufferToBuffer(this.b.pose, first * 32, this.kept.pose, first * 32, n * 32); if (bonds) e.copyBufferToBuffer(this.b.holds, bond * 304, this.kept.holds, bond * 304, bonds * 304); }); }
+  keep(first, n, bond, bonds) { this.#encode((e) => { e.copyBufferToBuffer(this.b.pose, first * 32, this.kept.pose, first * 32, n * 32); if (bonds) for (const [name, size] of [['holds', 304], ['glue', 144]]) e.copyBufferToBuffer(this.b[name], bond * size, this.kept[name], bond * size, bonds * size); }); }
 
   /** And puts them back like that. */
   again(first, n, bond, bonds) {
     this.#encode((e) => {
       e.copyBufferToBuffer(this.kept.pose, first * 32, this.b.pose, first * 32, n * 32);
-      if (bonds) e.copyBufferToBuffer(this.kept.holds, bond * 304, this.b.holds, bond * 304, bonds * 304);
+      if (bonds) for (const [name, size] of [['holds', 304], ['glue', 144]]) e.copyBufferToBuffer(this.kept[name], bond * size, this.b[name], bond * size, bonds * size);
       e.clearBuffer(this.b.motion, first * 32, n * 32);
       for (const k of [2, 3]) e.clearBuffer(this.b.marks, (k * MOST + first) * 4, n * 4);
       e.clearBuffer(this.b.hash, 0, SIZES.hash * 4);

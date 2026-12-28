@@ -1,0 +1,34 @@
+// A building before anyone sees it: glued together, and at rest. It finds that rest on a stage of its own (smash.js), once, so it stands perfectly still
+// from the moment it is put somewhere.
+import { glueUp } from './glue.js';
+import { GRIP, MADE, hold, weight } from './kit.js';
+import { SIZES } from './smash.wgsl.js';
+
+const SAFE = 2; // whoever plans a building makes every joint so many times as strong as what it has to carry
+
+/** blocks: what it is built of. firm: how much stronger than usual its joints are. loose: nothing is glued. sound: planned like a real one, so every joint carries its load and nothing hangs in the air.
+ *  rest: how many steps it gets to find its rest. Gives back what Smash.add wants: the things, their bonds with the force each one carries, and the colors; and at: where everything ended up, still: how fast it was at the end, steps: how many it took. */
+export async function settle(stage, blocks, { firm = 1, loose = false, sound = false, rest = sound ? 300 : 600 } = {}) {
+  const bonds = glueUp(blocks, loose ? () => null : (a, b) => hold(a, b)?.map((x) => x * firm) ?? null, blocks.links, sound), n = blocks.length;
+  const list = blocks.map((b) => ({ p: b.p, s: b.s, q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart }));
+  stage.clear();
+  stage.add(list, sound ? bonds.map((b) => ({ ...b, pull: 40 * b.pull, shear: 40 * b.shear })) : bonds);
+  stage.steps(1, { dry: true });
+  let r = await stage.report(); // now it knows how many colors it needs
+  let steps = 0;
+  for (; steps < rest && (steps < 60 || r.fast > (sound ? 0.03 : 0.01)); steps += 3) { stage.steps(3, { settle: true }); if (steps % 30 === 27) r = await stage.report(); else await stage.done(); } // in small bites, the picture wants the graphics card, too
+  r = await stage.report();
+  const at = r.pose.slice(16, 16 + 8 * n), colors = await stage.read('marks', (SIZES.things + 2) * 4, n * 4, Uint32Array);
+  if (bonds.length) {
+    const h = await stage.read('holds', 0, bonds.length * 304);
+    bonds.forEach((b, k) => {
+      b.force = [];
+      for (let x = 0; x < b.la.length; x++) {
+        const o = 76 * k + 12 + 16 * x;
+        b.force.push(h[o + 8], h[o + 9], h[o + 10], h[o + 7], h[o + 11]);
+        if (sound) { b.pull = Math.max(b.pull, -SAFE * h[o + 8]); b.shear = Math.max(b.shear, SAFE * Math.hypot(h[o + 9], h[o + 10])); }
+      }
+    });
+  }
+  return { n, list, bonds, at, colors, still: r.fast, steps };
+}

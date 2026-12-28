@@ -1,42 +1,33 @@
-// Runs the smashing (smash.js) away from the picture. It also prepares the buildings: each one is glued and finds its rest once, on a second
-// stage nobody sees, and is kept like that. So it stands perfectly still from the moment it is put somewhere.
-import { glueUp, yaw } from './glue.js';
-import { GRIP, MADE, form, hold, weight } from './kit.js';
+// Runs the smashing (smash.js) away from the picture. It also prepares the buildings on a second stage nobody sees (settle.js), and keeps them like that.
+import { yaw } from './glue.js';
+import { MADE, form } from './kit.js';
 import { PLANS } from './plans.js';
+import { openings, raise as realBlocks } from './real.js';
+import { settle } from './settle.js';
 import { STEP, Smash } from './smash.js';
 import { SIZES } from './smash.wgsl.js';
 
-const GRID = SIZES.grid, REST = 600, CALM = 0.05; // steps a new building gets to find its rest; slower than this counts as standing still, in m/s
+const GRID = SIZES.grid, CALM = 0.05; // slower than this counts as standing still, in m/s
 let S, stage, run = 0, owed = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null;
-let single = new Map(); // balls and parts of the drone: their own number -> place among the things
+let stamp = 0; // counts everything that is added: a report that was on its way already does not have the newest things yet
+const born = new Map(); // balls and parts of the drone: their own number -> stamp
+let groups = 0, single = new Map(); // balls and parts of the drone: their own number -> place among the things
 const bombs = new Map(), fuses = [], blasts = []; // what blows up when it breaks or hits something: place among the things -> { reach, out, p, v }
 const built = [], ready = new Map(), spare = [], land = [null, null];
 let line = Promise.resolve(); // the stage takes one building at a time
 
-const begin = Smash.create().then((s) => { S = s; stage = s.twin(); const flat = new Float32Array(GRID * GRID); stage.ground(flat, -128, -128, 0.25); });
+const begin = Smash.create().then((s) => { S = s; stage = s.twin(); S.singles = 160; S.clear(); const flat = new Float32Array(GRID * GRID); stage.ground(flat, -128, -128, 0.25); });
 
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const turn = (q, v) => { const t = cross(q, v).map((x) => 2 * x), u = cross(q, t); return [v[0] + q[3] * t[0] + u[0], v[1] + q[3] * t[1] + u[1], v[2] + q[3] * t[2] + u[2]]; };
 const spin = (a, b) => [a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0], a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const side1 = (n) => { const s = n[2] >= 0 ? 1 : -1, a = -1 / (s + n[2]); return [1 + s * n[0] * n[0] * a, s * n[0] * n[1] * a, -s * n[0]]; }; // the same two directions as in smash.wgsl.js
 
-/** Glues a building and lets it find its rest. Gives back what the picture needs of it. */
-function cook(kind) {
+/** Gets a building ready to be put somewhere. Gives back what the picture needs of it. */
+function cook(kind, real = null) {
   if (!ready.has(kind)) ready.set(kind, line = line.then(async () => {
-    const plan = PLANS[kind], blocks = plan.blocks(), bonds = glueUp(blocks, plan.loose ? () => null : (a, b) => hold(a, b).map((x) => x * (plan.firm ?? 1))), n = blocks.length;
-    const list = blocks.map((b) => ({ p: b.p, s: b.s, q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1 }));
-    stage.clear();
-    stage.add(list, bonds);
-    stage.steps(1, { dry: true });
-    let r = await stage.report(); // now it knows how many colors it needs
-    for (let i = 0; i < REST && (i < 60 || r.fast > 0.01); i += 3) { stage.steps(3, { settle: true }); if (i % 30 === 27) r = await stage.report(); else await stage.done(); } // in small bites, the picture wants the graphics card, too
-    r = await stage.report();
-    const at = r.pose.slice(16), colors = (await stage.read('marks', (SIZES.things + 2) * 4, n * 4, Uint32Array));
-    if (bonds.length) {
-      const h = await stage.read('holds', 0, bonds.length * 304);
-      bonds.forEach((b, k) => { b.force = []; for (let x = 0; x < b.la.length; x++) { const o = 76 * k + 12 + 16 * x; b.force.push(h[o + 8], h[o + 9], h[o + 10], h[o + 7], h[o + 11]); } });
-    }
-    return { kind, n, list, bonds, at, colors, look: looks(blocks, at), still: r.fast, tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)) };
+    const plan = PLANS[kind], blocks = plan ? plan.blocks() : realBlocks(real.shape, real.part), c = await settle(stage, blocks, plan ?? { firm: real.shape.firm, sound: true });
+    return { kind, ...c, look: looks(blocks, c.at), opens: real && openings(real.shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)) };
   }));
   return ready.get(kind);
 }
@@ -50,10 +41,10 @@ function raise({ list, bonds, at, colors, n, kind }, [x, y, z], a, group) {
     for (let k = 0; k < force.length; k += 5) { const w = turn(q, [0, 1, 2].map((i) => n0[i] * force[k] + s0[i] * force[k + 1] + t0[i] * force[k + 2])); force[k] = dot(w, n1); force[k + 1] = dot(w, s1); force[k + 2] = dot(w, t1); }
     return { ...b, force, lb: b.b < 0 ? b.lb.map(put) : b.lb };
   });
-  const bond = S.bonds, first = S.add(things, glue, colors);
+  const first = S.add(things, glue, colors), bond = S.last;
   if (first < 0) return null;
   S.keep(first, n, bond, glue.length);
-  const b = { kind, first, n, bond, bonds: glue.length };
+  const b = { kind, first, n, bond, bonds: glue.length, stamp: ++stamp };
   built.push(b);
   list.forEach((t, i) => { if (t.boom) bombs.set(first + i, { reach: 8, out: 21 }); });
   bounds ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; // so that it notices the drone
@@ -75,18 +66,23 @@ function blow(i, p) {
 const wake = () => { awake = true; still = tired = 0; };
 /** Everything that was thrown or came off the drone. */
 const sweep = (which = () => true) => { const gone = [...single].filter(([id, i]) => which(id, i)); S.remove(gone.map(([, i]) => i)); for (const [id, i] of gone) { single.delete(id); if (i === hung) hung = -1; } };
-const put = (id, t) => { const i = S.put(t); if (i >= 0) single.set(id, i); wake(); return i; };
+const put = (id, t) => { const i = S.put(t); if (i >= 0) { single.set(id, i); born.set(id, ++stamp); } wake(); return i; };
 
 /** What the picture needs to know of the blocks: four times four numbers each, see blocks.js. at: where they stand. */
 function looks(blocks, at) {
   const look = new Float32Array(blocks.length * 16);
-  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0), b.tint ?? 0, b.innerTint ?? b.tint ?? 0], 16 * i));
+  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0) + 1024 * (b.style ?? 0), b.tint ?? 0, b.innerTint ?? b.tint ?? 0], 16 * i));
   return look;
 }
 
 const jobs = {
+  /** One building is cleared away for good. */
+  drop({ first }) { const i = built.findIndex((b) => b.first === first); if (i < 0) return; const [b] = built.splice(i, 1); for (const j of [...bombs.keys()]) if (j >= first && j < first + b.n) bombs.delete(j); S.drop(first); },
+  /** Real ones nobody looks at anymore. */
+  forget({ kinds }) { for (const k of kinds) if (!built.some((b) => b.kind === k)) ready.delete(k); },
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },
-  async cook({ kind }) { const c = await cook(kind); return { cooked: { kind, n: c.n, look: c.look, tall: c.tall, still: c.still } }; },
+  /** real: { shape, part } of a real building (real.js) instead of one of the plans. */
+  async cook({ kind, real }) { const c = await cook(kind, real); return { cooked: { kind, n: c.n, look: c.look, opens: c.opens, tall: c.tall, still: c.still } }; },
   /** Heights as the graphics card read them back: rows from south to north, 5000 added, 0 for nothing. pads: the concrete under buildings, { x, z, w, d, turn, top }. */
   ground({ px, x, z, half, pads, which }) {
     const y = new Float32Array(GRID * GRID), cell = 2 * half / GRID;
@@ -103,10 +99,10 @@ const jobs = {
   async build({ kind, at, turn: a, run: from }) {
     const c = await cook(kind);
     if (from !== run) return { built: null };
-    const b = raise(c, at, a, built.length % 200 + 1);
-    return { built: b ? { first: b.first, n: b.n } : { no: 'full' } };
+    const b = raise(c, at, a, groups = groups % 250 + 1);
+    return { built: b ? { first: b.first, n: b.n, stamp: b.stamp } : { no: 'full' } };
   },
-  ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v }); },
+  ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, at: stamp }); },
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },
   parts({ list }) { for (const t of list) put(t.id, { ...t, mass: Math.max(0.03, t.s[0] * t.s[1] * t.s[2] * 420), made: MADE.plastic, grip: 0.5, part: true }); },
   burst(d) { burst = d; wake(); },
@@ -131,10 +127,11 @@ const jobs = {
     if (bang) { S.burst(bang.p, bang.reach, [0, 0.3 * bang.out, 0], bang.out); S.steps(1); n--; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
     if (n) S.steps(n);
-    const r = await S.report(spare.pop());
+    const seen = stamp, r = await S.report(spare.pop());
     if (bombs.size) {
       for (let i = 0; i < r.hits.length; i += 7) if (r.hits[i + 4] & 0x200 && bombs.has(r.hits[i + 6])) blow(r.hits[i + 6], [...r.hits.subarray(i, i + 3)]);
       for (const [i, b] of bombs) { // what was thrown goes off when something stops it
+        if (b.at > seen) continue;
         const q = [...r.pose.subarray(8 * i, 8 * i + 3)], u = b.p && q.map((x, k) => (x - b.p[k]) / (steps * STEP));
         if (b.v && u && Math.hypot(...u.map((x, k) => x - b.v[k])) > 7) { blow(i, q); continue; }
         if (b.v && u) b.v = u;
@@ -143,13 +140,14 @@ const jobs = {
       for (const f of fuses.splice(0)) if (f.at <= S.time) { if (bombs.has(f.j)) blow(f.j, [...r.pose.subarray(8 * f.j, 8 * f.j + 3)]); } else fuses.push(f);
       if (fuses.length || blasts.length) still = 0;
     }
+    if (born.size > 600) for (const id of born.keys()) if (!single.has(id)) born.delete(id);
     broken += r.broken;
     tired += n * STEP;
     still = r.fast < CALM || (tired > 12 && r.moving < 3) || (tired > 40 && r.moving < 0.002 * r.n) ? still + n : 0;
     if (still > 60) awake = false;
     bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     for (let i = 2; i < r.n; i++) if (r.pose[8 * i + 1] > -4000) for (let k = 0; k < 3; k++) { const x = r.pose[8 * i + k]; if (x < bounds[k]) bounds[k] = x; if (x > bounds[k + 3]) bounds[k + 3] = x; }
-    return { time: r.time, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single], awake, bang };
+    return { time: r.time, seen, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, bang };
   },
 };
 

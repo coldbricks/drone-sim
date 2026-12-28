@@ -6,6 +6,7 @@ import { photoTime, sunFor, timeOf } from './clock.js';
 import { Course } from './course.js';
 import { CRASH, Drone, MODES, forward } from './drone.js';
 import { Ears } from './ears.js';
+import { Finish } from './finish.js';
 import { Hangar } from './hangar.js';
 import { Hud, far, lap, say } from './hud.js';
 import { Input } from './input.js';
@@ -24,7 +25,7 @@ const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // me
 const canvas = $('view');
 const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 0.15, 45000), size = new Vector2();
-const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air), sky = new Sky(scene, air), body = new Body(light), ears = new Ears();
+const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air), sky = new Sky(scene, air), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light);
 scene.add(body);
 light.warm(scene);
 
@@ -100,6 +101,9 @@ function tip() {
   if (play !== 'wreck' || busy || wreck.building) line = [];
   else if (drone.crashed) line = ['a', 'next drone'];
   else if (wreck.picking) line = known.build > 4 ? [] : wreck.kind === 'cable' ? ['a', 'hangs it under the drone', 'pick', 'something else'] : wreck.site ? ['a', 'puts it there', 'pick', 'something else', 'b', 'never mind'] : ['', 'NO LEVEL GROUND THERE'];
+  else if (wreck.opening) line = ['', wreck.aimed?.home.b.name ? `Getting ${wreck.aimed.home.b.name} ready` : 'Getting that building ready'];
+  else if (wreck.aimed && !wreck.thrown) line = known.throw > 6 ? [] : ['throw', `breaks ${wreck.aimed.home.b.name || 'that building'}`, 'arm', 'something else to throw', 'a', `builds a ${nameOf(wreck.kind)}`];
+  else if (!wreck.built.length && wreck.town.homes.size) line = known.throw > 6 ? [] : ['', 'Put the cross on any building', ...(far ? [] : ['a', `builds a ${nameOf(wreck.kind)}`])];
   else if (!wreck.built.length) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
   else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
   else if (wreck.down > wreck.all * 0.2 && wreck.calm > 1) line = known.again > 3 ? [] : ['again', 'stands it up again', 'pick', 'something else to build', 'hold', 'slow motion'];
@@ -178,9 +182,10 @@ const sim = {
 };
 const areas = new Areas(sim);
 
-/** Something to smash right away, unless one is too high up to see it. */
-function begin() {
-  if (busy || wreck.built.length || wreck.building || drone.crashed || (env.ground !== null && drone.pos.y - env.ground > 200)) return;
+/** Something to smash right away, unless one is too high up to see it, or there are real buildings all around. */
+async function begin() {
+  const not = () => busy || play !== 'wreck' || wreck.built.length || wreck.building || wreck.thrown || drone.crashed || (env.ground !== null && drone.pos.y - env.ground > 200);
+  if (not() || await Promise.race([wreck.real(drone.pos), new Promise((ok) => { setTimeout(ok, 4000, false); })]) || not()) return;
   aim(0.01);
   pointing(true);
   actions.build(true);
@@ -375,6 +380,7 @@ setInterval(() => { if (shown === 'now' && !busy) sim.setLight('now', { quiet: t
 let frames = 0, since = performance.now();
 function frame(t) {
   requestAnimationFrame(frame);
+  if (wreck?.on && t - last < wreck.rest - 1.5) return; // the physics needs the graphics card, too
   const dt = Math.min(0.05, (t - last) / 1000 || 0.004);
   last = t;
   const sticks = input.read(dt);
@@ -420,12 +426,14 @@ function frame(t) {
   light.uniforms.drone.value.set(drone.pos.x, drone.pos.y, drone.pos.z, busy || drone.crashed?.apart ? 0 : 1);
   pointing();
   wreck.hold = input.squeeze;
+  wreck.eye = camera.position;
   if (!busy) {
     if (t < shaking) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
     ears.roar(wreck.loud, wreck.built.length ? wreck.middle(wreck.built.at(-1), 0.2).distanceTo(camera.position) : 60, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
     wreck.tick(dt, drone, !drone.crashed, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
   }
-  renderer.render(scene, camera);
+  const zone = busy ? null : wreck?.zone;
+  if (zone || (!busy && wreck.smoke.on)) finish.draw(scene, camera, wreck.smoke, zone); else renderer.render(scene, camera);
   after.port2.postMessage(0);
 
   if (!busy) {
@@ -449,7 +457,7 @@ function frame(t) {
       const pad = /XBOX|GAMEPAD/.test(input.source);
       document.querySelectorAll('kbd').forEach((k) => { k.dataset.key ??= k.textContent; k.textContent = pad ? k.dataset.pad ?? '' : k.dataset.key; });
     }
-    $('credit').textContent = `Google Maps · ${world?.tiles.getAttributions().map((a) => a.value).join('; ') ?? ''}`;
+    $('credit').textContent = `Google Maps · ${world?.tiles.getAttributions().map((a) => a.value).join('; ') ?? ''}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: outlines © OpenStreetMap contributors, FEMA USA Structures' : ''}`;
     rcState();
   }
 }
@@ -483,7 +491,7 @@ resize();
       if (done && of > 1) { say(`FINISHED IN ${lap(t)}${record ? ', YOUR BEST' : ''}`, 'good', 8); if (record) areas.changed(); } else say(`RING ${ring}`, 'good', 1.2);
     });
     course.colors(css);
-    wreck = new Wreck({ world, light, renderer, terrain: new Terrain(renderer, scene, noShadow, VERTEX), told: {
+    wreck = new Wreck({ world, light, renderer, terrain: new Terrain(renderer, scene, noShadow, VERTEX), ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
       boom: (at, reach) => {
         const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
         ears.boom(d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
@@ -509,6 +517,7 @@ resize();
     await areas.load();
     const want = new URLSearchParams(location.search).get('area');
     await Promise.all([drones, go(areas.list.find((a) => a.id === want) ?? areas.list[0])]);
+    setTimeout(() => wreck.prime(scene, camera, finish), 1500);
   } catch (err) { curtain('DRONE SIM', err.message); }
 })();
-window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas });
+window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas, ARMS });

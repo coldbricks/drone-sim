@@ -3,7 +3,7 @@
 // What touches or is glued together is held by up to four points, each with a force that is remembered from step to step.
 // Thing 0 is the ground: it never moves. Thing 1 is the drone: it moves on its own.
 
-export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 24, colors: 13, grid: 1024, cell: 0.75, near: 32 };
+export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 24, colors: 13, grid: 1024, cell: 1.5, near: 32 };
 const S = SIZES;
 
 const HEAD = /* wgsl */`
@@ -27,7 +27,7 @@ struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
 struct Step { l: vec4f, a: vec4f } // how far it goes in this step; l.w: how many holds it has, a.w: when it has its turn: color + 16 * place in the list of that color
 struct Thing { half: vec3f, ball: f32, inertia: vec3f, mass: f32, home: vec3f, kind: u32, drag: f32, grip: f32, pad0: f32, pad1: f32 }
-struct Point { ra: vec3f, gap: f32, rb: vec3f, kn: f32, force: vec3f, kt: f32, slip: vec2f, pad: vec2f }
+struct Point { ra: vec3f, gap: f32, rb: vec3f, kn: f32, force: vec3f, kt: f32, slip: vec2f, gave: vec2f } // gave: 1 when a joint gives way in this step, pulled and sideways
 struct Hold { a: u32, b: u32, n: u32, bonded: u32, normal: vec3f, grip: f32, pull: f32, shear: f32, unit: f32, fresh: f32, at: array<Point, 4> }
 struct Memory { la: vec3f, kn: f32, lb: vec3f, kt: f32, force: vec3f, sticks: f32 }
 struct Glue { normal: vec4f, la: array<vec4f, 4>, lb: array<vec4f, 4> }
@@ -52,7 +52,7 @@ export const WGSL = /* wgsl */`${HEAD}
 @group(0) @binding(6) var<storage, read_write> boxes: array<Box>;
 @group(0) @binding(7) var<storage, read_write> holds: array<Hold>; // first the bonds, then the contacts
 @group(0) @binding(8) var<storage, read_write> memory: array<Memory>; // four per contact
-@group(0) @binding(9) var<storage, read> glue: array<Glue>;
+@group(0) @binding(9) var<storage, read_write> glue: array<Glue>;
 @group(0) @binding(10) var<storage, read_write> links: array<vec2u>; // two per hold: the next one on the list of a thing, and what is on its other end; then the first bond of every thing; then all that hold right now, side by side: jumping through a list costs a wait for the memory every time
 @group(0) @binding(11) var<storage, read_write> cells: array<atomic<u32>>;
 @group(0) @binding(12) var<storage, read_write> entries: array<Entry>;
@@ -119,7 +119,7 @@ fn wayOut(p: vec3f) -> Out {
   let fall = clamp(-(m.l.y - m.l.w) / h / 9.81, 0., 1.); // what is held does not fall: starting from there it needs fewer rounds
   go[i] = Step(vec4f(h * m.l.xyz + select(h * h * fall * now.push.xyz, vec3f(0.), i == 1u), 0.), vec4f(h * m.a.xyz, 0.));
   let a = axes(x.q); let e = select(abs(a[0]) * t.half.x + abs(a[1]) * t.half.y + abs(a[2]) * t.half.z, vec3f(t.ball), t.ball > 0.) + .02 + h * length(m.a.xyz) * .5 * length(t.half);
-  let far = h * m.l.xyz; boxes[i] = Box(x.p.xyz - e + min(far, vec3f(0.)), select(0., 1., t.ball > 0. || max(t.half.x, max(t.half.y, t.half.z)) > 1.4), x.p.xyz + e + max(far, vec3f(0.)), 0.);
+  let far = h * m.l.xyz; boxes[i] = Box(x.p.xyz - e + min(far, vec3f(0.)), select(0., 1., t.ball > 0. || max(t.half.x, max(t.half.y, t.half.z)) > 2.8), x.p.xyz + e + max(far, vec3f(0.)), 0.);
 }
 
 fn cellOf(p: vec3f) -> vec3i { return clamp(vec3i(floor((p - vec3f(now.land[0].x, -200., now.land[0].y)) / CELL)), vec3i(0), vec3i(1023)); }
@@ -149,7 +149,9 @@ fn meets(a: u32, b: u32) -> bool { // parts of the drone and the drone itself le
   let ka = things[a].kind; let kb = things[b].kind;
   return ((ka | kb) & 0x20000u) == 0u || (a > 1u && b > 1u && (ka & kb & 0x20000u) == 0u);
 }
-fn pair(a: u32, b: u32) { if (!meets(a, b) || glued(a, b)) { return; } let k = atomicAdd(&out[C_PAIRS], 1u); if (k < PAIRS) { pairs[k] = vec2u(min(a, b), max(a, b)); } }
+/** Still held by every joint it had. Two like that in the same building (and joined to it: a sofa is not) stay out of each other's way by themselves: what touches in a wall needs no contact until something breaks. */
+fn intact(i: u32) -> bool { return (things[i].kind & 0xff00u) != 0u && (things[i].kind & 0x40000u) == 0u && atomicLoad(&marks[3u * THINGS + i]) == 0u && links[FIRST + i].x != NONE; }
+fn pair(a: u32, b: u32) { if (!meets(a, b)) { return; } if (((things[a].kind ^ things[b].kind) & 0xff00u) == 0u && intact(a) && intact(b)) { let v = motion[a].l.xyz - motion[b].l.xyz; if (dot(v, v) < 1.) { return; } } if (glued(a, b)) { return; } let k = atomicAdd(&out[C_PAIRS], 1u); if (k < PAIRS) { pairs[k] = vec2u(min(a, b), max(a, b)); } }
 fn over(a: Box, b: Box) -> bool { return all(a.lo <= b.hi) && all(b.lo <= a.hi); }
 
 @compute @workgroup_size(64) fn meet(@builtin(global_invocation_id) id: vec3u) {
@@ -390,19 +392,22 @@ fn colorAt(i: u32) -> u32 { return atomicLoad(&marks[THINGS + i]); }
 
 fn shatter(i: u32) { if (atomicExchange(&marks[2u * THINGS + i], 1u) == 0u) { hit(pose[i].p.xyz, things[i].mass, (things[i].kind & 0xffu) | 0x200u, length(motion[i].l.xyz), i); } }
 
-/** Too much for the glue: first it gives a little, which eats up the blow, then it is gone for good. */
+/** Too much for the glue: first it gives a little, which eats up the blow, then it is gone for good. It stays the way it was bent, like a nail: if it pulled back like a spring, one hit would make everything pop off, all over the house. */
 const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); // how far, in meters: brick concrete wood steel plastic glass stone plaster
 @compute @workgroup_size(64) fn crack(@builtin(global_invocation_id) id: vec3u) {
   let k = id.x;
   if (k >= now.bonds || holds[k].n == 0u || now.settle > 0u) { return; }
-  let H = holds[k]; var broken = false; let ga = go[H.a]; let gb = go[H.b]; let n = H.normal; let t1 = side1(n); let t2 = cross(n, t1);
+  let H = holds[k]; var bent = 0.; let ga = go[H.a]; let gb = go[H.b]; let n = H.normal; let t1 = side1(n); let t2 = cross(n, t1);
   var give = GIVES[min(things[H.a].kind & 0xffu, 8u)]; if (H.b > 0u) { give = min(give, GIVES[min(things[H.b].kind & 0xffu, 8u)]); }
   for (var x = 0u; x < H.n; x++) {
     let p = H.at[x]; let f = p.force; let u = ga.l.xyz + cross(ga.a.xyz, p.ra) - gb.l.xyz - cross(gb.a.xyz, p.rb);
-    if (f.x <= -H.pull * .999 && p.gap + dot(n, u) > give) { broken = true; }
-    if (length(f.yz) >= (H.shear + H.grip * max(f.x, 0.)) * .999 && length(p.slip + vec2f(dot(t1, u), dot(t2, u))) > give) { broken = true; }
+    let off = p.gap + dot(n, u); let slid = p.slip + vec2f(dot(t1, u), dot(t2, u)); let one = f.x <= -H.pull * .999 && off > 0.; let two = length(f.yz) >= (H.shear + H.grip * max(f.x, 0.)) * .999;
+    if (one || two) { let w = vec3f(select(0., off, one), select(vec2f(0.), slid, two)); bent = max(bent, length(w)); var d = n * w.x + t1 * w.y + t2 * w.z; if (H.b > 0u) { d = back(pose[H.b].q, d); } glue[k].lb[x] = vec4f(glue[k].lb[x].xyz + d, 0.); }
+    if (one || two || p.gave.x + p.gave.y > 0.) { holds[k].at[x].gave = vec2f(select(0., 1., one), select(0., 1., two)); }
   }
-  if (!broken) { return; }
+  if (bent == 0.) { return; }
+  bent += H.fresh; holds[k].fresh = bent; // for a joint this is how far it gave already
+  if (bent < give) { return; }
   tear(k); count(C_BROKEN);
   if (brittle(H.a)) { shatter(H.a); } if (brittle(H.b)) { shatter(H.b); }
   let p = pose[H.a].p.xyz + H.at[0].ra; let v = length(motion[H.a].l.xyz - motion[H.b].l.xyz);
@@ -431,9 +436,9 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   if (i == 0u || i >= now.n || !alive(i)) { return; }
   let g = go[i]; let old = motion[i].l.y; var v = g.l.xyz / now.h; var w = g.a.xyz / now.h;
   if (i > 1u && now.settle == 0u) { // nothing leaves a pile-up faster than what drove into it: a small thing that was held between heavy ones would be shot into the sky
-    var most = bitcast<f32>(atomicLoad(&marks[4u * THINGS + i]));
+    let own = bitcast<f32>(atomicLoad(&marks[4u * THINGS + i])); var most = own;
     for (var c = 0u; c < u32(g.l.w); c++) { let e = links[SIDE + NEAR * i + c]; if (e.y > 0u && holds[e.x >> 1u].n > 0u) { most = max(most, bitcast<f32>(atomicLoad(&marks[4u * THINGS + e.y]))); } }
-    most += .4; let s = length(v); if (s > most) { v *= most / s; } let r = length(w) * max(things[i].half.x, max(things[i].half.y, things[i].half.z)); if (r > most) { w *= most / r; }
+    most = max(own, min(most, 70.)) + .4; let s = length(v); if (s > most) { v *= most / s; } let r = length(w) * max(things[i].half.x, max(things[i].half.y, things[i].half.z)); if (r > most) { w *= most / r; }
   }
   motion[i] = Motion(vec4f(v, old), vec4f(w, 0.));
 }
@@ -475,8 +480,8 @@ fn press(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, grip: f32, pull: f3
 /** How hard to push a part of the overlap away. */
 fn part(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, bonded: bool, unit: f32) -> Push {
   let k = unit * now.apart.y; let most = now.apart.z * now.h; var o: Push; let gap = p.gap + select(now.apart.w, 0., bonded); // a hair of overlap keeps contacts alive
-  let c = clamp(gap * now.apart.x, -most, most) + dot(n, u); if (bonded || c < 0.) { o.kn = k; o.f.x = -k * c; }
-  let d = clamp(p.slip * now.apart.x, vec2f(-most), vec2f(most)) + vec2f(dot(t1, u), dot(t2, u)); if (bonded || p.force.x > 0.) { o.kt = k * select(.3, 1., bonded); let e = -o.kt * d; o.f.y = e.x; o.f.z = e.y; }
+  let c = clamp(gap * now.apart.x, -most, most) + dot(n, u); if ((bonded && p.gave.x == 0.) || (!bonded && c < 0.)) { o.kn = k; o.f.x = -k * c; }
+  let d = clamp(p.slip * now.apart.x, vec2f(-most), vec2f(most)) + vec2f(dot(t1, u), dot(t2, u)); if ((bonded && p.gave.y == 0.) || (!bonded && p.force.x > 0.)) { o.kt = k * select(.3, 1., bonded); let e = -o.kt * d; o.f.y = e.x; o.f.z = e.y; }
   return o;
 }
 `;
@@ -530,7 +535,7 @@ fn add(e: vec2u, x: u32, l0: vec3f, a0: vec3f, k0: f32, reach: f32) {
   let A = mat3x3f(vec3f(A0.x, A1.x, A1.y), vec3f(A1.x, A0.y, A1.z), vec3f(A1.y, A1.z, A0.z)); let D = mat3x3f(vec3f(D0.x, D1.x, D1.y), vec3f(D1.x, D0.y, D1.z), vec3f(D1.y, D1.z, D0.z)); let B = mat3x3f(B0, B1, B2);
   // two halves: first how it turns, then how it moves
   let Ai = inv(A); let AB = Ai * B; let Bt = transpose(B); let y = inv(D - Bt * AB) * (ga - Bt * (Ai * gl)); let x = Ai * (gl - B * y);
-  let far = select(mix(now.rope.w, 1., smoothstep(.004, .02, length(l0) + length(a0))), 1., APART); // what stands goes a bit past the balance: its neighbors push back, and all of it gets there in fewer rounds. What flies would only get faster that way
+  let far = select(mix(now.rope.w, 1., smoothstep(.001, .006, (length(l0) + length(a0)) * select(1., .27, now.settle > 0u))), 1., APART); // what stands goes a bit past the balance: its neighbors push back, and all of it gets there in fewer rounds. What is shaken or flies would only get faster that way, and shake off what is nailed to it
   go[i] = Step(vec4f(l0 + far * x, me.l.w), vec4f(a0 + far * y, me.a.w));
 }`;
 

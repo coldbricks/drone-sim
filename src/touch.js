@@ -6,9 +6,10 @@ import { RANGE } from './drone.js';
 export const REACH = Math.max(...Object.values(RANGE)), AHEAD = 48;
 const LANES = [[0, 0], [-0.3, 0], [0.3, 0], [0, -0.3], [0, 0.3]]; // meters to the right and up
 const UNDER = 0.5, OVER = 0.8, WIDTH = 1, BODY = 0.35, FLAT = 0.7; // what is this much lower, higher or further to the side is not in the way, and up to 45 degrees it is ground, not a wall
-const _w = new Vector3(), _d = new Vector3(), _n = new Vector3(), _u = new Vector3(), _r = new Vector3(), _o = new Vector3(), _ray = new Ray(), _s = new Sphere(), _p = new Vector3();
+const _w = new Vector3(), _d = new Vector3(), _n = new Vector3(), _u = new Vector3(), _r = new Vector3(), _o = new Vector3(), _ray = new Ray(), _s = new Sphere(), _p = new Vector3(), _o2 = new Vector3();
 
 export class Touch {
+  gap = null; // holes in what is solid (gap.js)
   near = []; // the solids around the drone: { mesh, tree, inverse, scale, sees }
 
   /** Remembers where a solid is, so points can be asked about in its own coordinates. */
@@ -21,10 +22,23 @@ export class Touch {
       if (seenOnly && !s.sees) continue;
       _ray.origin.copy(from).applyMatrix4(s.inverse);
       _ray.direction.copy(dir).transformDirection(s.inverse);
-      const h = s.tree.raycastFirst(_ray, DoubleSide, 0, (best ? best.distance : far) * s.scale);
-      if (h) best = { distance: h.distance / s.scale, normal: h.face.normal.clone().transformDirection(s.mesh.matrixWorld) };
+      for (let from0 = 0, n = 0; n < 8; n++) { // through holes it goes on behind them
+        const h = s.tree.raycastFirst(_ray, DoubleSide, from0, (best ? best.distance : far) * s.scale);
+        if (!h) break;
+        if (this.gap?.used && this.gap.at(_o2.copy(from).addScaledVector(dir, h.distance / s.scale))) { from0 = h.distance + 0.05 * s.scale; continue; }
+        best = { distance: h.distance / s.scale, normal: h.face.normal.clone().transformDirection(s.mesh.matrixWorld) };
+        break;
+      }
     }
     if (best && best.normal.dot(dir) > 0) best.normal.negate();
+    return best;
+  }
+
+  /** The closest point of a solid that has holes. at: in its own coordinates. */
+  #closest(s, at, far) {
+    let best = null;
+    _s.set(at, far);
+    s.tree.shapecast({ intersectsBounds: (box) => box.intersectsSphere(_s), intersectsTriangle: (t) => { t.closestPointToPoint(at, _p); const d = _p.distanceTo(at); if (d < _s.radius && !this.gap.at(_o2.copy(_p).applyMatrix4(s.mesh.matrixWorld))) { best = { distance: d, point: _p.clone() }; _s.radius = d; } return false; } });
     return best;
   }
 
@@ -52,7 +66,9 @@ export class Touch {
           t.closestPointToPoint(_w, _p);
           const far = _p.distanceTo(_w);
           if (far > _s.radius || far === 0) return false;
-          _d.copy(_p).applyMatrix4(o.mesh.matrixWorld).sub(pos);
+          _d.copy(_p).applyMatrix4(o.mesh.matrixWorld);
+          if (this.gap?.used && this.gap.at(_d)) return false;
+          _d.sub(pos);
           const dist = far / o.scale, front = _d.x * s - _d.z * c, right = _d.x * c + _d.z * s, a = Math.abs(front), b = Math.abs(right), u = Math.abs(_d.y);
           if (_d.y < 0 && Math.hypot(a, b) < Math.min(BODY, u)) under = Math.min(under, u);
           const side = u > a && u > b ? (_d.y > 0 ? 'up' : 'down') : a >= b ? (front > 0 ? 'front' : 'back') : right > 0 ? 'right' : 'left';
@@ -84,7 +100,7 @@ export class Touch {
     let best = null;
     for (const s of this.near) {
       _w.copy(to).applyMatrix4(s.inverse);
-      const h = s.tree.closestPointToPoint(_w, {}, 0, (best ? best.dist : r) * s.scale);
+      const h = this.gap?.used ? this.#closest(s, _w, (best ? best.dist : r) * s.scale) : s.tree.closestPointToPoint(_w, {}, 0, (best ? best.dist : r) * s.scale);
       if (h && h.distance / s.scale < (best ? best.dist : r)) best = { dist: h.distance / s.scale, point: h.point.clone().applyMatrix4(s.mesh.matrixWorld) };
     }
     if (!best || best.dist < 1e-5) return null;

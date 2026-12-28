@@ -40,9 +40,12 @@ export function patch(a, b, gap = 0.012, deep = 0.03) {
 /** The spot of a box that is closest to a point. */
 const closest = (b, p) => { const v = back(b.q ?? FLAT, p.map((x, i) => x - b.p[i])).map((x, i) => Math.max(-b.s[i] / 2, Math.min(b.s[i] / 2, x))); return turn(b.q ?? FLAT, v).map((x, i) => x + b.p[i]); };
 
+const FAR = 3.4; // how far away something may be that holds up what would hang in the air
+
 /** Glues a whole building. hold(a, b): how many newtons per square meter the joint takes, [pulling, sliding], or null for none; b is null for the ground at height 0.
- *  Blocks with tie also hold on to what they do not lie flat on, up to 20 cm away. Gives back the bonds; every block gets bare: which of its six sides (+x -x +y -y +z -z) one sees. */
-export function glueUp(blocks, hold, links = blocks.links ?? []) {
+ *  A block with few keeps only that many of its joints, the largest ones: a nail here and there is enough for a thin board.
+ *  Blocks with tie also hold on to what they do not lie flat on, up to 20 cm away. Gives back the bonds; every block gets bare: which of its six sides (+x -x +y -y +z -z) one sees, and apart: whether it only stands in there. */
+export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) { // tight: nothing may hang in the air: what is not held by anything gets tied to what is next to it
   const covered = blocks.map(() => new Float32Array(6)), cover = (i, n, area) => { const l = back(blocks[i].q ?? FLAT, n), k = [0, 1, 2].reduce((r, x) => (Math.abs(l[x]) > Math.abs(l[r]) ? x : r), 0); covered[i][2 * k + (l[k] < 0 ? 1 : 0)] += area; };
   const cell = 1.2, cells = new Map(), bonds = [], key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512;
   const local = (o, p) => back(o.q ?? FLAT, [p[0] - o.p[0], p[1] - o.p[1], p[2] - o.p[2]]);
@@ -77,10 +80,56 @@ export function glueUp(blocks, hold, links = blocks.links ?? []) {
       if (f && g) add(i, -1, f, g);
     }
   });
+  if (tight) {
+    const root = blocks.map((_, i) => i), top = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, held = new Set(), groups = new Map();
+    for (const g of bonds) if (g.b >= 0) root[top(g.a)] = top(g.b);
+    for (const g of bonds) if (g.b < 0) held.add(top(g.a));
+    const joints = blocks.map(() => new Set());
+    for (const g of bonds) { joints[g.a].add(g.b); if (g.b >= 0) joints[g.b].add(g.a); }
+    blocks.forEach((b, i) => { const t = top(i); if (!b.item && !held.has(t)) groups.set(t, [...(groups.get(t) ?? []), i]); });
+    const weak = blocks.flatMap((b, i) => (!b.item && !b.few && held.has(top(i)) && ((joints[i].size < 3 && b.s[0] * b.s[1] * b.s[2] > 0.4) || (b.rim && ![...joints[i]].some((j) => blocks[j]?.slab))) ? [[i]] : [])); // large ones that hang on a joint or two, and fronts that no floor holds
+    for (const group of [...[...groups.values()].sort((a, b) => Math.min(...a.map((i) => blocks[i].p[1])) - Math.min(...b.map((i) => blocks[i].p[1]))), ...weak]) { // from the ground up
+      const near = new Map();
+      for (const i of group) {
+        const b = blocks[i], lo = b.p.map((x, k) => Math.floor((x - reach[i][k] - FAR) / cell)), hi = b.p.map((x, k) => Math.floor((x + reach[i][k] + FAR) / cell)), seen = new Set(), lone = b.rim && held.has(top(i)) && joints[i].size > 2;
+        for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) for (const j of cells.get(key(x, y, z)) ?? []) {
+          if (seen.has(j) || j === i || joints[i].has(j) || blocks[j].item || !held.has(top(j)) || (lone && !blocks[j].slab)) continue;
+          seen.add(j);
+          let p = b.p, q = closest(blocks[j], p);
+          for (let k = 0; k < 6; k++) { p = closest(b, q); q = closest(blocks[j], p); }
+          const l = Math.hypot(...p.map((x, k) => x - q[k]));
+          if (l < FAR && l < (near.get(j)?.l ?? Infinity)) near.set(j, { i, j, l, p, q });
+        }
+      }
+      const best = [...near.values()].sort((a, b) => a.l - b.l), ties = [], most = Math.max(2, 4 - (held.has(top(group[0])) ? joints[group[0]].size : 0));
+      for (const t of best) if (ties.length < most && ties.every((o) => Math.hypot(...o.p.map((x, k) => x - t.p[k])) > 0.5)) ties.push(t); // from different sides
+      for (const { i, j, p, q, l } of ties) {
+        const n = l > 1e-3 ? p.map((x, k) => (x - q[k]) / l) : [0, 1, 0], e = cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), w = Math.hypot(...e), g = cross(n, e), m = p.map((x, k) => (x + q[k]) / 2), r = 0.5 * Math.min(0.6, Math.max(...blocks[i].s), Math.max(...blocks[j].s));
+        add(i, j, { n, area: 0.1, points: [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => m.map((c, k) => c + r * (x * e[k] + y * g[k]) / w)) }, hold(blocks[i], blocks[j]) ?? [1e5, 1e5]);
+      }
+      if (ties.length) { for (const i of group) root[top(i)] = top(ties[0].j); held.add(top(ties[0].j)); }
+    }
+  }
   for (const [i, j] of links) { // two that hold on to each other over what lies between them
     const a = blocks[i], b = blocks[j], h = hold(a, b), d = a.p.map((x, k) => x - b.p[k]), l = Math.hypot(...d), n = d.map((x) => x / l), e = cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), w = Math.hypot(...e), g = cross(n, e), m = a.p.map((x, k) => (x + b.p[k]) / 2);
     if (h) add(i, j, { n, area: 0.12, points: [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => m.map((c, k) => c + 0.4 * (x * e[k] + y * g[k]) / w)) }, h);
   }
+  if (blocks.some((b) => b.few)) {
+    const of = blocks.map(() => []);
+    bonds.forEach((g, k) => { of[g.a].push(k); if (g.b >= 0) of[g.b].push(k); });
+    const count = of.map((l) => l.length), gone = new Set();
+    blocks.forEach((b, i) => { // the others can spare it as long as they keep three themselves, or are nailed on like that, too
+      if (!b.few || count[i] <= b.few) return;
+      for (const k of of[i].filter((x) => !gone.has(x)).sort((x, y) => bonds[x].area - bonds[y].area)) { const j = bonds[k].a === i ? bonds[k].b : bonds[k].a; if (count[i] <= b.few) break; if (j >= 0 && count[j] <= 3) continue; gone.add(k); count[i]--; if (j >= 0) count[j]--; }
+    });
+    for (let k = bonds.length - 1, last = k; k >= 0; k--) if (gone.has(k)) { bonds[k] = bonds[last]; bonds.length = last--; }
+  }
+  // what does not hang together with the largest part of it, like a sofa in a house, only stands in there
+  const root = blocks.map((_, i) => i), top = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; }, size = new Map();
+  for (const g of bonds) if (g.b >= 0) root[top(g.a)] = top(g.b);
+  blocks.forEach((_, i) => size.set(top(i), (size.get(top(i)) ?? 0) + 1));
+  const main = [...size].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0])[0];
+  blocks.forEach((b, i) => { b.apart = top(i) !== main && !bonds.some((g) => g.a === i && g.b < 0); });
   blocks.forEach((b, i) => { b.bare = covered[i].reduce((r, area, k) => { const [u, v] = [[1, 2], [0, 2], [0, 1]][k >> 1]; return area < 0.6 * b.s[u] * b.s[v] ? r | (1 << k) : r; }, 0); });
   return bonds;
 }

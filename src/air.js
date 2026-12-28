@@ -142,6 +142,7 @@ export class Air {
   sun = { ...PHOTO };
   /** What every lit thing reads. */
   uniforms = {
+    raw: { value: 0 }, // 1 while the picture is still to be developed, see finish.js
     airSky: { value: null }, airSun: { value: direction(PHOTO) }, airGain: { value: new Vector3(1, 1, 1) }, airLoss: { value: new Vector3(5.802, 13.558, 33.1).addScalar(8.396 * HAZE).multiplyScalar(1e-6) },
     airNight: { value: 0 }, airNightTop: { value: v3([0.0009, 0.0018, 0.0048]) }, airNightLow: { value: v3([0.0091, 0.0160, 0.0423]) },
     sunLight: { value: new Vector3() }, skyLight: { value: nine() }, photoSun: { value: direction(PHOTO) }, photoSunLight: { value: new Vector3() }, photoSkyLight: { value: nine() },

@@ -1,0 +1,281 @@
+// Dust, smoke and fire as real air: a box of a million little cells around what is being smashed. Air flows from cell to cell, swirls, rises where it
+// is hot, rolls over the ground and around houses, and carries the dust along (J. Stam, "Stable Fluids", 1999; swirls after R. Fedkiw, 2001; the
+// sharper transport after A. Selle, 2008). The sun shines into it: for every cell the light is followed through all the dust on its way there.
+// The cells lie in flat pictures, one layer beside the other. Everything is counted in the frame of the smashing, in meters and seconds of its time.
+import { AddEquation, BufferAttribute, CustomBlending, DataTexture, DynamicDrawUsage, FloatType, HalfFloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, OneFactor, OrthographicCamera, RedFormat, RGFormat, ShaderMaterial, Vector3, WebGLRenderTarget } from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { BLOCKS, OPEN } from './light.js';
+
+const NX = 128, NY = 64, NZ = 128, ACROSS = 8, W = NX * ACROSS, H = NZ * NY / ACROSS, STEP = 1 / 60, ROUNDS = 18, SPLATS = 8192;
+
+const GRID = /* glsl */`
+  const vec3 N = vec3(${NX}., ${NY}., ${NZ}.); const vec2 SHEET = vec2(${W}., ${H}.);
+  uniform vec3 cell, corner; // how big one is in meters, and where the box begins
+  vec2 sheet(vec2 xz, float y) { return (vec2(mod(y, ${ACROSS}.), floor(y / ${ACROSS}.)) * vec2(${NX}., ${NZ}.) + xz) / SHEET; }`;
+const CELLS = /* glsl */`${GRID}
+  vec3 here() { ivec2 p = ivec2(gl_FragCoord.xy), t = p / ivec2(${NX}, ${NZ}); return vec3(p.x - t.x * ${NX}, t.y * ${ACROSS} + t.x, p.y - t.y * ${NZ}) + .5; }
+  vec4 at(sampler2D t, vec3 p) { // between the cells
+    p = clamp(p, vec3(.5), N - .5); float y = p.y - .5, a = floor(y), b = min(a + 1., N.y - 1.); return mix(textureLod(t, sheet(p.xz, a), 0.), textureLod(t, sheet(p.xz, b), 0.), y - a);
+  }
+  vec4 one(sampler2D t, vec3 c) { ivec3 i = ivec3(clamp(c, vec3(0.), N - 1.)); return texelFetch(t, ivec2((i.y % ${ACROSS}) * ${NX} + i.x, (i.y / ${ACROSS}) * ${NZ} + i.z), 0); }
+  uniform sampler2D floorMap; // how high the ground is, in meters over the bottom of the box
+  bool solid(vec3 c) { return c.y * cell.y < texelFetch(floorMap, ivec2(clamp(c.xz, vec2(0.), N.xz - 1.)), 0).r; } // c: the middle of a cell
+  bool outside(vec3 c) { return any(lessThan(c, vec3(0.))) || any(greaterThan(c, N)); }
+  const vec3 X = vec3(1., 0., 0.), Y = vec3(0., 1., 0.), Z = vec3(0., 0., 1.);`;
+
+const PASSES = {
+  // how fast it turns, for the swirls
+  curl: /* glsl */`uniform sampler2D wind;
+    void main() {
+      vec3 c = here(), d = .5 / cell, a = one(wind, c + X).xyz, b = one(wind, c - X).xyz, e = one(wind, c + Y).xyz, f = one(wind, c - Y).xyz, g = one(wind, c + Z).xyz, h = one(wind, c - Z).xyz;
+      vec3 w = vec3((e.z - f.z) * d.y - (g.y - h.y) * d.z, (g.x - h.x) * d.z - (a.z - b.z) * d.x, (a.y - b.y) * d.x - (e.x - f.x) * d.y); gl_FragColor = vec4(w, length(w));
+    }`,
+  // the air carries itself along; heat lifts it, dust weighs it down, swirls get back what the coarse cells swallow
+  blow: /* glsl */`uniform sampler2D wind, dust, spin; uniform float dt; uniform vec3 breeze;
+    void main() {
+      vec3 c = here(); if (solid(c)) { gl_FragColor = vec4(0.); return; }
+      vec3 v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; vec4 n = at(wind, c - dt * v / cell), d = one(dust, c), w = one(spin, c);
+      vec3 g = vec3(one(spin, c + X).w - one(spin, c - X).w, one(spin, c + Y).w - one(spin, c - Y).w, one(spin, c + Z).w - one(spin, c - Z).w) / cell; float l = length(g);
+      if (l > 1e-4) n.xyz += dt * .42 * min(cell.x, 1.2) * cross(g / l, w.xyz);
+      n.y += dt * (13. * d.z - .55 * min(d.x, 1.5) + 1.1 * min(d.y, 1.)); n.xyz = mix(breeze, n.xyz, exp(-.22 * dt)); n.w *= exp(-7. * dt);
+      float fast = length(n.xyz); if (fast > 55.) n.xyz *= 55. / fast; gl_FragColor = n;
+    }`,
+  // where more flows in than out
+  gather: /* glsl */`uniform sampler2D wind;
+    void main() {
+      vec3 c = here(), d = .5 / cell;
+      float a = solid(c + X) ? 0. : one(wind, c + X).x, b = solid(c - X) ? 0. : one(wind, c - X).x, e = solid(c + Y) ? 0. : one(wind, c + Y).y, f = c.y < 1. || solid(c - Y) ? 0. : one(wind, c - Y).y, g = solid(c + Z) ? 0. : one(wind, c + Z).z, h = solid(c - Z) ? 0. : one(wind, c - Z).z;
+      gl_FragColor = vec4((a - b) * d.x + (e - f) * d.y + (g - h) * d.z - one(wind, c).w);
+    }`,
+  // the pressure that evens that out, a little better every time
+  press: /* glsl */`uniform sampler2D push, more;
+    float next(vec3 q, float m) { return outside(q) ? (q.y < 0. ? m : 0.) : solid(q) ? m : one(push, q).r; }
+    void main() {
+      vec3 c = here(), k = 1. / (cell * cell); float m = one(push, c).r;
+      vec3 s = vec3(next(c + X, m) + next(c - X, m), next(c + Y, m) + next(c - Y, m), next(c + Z, m) + next(c - Z, m));
+      gl_FragColor = vec4((dot(s, k) - one(more, c).r) / (2. * (k.x + k.y + k.z)));
+    }`,
+  even: /* glsl */`uniform sampler2D wind, push;
+    float next(vec3 q, float m) { return outside(q) ? (q.y < 0. ? m : 0.) : solid(q) ? m : one(push, q).r; }
+    void main() {
+      vec3 c = here(), d = .5 / cell; if (solid(c)) { gl_FragColor = vec4(0.); return; } vec4 v = one(wind, c); float m = one(push, c).r;
+      v.xyz -= vec3(next(c + X, m) - next(c - X, m), next(c + Y, m) - next(c - Y, m), next(c + Z, m) - next(c - Z, m)) * d; if (c.y < 1. || solid(c - Y)) v.y = max(v.y, 0.); gl_FragColor = v;
+    }`,
+  // the dust goes where the air goes
+  carry: /* glsl */`uniform sampler2D wind, dust; uniform float dt; void main() { vec3 c = here(), v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; gl_FragColor = at(dust, c - dt * v / cell); }`,
+  // there and back again: what that got wrong is put right, so clouds keep their edges
+  sharpen: /* glsl */`uniform sampler2D wind, dust, moved; uniform float dt;
+    void main() {
+      vec3 c = here(); if (solid(c)) { gl_FragColor = solid(c + Y) ? vec4(0.) : one(moved, c + Y); return; } // the ground shines through as dusty as the air right over it
+      vec3 v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; vec3 b = c - dt * v / cell; vec4 d = one(moved, c) + .5 * (one(dust, c) - at(moved, c + dt * v / cell)), lo = vec4(1e9), hi = vec4(-1e9); vec3 k = floor(b - .5) + .5;
+      for (int i = 0; i < 8; i++) { vec4 s = one(dust, k + vec3(i & 1, (i >> 1) & 1, i >> 2)); lo = min(lo, s); hi = max(hi, s); }
+      d = clamp(d, lo, hi); vec3 e = min(c, N - c) / vec3(5., 4., 5.); if (c.y < N.y * .5) e.y = 1.; float edge = clamp(min(e.x, min(e.y, e.z)), 0., 1.); // it thins out toward the sides of the box
+      d.xw *= exp(-(.085 + .16 * smoothstep(.12, .0, d.x)) * dt); d.y *= exp(-(.07 + .14 * smoothstep(.10, .0, d.y)) * dt); d.z = max(0., d.z * exp(-1.1 * dt) - .55 * dt * d.z * d.z - .02 * dt); gl_FragColor = max(d, 0.) * mix(.90, 1., edge);
+    }`,
+  // how much sun and how much sky gets to every cell
+  shine: /* glsl */`precision highp sampler2DShadow; uniform sampler2D dust; uniform float dense; uniform vec3 sunWay; uniform mat4 toWorld, sunBox[4]; uniform sampler2DShadow sunDepth; ${OPEN} ${BLOCKS}
+    void main() {
+      vec3 c = here(), way = sunWay / cell; float s = .45 * max(cell.x, cell.y), t = 0., thick = 0., up = 0.;
+      for (int i = 0; i < 13; i++) { vec3 q = c + way * (t + .5 * s); if (outside(q)) break; vec4 d = at(dust, q); thick += (d.x + 1.6 * d.y) * s; t += s; s *= 1.28; }
+      s = .8 * cell.y; t = 0.; for (int i = 0; i < 6; i++) { vec4 d = at(dust, c + vec3(0., (t + .5 * s) / cell.y, 0.)); up += (d.x + 1.6 * d.y) * s; t += s; s *= 1.7; }
+      vec3 w = (toWorld * vec4(corner + c * cell, 1.)).xyz; float sun = sunWay.y > 0. ? open(sunDepth, sunBox, w, vec3(0., 1., 0.), .3, 0.) * blocks(w, vec3(0.), 0.) : 0.;
+      gl_FragColor = vec4(sun * exp(-1.25 * dense * thick), exp(-.55 * dense * up), 0., 1.);
+    }`,
+};
+
+/** What a look through the box sees: color, and how much of what lies behind is left. Half as fine as the picture. */
+const MARCH = /* glsl */`
+  varying vec2 spot; uniform sampler2D depth, wind, older, dust, shine; uniform highp sampler3D chances; uniform mat4 fromEye, toBox; uniform vec3 eye, sunWay, sunLight, skyLight[9], flashLight, flashAt; uniform vec4 flash; uniform float between, clock, expose, lift, jitter, dense;
+  float grain(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r; }
+  /** Round billows with creases between them, and smaller ones on those: a cloud like a cauliflower. 0 in a crease, 1 on top. */
+  const mat3 TWIST = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64); // every size turned another way, so no grid shows
+  float billow(vec3 p) { float a = grain(p); p = TWIST * p * 2.1 + 17.; float b = grain(p); p = TWIST * p * 2.2 + 5.; float c = grain(p); p = TWIST * p * 2.3 + 29.; return min(1., dot(abs(vec4(a, b, c, grain(p)) - .5), vec4(2.2, 1.4, .85, .5))); }
+  void main() {
+    vec4 e = fromEye * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * 2. - 1., 1.); vec3 far = (toBox * vec4(e.xyz / e.w, 1.)).xyz, from = (toBox * vec4(eye, 1.)).xyz, way = far - from; float len = length(way); way /= len;
+    vec3 a = (corner - from) / way, b = (corner + N * cell - from) / way, lo = min(a, b), hi = max(a, b); float t0 = max(max(lo.x, max(lo.y, lo.z)), .05), t1 = min(min(hi.x, min(hi.y, hi.z)), len);
+    gl_FragColor = vec4(0., 0., 0., 1.); if (t1 <= t0) return;
+    float s = max(.62 * min(cell.x, cell.y), (t1 - t0) / 88.), dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter), t = t0 + s * dice, left = 1., c = dot(way, sunWay), fine = .13 / max(cell.x, .3), wide = 5. * max(cell.x, cell.y); vec3 size = N * cell;
+    float forward = .55 + .45 * (1. - .36) / pow(1.36 - 1.2 * c, 1.5), soft = .75 + .25 * c * c; vec3 sum = vec3(0.), sky0 = max(skyLight[0], 0.), sky = mix(sky0, vec3(dot(sky0, vec3(.2126, .7152, .0722))), .75) * lift, sun = sunLight, bias = sunWay * .22; // looking toward the sun it glows
+    float ph = fract(clock * .5), ph2 = fract(ph + .5), other = abs(1. - 2. * ph);
+    for (int i = 0; i < 110; i++) {
+      if (t > t1 || left < .012) break;
+      vec3 p = from + way * t, w0 = p * fine * .55 + vec3(0., -clock * .02, 0.); float g1 = grain(w0 + 60.) - .5, g2 = grain(w0 + 90.) - .5; vec3 q0 = p + vec3(g1, g2 - .5 * g1, g1 - g2) * wide, q = (q0 - corner) / cell; // its outline is as lumpy as the billows on it
+      vec4 d = mix(at(older, q), at(dust, q), between); vec3 rim = min(q0 - corner, corner + size - q0) / size; if (p.y - corner.y < size.y * .5) rim.y = 1.; d *= smoothstep(.0, .16, min(rim.x, min(rim.y, rim.z)) + .16 * g2); float all = d.x + d.y;
+      if (all < .004 && d.z < .02) { t += s * 1.6; continue; }
+      // finer billows than the cells can hold: they drift along with the air, and begin anew before they are drawn out
+      vec3 v = at(wind, q).xyz, p1 = (p - v * (ph - .5) * 2.) * fine + 3., p2 = (p - v * (ph2 - .5) * 2.) * fine + 41.; float n1 = billow(p1), n2 = billow(p2), n = mix(n1, n2, other), nl = other < .5 ? billow(p1 + bias) - n1 : billow(p2 + bias) - n2;
+      float body = smoothstep(.0, 1., all * 2.2); d.xyw *= max(0., mix((n - .30) * 2.6, .25 + 1.25 * n, body)); all = d.x + d.y * 1.9;
+      float gone = 1. - exp(-all * 1.55 * dense * s); vec2 l = at(shine, q).rg; l *= clamp(vec2(.36, .55) + vec2(1.05, .75) * n - vec2(1.9, .8) * nl, .12, 1.6); // the side of a billow that faces the sun is brighter
+      vec3 tint = mix(mix(vec3(.375, .35, .315), vec3(.39, .275, .21), clamp(d.w / max(d.x, 1e-4), 0., 1.)), vec3(.055, .05, .047), clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.));
+      float pure = 1. - clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.); // dust without soot is bright: light bounces around in it, and off the ground, before it is lost
+      float bent = mix(forward, soft, clamp(1. - l.r, 0., 1.)), fl = distance(p, flashAt); vec3 light = tint * .33 * (sun * (l.r * bent * mix(1., .86, pure) + mix(.13 * pow(max(l.r, 1e-3), .3), .035 + .15 * pow(max(l.r, 1e-3), .2), pure)) + sky * mix(.25 + .75 * l.g, (.58 + .45 * l.g) * (.42 + 1.05 * n), pure) + flashLight * flash.w * flash.w / (fl * fl + flash.w * flash.w) * .8) * expose;
+      float heat = clamp(d.z * (.26 + 1.3 * n) - .14, 0., 2.4); vec3 glow = heat * heat * vec3(6.5, 1.6, .2) + pow(heat, 4.) * vec3(8.5, 4.9, 1.5); // hot in the billows, dark in the creases
+      sum += left * (light * gone + glow * min(s, .8) * 1.1); left *= 1. - min(.985, gone + min(.5, heat * .5) * min(1., s)); t += s;
+    }
+    gl_FragColor = vec4(sum, left);
+  }`;
+
+export class Smoke {
+  live = 0; // until when (in seconds of the smashing) there may be something in the air
+  on = false;
+  #owed = 0;
+  #n = 0;
+  #frame = 0;
+
+  constructor(renderer, light, chances) {
+    Object.assign(this, { renderer, light });
+    const sheet = (format, filter = LinearFilter) => new WebGLRenderTarget(W, H, { type: HalfFloatType, ...(format ? { format } : {}), minFilter: filter, magFilter: filter, depthBuffer: false, generateMipmaps: false });
+    this.wind = [sheet(), sheet()];
+    this.dust = [sheet(), sheet()]; // a step ago, and now
+    this.spin = sheet(null, NearestFilter);
+    this.more = sheet(RedFormat, NearestFilter);
+    this.push = [sheet(RedFormat, NearestFilter), sheet(RedFormat, NearestFilter)];
+    this.shine = sheet(RGFormat);
+    this.heights = new DataTexture(new Float32Array(NX * NZ), NX, NZ, RedFormat, FloatType);
+    this.heights.minFilter = this.heights.magFilter = NearestFilter;
+    this.heights.needsUpdate = true;
+    this.matrix = new Matrix4();
+    const lit = light.uniforms, u = this.u = { cell: { value: new Vector3(1, 1, 1) }, corner: { value: new Vector3() }, floorMap: { value: this.heights }, wind: { value: null }, dust: { value: null }, older: { value: null }, moved: { value: null }, spin: { value: null }, push: { value: null }, more: { value: null }, shine: { value: this.shine.texture },
+      dt: { value: STEP }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
+    for (const k of ['sunBox', 'sunDepth', 'blockBox', 'blockDepth', 'blockOn', 'blockTop', 'blockPlan', 'sunLight', 'skyLight', 'expose', 'lift', 'flash', 'flashLight']) u[k] = lit[k];
+    const quad = (code) => new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `${CELLS}\n${code}`, depthTest: false, depthWrite: false, blending: NoBlending }));
+    this.passes = Object.fromEntries(Object.entries(PASSES).map(([k, code]) => [k, quad(code)]));
+    this.march = quad(MARCH);
+    // what is blown into it: soft balls, cut into the layers they reach
+    const g = new InstancedBufferGeometry(), a = (n) => new InstancedBufferAttribute(new Float32Array(SPLATS * n), n).setUsage(DynamicDrawUsage);
+    g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    for (const [k, n] of [['ball', 4], ['layer', 1], ['gust', 4], ['load', 4]]) g.setAttribute(k, a(n));
+    g.instanceCount = 0;
+    this.balls = new Mesh(g, null);
+    this.balls.frustumCulled = false;
+    const splat = (what) => new ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, transparent: true, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor,
+      vertexShader: /* glsl */`${GRID} attribute vec4 ball, gust, load; attribute float layer; varying vec3 off; varying vec4 give;
+        void main() { vec2 r = ball.w * 1.7 / cell.xz, p = clamp(ball.xz + position.xy * r, vec2(0.), N.xz); off = vec3((p.x - ball.x) * cell.x, (layer + .5 - ball.y) * cell.y, (p.y - ball.z) * cell.z) / ball.w; give = ${what}; gl_Position = vec4(sheet(p, layer) * 2. - 1., 0., 1.); }`,
+      fragmentShader: 'varying vec3 off; varying vec4 give; void main() { gl_FragColor = give * exp(-2. * dot(off, off)); }' });
+    this.gusts = splat('gust');
+    this.loads = splat('load');
+    this.camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.clear();
+  }
+
+  #to(target, pass) { this.renderer.setRenderTarget(target); this.passes[pass].render(this.renderer); }
+
+  /** Has the graphics card translate everything before it is needed. */
+  warm() { const was = this.renderer.getRenderTarget(); this.place([0, 0, 0], 40, 40); this.add([0, 2, 0], 2, { dust: 0.01 }); this.#step(); this.#to(this.shine, 'shine'); this.box = null; this.clear(); this.renderer.setRenderTarget(was); }
+
+  clear() {
+    const { renderer } = this, was = renderer.getRenderTarget();
+    renderer.setClearColor(0, 0);
+    for (const t of [...this.wind, ...this.dust, ...this.push, this.more, this.spin]) { renderer.setRenderTarget(t); renderer.clear(); }
+    renderer.setClearColor(0xffffff, 1);
+    renderer.setRenderTarget(this.shine);
+    renderer.clear();
+    renderer.setClearColor(0, 1);
+    renderer.setRenderTarget(was);
+    this.#n = 0;
+    this.live = this.#owed = 0;
+    this.on = false;
+  }
+
+  /** Puts the box somewhere: [x, y, z] the middle of its floor, half: how far it reaches to the sides, high: how high it is. ground(x, z): how high the ground is there. */
+  place([x, y, z], half, high, ground = null) {
+    const { cell, corner } = this.u;
+    this.box = { x, y, z, half, high };
+    corner.value.set(x - half, y - 2, z - half);
+    cell.value.set(2 * half / NX, (high + 2) / NY, 2 * half / NZ);
+    this.u.dense.value = Math.min(1, 32 / half); // one sees farther into a large cloud, or it would look like a solid lump
+    this.under(ground);
+    this.clear();
+  }
+
+  /** The ground in the box. */
+  under(ground) {
+    const { cell: { value: c }, corner: { value: o } } = this.u, d = this.heights.image.data;
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const h = ground?.(o.x + (i + 0.5) * c.x, o.z + (j + 0.5) * c.z) ?? this.box.y; d[j * NX + i] = Math.max(0, (h > -1e5 ? h : this.box.y) - o.y); }
+    this.heights.needsUpdate = true;
+  }
+
+  /** Is a spot inside the box? */
+  holds(x, y, z) { const b = this.box; return Boolean(b) && Math.abs(x - b.x) < b.half * 0.94 && Math.abs(z - b.z) < b.half * 0.94 && y < b.y + b.high * 0.96 && y > b.y - 3; }
+
+  /** Blows something in: a soft ball of radius r at x, y, z. v: how much faster the air gets there, swell: how fast it spreads, dust and soot: how thick, heat: how hot, tone: 0 gray, 1 brick red. */
+  add([x, y, z], r, { v = null, swell = 0, dust = 0, soot = 0, heat = 0, tone = 0 }) {
+    if (!this.holds(x, y, z)) return false;
+    const { cell: { value: c }, corner: { value: o } } = this.u, a = this.balls.geometry.attributes, least = 0.9 * Math.max(c.x, c.y);
+    if (r < least) { const k = (r / least) ** 2; r = least; dust *= k; soot *= k; heat *= k ** 0.5; } // a small puff in a coarse box is a thin one
+    const X = (x - o.x) / c.x, Y = (y - o.y) / c.y, Z = (z - o.z) / c.z, k = r * 1.5 / c.y;
+    for (let l = Math.max(0, Math.floor(Y - k)); l <= Math.min(NY - 1, Math.floor(Y + k)); l++) {
+      if (this.#n >= SPLATS) return true;
+      const i = this.#n++;
+      a.ball.setXYZW(i, X, Y, Z, r);
+      a.layer.setX(i, l);
+      a.gust.setXYZW(i, v ? v[0] : 0, v ? v[1] : 0, v ? v[2] : 0, swell);
+      a.load.setXYZW(i, dust, soot, heat, tone * dust);
+    }
+    return true;
+  }
+
+  #step() {
+    const { renderer, u, wind, dust, push } = this, auto = renderer.autoClear;
+    renderer.autoClear = false;
+    if (this.#n) {
+      const g = this.balls.geometry;
+      for (const k of ['ball', 'layer', 'gust', 'load']) { const a = g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, this.#n * a.itemSize); a.needsUpdate = true; }
+      g.instanceCount = this.#n;
+      for (const [m, t] of [[this.gusts, wind[0]], [this.loads, dust[1]]]) { this.balls.material = m; renderer.setRenderTarget(t); renderer.render(this.balls, this.camera); }
+      this.#n = 0;
+    }
+    u.wind.value = wind[0].texture;
+    u.dust.value = dust[1].texture;
+    this.#to(this.spin, 'curl');
+    u.spin.value = this.spin.texture;
+    this.#to(wind[1], 'blow');
+    u.wind.value = wind[1].texture;
+    this.#to(this.more, 'gather');
+    u.more.value = this.more.texture;
+    for (let i = 0; i < ROUNDS; i++) { u.push.value = push[i & 1].texture; this.#to(push[1 - (i & 1)], 'press'); } // it begins with what it was a step ago
+    u.push.value = push[ROUNDS & 1].texture;
+    this.#to(wind[0], 'even');
+    u.wind.value = wind[0].texture;
+    this.#to(wind[1], 'carry'); // borrowed: a sheet with room for four numbers
+    u.moved.value = wind[1].texture;
+    this.#to(dust[0], 'sharpen');
+    this.dust.reverse(); // what was new is old now
+    renderer.autoClear = auto;
+  }
+
+  /** Lets time pass. dt: seconds of the smashing. frame: the matrix of its frame. */
+  tick(dt, clock, frame) {
+    const { u } = this;
+    if (this.#n) { this.live = clock + 45; this.on = true; }
+    if (!this.on) return;
+    if (clock > this.live) { this.clear(); return; }
+    this.matrix.copy(frame);
+    u.toBox.value.copy(frame).invert();
+    u.flashAt.value.set(u.flash.value.x, u.flash.value.y, u.flash.value.z).applyMatrix4(u.toBox.value);
+    if (u.sunLight.value.y > 0) u.sunWay.value.copy(this.light.uniforms.airSun.value).transformDirection(u.toBox.value); else u.sunWay.value.set(0, -1, 0);
+    this.#owed = Math.min(this.#owed + dt, 2.5 * STEP);
+    const was = this.renderer.getRenderTarget();
+    let went = 0;
+    while (this.#owed >= STEP) { this.#owed -= STEP; this.#step(); went++; }
+    if (went) { u.dust.value = this.dust[1].texture; this.#to(this.shine, 'shine'); }
+    this.renderer.setRenderTarget(was);
+    u.between.value = this.#owed / STEP;
+    u.clock.value = clock;
+  }
+
+  /** Paints it into a small picture. depth: how far away everything else is. */
+  draw(target, camera, depth) {
+    const { u, renderer } = this;
+    u.depth.value = depth;
+    u.older.value = this.dust[0].texture;
+    u.dust.value = this.dust[1].texture;
+    u.wind.value = this.wind[0].texture;
+    u.eye.value.setFromMatrixPosition(camera.matrixWorld);
+    u.fromEye.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+    u.jitter.value = (this.#frame = (this.#frame + 1) % 64) * 0.61803399 % 1;
+    renderer.setRenderTarget(target);
+    this.march.render(renderer);
+  }
+}
