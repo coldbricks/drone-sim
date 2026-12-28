@@ -1,7 +1,8 @@
 // The slow jobs, away from the picture: which way Google's surfaces face, search trees for collisions, moving the Albany map onto
-// Google's ground, and reading the sun off the shadows.
+// Google's ground, reading the sun off the shadows, and finding the parts of a drone in its skin.
 import { BufferAttribute, BufferGeometry } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
+import { takeApart } from './design.js';
 import { normals } from './normals.js';
 import { bend } from './scope-math.js';
 import { sunFit } from './sunfit.js';
@@ -18,6 +19,7 @@ const jobs = {
     for (let i = 0; i < n; i++) far = Math.max(far, (p[3 * i] - x) ** 2 + (p[3 * i + 1] - y) ** 2 + (p[3 * i + 2] - z) ** 2);
     return { position: p, uv: t, normal, index: n < 65536 ? Uint16Array.from(ix) : ix, ball: [x, y, z, Math.sqrt(far)] };
   },
+  design({ position, index, eye }) { const d = takeApart(position, index, { eye }); return { design: d, give: d?.parts.map((p) => p.index.buffer) }; },
   sun({ height, color, n, cell }) { return { sun: sunFit(height, color, n, cell) }; },
   tree({ position, index, bend: how, tree }) {
     const out = how ? bend(position, how) : null;

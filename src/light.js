@@ -10,7 +10,7 @@ const TOP = 512, SIZE = 2048, HALF = [45, 180, 800, 4000], WAIT = [90, 160, 400,
 const TEXEL = HALF.map((h) => 2 * h / SIZE), UP = 3500;
 const _v = new Vector3(), _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _m = new Matrix4();
 
-const VERTEX = /* glsl */`
+export const VERTEX = /* glsl */`
   #include <common>
   #include <batching_pars_vertex>
   attribute vec4 facing; // which way it faces, and how crumpled it is
@@ -174,7 +174,7 @@ const CASTER = 'void main(){gl_FragColor=vec4(1.);}';
 
 /** The shadow map of what is built: one square around it. */
 class BlockShade {
-  constructor(renderer, u) {
+  constructor(renderer, u, caster) {
     const depth = new DepthTexture(SIZE, SIZE, FloatType);
     depth.compareFunction = LessEqualCompare;
     depth.minFilter = depth.magFilter = LinearFilter;
@@ -192,6 +192,7 @@ class BlockShade {
     this.plan = (u.blockPlan = { value: new Vector4() }).value;
     this.above = new OrthographicCamera();
     this.above.up.set(0, 0, -1);
+    this.caster = caster;
     this.height = new ShaderMaterial({ side: DoubleSide, uniforms: { blockPlan: u.blockPlan }, fragmentShader: 'uniform vec4 blockPlan;varying float y;void main(){gl_FragColor=vec4(max(0.,y-blockPlan.w),0.,0.,1.);}',
       vertexShader: 'varying float y;void main(){vec4 p=vec4(position,1.);\n#ifdef USE_INSTANCING\np=instanceMatrix*p;\n#endif\np=modelMatrix*p;y=p.y;gl_Position=projectionMatrix*viewMatrix*p;}' });
   }
@@ -208,13 +209,13 @@ class BlockShade {
     above.lookAt(mid.x, base, mid.z);
     above.updateMatrixWorld();
     above.updateProjectionMatrix();
-    stage.overrideMaterial = this.height;
+    for (const x of stage.children[0].children) x.material = x.userData.high ?? this.height;
     renderer.setRenderTarget(this.top);
     renderer.setClearColor(0, 0);
     renderer.clear();
     renderer.render(stage, above);
     renderer.setClearColor(0, 1);
-    stage.overrideMaterial = null;
+    for (const x of stage.children[0].children) x.material = x.userData.shade ?? this.caster;
   }
 
   /** stage: a scene of its own with what throws shadows. mid, half: the square it covers. dir: toward the sun. base: the height of the ground. Without a stage it is off. */
@@ -317,10 +318,10 @@ export class Light {
     const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() } };
     this.sun = new Shade(renderer, 'sun', u);
     this.photo = new Shade(renderer, 'photo', u);
-    this.blocks = new BlockShade(renderer, u);
-    this.stack = this.#material({ value: null }, { STACK: 1 });
     this.caster = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, vertexShader: VERTEX, fragmentShader: CASTER, uniforms: {}, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2 });
     this.caster.colorWrite = false;
+    this.blocks = new BlockShade(renderer, u, this.caster);
+    this.stack = this.#material({ value: null }, { STACK: 1 }); // the last one: it takes everything the others put into the uniforms
   }
 
   /** Has the graphics card translate the light and the shadows of single tiles now, for this very scene. In flight that would stop the picture for a moment. */

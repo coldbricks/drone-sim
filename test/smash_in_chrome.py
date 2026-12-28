@@ -1,0 +1,42 @@
+"""The physics on the real graphics card: every building has to stand by itself, lose something when a ball hits it, and stand again afterwards.
+Needs Chrome and Playwright.  python test/smash_in_chrome.py [house castle ...] [--plain: without subgroups]"""
+import functools, http.server, subprocess, sys, tempfile, threading
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+HERE = Path(__file__).resolve().parent
+FLAGS = ["--enable-gpu", "--ignore-gpu-blocklist", "--force_high_performance_gpu"]
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def main(only, plain):
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
+        subprocess.run(["node", "-e", f"import('esbuild').then(b=>b.build({{entryPoints:['test/smash_in_chrome.js'],bundle:true,format:'esm',target:'chrome120',outfile:{(Path(tmp) / 'page.js').as_posix()!r}}}))"], cwd=HERE.parent, check=True)
+        (Path(tmp) / "index.html").write_text("<!doctype html><title>smash</title><script type=module src=page.js></script>", encoding="utf-8")
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=tmp))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        browser = p.chromium.launch(channel="chrome", headless=True, args=FLAGS)
+        page, errors, bad = browser.new_page(), [], 0
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"http://127.0.0.1:{server.server_port}/")
+        page.wait_for_function("()=>window.check")
+        print("on", page.evaluate("(plain)=>start(plain)", plain))
+        for kind in only or page.evaluate("()=>kinds"):
+            r = page.evaluate("(k)=>check(k)", kind)
+            wrong = [w for w, ok in {"does not come to rest": r["fast"] < .1, "breaks by itself": r["broke"] <= .002 * r["blocks"], "moves by itself": r["moved"] < .15 + .002 * r["tall"],  # what is tall gives a little under its own weight
+                                     "nothing falls": r["down"] > 0,
+                                     "numbers went bad": r["sound"], "something was shot away": r["most"] < 130, "does not go back up": r["back"] < .02}.items() if not ok]
+            bad += bool(wrong)
+            print(f"{'ok ' if not wrong else 'BAD'} {kind:<11}{r['blocks']:>6} blocks, still after {r['still']:>3} steps, moved {r['moved'] * 100:.1f} cm, {r['down']:>5} down after a ball, {r['ms']:.1f} ms a step", *wrong, sep="  ")
+        browser.close()
+        server.shutdown()
+    print(*errors, sep="\n") if errors else None
+    return 1 if bad or errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main([a for a in sys.argv[1:] if not a.startswith("-")], "--plain" in sys.argv))

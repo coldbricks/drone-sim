@@ -1,0 +1,300 @@
+// Feeds the physics on the graphics card (smash.wgsl.js) and brings back where everything went. No picture in here: it runs in a worker.
+// One step is 1/120 s. When nothing moves anymore it stops, so what stands costs nothing.
+import { BALANCE, LEARN, SIZES, WGSL } from './smash.wgsl.js';
+
+export const STEP = 1 / 120;
+const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG } = SIZES;
+const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000;
+const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
+  cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
+const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things', 'glue']);
+const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
+
+export class Smash {
+  n = 2; // things so far, with the ground and the drone
+  bonds = 0;
+  free = []; // places of balls and parts that are gone
+  big = [1]; // what is too large for the cells: the drone, balls, long beams
+  rope = null; // { i, length }
+  push = [0, -9.81, 0];
+  tune = { rounds: 12, colors: 3, grow: 0.3, fade: 0.98, start: 0.6, top: 60, hold: 1, learn: 0.7, stiff: 4, apart: 0.2, firm: 4, quick: 2, touch: 0.0005, aparts: 1, over: 1.2, calm: 0.03 };
+  time = 0;
+  colors = COLORS; // in use
+  contacts = CONTACTS; // how many there were lately
+  turns = null; // how many things of each color there were lately
+  #staging = [];
+  #now = new ArrayBuffer(320);
+  #land = [[0, 0, 0, 0], [0, 0, 0, 0]];
+  #blast = null;
+
+  /** Gets the graphics card ready. Throws when the browser has no WebGPU. */
+  static async create(more = {}) {
+    const adapter = await globalThis.navigator?.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) throw new Error('This browser cannot compute on the graphics card (WebGPU). Chrome and Edge can.');
+    const l = adapter.limits, need = { maxStorageBuffersPerShaderStage: ORDER.length, maxStorageBufferBindingSize: BYTES.holds, maxBufferSize: BYTES.holds };
+    for (const k in need) if (l[k] < need[k]) throw new Error(`This graphics card is too small for the smashing (${k})`);
+    const wide = !more.plain && adapter.features.has('subgroups') && adapter.info.subgroupMinSize >= 32, device = await adapter.requestDevice({ requiredLimits: need, requiredFeatures: [...(wide ? ['subgroups'] : []), ...(more.features ?? [])] }), s = new Smash(device);
+    s.wide = wide;
+    s.card = `${adapter.info.vendor} ${adapter.info.architecture}`;
+    await s.#compile();
+    return s;
+  }
+
+  constructor(device) {
+    this.device = device;
+    device.lost.then((e) => { this.lost = e.message || 'the graphics driver restarted'; });
+    const { COPY_SRC, COPY_DST, STORAGE, UNIFORM, INDIRECT } = GPUBufferUsage;
+    this.b = Object.fromEntries(ORDER.map((name) => [name, device.createBuffer({ size: BYTES[name], usage: STORAGE | COPY_SRC | COPY_DST })]));
+    this.b.now = device.createBuffer({ size: 320, usage: UNIFORM | COPY_DST });
+    this.b.args = device.createBuffer({ size: 48, usage: INDIRECT | COPY_DST });
+    this.kept = Object.fromEntries(['pose', 'holds'].map((name) => [name, device.createBuffer({ size: name === 'holds' ? BONDS * 304 : BYTES[name], usage: COPY_SRC | COPY_DST })])); // how it stood
+    this.map = device.createTexture({ size: [GRID, GRID, 2], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.clear();
+  }
+
+  async #compile() {
+    const { device } = this, visibility = GPUShaderStage.COMPUTE;
+    /** Programs that see these buffers: name -> may it write there? */
+    const make = async (code, sees, land) => {
+      const module = device.createShaderModule({ code }), info = await module.getCompilationInfo(), bad = info.messages.filter((m) => m.type === 'error');
+      if (bad.length) throw new Error(bad.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('\n'));
+      const layout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility, buffer: { type: 'uniform' } }, ...Object.entries(sees).map(([name, writes]) => ({ binding: ORDER.indexOf(name) + 1, visibility, buffer: { type: writes ? 'storage' : 'read-only-storage' } })), ...(land ? [{ binding: 16, visibility, texture: { sampleType: 'unfilterable-float', viewDimension: '2d-array' } }] : [])] });
+      const whole = device.createPipelineLayout({ bindGroupLayouts: [layout] });
+      return { layout, sees: Object.keys(sees), land, make: (entryPoint, constants) => device.createComputePipelineAsync({ layout: whole, compute: { module, entryPoint, constants } }) };
+    };
+    const [rest, balance, learn] = this.kinds = await Promise.all([make(WGSL, Object.fromEntries(ORDER.map((name) => [name, !READ.has(name)])), true), make(BALANCE(this.wide), { pose: false, motion: false, go: true, things: false, holds: false, links: false }), make(LEARN, { go: false, holds: true, links: false })]);
+    const every = (more) => Promise.all(Array.from({ length: COLORS }, (_, c) => balance.make('solve', { COLOR: c, ...more })));
+    const [all, solve, apart, learns] = await Promise.all([Promise.all(PROGRAMS.map((p) => rest.make(p))), every({}), every({ APART: 1 }), learn.make('learn')]);
+    this.programs = { run: Object.fromEntries(PROGRAMS.map((p, i) => [p, all[i]])), solve, apart, learn: learns };
+    this.#join();
+  }
+
+  #join() {
+    this.groups = this.kinds.map(({ layout, sees, land }) => this.device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: this.b.now } }, ...sees.map((name) => ({ binding: ORDER.indexOf(name) + 1, resource: { buffer: this.b[name] } })), ...(land ? [{ binding: 16, resource: this.map.createView() }] : [])] }));
+  }
+
+  // ------------------------------------------------ what is there
+
+  /** Everything gone, except the ground. */
+  clear() {
+    const q = this.device.queue;
+    this.n = 2;
+    this.bonds = 0;
+    this.free = [];
+    this.big = [1];
+    this.rope = null;
+    const two = new Float32Array(32); // the ground, and the drone, which is not there yet
+    two[13] = 0.8;
+    q.writeBuffer(this.b.things, 0, two);
+    q.writeBuffer(this.b.pose, 0, new Float32Array([0, 0, 0, 0, 0, 0, 0, 1, 0, -5000, 0, 0, 0, 0, 0, 1]));
+    q.writeBuffer(this.b.motion, 0, new Float32Array(16));
+    q.writeBuffer(this.b.links, FIRST * 8, new Uint32Array(2 * MOST).fill(NONE));
+    this.#encode((e) => e.clearBuffer(this.b.hash));
+  }
+
+  #encode(f) { const e = this.device.createCommandEncoder(); f(e); this.device.queue.submit([e.finish()]); }
+
+  /** The numbers of one thing as the programs want them. t: { p, s: size, ball: radius or 0, mass, made, grip, drag, group, part } */
+  static #thing(f, u, o, t) {
+    const [x, y, z] = t.ball ? [2 * t.ball, 2 * t.ball, 2 * t.ball] : t.s, m = t.mass / 12;
+    f.set([x / 2, y / 2, z / 2, t.ball || 0, ...(t.ball ? [0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2] : [m * (y * y + z * z), m * (x * x + z * z), m * (x * x + y * y)]), t.mass, ...t.p], o);
+    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0);
+    f[o + 12] = t.drag ?? 0;
+    f[o + 13] = t.grip;
+  }
+
+  /** Adds many things at once, glued together. bonds: [{ a, b, n: direction from b to a as a sees it, la, lb: four points each, pull, shear: how much a point holds, force: what each point carried when it stood before, five numbers each }], a and b counted within the list, b = -1 is the ground. Returns the number of the first one. */
+  add(list, bonds = [], colors = null) {
+    const { device: { queue }, b } = this, first = this.n, k0 = this.bonds, n = list.length;
+    if (first + n > MOST || k0 + bonds.length > BONDS) return -1;
+    const thing = new ArrayBuffer(n * 64), f = new Float32Array(thing), u = new Uint32Array(thing), pose = new Float32Array(n * 8), motion = new Float32Array(n * 8), mark = new Uint32Array(n);
+    list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (t.ball || Math.max(...t.s) > 2.8) this.#big(first + i); });
+    queue.writeBuffer(b.things, first * 64, thing);
+    queue.writeBuffer(b.pose, first * 32, pose);
+    queue.writeBuffer(b.motion, first * 32, motion);
+    queue.writeBuffer(b.marks, (MOST + first) * 4, mark);
+    for (const k of [2, 3]) queue.writeBuffer(b.marks, (k * MOST + first) * 4, new Uint32Array(n));
+    if (bonds.length) {
+      const glue = new Float32Array(bonds.length * 36), hold = new ArrayBuffer(bonds.length * 304), hf = new Float32Array(hold), hu = new Uint32Array(hold), next = new Uint32Array(4 * bonds.length).fill(NONE), start = new Uint32Array(2 * n).fill(NONE); // see links in smash.wgsl.js
+      bonds.forEach((g, k) => {
+        glue.set([...g.n, 0], 36 * k);
+        g.la.forEach((p, x) => glue.set(p, 36 * k + 4 + 4 * x));
+        g.lb.forEach((p, x) => glue.set(p, 36 * k + 20 + 4 * x));
+        const o = 76 * k, a = first + g.a, d = g.b < 0 ? 0 : first + g.b, ma = list[g.a].mass, mb = g.b < 0 ? 1e9 : list[g.b].mass, unit = ma * mb / (ma + mb) / (STEP * STEP);
+        hu.set([a, d, g.la.length, 1], o);
+        hf.set([...g.n, g.grip ?? 0.7, g.pull, g.shear, unit, 0], o + 4);
+        for (let x = 0; x < g.la.length; x++) { const p = o + 12 + 16 * x, f = g.force; hf[p + 7] = f ? f[5 * x + 3] : unit; hf[p + 11] = f ? f[5 * x + 4] : unit; if (f) hf.set([f[5 * x], f[5 * x + 1], f[5 * x + 2]], p + 8); }
+        next.set([start[2 * g.a], d], 4 * k);
+        start[2 * g.a] = 2 * (k0 + k);
+        if (g.b >= 0) { next.set([start[2 * g.b], a], 4 * k + 2); start[2 * g.b] = 2 * (k0 + k) + 1; }
+      });
+      queue.writeBuffer(b.glue, k0 * 144, glue);
+      queue.writeBuffer(b.holds, k0 * 304, hold);
+      queue.writeBuffer(b.links, 2 * k0 * 8, next);
+      queue.writeBuffer(b.links, (FIRST + first) * 8, start);
+    }
+    this.n += n;
+    this.bonds += bonds.length;
+    if (n > 1) { this.colors = COLORS; this.contacts = CONTACTS; this.turns = null; } // it has to look again
+    return first;
+  }
+
+  #big(i) { if (this.big.length < BIG) this.big.push(i); }
+
+  /** One single thing, in a place that was left free if there is one. */
+  put(t) {
+    if (!this.free.length) return this.add([t]);
+    const i = this.free.pop(), thing = new ArrayBuffer(64), { queue } = this.device;
+    Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, t);
+    queue.writeBuffer(this.b.things, i * 64, thing);
+    queue.writeBuffer(this.b.pose, i * 32, new Float32Array([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])]));
+    queue.writeBuffer(this.b.motion, i * 32, new Float32Array([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0]));
+    for (const k of [1, 2, 3]) queue.writeBuffer(this.b.marks, (k * MOST + i) * 4, new Uint32Array(1));
+    if (t.ball || Math.max(...t.s) > 2.8) this.#big(i);
+    return i;
+  }
+
+  /** Takes single things away. */
+  remove(list) {
+    for (const i of list) { this.device.queue.writeBuffer(this.b.things, i * 64 + 44, new Uint32Array(1)); this.free.push(i); this.big = this.big.filter((j) => j !== i); if (this.rope?.i === i) this.rope = null; }
+  }
+
+  /** Things that are gone from now on, although nothing broke them. */
+  smash(list) { for (const i of list) this.device.queue.writeBuffer(this.b.marks, (2 * MOST + i) * 4, new Uint32Array([1])); }
+
+  /** Where the drone is and how fast, or null when it is not there. */
+  fly(p, v, r = 0.24) {
+    const { queue } = this.device, thing = new ArrayBuffer(64);
+    if (Boolean(p) !== Boolean(this.flies)) { if (p) Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, { p: [0, 0, 0], ball: r, mass: 900, made: 4, grip: 0.4 }); queue.writeBuffer(this.b.things, 64, thing); }
+    this.flies = p;
+    if (!p) return;
+    queue.writeBuffer(this.b.pose, 32, new Float32Array([...p, 0, 0, 0, 0, 1]));
+    queue.writeBuffer(this.b.motion, 32, new Float32Array([...v, 0, 0, 0, 0, 0]));
+  }
+
+  /** The ground: GRID x GRID heights in rows from north to south, x and z of the corner, size of a cell. which: 0 the place itself, 1 a second spot that may lie elsewhere. */
+  ground(y, x, z, cell, which = 0) {
+    this.device.queue.writeTexture({ texture: this.map, origin: [0, 0, which] }, y, { bytesPerRow: GRID * 4 }, [GRID, GRID]);
+    this.#land[which] = [x, z, cell, 1];
+  }
+
+  noGround(which) { this.#land[which] = [0, 0, 0, 0]; }
+
+  /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. */
+  burst(p, reach, v, out) { this.#blast = [...p, reach, ...v, out]; }
+
+  /** Remembers how things first to first + n and their bonds stand now. */
+  keep(first, n, bond, bonds) { this.#encode((e) => { e.copyBufferToBuffer(this.b.pose, first * 32, this.kept.pose, first * 32, n * 32); if (bonds) e.copyBufferToBuffer(this.b.holds, bond * 304, this.kept.holds, bond * 304, bonds * 304); }); }
+
+  /** And puts them back like that. */
+  again(first, n, bond, bonds) {
+    this.#encode((e) => {
+      e.copyBufferToBuffer(this.kept.pose, first * 32, this.b.pose, first * 32, n * 32);
+      if (bonds) e.copyBufferToBuffer(this.kept.holds, bond * 304, this.b.holds, bond * 304, bonds * 304);
+      e.clearBuffer(this.b.motion, first * 32, n * 32);
+      for (const k of [2, 3]) e.clearBuffer(this.b.marks, (k * MOST + first) * 4, n * 4);
+      e.clearBuffer(this.b.hash, 0, SIZES.hash * 4);
+    });
+  }
+
+  /** Another stage on the same graphics card, with its own things and ground. */
+  twin() { const s = new Smash(this.device); Object.assign(s, { programs: this.programs, kinds: this.kinds, wide: this.wide }); s.#join(); return s; }
+
+  /** Reads a piece of a buffer. */
+  async read(name, at, size, As = Float32Array) {
+    const s = this.device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    this.#encode((e) => e.copyBufferToBuffer(this.b[name], at, s, 0, size));
+    await s.mapAsync(GPUMapMode.READ);
+    const out = new As(s.getMappedRange().slice(0));
+    s.destroy();
+    return out;
+  }
+
+  // ------------------------------------------------ time
+
+  /** How many things of each color get a turn: as many colors as were in use lately and one to spare, and some room. What does not fit goes last, together with what is large. */
+  #room() {
+    const { n, turns } = this, used = Math.min(COLORS - 1, this.colors + 1);
+    return Array.from({ length: COLORS }, (_, c) => (c >= used && c < COLORS - 1 ? 0 : turns ? Math.min(n, Math.ceil(turns[c] * 1.3) + (c < COLORS - 1 ? 128 : 512)) : n));
+  }
+
+  #tell(settle, room) {
+    const f = new Float32Array(this.#now), u = new Uint32Array(this.#now), { tune, push, rope, big } = this;
+    f[0] = STEP; u[1] = this.n; u[2] = this.bonds; u[3] = big.length;
+    f[4] = tune.stiff; f[5] = tune.grow; f[6] = tune.fade; u[7] = settle ? 1 : 0;
+    f.set(push, 8);
+    f[11] = tune.calm;
+    f.set([...this.#land[0], ...this.#land[1]], 12);
+    f.set(this.#blast ?? new Array(8).fill(0), 20);
+    u.set(big, 28);
+    f.set([rope?.i ?? 0, rope?.length ?? 0, Math.min(COLORS - 1, this.colors + 1), tune.over], 52);
+    u.set(room, 64);
+    f.set([tune.start, tune.top, tune.hold, tune.learn, tune.apart, tune.firm, tune.quick, tune.touch], 56);
+    this.device.queue.writeBuffer(this.b.now, 0, this.#now);
+  }
+
+  /** Lets n steps pass. settle: a new building finds its rest, nothing breaks. rounds: how often everything is balanced per step. dry: only finds out what touches what, and gives neighbors different colors. */
+  steps(n, { settle = false, rounds = this.tune.rounds, dry = false } = {}) {
+    const { device, b, groups: [group, balance, learning], programs: { run, solve, apart, learn } } = this, all = Math.ceil(this.n / 64), glue = Math.ceil(this.bonds / 64), holds = Math.ceil((this.bonds + Math.min(CONTACTS, Math.ceil(this.contacts * 1.3) + 4096)) / 16);
+    const room = this.#room(), turn = (p, list) => list.forEach((c, i) => { if (room[i]) { p.setPipeline(c); p.dispatchWorkgroups(this.wide ? room[i] : Math.ceil(room[i] / 64)); } }); // one color after the other
+    this.#tell(settle, room);
+    this.#blast = null;
+    const e = device.createCommandEncoder(), pass = (f) => { const p = e.beginComputePass(); p.setBindGroup(0, group); f((name, x) => { p.setPipeline(run[name]); if (x === undefined) return p; p.dispatchWorkgroups(x); return p; }, p); p.end(); };
+    e.clearBuffer(b.out, 24, 40);
+    for (let s = 0; s < n; s++) {
+      e.clearBuffer(b.out, 0, 24);
+      e.clearBuffer(b.out, 128, 64);
+      e.clearBuffer(b.cells);
+      pass((go) => { go('predict', all); go('insert', all); go('argsEntries', 1); });
+      e.copyBufferToBuffer(b.out, 96, b.args, 32, 12);
+      pass((go) => { go('meet').dispatchWorkgroupsIndirect(b.args, 32); go('meetBig', all); go('argsPairs', 1); });
+      e.copyBufferToBuffer(b.out, 64, b.args, 0, 12);
+      pass((go) => { go('touch').dispatchWorkgroupsIndirect(b.args, 0); go('stand', all); if (this.rope) go('hang', 1); if (glue) go('bind', glue); go('argsContacts', 1); });
+      e.copyBufferToBuffer(b.out, 80, b.args, 16, 12);
+      pass((go, p) => {
+        for (let i = 0; i < (dry ? 40 : this.tune.colors); i++) go('color', all);
+        if (dry) return;
+        go('ready', all);
+        for (let i = 0; i < rounds; i++) {
+          p.setBindGroup(0, balance);
+          turn(p, solve);
+          p.setBindGroup(0, learning);
+          p.setPipeline(learn);
+          p.dispatchWorkgroups(holds);
+        }
+        p.setBindGroup(0, group);
+        if (glue) go('crack', glue);
+        go('speed', all);
+        p.setBindGroup(0, balance);
+        for (let i = 0; i < this.tune.aparts; i++) turn(p, apart);
+      });
+      if (dry) continue;
+      e.clearBuffer(b.hash, 0, SIZES.hash * 4);
+      pass((go) => { go('keepInMind').dispatchWorkgroupsIndirect(b.args, 16); go('finish', all); });
+    }
+    if (!dry) this.time += n * STEP;
+    device.queue.submit([e.finish()]);
+  }
+
+  /** Waits until the graphics card is through with all of that. */
+  done() { return this.device.queue.onSubmittedWorkDone(); }
+
+  /** Brings back where everything is. room: memory from an earlier one that can be used again. {  n, pose: eight numbers each, fast, down, moving, broken, drone, contacts, pairs, hits: [x, y, z, energy, what, speed, thing] each }. */
+  async report(room) {
+    const { device, b } = this, n = this.n, at = this.time, head = BYTES.out, size = head + MOST * 32;
+    const s = this.#staging.pop() ?? device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    this.#encode((e) => { e.copyBufferToBuffer(b.out, 0, s, 0, head); e.copyBufferToBuffer(b.pose, 0, s, head, n * 32); });
+    await s.mapAsync(GPUMapMode.READ, 0, head + n * 32);
+    const all = s.getMappedRange(0, head + n * 32), u = new Uint32Array(all, 0, head / 4), f = new Float32Array(all, 0, head / 4), k = Math.min(u[6], HITS), hits = new Float32Array(k * 7);
+    for (let i = 0; i < k; i++) { const o = HIT0 + 8 * i; for (let j = 0; j < 7; j++) hits[7 * i + j] = j === 4 || j === 6 ? u[o + j] : f[o + j]; }
+    const pose = room?.length >= n * 8 ? room : new Float32Array(MOST * 8);
+    pose.set(new Float32Array(all, head, n * 8));
+    const r = { n, time: at, pose, entries: u[0], pairs: u[1], contacts: u[2], fast: u[3] / 1e6, down: u[4], moving: u[5], heard: u[6], broken: u[7], drone: u[8] / 1000, clash: u[9], colors: u[10], hits };
+    this.colors = u[10] || COLORS;
+    this.contacts = u[2];
+    this.turns = u[32 + COLORS - 1] || u[32] ? [...u.subarray(32, 32 + COLORS)] : null; // after a dry run nobody had a turn yet
+    s.unmap();
+    this.#staging.push(s);
+    return r;
+  }
+}

@@ -30,7 +30,7 @@ export class Areas {
     $('hour').oninput = () => sim.setLight(Number($('hour').value), { live: true });
     $('hour').onchange = () => { sim.setLight(Number($('hour').value)); $('hour').blur(); };
     $('areas').addEventListener('click', (e) => { if (e.target.closest('button')) setTimeout(() => document.activeElement?.tagName === 'BUTTON' && document.activeElement.blur()); });
-    for (const kind of ['dragover', 'drop']) addEventListener(kind, (e) => { e.preventDefault(); if (kind === 'drop' && e.dataTransfer.files[0]) this.addModel(e.dataTransfer.files[0]); });
+    for (const kind of ['dragover', 'drop']) addEventListener(kind, (e) => { e.preventDefault(); if (kind === 'drop' && e.dataTransfer.files[0]) this.drop(e.dataTransfer.files[0]); });
   }
 
   async load() { this.list = (await api('areas')).areas; }
@@ -91,6 +91,9 @@ export class Areas {
     this.sim.course.best = null;
     this.changed(`${this.sim.course.rings.length} rings left`);
   }
+
+  /** Something fell on the page: a drone flies, everything else stands where one looks. */
+  async drop(file) { const { name, drone } = await this.sim.hangar.take(file); if (name && !drone) this.addModel(file); }
 
   async addModel(file) {
     if (!/\.glb$/i.test(file.name)) return say('Only .glb files. In Blender: File, Export, glTF 2.0, glTF Binary.', 'warn', 7);

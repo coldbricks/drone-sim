@@ -6,12 +6,14 @@ import { photoTime, sunFor, timeOf } from './clock.js';
 import { Course } from './course.js';
 import { CRASH, Drone, MODES, forward } from './drone.js';
 import { Ears } from './ears.js';
+import { Hangar } from './hangar.js';
 import { Hud, far, lap, say } from './hud.js';
 import { Input } from './input.js';
-import { Light } from './light.js';
+import { Light, VERTEX } from './light.js';
+import { Terrain } from './terrain.js';
 import { Models, Scope, Sky } from './things.js';
 import { World } from './world.js';
-import { Wreck, nameOf } from './wreck.js';
+import { ARMS, Wreck, nameOf } from './wreck.js';
 
 const $ = (id) => document.getElementById(id), RAD = Math.PI / 180;
 const WIDE = 0.6966; // half the width of the picture at 1 m: 82.1 degrees corner to corner on a 4:3 chip, the Mini 4 Pro's 24 mm lens
@@ -26,9 +28,10 @@ const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new
 scene.add(body);
 light.warm(scene);
 
-let world, course, models, scope, wreck, view = 0, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
+let world, course, models, scope, wreck, hangar, view = 0, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
 let kept = 0, going = 0, play = localStorage.getItem('drone_play') ?? 'free';
+let jolt = 0, shaking = 0; // how much the camera shakes, and until when the ground does
 let breaks = localStorage.getItem('drone_breaks') !== 'off', strain = 0, shed = 0, shook = 0, trail = [], glide = null, fine = 0;
 const before = new Vector3(), chase = new Vector3(), look = new Vector3(), aside = new Vector3(), _v = new Vector3(), _ring = new Vector3();
 
@@ -42,7 +45,7 @@ const mode = (m) => {
 const panel = (id, on = $(id).hidden) => { for (const p of ['areas', 'keys']) $(p).hidden = p !== id || !on; if (id === 'areas' && on) areas.draw(); };
 const actions = {
   C: () => mode('C'), N: () => mode('N'), S: () => mode('S'),
-  slower: () => mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]), faster: () => mode({ C: 'N', N: 'S', S: 'S' }[drone.mode]),
+  slower: () => mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]), faster: () => mode({ C: 'N', N: 'S', S: 'S' }[drone.mode]), sprint: () => mode(drone.mode === 'S' ? 'N' : 'S'),
   view: () => { view = (view + 1) % 3; chase.set(0, 0, 0); say(`${VIEWS[view]} VIEW`, '', 1.5); },
   home: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'home' ? null : 'home'; say(drone.auto ? 'Coming home. Move a stick to take over.' : 'You have it', '', 3); },
   land: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'land' ? null : 'land'; say(drone.auto ? 'Landing here. Move a stick to stop.' : 'You have it', '', 3); },
@@ -50,24 +53,26 @@ const actions = {
   reset: () => { if (area?.start) { if (play === 'wreck' && drone.crashed && !drone.crashed.high && trail.length) back(trail[0]); else toStart(); } },
   high: () => { if (area?.start && area.ground !== undefined) { toStart(area.ground + HIGH); say(`${Math.round(HIGH * hud.u.height[0])} ${hud.u.height[1]}. ${Math.round((TOO_HIGH - HIGH) * hud.u.height[0])} more and it comes apart.`, '', 4); } },
   ring: () => areas.ring(), rings: () => sim.setPlay(play === 'rings' ? 'free' : 'rings'), wreck: () => sim.setPlay(play === 'wreck' ? 'free' : 'wreck'),
-  a: () => { if (play === 'rings') areas.ring(); else if (play === 'wreck') actions.throw(); },
-  b: () => { if (!$('areas').hidden || !$('keys').hidden || drone.auto) actions.back(); else sim.setPlay({ free: 'wreck', wreck: 'rings', rings: 'free' }[play]); },
-  up: () => { if (play === 'wreck') actions.build(); }, down: () => { if (play === 'wreck') actions.again(); },
-  left: () => { if (play === 'wreck') actions.kind(); else if (play === 'rings') areas.unring(); }, right: () => { if (play === 'wreck') actions.slow(); else sim.nextLight(); },
+  // A goes in, B goes out
+  a: () => { if (play === 'rings') areas.ring(); else if (play === 'wreck') { if (drone.crashed) actions.reset(); else actions.build(); } else sim.setPlay('wreck'); },
+  b: () => { if (!$('areas').hidden || !$('keys').hidden || drone.auto) actions.back(); else if (play === 'wreck' && wreck.drop()) return; else sim.setPlay(play === 'free' ? 'wreck' : 'free'); },
+  click: () => { if (wreck.picking && !wreck.building) actions.build(); else actions.throw(); }, // the mouse: puts down what is shown, or throws
   undo: () => { if (play === 'wreck') actions.again(); else if (play === 'rings') areas.unring(); },
   // smashing. Whichever of these one presses, it switches the smashing on.
-  kind: () => { if (smashing()) wreck.pick(); tools(); },
-  build: async () => {
-    smashing();
-    const had = wreck.built.length, no = await wreck.build(wreck.kind, camera, drone);
+  kind: () => { smashing(); wreck.pick(1); tools(); }, kindBack: () => { smashing(); wreck.pick(-1); tools(); },
+  build: async (first = false) => {
+    if (!smashing()) return; // the switch builds the first one
+    const had = wreck.built.length, no = await wreck.build(ray, drone, first);
     if (no) return say(no, 'warn', 4);
     if (wreck.built.length <= had) return;
+    if (!first) learn('build');
     const p = wreck.middle(wreck.built.at(-1)), x = p.x - drone.pos.x, z = p.z - drone.pos.z, tilt = Math.max(-90, Math.min(60, Math.atan2(p.y - drone.pos.y, Math.hypot(x, z)) / RAD)), off = Math.atan2(Math.sin(Math.atan2(x, -z) - drone.yaw), Math.cos(Math.atan2(x, -z) - drone.yaw));
-    if (Math.abs(tilt - drone.gimbal) > 6 || Math.abs(off) > 0.3) glide = { tilt, off: Math.abs(off) > 0.3 ? off : 0 }; // it stands where the ground is level, which is not always where one looked
+    if (first || Math.abs(tilt - drone.gimbal) > 25 || Math.abs(off) > 0.5) glide = { tilt, off: first || Math.abs(off) > 0.5 ? off : 0 }; // it stands where the ground is level, which is not always where one looked
   },
-  throw: () => { smashing(); if (!drone.crashed) { wreck.throw(camera, drone); input.rumble(140, 0.7, 0.3, 0.5); } },
-  again: () => { smashing(); wreck.again(); }, clear: () => { if (play === 'wreck') wreck.clear(); },
-  slow: () => { smashing(); wreck.slow = !wreck.slow; tools(); }, heavier: () => { if (smashing()) wreck.mass = MASSES[(MASSES.indexOf(wreck.mass) + 1) % MASSES.length]; tools(); },
+  throw: () => { smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.built.length) learn('throw'); },
+  again: () => { smashing(); if (wreck.down) learn('again'); wreck.again(); }, clear: () => { if (play === 'wreck') wreck.clear(); },
+  slow: () => { smashing(); wreck.slow = !wreck.slow; tools(); }, heavier: () => heavier(1), lighter: () => heavier(-1),
+  game: () => { input.setGame(true); tools(); }, asdrone: () => { input.setGame(false); tools(); },
   sound: () => { ears.toggle(); tools(); },
   breaks: () => { breaks = !breaks; localStorage.setItem('drone_breaks', breaks ? 'on' : 'off'); tools(); },
   areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (!$('areas').hidden || !$('keys').hidden) { document.activeElement?.blur(); panel('areas', false); } else drone.auto = null; },
@@ -77,25 +82,51 @@ const actions = {
 };
 const input = new Input((name) => { if (!busy || ['areas', 'keys', 'back', 'full'].includes(name)) actions[name]?.(); });
 input.menu = () => !$('areas').hidden;
-input.zooms = () => play !== 'wreck';
+input.smashing = () => play === 'wreck';
+input.mouse(canvas);
 
-const MASSES = [2, 12, 36, 100].map((tons) => Math.round(tons * 907.18474)); // of the ball, in kilograms
 /** Switches the smashing on. True if it was on already. */
 const smashing = () => { const was = play === 'wreck'; if (!was) sim.setPlay('wreck', true); return was; };
+const heavier = (by) => { smashing(); wreck.arm = ARMS[(ARMS.indexOf(wreck.arm) + by + ARMS.length) % ARMS.length]; tools(); };
+
+// What to press next. Each hint goes away for good once that was done a few times.
+const known = JSON.parse(localStorage.getItem('drone_known') ?? '{}');
+function learn(what) { known[what] = (known[what] ?? 0) + 1; if (known[what] < 9) localStorage.setItem('drone_known', JSON.stringify(known)); }
+const GLYPHS = { a: ['A', 'B'], b: ['B', 'X'], throw: ['RT', 'CLICK'], again: ['X', 'BACKSPACE'], pick: ['◀ ▶', 'WHEEL'], arm: ['▲ ▼', 'M'], hold: ['LT', 'T'], look: ['RIGHT STICK', 'ARROWS'] };
+let tipped = '';
+function tip() {
+  let line = [];
+  const far = env.ground !== null && drone.pos.y - env.ground > 200;
+  if (play !== 'wreck' || busy || wreck.building) line = [];
+  else if (drone.crashed) line = ['a', 'next drone'];
+  else if (wreck.picking) line = known.build > 4 ? [] : wreck.kind === 'cable' ? ['a', 'hangs it under the drone', 'pick', 'something else'] : wreck.site ? ['a', 'puts it there', 'pick', 'something else', 'b', 'never mind'] : ['', 'NO LEVEL GROUND THERE'];
+  else if (!wreck.built.length) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
+  else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
+  else if (wreck.down > wreck.all * 0.2 && wreck.calm > 1) line = known.again > 3 ? [] : ['again', 'stands it up again', 'pick', 'something else to build', 'hold', 'slow motion'];
+  const pad = /XBOX|GAMEPAD/.test(input.source), key = line.join('|') + pad;
+  if (key === tipped) return;
+  tipped = key;
+  $('tip').replaceChildren(...line.map((x, i) => { if (i % 2) return x; const k = document.createElement('kbd'); k.textContent = x && GLYPHS[x][pad ? 0 : 1]; return k; }));
+  $('tip').hidden = !line.length;
+}
 /** What the buttons for smashing say. */
 function tools() {
   $('kind').textContent = nameOf(wreck.kind);
-  $('mass').textContent = hud.name === 'METRIC' ? `${(wreck.mass / 1000).toFixed(wreck.mass < 9500 ? 1 : 0)} T` : `${Math.round(wreck.mass / 907.18474)} TONS`;
+  const { arm } = wreck;
+  $('mass').textContent = arm.name ?? (hud.name === 'METRIC' ? `${(arm.mass / 1000).toFixed(arm.mass < 9500 ? 1 : 0)} T` : `${arm.tons} TONS`);
+  $('throwing').textContent = arm.quake ? 'SHAKE' : arm.name === 'METEOR' ? 'CALL' : 'THROW';
   $('slow').setAttribute('aria-pressed', wreck.slow);
   $('sound').setAttribute('aria-pressed', ears.on);
   $('breaks').setAttribute('aria-pressed', breaks);
+  $('asGame').setAttribute('aria-pressed', input.game);
+  $('asDrone').setAttribute('aria-pressed', !input.game);
 }
 
 // ------------------------------------------------ areas
 
 const sim = {
   drone, input, hud,
-  get course() { return course; }, get wreck() { return wreck; }, ears, body, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, ears, body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   /** What there is to do besides flying: 'free' is nothing, 'rings' shows the rings of the area and counts them, 'wreck' is for building and smashing. */
@@ -105,9 +136,13 @@ const sim = {
     course.show(what === 'rings');
     wreck.on = what === 'wreck';
     $('wreck').hidden = !wreck.on;
+    document.body.classList.toggle('smash', wreck.on);
+    drone.agile = wreck.on ? 1.6 : 1;
+    wreck.drop();
     $('ringsOn').setAttribute('aria-pressed', what === 'rings');
     $('wreckOn').setAttribute('aria-pressed', wreck.on);
-    if (!quiet) say({ rings: course.rings.length ? 'RINGS' : 'RINGS: put the first one here', wreck: 'WRECK', free: 'JUST FLYING' }[what], '', 1.5);
+    if (!quiet) say({ rings: course.rings.length ? 'RINGS' : 'RINGS: put the first one here', wreck: '', free: 'JUST FLYING' }[what], '', 1.5);
+    if (wreck.on) begin();
   },
   start: () => ({ ...world.toEarth(drone.pos), heading: Math.round((drone.yaw / RAD + 360) % 360), gimbal: Math.round(drone.gimbal) }),
   look: () => { const p = world.hit(camera.position, camera.getWorldDirection(_v).clone()); return p && world.toEarth(p); },
@@ -142,6 +177,24 @@ const sim = {
   go,
 };
 const areas = new Areas(sim);
+
+/** Something to smash right away, unless one is too high up to see it. */
+function begin() {
+  if (busy || wreck.built.length || wreck.building || drone.crashed || (env.ground !== null && drone.pos.y - env.ground > 200)) return;
+  aim(0.01);
+  pointing(true);
+  actions.build(true);
+}
+
+/** Where one aims: with the mouse, or with the middle of the picture. */
+const ray = { eye: new Vector3(), dir: new Vector3() };
+function pointing(middle) {
+  const p = play === 'wreck' && !middle ? input.pointer : null, x = p?.x ?? 0, y = p?.y ?? 0;
+  ray.eye.copy(camera.position);
+  ray.dir.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
+  const to = `${(x * innerWidth / 2).toFixed(0)}px ${(-y * innerHeight / 2).toFixed(0)}px`;
+  if ($('aim').style.translate !== to) $('aim').style.translate = to;
+}
 
 function curtain(title, note = '') { $('curtain').hidden = !title; if (title) { $('where2').textContent = title; $('how').textContent = note; } }
 
@@ -180,7 +233,7 @@ function fresh() {
 /** It comes apart: in a hard crash, or too high. From here on the pieces fall on their own, and one watches from outside. */
 function breakUp(speed, high = false) {
   drone.crashed = { speed, t: 0, high: high && (env.ground === null ? 0 : drone.pos.y - env.ground), from: Math.hypot(drone.vel.x, drone.vel.z) > 1 ? Math.atan2(drone.vel.x, -drone.vel.z) : drone.yaw };
-  if (!breaks || !wreck.apart(body.parts(), drone.vel, high ? 0.9 : Math.min(4, 0.8 + speed * 0.2), drone.pos, true)) return;
+  if (!breaks || !wreck.apart(body.parts(), drone.vel, high ? 0.9 : Math.min(4, 0.8 + speed * 0.2), drone.pos, true, high ? 0 : speed)) return;
   drone.crashed.apart = true;
   aside.copy(camera.position).sub(drone.pos);
   chase.copy(drone.pos);
@@ -242,11 +295,12 @@ async function go(a) {
     light.update(scene, camera.position, noShadow(), true);
     if (learned) areas.changed(); // waits until everything is in place
     curtain('');
-    say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves`, '', 6);
+    if (play !== 'wreck') say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. X is for wrecking. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves${input.source === 'DJI RC 2' ? '' : ', A is for wrecking'}`, '', 6);
   } catch (err) { if (late()) return; curtain(a.name, err.message); }
   world.hurry(false);
   busy = false;
   areas.draw();
+  if (play === 'wreck') begin();
 }
 
 // ------------------------------------------------ the picture
@@ -279,16 +333,17 @@ function aim(dt) {
     if (drone.crashed && !drone.crashed.down) camera.rotation.z = drone.crashed.t * 5;
     if (strain) { const s = strain * 0.03; camera.rotation.x += s * (Math.sin(t * 71) + Math.sin(t * 113 + 1)); camera.rotation.y += s * (Math.sin(t * 83 + 2) + Math.sin(t * 127)); camera.rotation.z += 1.5 * s * (Math.sin(t * 59 + 4) + Math.sin(t * 101)); }
   } else if (view === 1) {
-    const want = _v.copy(drone.pos).addScaledVector(forward(drone.yaw, look), -1.9);
-    want.y += 0.62;
-    if (chase.lengthSq() === 0) chase.copy(want); else chase.lerp(want, 1 - Math.exp(-dt / 0.13));
+    camera.rotation.set(Math.max(-88, Math.min(35, drone.gimbal)) * RAD, -drone.yaw, 0, 'YXZ'); // it looks where the drone's own camera looks, with the drone below the middle
+    const want = _v.set(0, 0.41, 1.5).applyQuaternion(camera.quaternion).add(drone.pos);
+    if (env.ground !== null) want.y = Math.max(want.y, env.ground + 0.3);
+    if (chase.lengthSq() === 0) chase.copy(want); else chase.lerp(want, 1 - Math.exp(-dt / 0.09));
     camera.position.copy(chase);
-    camera.lookAt(look.copy(drone.pos).addScaledVector(forward(drone.yaw, _v), 1.2));
   } else {
     camera.position.copy(drone.home);
     camera.position.y += 1.7;
     camera.lookAt(drone.pos);
   }
+  if (jolt > 0.002) { camera.rotateX(jolt * 0.022 * (Math.sin(t * 91) + Math.sin(t * 57 + 1))); camera.rotateY(jolt * 0.018 * (Math.sin(t * 73 + 2) + Math.sin(t * 113))); jolt *= Math.exp(-dt / 0.35); }
   const tall = drone.crashed?.apart ? 0.42 : view === 2 ? Math.min(0.42, Math.max(0.02, 1.6 / Math.max(4, camera.position.distanceTo(drone.pos)))) : WIDE / camera.aspect / zoom;
   camera.fov = 2 * Math.atan(tall) / RAD;
   const close = Math.min(...env.near.map((n) => n.dist), 40);
@@ -301,7 +356,7 @@ const bearing = (to) => (Math.atan2(to.x - drone.pos.x, -(to.z - drone.pos.z)) /
 
 function warn() {
   const above = env.ground === null ? Infinity : drone.pos.y - env.ground;
-  const w = drone.crashed ? 'crash' : strain ? 'high' : drone.braking && drone.braking < 6 ? 'brake' : '', put = input.source === 'XBOX' ? 'View button' : 'R', feet = (m) => `${Math.round(m * hud.u.height[0])} ${hud.u.height[1]}`;
+  const w = drone.crashed ? 'crash' : strain ? 'high' : drone.braking && drone.braking < 6 ? 'brake' : '', put = play === 'wreck' ? (input.source === 'XBOX' ? 'A' : 'R') : input.source === 'XBOX' ? 'View button' : 'R', feet = (m) => `${Math.round(m * hud.u.height[0])} ${hud.u.height[1]}`;
   if (w === warned) return above;
   if (w === 'crash') { say(drone.crashed.high ? `CAME APART AT ${feet(drone.crashed.high)}. ${put} builds a new one.` : `CRASHED AT ${Math.round(drone.crashed.speed * hud.u.speed[0])} ${hud.u.speed[1]}. ${put} puts you back.`, 'bad', 0); input.rumble(700, 1, 0.8); }
   if (w === 'high') say(`OVER ${feet(TOO_HIGH)}. IT IS COMING APART.`, 'warn', 0);
@@ -323,6 +378,11 @@ function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000 || 0.004);
   last = t;
   const sticks = input.read(dt);
+  if (input.drag.x || input.drag.y) { // the mouse turns the camera like in a game
+    const k = camera.fov * RAD / innerHeight * 1.6;
+    if (!busy && !drone.crashed) { drone.yaw += input.drag.x * k; drone.gimbal = Math.max(-90, Math.min(60, drone.gimbal - input.drag.y * k / RAD)); glide = null; }
+    input.drag.x = input.drag.y = 0;
+  }
   if (!busy) {
     if (Math.hypot(drone.pos.x, drone.pos.z) > 2500) { // far from the middle numbers get coarse, so the middle moves along
       const e = world.toEarth(drone.pos), m = world.setOrigin(e.lat, e.lon, e.h), { y } = drone.pos;
@@ -358,7 +418,13 @@ function frame(t) {
   body.follow(drone, t / 1000, strain);
   sky.dome.position.copy(camera.position);
   light.uniforms.drone.value.set(drone.pos.x, drone.pos.y, drone.pos.z, busy || drone.crashed?.apart ? 0 : 1);
-  if (!busy) { wreck.tick(dt, drone, !drone.crashed, light.uniforms.airSun.value); light.update(scene, camera.position, noShadow()); }
+  pointing();
+  wreck.hold = input.squeeze;
+  if (!busy) {
+    if (t < shaking) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
+    ears.roar(wreck.loud, wreck.built.length ? wreck.middle(wreck.built.at(-1), 0.2).distanceTo(camera.position) : 60, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
+    wreck.tick(dt, drone, !drone.crashed, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
+  }
   renderer.render(scene, camera);
   after.port2.postMessage(0);
 
@@ -368,8 +434,9 @@ function frame(t) {
     const time = course.time(t), n = course.on ? course.rings.length : 0;
     const text = !n ? '' : `RING ${course.next + 1} OF ${n} · ${far(next.distanceTo(drone.pos), hud.u)}${time === null ? '' : ` · ${lap(time)}`}${course.best ? ` · BEST ${lap(course.best)}` : ''}`;
     if ($('course').textContent !== text) { $('course').textContent = text; $('course').hidden = !text; }
-    const fell = wreck.on && wreck.all ? `${wreck.down} OF ${wreck.all} DOWN` : '';
-    if ($('fell').textContent !== fell) $('fell').textContent = fell;
+    const part = wreck.on && wreck.all && wreck.down ? wreck.down / wreck.all : 0, fell = part ? `${wreck.down} OF ${wreck.all} DOWN${wreck.thrown ? ` WITH ${wreck.thrown} THROW${wreck.thrown > 1 ? 'S' : ''}` : ''}` : '';
+    if ($('fell').textContent !== fell) { $('fell').textContent = fell; $('part').textContent = `${Math.round(part * 100)}%`; $('partBar').style.width = `${(part * 100).toFixed(1)}%`; $('score').hidden = !part; }
+    tip();
   } else if (!$('curtain').hidden && !$('how').textContent) $('bar').style.width = `${Math.round((world?.tiles.loadProgress ?? 0) * 100)}%`;
 
   frames++;
@@ -400,7 +467,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { ac
 document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => { actions[b.dataset.act](); b.blur(); }; });
 addEventListener('resize', resize);
 canvas.addEventListener('webglcontextlost', () => curtain('THE PICTURE STOPPED', 'The graphics driver restarted. Reload the page.'));
-coldbricksThemes($('theme'), () => { course?.colors(css); $('theme').blur(); });
+coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); $('theme').blur(); });
 resize();
 
 (async () => {
@@ -416,21 +483,32 @@ resize();
       if (done && of > 1) { say(`FINISHED IN ${lap(t)}${record ? ', YOUR BEST' : ''}`, 'good', 8); if (record) areas.changed(); } else say(`RING ${ring}`, 'good', 1.2);
     });
     course.colors(css);
-    wreck = new Wreck({ world, light, renderer, told: {
+    wreck = new Wreck({ world, light, renderer, terrain: new Terrain(renderer, scene, noShadow, VERTEX), told: {
+      boom: (at, reach) => {
+        const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
+        ears.boom(d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
+        jolt = Math.max(jolt, Math.min(1, reach * 2.2 / (d + 12)));
+        input.rumble(420, Math.min(1, 3 * reach / (d + 10)), Math.min(1, 2 * reach / (d + 10)));
+        if (!drone.crashed && !drone.landed && near < 0.45 * reach) breakUp(9);
+      },
+      quake: (long) => { shaking = performance.now() + long * 1000; },
       crash: (speed) => { if (!drone.crashed && !drone.landed && speed > CRASH) breakUp(speed); },
-      hit: (hard, made, at) => { const d = at.distanceTo(camera.position); ears.hit(hard, made, d, wreck.slow ? 0.14 : 1); if (hard > 0.3 && d < 120) input.rumble(60 + 220 * hard, hard * (1 - d / 120), 0.6 * hard * (1 - d / 120)); },
+      hit: (hard, made, at) => { const d = at.distanceTo(camera.position); ears.hit(hard, made, d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold); if (hard > 0.3 && d < 120) input.rumble(60 + 220 * hard, hard * (1 - d / 120), 0.6 * hard * (1 - d / 120)); },
     } });
     wreck.warm(scene, camera);
+    wreck.colors(css);
     tools();
     sim.setPlay(['rings', 'wreck'].includes(play) ? play : 'free', true);
     models = new Models(world);
+    hangar = new Hangar({ body, light, work: (...x) => world.work(...x) });
+    const drones = hangar.load().catch((err) => say(err.message, 'warn', 8));
     scope = new Scope(world);
     drone.mode = 'N';
     mode('N');
     requestAnimationFrame(frame);
     await areas.load();
     const want = new URLSearchParams(location.search).get('area');
-    await go(areas.list.find((a) => a.id === want) ?? areas.list[0]);
+    await Promise.all([drones, go(areas.list.find((a) => a.id === want) ?? areas.list[0])]);
   } catch (err) { curtain('DRONE SIM', err.message); }
 })();
 window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas });

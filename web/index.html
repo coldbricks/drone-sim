@@ -101,15 +101,20 @@ path.limit{stroke:var(--caution);stroke-width:2;stroke-dasharray:6 4}text.limit{
 .arc path{fill:none;stroke:var(--text);stroke-width:5}
 .arc text{font-size:14px;font-weight:700;text-anchor:middle;fill:var(--text);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 .arc text[text-anchor=end]{text-anchor:end}.arc text[text-anchor=start]{text-anchor:start}
-#aim{fill:none;stroke:var(--bright);stroke-width:2;opacity:.85}#near:not(:has(~#wreck:not([hidden]))) #aim{display:none}
+#aim{position:fixed;left:50%;top:50%;width:40px;margin:-20px;pointer-events:none;stroke:var(--bright);stroke-width:2;paint-order:stroke;filter:drop-shadow(0 0 1px #000)}#aim circle{fill:var(--bright);stroke:none}
+body:not(.smash) #aim,.smash :is(#foot,.heading){display:none}.smash #view{cursor:none}
 .arc.warn path{stroke:var(--caution);stroke-width:6}.arc.warn text{fill:var(--caution)}
 .arc.bad path{stroke:var(--alarm);stroke-width:9}.arc.bad text{fill:var(--bright)}
 
 .line,#say{position:fixed;left:50%;transform:translateX(-50%);margin:0;padding:4px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 88%,transparent);color:var(--bright);font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .line{top:130px}#say{top:170px}
-#wreck{top:128px;left:50%;transform:translateX(-50%);gap:6px}#wreck:not([hidden])~#say{top:180px}
-kbd{font:inherit;font-weight:400;color:var(--muted)}kbd:not(:empty){margin-right:7px}button[aria-pressed=true] kbd{color:inherit}
-#kind{display:inline-block;min-width:9ch;text-align:left}#fell{min-width:17ch;color:var(--bright);text-align:right;font-variant-numeric:tabular-nums}#fell:empty{display:none}
+#wreck{bottom:30px;left:50%;transform:translateX(-50%);gap:8px}#wreck .group{gap:3px}#wreck .group kbd:only-child{margin:0}.smash #say{top:122px}
+kbd{display:inline-block;font:inherit;font-size:12px;line-height:18px;min-width:20px;padding:0 5px;border:1px solid currentColor;border-radius:6px;text-align:center;color:var(--muted)}kbd:empty{display:none}
+button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{color:inherit}
+#kind{min-width:20ch}#mass{display:inline-block;min-width:8ch}
+#tip{position:fixed;bottom:88px;left:50%;transform:translateX(-50%);margin:0;padding:5px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 80%,transparent);color:var(--bright);font-size:15px;white-space:pre}#tip kbd{font-size:13px;margin:0 7px 0 18px}#tip kbd:first-child{margin-left:0}
+#score{position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:4px 16px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#score b{font-size:24px;line-height:32px;min-width:4ch;text-align:right;color:var(--bright)}#score .meter{width:220px;height:8px;background:var(--bg);border:1px solid var(--borderHi)}#partBar{display:block;height:100%;width:0;background:var(--bright)}
 #say.good{color:var(--ok)}#say.warn{color:var(--caution)}
 #say.bad{background:color-mix(in srgb,var(--alarm) 74%,#000);color:#fff;font-weight:700}
 
@@ -127,7 +132,7 @@ aside{position:fixed;top:64px;right:12px;width:420px;max-height:calc(100vh - 180
 .title{display:flex;justify-content:space-between;align-items:center;padding:6px 6px 6px 12px;border-bottom:1px solid var(--borderHi);color:var(--info);font-weight:700;letter-spacing:.06em}
 .title button{padding:0 10px}
 .body{padding:12px;overflow:auto}
-.body p{margin:8px 0}
+.body p{margin:8px 0}.body>h2:first-child{margin-top:0}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
 .row input{flex:1;min-width:0;user-select:text}
 ul{list-style:none;margin:0;padding:0}
@@ -145,7 +150,8 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 .load{width:320px;height:6px;background:var(--recess);border:1px solid var(--borderHi)}
 .load i{display:block;height:100%;width:0;background:var(--info)}
 #how:not(:empty)~*,.load:has(+#how:not(:empty)){display:none}
-@media(max-width:1250px){#smooth,.long{display:none}#foot .wide{display:none}}
+@media(max-width:1450px){.long{display:none}}
+@media(max-width:1250px){#smooth{display:none}#foot .wide{display:none}}
 @media(max-width:900px){#source,#place{display:none}.tapeBox{scale:.8}#foot dl{gap:10px}#foot dd{min-width:64px}}
 
 [data-faa] .title{letter-spacing:0}
@@ -156,6 +162,8 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] svg .now{font:24px "Flightdeck Oceanic L",Consolas,monospace;fill:var(--kit-screenText)}
 [data-faa] svg .mid,[data-faa] .arc text{font:16px "Flightdeck Oceanic",Consolas,monospace}
 [data-faa] .ringbug path{fill:var(--kit-assigned)}
+[data-faa] kbd{border-radius:0;line-height:16px}[data-faa] #score b{font:24px/32px "Flightdeck Oceanic L",Consolas,monospace}
+[data-faa] #tip{background:var(--kit-screen);color:var(--kit-screenText);border:1px solid var(--kit-calm);font:16px/1.4 "Flightdeck Oceanic",Consolas,monospace}[data-faa] #score #fell{color:inherit}
 [data-faa] :is(#wreck,#top) button span,[data-faa] #fell{font:16px/1 "Flightdeck Oceanic",Consolas,monospace!important;color:inherit}
 [data-faa] .chip{border:0}[data-faa] .chip.ok{background:var(--kit-screen);color:var(--kit-clear)}[data-faa] .chip.off{color:inherit}
 [data-faa] button:disabled{opacity:.5}
@@ -256,13 +264,17 @@ const coldbricksThemes = (() => {
  <g id="n_left" class="arc gone"><path d="M-106 -77A131 131 0 0 0 -106 77"/><text id="t_left" x="-140" y="5" text-anchor="end"></text></g>
  <g id="n_right" class="arc gone"><path d="M106 -77A131 131 0 0 1 106 77"/><text id="t_right" x="140" y="5" text-anchor="start"></text></g>
  <g id="n_up" class="arc gone"><text id="t_up" y="-164"></text></g>
- <path id="aim" d="M-14 0h9M5 0h9M0 -14v9M0 5v9"/>
 </svg>
+<svg id="aim" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-17 0h10M7 0h10M0 -17v10M0 7v10"/><circle r="1.6"/></svg>
 
 <p id="course" class="line" hidden></p>
+<div class="screen" id="score" hidden><b id="part"></b><i class="meter"><i id="partBar"></i></i><span id="fell"></span></div>
+<p id="tip" hidden></p>
 <div class="window strip" id="wreck" hidden>
- <button data-act="kind"><kbd data-pad="◀">P</kbd><span id="kind"></span></button><button data-act="build"><kbd data-pad="▲">B</kbd>BUILD</button><button data-act="throw"><kbd data-pad="A">SPACE</kbd>THROW</button><button data-act="heavier"><kbd>M</kbd><span id="mass"></span></button>
- <button data-act="again"><kbd data-pad="▼">⌫</kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-pad="▶">T</kbd>SLOW</button><button data-act="sound" id="sound"><kbd>J</kbd>SOUND</button><button data-act="clear"><kbd>Z</kbd>CLEAR</button><span id="fell"></span>
+ <span class="group"><button data-act="kindBack" aria-label="What to build: the one before"><kbd data-pad="◀">[</kbd></button><button data-act="build" id="kind"></button><button data-act="kind" aria-label="What to build: the next one"><kbd data-pad="▶">]</kbd></button></span>
+ <button data-act="build"><kbd data-pad="A">B</kbd>BUILD</button><button data-act="throw"><kbd data-pad="RT">CLICK</kbd><span id="throwing">THROW</span></button>
+ <span class="group"><button data-act="lighter" aria-label="What to throw: the one before"><kbd data-pad="▼">−</kbd></button><button data-act="heavier"><kbd data-pad="▲">M</kbd><span id="mass"></span></button></span>
+ <button data-act="again"><kbd data-pad="X">⌫</kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-pad="LT">T</kbd>SLOW</button><button data-act="sound" id="sound"><kbd data-pad="">J</kbd>SOUND</button><button data-act="clear"><kbd data-pad="">Z</kbd>CLEAR</button>
 </div>
 <p id="say" class="" role="status" hidden></p>
 
@@ -287,41 +299,56 @@ const coldbricksThemes = (() => {
  <div class="row"><input id="hour" type="range" min="300" max="1260" step="5" value="780" aria-label="Time of day"></div>
  <p class="small" id="lit"></p>
  <h2>DRONE</h2>
+ <ul id="drones"></ul>
+ <div class="row"><button id="newDrone">LOAD YOUR OWN .GLB</button><input id="droneFile" type="file" accept=".glb" hidden></div>
  <div class="row"><button data-act="breaks" id="breaks">COMES APART OVER 4,000 FT</button></div>
  <h2>DJI RC 2</h2>
  <div class="row"><button id="rc">CONNECT</button></div><p class="small" id="rcsay"></p>
  <p class="small" id="gpu"></p>
 </div></aside>
 
-<aside class="window" id="keys" hidden><div class="title"><span>CONTROLS</span><button data-act="back" title="Esc">×</button></div><div class="body"><table>
- <tr><th></th><th>XBOX</th><th>KEYBOARD</th></tr>
+<aside class="window" id="keys" hidden><div class="title"><span>CONTROLS</span><button data-act="back" title="Esc">×</button></div><div class="body">
+<h2>WRECK</h2>
+<div class="row"><button data-act="game" id="asGame">STICKS LIKE A GAME</button><button data-act="asdrone" id="asDrone">LIKE THE DRONE</button></div>
+<table>
+ <tr><th></th><th>XBOX</th><th>KEYBOARD, MOUSE</th></tr>
+ <tr><td>Move</td><td>Left stick</td><td>W A S D</td></tr>
+ <tr><td>Look around</td><td>Right stick</td><td>Arrows, drag right button</td></tr>
+ <tr><td>Up, down</td><td>RB, LB</td><td>E, Q</td></tr>
+ <tr><td>Throw it at the cross</td><td>RT</td><td>Click, space</td></tr>
+ <tr><td>Slow motion</td><td>Hold LT</td><td>T</td></tr>
+ <tr><td>What to build</td><td>D-pad left, right</td><td>Wheel, [ ]</td></tr>
+ <tr><td>Build it</td><td>A</td><td>B, or click</td></tr>
+ <tr><td>What to throw: balls, a bomb, a meteor, an earthquake</td><td>D-pad up, down</td><td>M</td></tr>
+ <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
+ <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
+ <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
+ <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
+ <tr><td>Sound, clear everything</td><td></td><td>J, Z</td></tr>
+</table>
+<h2>FLYING</h2>
+<table>
+ <tr><th></th><th>XBOX</th><th>KEYBOARD, MOUSE</th></tr>
  <tr><td>Up, down, turn</td><td>Left stick</td><td>W S A D</td></tr>
  <tr><td>Move</td><td>Right stick</td><td>Arrows</td></tr>
- <tr><td>Camera down, up</td><td>LT, RT</td><td>Q, E, wheel</td></tr>
+ <tr><td>Camera down, up</td><td>LT, RT</td><td>Q, E, wheel, drag</td></tr>
  <tr><td>Camera level, straight down</td><td>Click right stick</td><td>C</td></tr>
- <tr><td>Zoom, except in WRECK</td><td>D-pad up, down</td><td>+ −</td></tr>
+ <tr><td>Zoom</td><td>D-pad up, down</td><td>+ −</td></tr>
  <tr><td>Cine, normal, sport</td><td>LB, RB</td><td>1 2 3</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>X</td><td>V</td></tr>
  <tr><td>Come home</td><td>Y</td><td>H</td></tr>
  <tr><td>Land here</td><td>Click left stick</td><td>L</td></tr>
  <tr><td>Back to the start</td><td>View button</td><td>R</td></tr>
  <tr><td>Start at 3,500 feet</td><td>Hold View button</td><td>4</td></tr>
- <tr><td>Wreck, rings, or just flying</td><td>B</td><td>X, O</td></tr>
+ <tr><td>Wreck</td><td>A or B</td><td>X</td></tr>
+ <tr><td>Rings on or off</td><td></td><td>O</td></tr>
  <tr><td>Ring here, undo ring</td><td>A, D-pad left</td><td>G, Backspace</td></tr>
- <tr><td>Next light, except in WRECK</td><td>D-pad right</td><td>N</td></tr>
+ <tr><td>Next light</td><td>D-pad right</td><td>N</td></tr>
  <tr><td>Earlier, later in the day</td><td></td><td>, .</td></tr>
- <tr><td>Areas</td><td>Menu button, then D-pad and A</td><td>Tab</td></tr>
+ <tr><td>Areas</td><td>Menu, then D-pad and A</td><td>Tab</td></tr>
  <tr><td>Close, or cancel coming home</td><td>B</td><td>Esc</td></tr>
  <tr><td>MPH, knots or metric</td><td></td><td>U</td></tr>
  <tr><td>Full screen</td><td></td><td>F</td></tr>
- <tr><th>WRECK</th><th></th><th></th></tr>
- <tr><td>What to build</td><td>D-pad left</td><td>P</td></tr>
- <tr><td>Build it where you look</td><td>D-pad up</td><td>B</td></tr>
- <tr><td>Throw the ball, or cut it loose</td><td>A</td><td>Space</td></tr>
- <tr><td>Everything back up</td><td>D-pad down</td><td>Backspace</td></tr>
- <tr><td>Slow motion</td><td>D-pad right</td><td>T</td></tr>
- <tr><td>A heavier ball</td><td></td><td>M</td></tr>
- <tr><td>Sound, clear everything</td><td></td><td>J, Z</td></tr>
 </table></div></aside>
 
 <div id="curtain"><h2 id="where2">DRONE SIM</h2><div class="load"><i id="bar"></i></div><p id="how"></p></div>

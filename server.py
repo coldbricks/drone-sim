@@ -23,6 +23,7 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' blob: data:; font-src data:; connect-src 'self' blob: data: https://tile.googleapis.com; frame-ancestors 'none'")
 LOCK = threading.Lock()
+GLB = re.compile(r"[\w .()+-]{1,80}\.glb", re.I)
 
 
 def load(name, default):
@@ -102,7 +103,7 @@ def clean(a):
            "rings": [spot(r, "A ring") for r in a.get("rings", [])][:200], "models": [spot(m, "A model") for m in a.get("models", [])][:50],
            "layers": [x for x in a.get("layers", []) if x in ("scope",)], "light": light(a)}
     for m in out["models"]:
-        if not re.fullmatch(r"[\w .()+-]{1,80}\.glb", str(m.get("file", "")), re.I):
+        if not GLB.fullmatch(str(m.get("file", ""))):
             raise Refused(400, "A model needs the name of its .glb file")
     if seen := photo(a.get("photo")):
         out["photo"] = seen
@@ -152,6 +153,27 @@ def drop_area(id):
         all_["deleted"] = (gone + all_.get("deleted", []))[:50]  # kept, so a wrong click can be undone by hand
         save("areas.json", all_)
     return {"ok": True}
+
+
+def drones():
+    """Your own drones, and which one flies. now: None is the Mini it comes with."""
+    return load("drones.json", {"now": None, "drones": []})
+
+
+def put_drones(d):
+    out = []
+    for x in d.get("drones", [])[:40]:
+        if not GLB.fullmatch(str(x.get("file", ""))):
+            raise Refused(400, "A drone needs the name of its .glb file")
+        one = {"file": x["file"], "size": x["size"] if NUM(x.get("size"), 0.1, 3) else 0.5, "turn": x["turn"] if NUM(x.get("turn"), 0, 359) else 0}
+        eye = x.get("eye") or {}
+        if all(isinstance(eye.get(k), list) and len(eye[k]) == 3 and all(NUM(v, -100, 100) for v in eye[k]) for k in ("lo", "hi", "at")):
+            one["eye"] = {k: eye[k] for k in ("lo", "hi", "at")}  # the box around its camera, and where that turns
+        out.append(one)
+    now = d.get("now") if any(x["file"] == d.get("now") for x in out) else None
+    with LOCK:
+        save("drones.json", {"now": now, "drones": out})
+    return {"now": now, "drones": out}
 
 
 def put_model(name, body):
@@ -274,6 +296,10 @@ class Page(BaseHTTPRequestHandler):
                 return (put_area(json.loads(body)),)
             case "DELETE", _ if path.startswith("/api/areas/"):
                 return (drop_area(path[len("/api/areas/"):]),)
+            case "GET", "/api/drones":
+                return (drones(),)
+            case "POST", "/api/drones":
+                return (put_drones(json.loads(body)),)
             case "POST", "/api/models":
                 return (put_model(ask.get("name", ""), body),)
             case "GET", "/api/find":

@@ -50,6 +50,7 @@ export class Drone {
   gimbal = 0; // degrees, 0 is level
   gimbalRate = 0;
   zoom = 1;
+  agile = 1; // how much faster than the real one it turns and tilts its camera, for aiming
   lean = { pitch: 0, roll: 0 };
   home = new Vector3();
   landed = false;
@@ -84,12 +85,12 @@ export class Drone {
     const m = MODES[this.mode];
     if (!this.landed) this.time += dt;
 
-    this.gimbalRate += (expo(st.gimbal) * GIMBAL.speed * 0.6 - this.gimbalRate) * ease(dt, 0.12);
+    this.gimbalRate += (expo(st.gimbal) * GIMBAL.speed * 0.6 * this.agile - this.gimbalRate) * ease(dt, 0.12);
     this.gimbal = Math.max(GIMBAL.min, Math.min(GIMBAL.max, this.gimbal + this.gimbalRate * dt));
     this.zoom = Math.max(1, Math.min(4, this.zoom * Math.exp(st.zoom * 1.1 * dt)));
 
     if (this.auto && Math.max(Math.abs(st.throttle), Math.abs(st.pitch), Math.abs(st.roll)) > 0.3) this.auto = null; // the pilot takes over
-    let yawWish = expo(st.yaw) * m.yaw * RAD;
+    let yawWish = expo(st.yaw) * m.yaw * RAD * this.agile;
 
     if (this.landed) {
       if (st.throttle > 0.15) this.landed = false;
