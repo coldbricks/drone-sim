@@ -457,7 +457,7 @@ function frame(t) {
       const pad = /XBOX|GAMEPAD/.test(input.source);
       document.querySelectorAll('kbd').forEach((k) => { k.dataset.key ??= k.textContent; k.textContent = pad ? k.dataset.pad ?? '' : k.dataset.key; });
     }
-    $('credit').textContent = `Google Maps · ${world?.tiles.getAttributions().map((a) => a.value).join('; ') ?? ''}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: outlines © OpenStreetMap contributors, FEMA USA Structures' : ''}`;
+    $('credit').textContent = `Google Maps · ${world?.tiles.getAttributions().map((a) => a.value).join('; ') ?? ''}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: © OpenStreetMap contributors, FEMA, USGS, NYS ITS' : ''}`;
     rcState();
   }
 }

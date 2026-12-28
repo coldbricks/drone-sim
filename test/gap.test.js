@@ -1,0 +1,45 @@
+// The holes in Google's picture: only where something broke, and never where there is ground.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Matrix4 } from 'three';
+import { Gap } from '../src/gap.js';
+
+const SQUARE = [[-5, -5], [5, -5], [5, 5], [-5, 5]];
+const whole = () => { const g = new Gap({}, null); g.flush = () => { }; g.place(0, 0, 0, 30, new Matrix4()); return g; };
+const at = (g, x, y, z) => g.texture.image.data[Math.floor(x - g.from.x) + 256 * (Math.floor((y - g.from.y) / g.cell.y) + 192 * Math.floor(z - g.from.z))];
+
+test('opens a box, turned like the piece, and nothing next to it', () => {
+  const g = whole();
+  g.keep(SQUARE, 0.3, 3, () => 0.4);
+  g.open(0, 5, 0, 3, 2, 0.6, Math.cos(0.5), Math.sin(0.5));
+  assert.ok(g.used);
+  assert.ok(at(g, 0.2, 5, 0.2) > 200);
+  assert.equal(at(g, 0.2, 9, 0.2), 0);
+  assert.equal(at(g, -4.5, 5, 4.5), 0);
+});
+
+test('what lies lower than the floor of a house stays, next to it what the ground says', () => {
+  const g = whole();
+  g.keep(SQUARE, 0.3, 3, (x) => (x > 5 ? 2.5 : 0.4));
+  g.open(0, 0, 0, 9, 9, 9, 1, 0);
+  assert.equal(at(g, 0.5, -1.5, 0.5), 0);
+  assert.equal(at(g, 0.5, 1.5, 0.5), 255);
+  assert.equal(at(g, 6.5, 1.5, 0.5), 0, 'the ground is higher there');
+  assert.ok(at(g, 6.5, 4.5, 0.5) > 0);
+  assert.equal(at(g, 12.5, 4.5, 0.5), 0, 'too far from the house');
+});
+
+test('whole columns open from where it was hit, the closest first', () => {
+  const g = whole();
+  g.keep(SQUARE, 0.3, 3, () => 0.4);
+  const { list, far } = g.spread(g.columns(SQUARE, 3, 0.3, () => false, () => 0.4), 4, 4);
+  assert.ok(far.every((d, i) => !i || d >= far[i - 1]) && list.length === 4 * far.length);
+  const [x, z] = g.spot(list, 0);
+  assert.ok(Math.hypot(x - 4, z - 4) < 1);
+  g.column(list.slice(0, 4), 0, 12);
+  assert.equal(at(g, x, 8, z), 255);
+  assert.equal(at(g, -4.5, 8, -4.5), 0);
+  g.clear();
+  assert.equal(at(g, x, 8, z), 0);
+  assert.equal(g.used, false);
+});

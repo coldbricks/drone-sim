@@ -43,9 +43,10 @@ minutes up, or half a minute from START AT 3500. It also comes apart in a hard c
 
 ## Wreck
 
-Build something and smash it, anywhere in the world.
+Smash the real buildings, or build something and smash that. In the United States the buildings on the map break: put the cross on one and throw. Elsewhere
+the same works wherever OpenStreetMap knows the houses. Where there are none, a house to smash is there as soon as you go in.
 
-The first thing to smash is there as soon as you go in. The sticks work like in a game; CONTROLS has a switch for the drone's own layout.
+The sticks work like in a game; CONTROLS has a switch for the drone's own layout.
 
 | | Xbox | Keyboard, mouse |
 |---|---|---|
@@ -71,8 +72,21 @@ It runs on the graphics card, through WebGPU, so it needs Chrome or Edge. Brick,
 a little and then tear, glass shatters, and what is hit hard enough goes to pieces. Up to 32,000 blocks at a time. What stands still costs nothing.
 
 The physics is real, only three things are not: the drone hits like something thousands of times heavier, it carries balls of any weight, and the buildings are
-weaker than real ones, or they would not fall. Google's own buildings do not break, because Google only has their outside. The blocks bounce off them. What
-you build is gone when you change the area or close the page.
+weaker than real ones, or they would not fall. What you build or break is as before when you change the area or close the page.
+
+### Real buildings
+
+Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is a building of our own, put up behind Google's picture the
+moment you aim at one, from public sources: the outline (OpenStreetMap, FEMA), how high it is, the shape of the roof and the chimney (laser scans by the U.S.
+Geological Survey), and the color of every bit of the roof, solar panels included (aerial photos by New York State, elsewhere the Department of Agriculture's).
+Everything one cannot see from outside is what is usual for a building of that kind: houses are framed stud by stud with siding, wood chip boards, insulation and
+drywall, trusses and shingles, and furniture inside; larger ones have columns, floors of concrete, facades and stairs. Then Google's picture is left out where
+ours broke. Of a low house all of it goes, of a tall one only the holes.
+
+The first time you come to a new square kilometer, the scan (about 50 MB) and the photo load in the background, some 20 seconds. Until then a house gets a usual roof.
+Only what came out of them is kept, in `data\buildings`. The questions always go out for the whole square, never for the spot you look at.
+
+The walls look the way they are usual, because no public source knows their colors. Trees do not break.
 
 ## Your own drones
 
@@ -136,14 +150,18 @@ Only the stick question is ever sent, the same 14 bytes the Linux joystick drive
 |---|---|
 | Build | `node build.js` (`--dev` keeps it readable) |
 | Test | `node --test "test/*.test.js"` and `python -m unittest discover test`. The physics needs a graphics card: `python test/smash_in_chrome.py`, with Playwright |
+| Surfaces | `python tools/skins.py`, once: 200 MB of photographed brick, concrete, wood and so on into `web\skins`. Without them everything has plain colors |
 | Colors | `..\coldbricks_style\skins\drone_sim.css`, then `python apply.py drone_sim` over there |
 
 `src\drone.js` flight model, `touch.js` ground, sensors and bumps, `world.js` Google's tiles, `onedraw.js` draws them in one go, `input.js` sticks,
 `rc2.js` DJI controller, `course.js` rings, `body.js` the drone and its parts, `things.js` Albany map, models, sky dome, `areas.js` the window, `main.js` the rest.
 
 Wreck: `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where blocks hold together, `smash.wgsl.js` the physics on the graphics card, `smash.js` feeds
-it, `wreck-worker.js` runs it beside the picture, `wreck.js` what one sees of it, `blocks.js` draws the blocks, `dust.js` dust, fire and splinters, `terrain.js` how high the
-ground is, `ears.js` what one hears.
+it, `settle.js` lets a building find its rest, `wreck-worker.js` runs it beside the picture, `wreck.js` what one sees of it, `blocks.js` draws the blocks, `skins.js` and
+`finish.js` their surfaces, `smoke.js` and `dust.js` dust, fire and splinters, `terrain.js` how high the ground is, `ears.js` what one hears.
+
+Real buildings: `town.js` what stands around the drone, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof in them, `real.js` plans the
+building, `house.js` frames it, `gap.js` the holes in Google's picture.
 
 Own drones: `design.js` finds the parts, `hangar.js` the list in AREAS.
 
@@ -159,5 +177,8 @@ Speeds, tilt, camera range and sensor ranges are DJI's. How hard it accelerates 
 C. Giles, E. Diaz and C. Yuksel, [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/) (SIGGRAPH 2025). The RC 2's
 language and the recording: [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT).
 Sky: after S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020). Sun: NOAA's formulas.
+Surfaces: photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). Real buildings: outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial photos by the New York State ITS Geospatial Services and
+the Department of Agriculture (NAIP). The scans are read with [laz-perf](https://github.com/hobuinc/laz-perf) by Hobu (Apache 2.0).
 Place search: OpenStreetMap's Nominatim. Sea level: NOAA GEOID18. FAA style lettering: Flightdeck Oceanic, made from Terminus (OFL 1.1).
 The license texts that have to travel along are in `licenses`.

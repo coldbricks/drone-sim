@@ -1,0 +1,127 @@
+// Reads the laser scan of a square of the map, some millions of points, and finds out how high every house is, all over its roof, and from the aerial
+// photo what color that roof has, spot by spot. This runs once for a square, the server keeps the answer (server.py). The points come as LAZ files one after the other,
+// places in the measure of web maps, heights in meters.
+import createLazPerf from 'laz-perf/lib/worker/laz-perf.js';
+import { beside, within } from './real.js';
+
+const R = 6378137, RAD = Math.PI / 180, NORTH = 110950, CELL = 0.0002, ROOM = 0.0004, GROUND = 2, NOISE = new Set([7, 18]);
+const latOf = (y) => (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / RAD, yOf = (lat) => R * Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2));
+const middle = (list, part = 0.5) => { if (!list.sorted) { list.sort((a, b) => a - b); list.sorted = true; } return list[Math.min(list.length - 1, Math.floor(list.length * part))]; };
+
+self.onmessage = async ({ data }) => { try { self.postMessage({ homes: await read(data) }); } catch (err) { self.postMessage({ error: err?.message ?? String(err) }); } };
+
+/** homes: [{ id, ring }], points: the files, photo: a Blob, one of them may be null. Gives for every id a grid { x, z, s, nx, nz } with h: heights over the ground in steps of u, and p: colors, see roof.js. */
+async function read({ row, col, homes, points, photo }) {
+  const all = homes.map(plan), near = index(all, row, col);
+  if (points) await scan(points, near);
+  const picture = photo && await look(photo, row, col).catch(() => null), out = {};
+  if (picture) picture.gain = balance(all, picture);
+  for (const h of all) { const close = h.ground.filter(([far]) => far > 0.4 && far < 5).map(([, y]) => y), wide = close.length > 5 ? close : h.ground.map(([, y]) => y); h.foot = wide.length > 3 ? middle(wide, 0.35) : null; }
+  const known = all.filter((h) => h.foot !== null);
+  for (const h of all) if (h.foot === null) { // between tall houses the laser hardly gets down to the ground: it is about as high as next door
+    const next = known.map((o) => [Math.hypot((o.lon - h.lon) * h.kx, (o.lat - h.lat) * NORTH), o.foot]).filter(([far]) => far < 70).sort((a, b) => a[0] - b[0]).slice(0, 3);
+    if (next.length) h.foot = middle(next.map((n) => n[1]));
+  }
+  const r = (v) => Math.round(v * 1000) / 1000;
+  for (const h of all) { const high = heights(h), paint = picture && colors(h, picture); if (high || paint) out[h.id] = { x: r(h.x), z: r(h.z), s: r(h.s), nx: h.nx, nz: h.nz, u: 1, ...high, ...paint }; }
+  return out;
+}
+
+/** A house in meters around its first corner: x to the east, z to the south. */
+function plan({ id, ring }) {
+  const [lon, lat] = ring[0], kx = 111320 * Math.cos(lat * RAD), poly = ring.map(([a, b]) => [(a - lon) * kx, (lat - b) * NORTH]), X = poly.map((p) => p[0]), Z = poly.map((p) => p[1]), x = Math.min(...X) - 0.5, z = Math.min(...Z) - 0.5, w = Math.max(...X) + 0.5 - x, d = Math.max(...Z) + 0.5 - z;
+  const s = Math.max(0.6, Math.sqrt(w * d / 2400)), nx = Math.max(1, Math.ceil(w / s)), nz = Math.max(1, Math.ceil(d / s));
+  return { id, lon, lat, kx, poly, x, z, w, d, s, nx, nz, cells: Array.from({ length: nx * nz }, () => []), ground: [] };
+}
+
+/** Which houses are close to a spot. */
+function index(all, row, col) {
+  const n = Math.round(0.012 / CELL), x0 = col / 100 - 0.001, y0 = row / 100 - 0.001, cells = Array.from({ length: n * n }, () => null);
+  for (const h of all) {
+    const i = (m) => Math.max(0, Math.min(n - 1, Math.floor((h.lon + m / h.kx - x0) / CELL))), j = (m) => Math.max(0, Math.min(n - 1, Math.floor((h.lat - m / NORTH - y0) / CELL)));
+    for (let b = j(h.z + h.d + 7); b <= j(h.z - 7); b++) for (let a = i(h.x - 7); a <= i(h.x + h.w + 7); a++) (cells[b * n + a] ??= []).push(h);
+  }
+  return (lon, lat) => { const a = Math.floor((lon - x0) / CELL), b = Math.floor((lat - y0) / CELL); return a < 0 || b < 0 || a >= n || b >= n ? null : cells[b * n + a]; };
+}
+
+async function scan(points, near) {
+  const L = await createLazPerf({ locateFile: () => 'laz-perf.wasm' }), size = new DataView(points);
+  for (let at = 0; at < points.byteLength;) {
+    const n = size.getUint32(at, true), file = new Uint8Array(points, at + 4, n), v = new DataView(points, at + 4, n);
+    at += 4 + n;
+    const new4 = v.getUint8(25) >= 4, form = v.getUint8(104) & 63, long = v.getUint16(105, true), count = new4 ? Number(v.getBigUint64(247, true)) : v.getUint32(107, true), [sx, sy, sz, ox, oy, oz] = [131, 139, 147, 155, 163, 171].map((o) => v.getFloat64(o, true));
+    const from = L._malloc(n), one = L._malloc(long), z = new L.LASZip();
+    L.HEAPU8.set(file, from);
+    z.open(from, n);
+    let p = new DataView(L.HEAPU8.buffer, one, long);
+    for (let i = 0; i < count; i++) {
+      z.getPoint(one);
+      if (!p.buffer.byteLength) p = new DataView(L.HEAPU8.buffer, one, long); // the memory has grown and lies somewhere else now
+      const what = form >= 6 ? p.getUint8(16) : p.getUint8(15) & 31;
+      if (NOISE.has(what)) continue;
+      const lon = (p.getInt32(0, true) * sx + ox) / R / RAD, lat = latOf(p.getInt32(4, true) * sy + oy), list = near(lon, lat);
+      if (!list) continue;
+      const y = p.getInt32(8, true) * sz + oz, turns = p.getUint8(14), last = form >= 6 ? (turns & 15) === turns >> 4 : (turns & 7) === ((turns >> 3) & 7);
+      for (const h of list) {
+        const u = (lon - h.lon) * h.kx, w = (h.lat - lat) * NORTH, a = Math.floor((u - h.x) / h.s), b = Math.floor((w - h.z) / h.s);
+        if (what === GROUND) { if (u > h.x - 6 && u < h.x + h.w + 6 && w > h.z - 6 && w < h.z + h.d + 6 && !within(h.poly, u, w)) h.ground.push([beside(h.poly, u, w), y]); } else if (last && a >= 0 && b >= 0 && a < h.nx && b < h.nz) h.cells[b * h.nx + a].push(y); // the last echo went through the leaves of a tree
+      }
+    }
+    z.delete();
+    L._free(one);
+    L._free(from);
+  }
+}
+
+/** Heights over the ground, as text. */
+function heights(h) {
+  if ((h.foot ?? null) === null) return null;
+  const high = new Float32Array(h.nx * h.nz).fill(-1);
+  let filled = 0, inside = 0, top = 0;
+  for (let j = 0; j < h.nz; j++) for (let i = 0; i < h.nx; i++) {
+    const x = h.x + (i + 0.5) * h.s, z = h.z + (j + 0.5) * h.s, list = h.cells[j * h.nx + i];
+    if (!within(h.poly, x, z) && beside(h.poly, x, z) > 0.3) continue;
+    inside++;
+    if (!list.length) continue;
+    filled++;
+    const at = (part) => middle(list, part), y = at(at(0.8) - at(0.2) > 1.2 ? 0.25 : 0.5) - h.foot; // branches over a roof: what lies lower is the roof
+    top = Math.max(top, high[j * h.nx + i] = Math.max(0, y));
+  }
+  if (filled < 7 || filled < 0.04 * inside) return null; // black roofs swallow most of the light
+  const u = Math.max(0.1, Math.ceil(top / 250 * 20) / 20);
+  return { u, h: btoa(String.fromCharCode(...high.map((v) => (v < 0 ? 255 : Math.min(254, Math.round(v / u)))))) };
+}
+
+async function look(photo, row, col) {
+  const b = await createImageBitmap(photo), c = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true }), x0 = col / 100 - ROOM, y0 = yOf(row / 100 - ROOM), y1 = yOf(row / 100 + 0.01 + ROOM);
+  c.drawImage(b, 0, 0);
+  const { data, width, height } = c.getImageData(0, 0, b.width, b.height);
+  return { data, at: (lon, lat) => { const i = Math.floor((lon - x0) / (0.01 + 2 * ROOM) * width), j = Math.floor((y1 - yOf(lat)) / (y1 - y0) * height); return i < 0 || j < 0 || i >= width || j >= height ? -1 : 4 * (j * width + i); } };
+}
+
+/** Photos from high up are too blue. Most roofs are gray, so the colors are shifted until the usual roof of the square is a gray with some warmth to it. */
+function balance(all, { at, data }) {
+  const red = [], blue = [];
+  for (const h of all) for (let z = h.z + 1.5; z < h.z + h.d; z += 2.5) for (let x = h.x + 1.5; x < h.x + h.w; x += 2.5) {
+    if (!within(h.poly, x, z) || beside(h.poly, x, z) < 1.2) continue;
+    const o = at(h.lon + x / h.kx, h.lat - z / NORTH);
+    if (o < 0 || data[o + 1] < 70 || data[o + 1] > 235) continue; // neither shade nor what is too bright to have a color
+    red.push(data[o] / data[o + 1]);
+    blue.push(data[o + 2] / data[o + 1]);
+  }
+  const fit = (v) => Math.max(0.75, Math.min(1.35, v));
+  return red.length < 60 ? [1, 1, 1] : [fit(1.02 / middle(red)), 1, fit(0.97 / middle(blue))];
+}
+
+/** Its colors in the photo, as text: red, green and blue of every spot, all 0 where there is nothing to see. */
+function colors(h, { at, data, gain }) {
+  let text = '', some = 0;
+  for (let j = 0; j < h.nz; j++) for (let i = 0; i < h.nx; i++) {
+    const sum = [0, 0, 0], x = h.x + (i + 0.5) * h.s, z = h.z + (j + 0.5) * h.s;
+    let n = 0;
+    if (within(h.poly, x, z) || beside(h.poly, x, z) < 0.8) for (const [a, b] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) { const o = at(h.lon + (x + a * h.s / 3) / h.kx, h.lat - (z + b * h.s / 3) / NORTH); if (o < 0) continue; n++; const white = Math.max(0, Math.min(1, (Math.min(data[o], data[o + 1], data[o + 2]) - 170) / 60)); for (let k = 0; k < 3; k++) sum[k] += Math.min(255, data[o + k] * (gain[k] + (1 - gain[k]) * white)); } // white is white
+    if (n) some++;
+    for (const v of sum) text += String.fromCharCode(n ? Math.max(1, Math.round(v / n)) : 0);
+  }
+  return some > 3 ? { p: btoa(text) } : null;
+}

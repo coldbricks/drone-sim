@@ -9,6 +9,7 @@ import { HEAVY, MADE, SKIN } from './kit.js';
 import { PLANS } from './plans.js';
 import { PHOTO, Skins } from './skins.js';
 import { Smoke } from './smoke.js';
+import { readScan } from './scan.js';
 import { Town } from './town.js';
 import { beside, within } from './real.js';
 import { SIZES } from './smash.wgsl.js';
@@ -135,7 +136,7 @@ export class Wreck {
     Object.assign(this, { world, light, renderer, terrain, told });
     const cube = chances();
     this.gap = world.gap = new Gap(renderer, cube);
-    this.town = new Town(ask);
+    this.town = new Town(ask, { read: readScan, changed: (ids) => this.#forget(ids) });
     light.useGap(this.gap);
     const { group } = this, steel = new MeshStandardMaterial({ roughness: 0.32, metalness: 0.95 }), rope = new MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.7 });
     for (const m of [steel, rope]) light.dress(m);
@@ -239,6 +240,16 @@ export class Wreck {
     return this.#cooking.get(kind);
   }
 
+  /** What was prepared of these houses is out of date. */
+  #forget(ids) {
+    const kinds = [...this.#cooking.keys()].filter((k) => ids.includes(k.slice(0, k.lastIndexOf('/'))) && !this.#waking.has(k) && !this.built.some((b) => b.kind === k));
+    if (!kinds.length) return;
+    this.#kept = this.#kept.filter((k) => !kinds.includes(k));
+    for (const k of kinds) { this.#cooking.delete(k); this.cooked.delete(k); }
+    this.worker.postMessage({ do: 'forget', kinds });
+    this.aimed = null;
+  }
+
   // ------------------------------------------------ what the worker says
 
   #news(d) {
@@ -286,7 +297,7 @@ export class Wreck {
         if (level <= gone[i]) continue;
         gone[i] = level;
         if (level === 4) b.lost++;
-        if (b.atOnce) { if (!b.wave && !from && L[16 * (first + i) + 3] !== MADE.glass) from = [B[o], B[o + 2]]; continue; }
+        if (b.atOnce) { if (!b.wave && L[16 * (first + i) + 3] !== MADE.glass && (b.hurt = (b.hurt ?? 0) + 1) === 6) from = [B[o], B[o + 2]]; continue; } // a loose board or a broken window is not worth it
         left--;
         some = true;
         const e = 7 * i, x = opens[e], z = opens[e + 2];
@@ -608,6 +619,7 @@ export class Wreck {
     if (up || this.#ruins.has(h.name)) return Promise.resolve(up ?? null);
     const shape = this.town.shape(h.home);
     if (!shape) return Promise.resolve(null);
+    h.home.busy = true;
     if (!this.#waking.has(h.name)) {
       const p = this.#cook(h.name, { shape, part: h.part }).then((c) => (this.#line = this.#line.then(() => (this.on && this.#runs(run) ? this.#enter(h, to, shape, c, room) : null)))).catch(() => null).finally(() => { if (this.#waking.get(h.name) === p) this.#waking.delete(h.name); });
       this.#waking.set(h.name, p);
@@ -637,7 +649,7 @@ export class Wreck {
     if (!this.#lots.has(home.id) && this.#around(home) === null) { await this.#load(to); await this.#survey({ ...this.#arena }, true); }
     if (!this.#lots.has(home.id)) this.#align(home);
     const { gap, town } = this, a = this.#arena, top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? to.y;
-    if (!gap.on) gap.place(a.x, top - 14, a.z, Math.max(...town.near(a.x, a.z, HALF).map((n) => town.shape(n.home).tall || 0), cooked.tall) + 26, this.group.matrixWorld);
+    if (!gap.on) gap.place(a.x, top - 14, a.z, Math.max(...town.near(a.x, a.z, HALF).map((n) => town.plan(n.home).tall || 0), cooked.tall) + 26, this.group.matrixWorld);
     const size = Math.min(60, home.r), item = { kind: name, home, part, at: [home.x, top, home.z], low: top - 1, turn: shape.turn, size, tall: cooked.tall, atOnce: shape.floors < 5, opens: cooked.opens, gone: new Uint8Array(cooked.n), lost: 0, last: null, unpin: this.world.pin(this.#out(new Vector3(home.x, top, home.z)), size + 8) };
     if (!this.#lots.has(home.id)) { const lot = { home, top, dirt: this.#dirt(home, top) }; this.#lots.set(home.id, lot); { const others = this.#next2(home); gap.keep(home.out, top + 0.3, 4.2, (x, z, d) => (d > 0.6 && others.some((o) => within(o.out, x, z)) ? Infinity : this.#earth(x, z, d, top) + 0.4)); } this.#level(lot); this.#tellGround(); for (const o of this.#lots.values()) if (o === lot || Math.hypot(o.home.x - home.x, o.home.z - home.z) < o.home.r + home.r + 3) this.#edges(o); }
     const real = this.built.filter((b) => b.home);
@@ -692,7 +704,7 @@ export class Wreck {
       for (let k = 0; k < m; k++) {
         const s = (k + 0.5) / m * l, p = (far) => [a + u * s - v * far, b + v * s + u * far], next = this.town.near(...p(0.9), 0.35).find((o) => o.home !== home)?.home; // out of the wall is [-v, u]
         let to = top, what = 0;
-        if (next) { if (this.#lots.has(next.id)) continue; const shape = this.town.shape(next); to = Math.min(high(...p(1)), high(...p(1.8)), top + (shape.tall || 0) - (shape.rise || 0) + 1) - 0.25; what = 1; } else { const l = [1.2, 2.2, 3.5, 5, 7, 10].map((far) => high(...p(far))).sort((g, h) => g - h); to = (l[4] - l[1] < 1.5 ? l[0] : Math.min(l[0], top + 1)) - 0.12; } // trees are rough, ground is not
+        if (next) { if (this.#lots.has(next.id)) continue; const shape = this.town.plan(next); to = Math.min(high(...p(1)), high(...p(1.8)), top + (shape.tall || 0) - (shape.rise || 0) + 1) - 0.25; what = 1; } else { const l = [1.2, 2.2, 3.5, 5, 7, 10].map((far) => high(...p(far))).sort((g, h) => g - h); to = (l[4] - l[1] < 1.5 ? l[0] : Math.min(l[0], top + 1)) - 0.12; } // trees are rough, ground is not
         if (to < top + 0.7) continue;
         const o = at.length / 3, e = 0.03, [s0, s1] = [k / m * l, (k + 1) / m * l], x0 = a + u * s0 - v * e, z0 = b + v * s0 + u * e, x1 = a + u * s1 - v * e, z1 = b + v * s1 + u * e;
         at.push(x0, top - 0.4, z0, x1, top - 0.4, z1, x1, to, z1, x0, to, z0);
@@ -721,7 +733,7 @@ export class Wreck {
     for (const b of this.built) if (b.seen) {
       const reach = 5 + 0.35 * b.tall;
       for (const { home } of this.town.near(b.at[0], b.at[2], b.size + reach)) {
-        const shape = this.town.shape(home), far = home === b.home ? 0 : Math.min(...home.out.map(([x, z]) => beside(b.home?.out ?? [[b.at[0], b.at[2]]], x, z)));
+        const shape = this.town.plan(home), far = home === b.home ? 0 : Math.min(...home.out.map(([x, z]) => beside(b.home?.out ?? [[b.at[0], b.at[2]]], x, z)));
         if (shape && far < reach) shape.parts.forEach((box, part) => { const name = `${home.id}/${part}`; if (!this.#ruins.has(name) && !this.built.some((x) => x.kind === name) && !list.some((x) => x.name === name)) list.push({ home, part, name, far: far + part * 0.01, box, shape, load: this.#next?.list.find((x) => x.name === name)?.load ?? 0 }); });
       }
     }
@@ -734,7 +746,7 @@ export class Wreck {
       }
     });
     this.#next = list.length ? { cells, list, n } : null;
-    for (const h of list.slice(0, 4)) if (h.far < 14) this.#cook(h.name, { shape: h.shape, part: h.part }).catch(() => {});
+    for (const h of list.slice(0, 4)) if (h.far < 14) this.#cook(h.name, { shape: this.town.shape(h.home), part: h.part }).catch(() => {});
   }
 
   /** Does anything fall on a house that is still whole? */
@@ -900,9 +912,13 @@ export class Wreck {
       v.copy(to).sub(from).divideScalar(t).y += 9.81 * t / 2;
     }
     if (arm.name === 'METEOR') { // out of the sky, from behind and from the side
-      const spot = to ?? from.clone().addScaledVector(v.clone().setY(0).normalize(), 60), way = v.clone().setY(0).normalize(), side = new Vector3(-way.z, 0, way.x);
-      from.copy(spot).addScaledVector(way, -130).addScaledVector(side, 190 * (Math.random() < 0.5 ? -1 : 1)).setY(spot.y + 380);
-      v.copy(spot).sub(from).normalize().multiplyScalar(155);
+      const spot = to ?? from.clone().addScaledVector(v.clone().setY(0).normalize(), 60), way = v.clone().setY(0).normalize(), side = new Vector3(-way.z, 0, way.x), luck = Math.random() < 0.5 ? -1 : 1;
+      const paths = [[130, 190], [130, -190], [210, 90], [210, -90], [90, 110], [90, -110], [40, 60], [20, -30]].map(([back, across]) => new Vector3(0, 380, 0).addScaledVector(way, -back).addScaledVector(side, across * luck));
+      const fall = (d) => 9.81 * d.length() / 155 / 2; // on the way it falls, too: it comes down steeper than it left
+      const free = (d) => { const u = d.clone().multiplyScalar(155 / d.length()); u.y += fall(d); u.normalize(); return [[0, 0], [2.4, 0], [-2.4, 0], [0, 2.4]].every(([a, b]) => { const p = spot.clone().addScaledVector(u, 4).addScaledVector(side, a).setY(spot.y + 4 * u.y + b), q = this.#out(p); return !this.world.hit(q, this.#out(p.add(u)).sub(q).normalize(), 90); }); }; // it would go off in the first tree
+      const path = paths.find(free) ?? paths.at(-1);
+      from.copy(spot).add(path);
+      v.copy(path).multiplyScalar(-155 / path.length()).y += fall(path);
     }
     if (to) this.#air(to);
     const id = ++this.#ball;
@@ -916,7 +932,7 @@ export class Wreck {
   #targets(p, arm) {
     const reach = arm.boom ? arm.boom.reach * 1.1 : 2.5, out = [];
     for (const { home } of this.town.near(p.x, p.z, reach)) {
-      const shape = this.town.shape(home), c = Math.cos(shape.turn), s = Math.sin(shape.turn), u = (p.x - home.x) * c - (p.z - home.z) * s, v = (p.x - home.x) * s + (p.z - home.z) * c;
+      const shape = this.town.plan(home), c = Math.cos(shape.turn), s = Math.sin(shape.turn), u = (p.x - home.x) * c - (p.z - home.z) * s, v = (p.x - home.x) * s + (p.z - home.z) * c;
       shape.parts.forEach((b, part) => { const far = b ? Math.hypot(Math.max(b[0] - u, 0, u - b[2]), Math.max(b[1] - v, 0, v - b[3])) : 0; if (far <= reach) out.push({ home, part, name: `${home.id}/${part}`, far }); });
       if (out.length >= (arm.boom ? 5 : 1)) break;
     }
@@ -956,7 +972,7 @@ export class Wreck {
     const at = this.world.hit(ray.eye, ray.dir, 900) ?? this.#ahead(ray.dir, drone);
     if (at) { // the real houses around there, as many as there is room for
       this.#anchor(at);
-      const p = this.#in(at), round = this.#since0, near = this.town.near(p.x, p.z, 45).slice(0, 5).filter(({ home }) => this.town.shape(home));
+      const p = this.#in(at), round = this.#since0, near = this.town.near(p.x, p.z, 45).slice(0, 5).filter(({ home }) => this.town.plan(home));
       this.opening = near.length > 0;
       await Promise.race([Promise.all(near.map(({ home }) => { const part = this.town.part(home, p.x, p.z); return this.#wake({ home, part, name: `${home.id}/${part}` }, p); })), new Promise((ok) => { setTimeout(ok, 6000); })]);
       this.opening = false;
@@ -977,6 +993,7 @@ export class Wreck {
     const run = this.#run;
     for (const b of this.built) { if (b.home) b.unpin(); b.slot = undefined; }
     this.built = this.built.filter((b) => !b.home); // Google's buildings are whole again
+    this.town.rest();
     await this.#survey(this.#arena && { ...this.#arena }, true);
     for (const b of [...this.built]) { if (run !== this.#run) return; await this.#raise(b); }
   }

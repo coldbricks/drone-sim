@@ -1,6 +1,6 @@
 // What really stands around here: outlines of houses from public lists (server.py asks OpenStreetMap and FEMA, a square kilometer at a time), in the
 // measure of the smashing. For every house it knows how it would be built (real.js), so the wrecking ball can open it.
-import { beside, survey, within } from './real.js';
+import { beside, measured, survey, within } from './real.js';
 
 const FAR = 110; // meters: once the drone is that far from where it last asked, it asks again
 const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
@@ -11,29 +11,39 @@ export class Town {
   #asking = null;
   #frame = 0;
 
-  /** ask(lat, lon): the list around a spot. */
-  constructor(ask) { this.ask = ask; }
+  #reading = null;
+
+  /** ask(lat, lon): the list around a spot. read(row, col): has the laser scan of a square read (scan.js). changed(ids): what is known about these houses is better now. */
+  constructor(ask, { read = async () => false, changed = () => {} } = {}) { this.ask = ask; this.read = read; this.changed = changed; }
 
   /** Finds out what stands around a spot on Earth. Does nothing as long as it is still close to the last one. */
   look({ lat, lon }) {
     if (this.#asking || (this.#at && Math.hypot((lat - this.#at.lat) * north, (lon - this.#at.lon) * east(lat)) < FAR) || performance.now() < (this.again ?? 0)) return this.#asking;
     const at = { lat, lon };
-    return this.#asking = this.ask(lat, lon).then(({ buildings }) => {
+    return this.#asking = this.ask(lat, lon).then(({ buildings, new: more = [] }) => {
       this.#at = at;
-      const now = new Map();
-      for (const b of buildings) now.set(b.id, this.homes.get(b.id) ?? this.#home(b));
+      const now = new Map(), better = [];
+      for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && !old.b.scan && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
       this.homes = now;
       this.lost = null;
+      if (better.length) this.changed(better);
+      if (more.length && !this.#reading) this.#reading = this.read(...more[0]).then((known) => { if (known) this.#at = null; }, (err) => { this.blind = err.message; }).finally(() => { this.#reading = null; });
     }, (err) => { this.lost = err.message; this.again = performance.now() + 15000; }).finally(() => { this.#asking = null; });
   }
 
   /** Asks again next time. */
   forget() { this.homes = new Map(); this.#at = null; }
 
+  /** All of them are whole again, and may get better. */
+  rest() { for (const h of this.homes.values()) h.busy = false; this.#at = null; }
+
   #home(b) { const [lon, lat] = b.ring[0]; return { id: b.id, lat, lon, b, frame: -1 }; }
 
   /** How it is built, worked out when it is needed for the first time. */
-  shape(h) { const flat = (ring) => ring.map(([lon, lat]) => [(lon - h.lon) * east(h.lat), -(lat - h.lat) * north]); return h.shape ??= survey(h.b, flat(h.b.ring), h.b.parts?.map((p) => ({ ...p, ring: flat(p.ring) }))) ?? 0; }
+  shape(h) { return h.shape ??= (this.plan(h) && measured(this.plan(h))) || 0; }
+
+  /** The same without a close look at its roof, which is all one needs to know where it stands and about how high it is. */
+  plan(h) { const flat = (ring) => ring.map(([lon, lat]) => [(lon - h.lon) * east(h.lat), -(lat - h.lat) * north]); return h.plan ??= survey(h.b, flat(h.b.ring), h.b.parts?.map((p) => ({ ...p, ring: flat(p.ring) }))) ?? 0; }
 
   /** The frame everything is counted in changed: place(lat, lon) gives x and z in it. */
   settle(place) { this.place = place; this.#frame++; }
@@ -41,7 +51,7 @@ export class Town {
   /** Where it stands, in the frame. */
   put(h) {
     if (h.frame === this.#frame) return h;
-    const s = this.shape(h), [x0, z0] = this.place(h.lat, h.lon), x = x0 + (h.dx ?? 0), z = z0 + (h.dz ?? 0);
+    const s = this.plan(h), [x0, z0] = this.place(h.lat, h.lon), x = x0 + (h.dx ?? 0), z = z0 + (h.dz ?? 0);
     h.frame = this.#frame;
     if (!s) return Object.assign(h, { x: Infinity, z: Infinity, out: [], r: 0 });
     const c = Math.cos(s.turn), n = Math.sin(s.turn);
@@ -81,7 +91,7 @@ export class Town {
 
   /** Which part of a large one lies there. */
   part(h, x, z) {
-    const s = this.shape(h), c = Math.cos(s.turn), n = Math.sin(s.turn), u = (x - h.x) * c - (z - h.z) * n, v = (x - h.x) * n + (z - h.z) * c, off = (b) => Math.hypot(Math.max(b[0] - u, 0, u - b[2]), Math.max(b[1] - v, 0, v - b[3]));
+    const s = this.plan(h), c = Math.cos(s.turn), n = Math.sin(s.turn), u = (x - h.x) * c - (z - h.z) * n, v = (x - h.x) * n + (z - h.z) * c, off = (b) => Math.hypot(Math.max(b[0] - u, 0, u - b[2]), Math.max(b[1] - v, 0, v - b[3]));
     return s.parts.reduce((best, b, i) => (b && off(b) < off(s.parts[best]) ? i : best), 0);
   }
 }

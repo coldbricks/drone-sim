@@ -246,7 +246,7 @@ KINDS = {"house": "house detached residential semidetached_house terrace bungalo
          "school": "school university college kindergarten", "church": "church cathedral chapel mosque synagogue temple religious", "office": "office commercial government public civic hospital fire_station train_station library",
          "shop": "retail supermarket kiosk shop", "works": "industrial warehouse manufacture hangar storage_tank service", "parking": "parking"}
 KIND = {word: kind for kind, words in KINDS.items() for word in words.split()}
-SQUARES = threading.Lock()
+SQUARES, SCANNING = threading.Lock(), threading.Lock()
 
 
 def number(v):
@@ -390,20 +390,131 @@ def square(row, col):
         return osm
 
 
+# ---------------------------------------------------------------- how high they are, and the color of their roofs
+
+# Two more public sources, both free to use: the laser scans of the whole country by the U.S. Geological Survey (3DEP, kept by Amazon's open data program), and
+# aerial photos by the State of New York, elsewhere by the Department of Agriculture (NAIP). They are asked for whole squares, too. The page reads the
+# millions of points itself (src/scan-worker.js) and hands back a small answer for every house. That is kept next to the list, the points are not.
+SCANS = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/"
+SCAN_LIST = "https://raw.githubusercontent.com/hobuinc/usgs-lidar/master/boundaries/resources.geojson"
+NYS = "https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export"
+NAIP = [f"https://imagery.nationalmap.gov/arcgis/rest/services/{name}/ImageServer/exportImage" for name in ("USGSNAIPImagery", "USGSNAIPPlus")]
+
+
+def known_square(row, col):
+    if not (DATA / f"buildings/{row}_{col}.json").exists():
+        raise Refused(404, "Nobody has looked at that square yet")
+
+
+def mercator(lon, lat):
+    return 6378137 * math.radians(lon), 6378137 * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+def scans_at(lon, lat):
+    """The names of the laser scans that cover a spot, the newest first."""
+    with SCANNING:
+        if not (known := load("scans.json", None)):
+            known = []
+            for f in json.loads(get(SCAN_LIST, 60_000_000, None, 40)[1])["features"]:
+                g = f["geometry"]
+                known.append([f["properties"]["name"], [[[round(x, 3), round(y, 3)] for x, y, *_ in poly[0]] for poly in (g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]) if len(poly[0]) > 3]])
+            DATA.mkdir(parents=True, exist_ok=True)
+            (DATA / "scans.json").write_text(json.dumps(known), encoding="utf-8")
+    here = [name for name, polys in known if any(inside(lon, lat, ring) for ring in polys)]
+    return sorted(here, key=lambda name: max([int(y) for y in re.findall(r"(?:19|20)\d\d", name)] or [0]), reverse=True)
+
+
+def scan(row, col, fine=0.6, most=400):
+    """All laser points of a square, as the files they come in: the length of each in four bytes, then the file (LAZ). fine: closer together than that (in meters) they are not needed."""
+    known_square(row, col)
+    lat, lon, room = row / 100, col / 100, 0.0004
+    for name in scans_at(lon + 0.005, lat + 0.005)[:3]:
+        root = SCANS + urllib.parse.quote(name) + "/"
+        about = json.loads(get(root + "ept.json", patience=20)[1])
+        if about.get("dataType") != "laszip" or str(about.get("srs", {}).get("horizontal")) != "3857":
+            continue
+        (x0, y0), (x1, y1), b, sizes, found = mercator(lon - room, lat - room), mercator(lon + 0.01 + room, lat + 0.01 + room), about["bounds"], {}, []
+        wide = b[3] - b[0]
+        branch = lambda key: sizes.update(json.loads(get(f"{root}ept-hierarchy/{key}.json", 20_000_000, None, 20)[1]))
+        branch("0-0-0-0")
+        todo = [(0, 0, 0, 0)]
+        while todo and len(found) < most:
+            d, x, y, z = todo.pop(0)
+            key, s = f"{d}-{x}-{y}-{z}", wide / 2 ** d
+            if key not in sizes or b[0] + x * s > x1 or b[0] + (x + 1) * s < x0 or b[1] + y * s > y1 or b[1] + (y + 1) * s < y0 or s / about["span"] * math.cos(math.radians(lat)) < fine:
+                continue
+            if sizes[key] == -1:
+                branch(key)
+            if sizes.get(key, 0) > 0:
+                found.append((key, sizes[key]))
+            todo += [(d + 1, 2 * x + i, 2 * y + j, 2 * z + k) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+        if sum(n for _, n in found if n) < 200_000:
+            continue
+        with ThreadPoolExecutor(16) as pool:
+            files = list(pool.map(lambda f: get(f"{root}ept-data/{f[0]}.laz", 20_000_000, None, 40)[1], found))
+        return b"".join(len(f).to_bytes(4, "little") + f for f in files)
+    raise Refused(404, "No laser scan of that square")
+
+
+def aerial(row, col):
+    """The square from above with a little of what is around it, as a JPEG in the measure of web maps, a pixel for every 30 cm in New York and 60 elsewhere."""
+    known_square(row, col)
+    lat, lon, room, lost = row / 100, col / 100, 0.0004, None
+    (x0, y0), (x1, y1) = mercator(lon - room, lat - room), mercator(lon + 0.01 + room, lat + 0.01 + room)
+    for url, wide in ([(NYS, 2700)] if 40.4 < lat < 45.1 and -79.8 < lon < -71.8 else []) + [(u, 1800) for u in NAIP]:
+        ask = {"bbox": f"{lon - room:.4f},{lat - room:.4f},{lon + 0.01 + room:.4f},{lat + 0.01 + room:.4f}", "bboxSR": 4326, "imageSR": 3857, "size": f"{wide},{round(wide * (y1 - y0) / (x1 - x0))}", "format": "jpg", "f": "image"}
+        try:
+            picture = get(url + "?" + urllib.parse.urlencode(ask), 40_000_000, None, 45)[1]  # the one for the whole country takes half a minute
+            if picture[:2] == b"\xff\xd8" and len(picture) > 60_000:  # over the border it is all white
+                return picture
+        except OSError as e:
+            lost = e
+    raise Refused(502 if lost else 404, "No aerial photo of that square")
+
+
+def put_scan(d):
+    """What the page found out about the houses of a square, on a grid for each: how high the roof is over the ground (h), and what color it has (p)."""
+    row, col = int(d["row"]), int(d["col"])
+    known_square(row, col)
+    ids, out = {b["id"] for b in load(f"buildings/{row}_{col}.json", [])}, {}
+    for id, s in d["homes"].items():
+        one = {}
+        if id in ids and isinstance(s, dict):
+            if all(NUM(s.get(k), *r) for k, r in {"x": (-2000, 2000), "z": (-2000, 2000), "s": (0.2, 20), "nx": (1, 400), "nz": (1, 400), "u": (0.05, 4)}.items()):
+                one = {k: s[k] for k in ("x", "z", "s", "nx", "nz", "u")}
+                one |= {k: s[k] for k in ("h", "p") if isinstance(s.get(k), str) and re.fullmatch(r"[A-Za-z0-9+/=]{4,12000}", s[k])}
+                if len(one) == 6:
+                    one = {}
+        if one:
+            out[id] = one
+    with LOCK:
+        tmp = DATA / f"buildings/{row}_{col}.scan.tmp"
+        tmp.write_text(json.dumps(out), encoding="utf-8")
+        os.replace(tmp, DATA / f"buildings/{row}_{col}.scan.json")
+    return {"ok": True, "homes": len(out)}
+
+
 def buildings(lat, lon, reach=180):
-    """What stands within reach (meters) of a spot, from the squares around it."""
+    """What stands within reach (meters) of a spot, from the squares around it. new: squares whose laser scan nobody has read yet."""
     if not (-85 <= lat <= 85 and -180 <= lon <= 180):
         raise Refused(400, "Those coordinates are not on Earth")
     dy, dx = reach / 110_950, reach / 111_320 / math.cos(math.radians(lat))
-    out = {}
+    out, new = {}, []
     for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
         for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1):
-            for b in square(row, col):
+            homes, scans = square(row, col), load(f"buildings/{row}_{col}.scan.json", None)
+            if scans is None and homes:
+                new.append([row, col])
+            for b in homes:
+                if scans and b["id"] in scans:
+                    b["scan"] = scans[b["id"]]
                 if any(abs(x - lon) < dx and abs(y - lat) < dy for x, y in b["ring"]) or inside(lon, lat, b["ring"]):
                     if (was := out.get(b["id"])) and "parts" in was:  # it stands in two squares, and each knows some of its parts
                         b = {**b, "parts": was["parts"] + [p for p in b.get("parts", []) if p not in was["parts"]], "h": max(was["h"] or 0, b["h"] or 0) or None}
+                    if was and "scan" in was and "scan" not in b:
+                        b = {**b, "scan": was["scan"]}
                     out[b["id"]] = b
-    return {"buildings": list(out.values())}
+    return {"buildings": list(out.values()), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 
 # ---------------------------------------------------------------- the server
@@ -478,6 +589,15 @@ class Page(BaseHTTPRequestHandler):
                 return (find(ask.get("q", ""), [float(x) for x in ask["near"].split(",")] if "near" in ask else None),)
             case "GET", "/api/buildings":
                 return (buildings(float(ask["lat"]), float(ask["lon"])),)
+            case "GET", "/api/square":
+                known_square(int(ask["row"]), int(ask["col"]))
+                return ({"buildings": square(int(ask["row"]), int(ask["col"]))},)
+            case "GET", "/api/scan":
+                return scan(int(ask["row"]), int(ask["col"])), "application/octet-stream"
+            case "GET", "/api/aerial":
+                return aerial(int(ask["row"]), int(ask["col"])), "image/jpeg"
+            case "POST", "/api/scan":
+                return (put_scan(json.loads(body)),)
             case ("GET" | "HEAD"), _ if not path.startswith("/api/"):
                 for prefix, root in ROOTS.items():
                     if path.startswith(prefix):
