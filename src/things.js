@@ -1,6 +1,5 @@
-// Everything that is not Google's: the Albany map from osm_power, Dave's own models, the sky, and the drone itself.
-import { BackSide, BoxGeometry, BufferAttribute, CapsuleGeometry, CylinderGeometry, DirectionalLight, FogExp2, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-  RingGeometry, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+// Everything that is not Google's: the Albany map from osm_power, Dave's own models, and the sky.
+import { BackSide, BufferAttribute, DirectionalLight, FogExp2, Group, Mesh, ShaderMaterial, SphereGeometry } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { AIR_PARS } from './air.js';
@@ -161,43 +160,3 @@ export class Sky {
     scene.fog.density = 0.00004;
   }
 }
-
-/** A Mini 4 Pro in its real size (298 x 373 x 101 mm with propellers), seen from behind or from the ground. */
-export class Body extends Group {
-  props = [];
-
-  constructor(light) {
-    super();
-    const gray = new MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.55 }), dark = new MeshStandardMaterial({ color: 0x23272c, roughness: 0.4 });
-    light.dress(gray);
-    light.dress(dark);
-    const blur = new MeshBasicMaterial({ color: 0x9aa3ad, transparent: true, opacity: 0.28, side: 2, depthWrite: false }), tilt = this.tilt = new Group();
-    const put = (geometry, material, x, y, z, turn) => { const m = new Mesh(geometry, material); m.position.set(x, y, z); if (turn) m.rotation.set(...turn); tilt.add(m); return m; };
-    put(new CapsuleGeometry(0.036, 0.09, 6, 14), gray, 0, 0, 0, [Math.PI / 2, 0, 0]).scale.set(1.15, 1, 0.8);
-    put(new BoxGeometry(0.052, 0.018, 0.1), dark, 0, 0.026, 0.01);
-    this.eye = put(new SphereGeometry(0.017, 14, 10), dark, 0, -0.012, -0.088);
-    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      put(new BoxGeometry(0.018, 0.014, 0.11), gray, x * 0.06, 0.004, z * 0.062, [0, x * z * 0.9, 0]);
-      put(new CylinderGeometry(0.013, 0.013, 0.03, 14), dark, x * 0.105, 0.016, z * 0.09);
-      put(new CylinderGeometry(0.006, 0.004, 0.04, 8), gray, x * 0.105, -0.018, z * 0.09);
-      const p = put(new RingGeometry(0.012, 0.076, 28), blur, x * 0.105, 0.034, z * 0.09, [-Math.PI / 2, 0, 0]);
-      const blade = new Mesh(new BoxGeometry(0.15, 0.012, 0.002), dark);
-      p.add(blade);
-      this.props.push(blade);
-    }
-    this.lamp = put(new SphereGeometry(0.006, 8, 6), new MeshBasicMaterial({ color: 0x4dff88 }), 0, 0.004, 0.082);
-    this.add(tilt);
-  }
-
-  follow(drone, t) {
-    this.position.copy(drone.pos);
-    this.rotation.set(0, -drone.yaw, 0);
-    const c = drone.crashed;
-    if (c && !c.down) this.tilt.rotation.set(c.t * 9, 0, c.t * 7);
-    else this.tilt.rotation.set(-drone.lean.pitch, 0, -drone.lean.roll);
-    this.eye.rotation.x = drone.gimbal * Math.PI / 180;
-    if (!drone.landed && !c) for (const [i, b] of this.props.entries()) b.rotation.z = t * (i % 3 ? 47 : -47);
-    this.lamp.visible = t % 1 < 0.5;
-  }
-}
-export { Vector3 };

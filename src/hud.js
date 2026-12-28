@@ -42,7 +42,7 @@ export class Hud {
     const line = (n, step, every, px, side) => Array.from({ length: n }, (_, i) => i * step).map((v) => `<path d="M${side} ${-v * px}h${(side ? -1 : 1) * (v % every ? 7 : 13)}"/>` + (v % every ? '' : `<text x="${side ? side - 18 : 18}" y="${-v * px + 5}" text-anchor="${side ? 'end' : 'start'}">${v}</text>`)).join('');
     $('spdTape').innerHTML = line(33, 5, 10, this.sp, 90);
     const [step, every, low] = metric ? [5, 20, 100] : [20, 100, 400];
-    $('altTape').innerHTML = Array.from({ length: metric ? 181 : 156 }, (_, i) => i * step - low).map((v) => `<path d="M0 ${-v * this.hp}h${v % every ? 7 : 13}"/>` + (v % every ? '' : `<text x="18" y="${-v * this.hp + 5}">${v}</text>`)).join('');
+    $('altTape').innerHTML = Array.from({ length: metric ? 341 : 276 }, (_, i) => i * step - low).map((v) => `<path d="M0 ${-v * this.hp}h${v % every ? 7 : 13}"/>` + (v % every ? '' : `<text x="18" y="${-v * this.hp + 5}">${v}</text>`)).join('');
     put('spdUnit', this.u.speed[1]);
     put('altUnit', this.u.height[1]);
   }

@@ -4,10 +4,12 @@ import { RC2 } from './rc2.js';
 
 const KEYS = { KeyW: ['throttle', 1], KeyS: ['throttle', -1], KeyA: ['yaw', -1], KeyD: ['yaw', 1], ArrowUp: ['pitch', 1], ArrowDown: ['pitch', -1], ArrowLeft: ['roll', -1],
   ArrowRight: ['roll', 1], KeyE: ['gimbal', 1], KeyQ: ['gimbal', -1], Equal: ['zoom', 1], Minus: ['zoom', -1] };
-const ACTIONS = { Digit1: 'C', Digit2: 'N', Digit3: 'S', KeyV: 'view', KeyH: 'home', KeyL: 'land', KeyR: 'reset', KeyG: 'ring', Backspace: 'unring', Tab: 'areas', KeyK: 'keys',
+const ACTIONS = { Digit1: 'C', Digit2: 'N', Digit3: 'S', Digit4: 'high', KeyV: 'view', KeyH: 'home', KeyL: 'land', KeyR: 'reset', KeyG: 'ring', Backspace: 'undo', KeyO: 'rings', KeyX: 'wreck', KeyB: 'build', KeyP: 'kind',
+  Space: 'throw', KeyT: 'slow', KeyM: 'heavier', KeyZ: 'clear', KeyJ: 'sound', Tab: 'areas', KeyK: 'keys',
   KeyN: 'light', Comma: 'earlier', Period: 'later', KeyU: 'units', KeyC: 'level', KeyF: 'full', Escape: 'back' };
-// Xbox: A ring, B back, X view, Y home, LB/RB slower/faster, View reset, Menu areas, left stick click land, right stick click level camera, D-pad left/right undo ring/next light
-const PAD = { 0: 'ring', 1: 'back', 2: 'view', 3: 'home', 4: 'slower', 5: 'faster', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 14: 'unring', 15: 'light' };
+// Xbox: A ring or throw, B back or the next kind of play, X view, Y home, LB/RB slower/faster, View reset and, held on, high up, Menu areas, left stick click land, right stick click level camera.
+// D-pad left/right undo ring/next light, up/down zoom; when smashing left what to build, up build, down all back up, right slow motion
+const PAD = { 0: 'a', 1: 'b', 2: 'view', 3: 'home', 4: 'slower', 5: 'faster', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const MENU = { 0: 'pick', 12: 'prev', 13: 'next', 14: '', 15: '' }; // while the areas window is open: the D-pad walks through the list, A opens the area
 const DEAD = 0.08;
 const live = (x) => (Math.abs(x) < DEAD ? 0 : (x - Math.sign(x) * DEAD) / (1 - DEAD));
@@ -19,10 +21,12 @@ export class Input {
   pad = null;
   source = 'KEYBOARD';
   menu = () => false; // is the areas window open?
+  zooms = () => true; // is the D-pad free for the zoom?
   #down = new Set();
   #soft = ZERO();
   #was = [];
   #wheel = 0;
+  #held = 0; // seconds the View button is down
 
   constructor(act) {
     this.act = act;
@@ -58,8 +62,9 @@ export class Input {
       out.pitch -= ry;
       out.gimbal += b[7].value - b[6].value;
       const menu = this.menu();
-      if (!menu) out.zoom += (b[12].pressed ? 1 : 0) - (b[13].pressed ? 1 : 0);
+      if (!menu && this.zooms()) out.zoom += (b[12].pressed ? 1 : 0) - (b[13].pressed ? 1 : 0);
       b.forEach((x, i) => { const what = menu && i in MENU ? MENU[i] : PAD[i]; if (x.pressed && !this.#was[i] && what) this.act(what); this.#was[i] = x.pressed; });
+      if (!b[8].pressed) this.#held = 0; else if (this.#held < 0.6 && (this.#held += dt) >= 0.6) this.act('high');
     } else this.#was = [];
 
     const rc = this.rc2.read();

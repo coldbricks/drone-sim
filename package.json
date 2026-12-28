@@ -9,6 +9,7 @@
     "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
+    "@dimforge/rapier3d-simd-compat": "0.21.0",
     "3d-tiles-renderer": "0.5.5",
     "three": "0.188.0",
     "three-mesh-bvh": "0.10.1"

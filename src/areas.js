@@ -77,6 +77,7 @@ export class Areas {
   }
 
   ring() {
+    if (!this.sim.course.on) this.sim.setPlay('rings', true);
     const s = this.sim.start();
     this.sim.course.best = null; // a new ring is a new course
     this.sim.course.add({ lat: s.lat, lon: s.lon, h: s.h, heading: s.heading });
@@ -85,6 +86,7 @@ export class Areas {
   }
 
   unring() {
+    if (!this.sim.course.on) return this.sim.setPlay('rings');
     if (!this.sim.course.removeLast()) return say('No ring to remove');
     this.sim.course.best = null;
     this.changed(`${this.sim.course.rings.length} rings left`);

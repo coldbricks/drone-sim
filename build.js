@@ -4,5 +4,6 @@ import { cpSync } from 'node:fs';
 const common = { bundle: true, format: 'esm', target: 'chrome120', minify: !process.argv.includes('--dev'), logLevel: 'warning', legalComments: 'none' };
 await build({ ...common, entryPoints: ['src/main.js'], outfile: 'web/app.js' });
 await build({ ...common, entryPoints: ['src/bvh-worker.js'], outfile: 'web/bvh-worker.js' });
+await build({ ...common, entryPoints: ['src/wreck-worker.js'], outfile: 'web/wreck-worker.js' });
 cpSync('node_modules/three/examples/jsm/libs/draco/gltf', 'web/draco', { recursive: true });
 console.log('built');

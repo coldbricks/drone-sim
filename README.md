@@ -19,14 +19,16 @@ The Albany map comes from `..\osm_power\out`; without it only that one button ha
 | Move | Right stick | Arrows |
 | Camera down, up | LT, RT | Q, E, wheel |
 | Camera level, straight down | Click right stick | C |
-| Zoom | D-pad up, down | + − |
+| Zoom, except in WRECK | D-pad up, down | + − |
 | Cine, normal, sport | LB, RB | 1 2 3 |
 | View: camera, behind, pilot | X | V |
 | Come home | Y | H |
 | Land here | Click left stick | L |
 | Back to the start | View button | R |
-| Ring here, undo ring | A, D-pad left | G, Backspace |
-| Next light: as photographed, morning, evening, night | D-pad right | N |
+| Start at 3,500 feet | Hold the View button | 4 |
+| Wreck, rings, or just flying | B | X, O |
+| Ring here, undo ring, with the rings on | A, D-pad left | G, Backspace |
+| Next light: as photographed, morning, evening, night | D-pad right, except in WRECK | N |
 | Earlier, later in the day | | , . |
 | Areas | Menu button, then D-pad and A | Tab |
 | Close, or cancel coming home | B | Esc |
@@ -34,6 +36,32 @@ The Albany map comes from `..\osm_power\out`; without it only that one button ha
 | Full screen | | F |
 
 Chrome shows a controller to a page only after a button on it was pressed. CINE and NORMAL stop for obstacles, SPORT does not, like the real one.
+
+Over 4,000 feet above the ground the drone shakes and loses parts, and 100 feet higher it comes apart. At the real climbing speed that is four
+minutes up, or half a minute from START AT 3500. It also comes apart in a hard crash. AREAS, COMES APART OVER 4,000 FT switches both off.
+
+## Wreck
+
+Build something and smash it, anywhere in the world.
+
+| | Xbox | Keyboard |
+|---|---|---|
+| What to build | D-pad left | P |
+| Build it where you look | D-pad up | B |
+| Throw the steel ball, or cut it loose | A | Space |
+| Everything back up | D-pad down | Backspace |
+| Slow motion | D-pad right | T |
+| How heavy the ball is: 2, 12, 36 or 100 tons | | M |
+| Sound on, off | | J |
+| Clear everything | | Z |
+
+There are a tower, a high-rise, a wall, crates, dominoes, a house, and a ball on a cable that hangs under the drone. If the ground is not level where you
+look, it builds on the closest level spot in front of it. The ball goes where the cross is. You can also fly right into it. After such a crash the
+View button (or R) puts you back a few seconds before it.
+
+Up to 2,600 blocks and pieces at a time. The physics is real, only two things are not: the drone hits like something thousands of times heavier, and it
+carries balls of any weight. Google's own buildings do not break, because Google only has their outside. The blocks bounce off them. What you
+build is gone when you change the area or close the page.
 
 ## Your own areas
 
@@ -92,7 +120,10 @@ Only the stick question is ever sent, the same 14 bytes the Linux joystick drive
 | Colors | `..\coldbricks_style\skins\drone_sim.css`, then `python apply.py drone_sim` over there |
 
 `src\drone.js` flight model, `touch.js` ground, sensors and bumps, `world.js` Google's tiles, `onedraw.js` draws them in one go, `input.js` sticks,
-`rc2.js` DJI controller, `course.js` rings, `things.js` Albany map, models, sky dome, `areas.js` the window, `main.js` the rest.
+`rc2.js` DJI controller, `course.js` rings, `body.js` the drone and its parts, `things.js` Albany map, models, sky dome, `areas.js` the window, `main.js` the rest.
+
+Wreck: `plans.js` what can be built, `rubble.js` the physics, without a screen, `wreck-worker.js` runs it beside the picture, `wreck.js` what one sees of it,
+`ears.js` what one hears.
 
 Light: `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads sun, haze and colors off the pictures, `normals.js` which way surfaces face,
 `light.js` shadows and the light on the tiles.
@@ -102,7 +133,7 @@ Speeds, tilt, camera range and sensor ranges are DJI's. How hard it accelerates 
 ## Whose work is in here
 
 3D world: Google Photorealistic 3D Tiles, shown live and never stored. [three.js](https://threejs.org) and three-mesh-bvh (MIT),
-[3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) by NASA-AMMOS (Apache 2.0), Draco by Google (Apache 2.0). The RC 2's
+[3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) by NASA-AMMOS (Apache 2.0), Draco by Google (Apache 2.0). Physics: [Rapier](https://rapier.rs) by Dimforge (Apache 2.0). The RC 2's
 language and the recording: [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT).
 Sky: after S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020). Sun: NOAA's formulas.
 Place search: OpenStreetMap's Nominatim. Sea level: NOAA GEOID18. FAA style lettering: Flightdeck Oceanic, made from Terminus (OFL 1.1).

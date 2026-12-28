@@ -197,6 +197,42 @@ export class World extends Touch {
     return () => { this.regions.removeRegion(region); return null; };
   }
 
+  /** Keeps the ground around a spot in full detail, from however far one looks. Returns what lets go of it. */
+  pin(at, radius) {
+    const region = new SphereRegion({ errorTarget: 1.5 });
+    region.sphere.radius = radius;
+    region.sphere.center.copy(at).applyMatrix4(this.tiles.group.matrixWorldInverse);
+    this.regions.addRegion(region);
+    this.#changed = true;
+    return () => { this.regions.removeRegion(region); };
+  }
+
+  /** The meshes of the tiles in use that reach into any of these balls: [middle, radius]. */
+  around(balls) {
+    const live = this.tiles.activeTiles, out = [];
+    for (const s of this.solids.values()) {
+      if (!s.tile || !live.has(s.tile)) continue;
+      _s.copy(s.mesh.geometry.boundingSphere).applyMatrix4(s.mesh.matrixWorld);
+      if (balls.some(([at, r]) => _s.center.distanceToSquared(at) < (_s.radius + r) ** 2)) out.push(s.mesh);
+    }
+    return out;
+  }
+
+  /** Waits until the tiles around a spot stop changing: then the finest ones are there. */
+  async fineAt(at, radius, patience) {
+    const t0 = performance.now();
+    let same = t0, was = '';
+    this.calm = 0;
+    while (performance.now() - t0 < patience) {
+      this.#changed = true;
+      await new Promise(requestAnimationFrame);
+      const is = this.around([[at, radius]]).map((m) => m.id).join();
+      if (is !== was) { was = is; same = performance.now(); }
+      if (is && (this.calm > 1 || performance.now() - same > 600)) return true;
+    }
+    return false;
+  }
+
   /** Height of what stands at a spot of the scene. */
   floorAt(x, z) { const far = this.#first(new Vector3(x, 3000, z), new Vector3(0, -1, 0)); return far === null ? null : 3000 - far; }
 

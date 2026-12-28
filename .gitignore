@@ -8,4 +8,5 @@ data/
 # made by "node build.js"
 web/app.js
 web/bvh-worker.js
+web/wreck-worker.js
 web/draco/

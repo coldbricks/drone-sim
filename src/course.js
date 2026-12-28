@@ -10,10 +10,12 @@ export class Course {
   next = 0;
   start = null; // when ring 1 was passed
   best = null;
+  on = false; // switched off they are neither seen nor counted
 
   constructor(world, told) {
     this.world = world;
     this.told = told;
+    this.group.visible = false;
     world.geo.add(this.group);
   }
 
@@ -45,18 +47,20 @@ export class Course {
     return Boolean(r);
   }
 
+  show(on) { this.on = this.group.visible = on; this.rewind(); }
+
   rewind() { this.next = 0; this.start = null; this.#paint(); }
 
   get list() { return this.rings.map(({ o, ...r }) => r); }
 
   /** Center of the ring that is due, or null. */
-  target(out = _c) { const r = this.rings[this.next]; return r ? out.setFromMatrixPosition(r.o.matrixWorld) : null; }
+  target(out = _c) { const r = this.on && this.rings[this.next]; return r ? out.setFromMatrixPosition(r.o.matrixWorld) : null; }
 
   time(now) { return this.start === null ? null : (now - this.start) / 1000; }
 
   /** Did the drone just go through the ring that is due? Both directions count. */
   check(from, to, now) {
-    const r = this.rings[this.next];
+    const r = this.on && this.rings[this.next];
     if (!r) return;
     _c.setFromMatrixPosition(r.o.matrixWorld);
     _n.setFromMatrixColumn(r.o.matrixWorld, 2).normalize();

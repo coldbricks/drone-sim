@@ -1,12 +1,12 @@
 // Light on Google's 3D world. Its pictures were taken on a sunny day, so sun, shade and blue haze are baked into them. For every spot this
 // works out how much light it had back then (where the sun stood, what stood in its way, which way the surface faces), takes that light out,
 // and puts in the light of the time that is shown. Shadows come from the real shapes of buildings and trees, for both suns.
-import { BufferAttribute, BufferGeometry, DataTexture, DepthTexture, DoubleSide, FloatType, LessEqualCompare, LinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, ShaderChunk, ShaderMaterial, Vector3, Vector4, WebGLRenderTarget } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, DepthTexture, DoubleSide, FloatType, LessEqualCompare, LinearFilter, Matrix4, Mesh, HalfFloatType, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, ShaderChunk, ShaderMaterial, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { AIR_PARS, SH, direction } from './air.js';
 
 const WHITE = [0.94, 1.03, 0.95]; // Google's cameras see a little too much red and blue there
 const VEIL = [0.0072, 0.0148, 0.0375]; // the blue haze between the airplane and the ground, as it lies over the pictures around Albany
-const SIZE = 2048, HALF = [45, 180, 800, 4000], WAIT = [90, 160, 400, 900]; // four maps of the shadows, fine near the drone, coarse far away
+const TOP = 512, SIZE = 2048, HALF = [45, 180, 800, 4000], WAIT = [90, 160, 400, 900]; // four maps of the shadows, fine near the drone, coarse far away
 const TEXEL = HALF.map((h) => 2 * h / SIZE), UP = 3500;
 const _v = new Vector3(), _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _m = new Matrix4();
 
@@ -26,7 +26,11 @@ const VERTEX = /* glsl */`
       layer = id;
       #endif
     #else
+      #ifdef USE_INSTANCING
+      mat4 m = instanceMatrix;
+      #else
       mat4 m = mat4(1.);
+      #endif
       #ifdef STACK
       layer = -1.; // not in the stack
       #endif
@@ -47,7 +51,7 @@ export const DEVELOP = /* glsl */`
     return mix(c * s / m, vec3(s), smoothstep(1., 6., m) * .7);
   }`;
 
-const OPEN = /* glsl */`
+export const OPEN = /* glsl */`
   const float TEXEL[4] = float[4](${TEXEL.map((t) => t.toFixed(4)).join(', ')});
   float open(sampler2DShadow m, mat4 box[4], vec3 p, vec3 n, float slope, float around) { // 1: the sun reaches this spot, or how much of what lies around it, in meters
     for (int i = around > 0. ? 1 : 0; i < 4; i++) {
@@ -59,6 +63,33 @@ const OPEN = /* glsl */`
       return s / 16.;
     }
     return 1.;
+  }`;
+
+/** What is built and smashed has a shadow map of its own, new for every picture. Google's pictures know nothing of these things, so their shade is kept apart.
+ *  A second map from straight above says how high things stand: next to them and under them less of the sky is seen. */
+const BLOCKS = /* glsl */`
+  uniform mat4 blockBox; uniform highp sampler2DShadow blockDepth; uniform float blockOn; // 0, or the size of one pixel of the map in meters
+  uniform sampler2D blockTop; uniform vec4 blockPlan; // x and z of the corner, 1 / its size or 0, the height it counts from
+  float blocks(vec3 p, vec3 n, float slope) {
+    if (blockOn == 0.) return 1.;
+    vec3 q = (blockBox * vec4(p + n * blockOn * (1.2 + 1.5 * slope), 1.)).xyz, e = abs(q - .5);
+    if (max(e.x, max(e.y, e.z)) > .495) return 1.;
+    float s = 0.;
+    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x > 1) break; s += float((2 - abs(x)) * (2 - abs(y))) * texture(blockDepth, vec3(q.xy + vec2(x, y) * 1.3 / ${SIZE}., q.z)); } // never breaks: on Windows a loop that could is what makes the lookup work without derivatives
+    return s / 16.;
+  }
+  float roomy(vec3 p, vec3 n) { // how much of the sky a spot sees past all that
+    if (blockPlan.z == 0.) return 1.;
+    vec2 at = (p.xz + n.xz * .06 - blockPlan.xy) * blockPlan.z, e = abs(at - .5);
+    if (max(e.x, e.y) > .47) return 1.;
+    float y = p.y + n.y * .04 - blockPlan.w, shut = 0., all = 1e-3;
+    for (int i = 0; i < 12; i++) {
+      float r = .25 + .3 * float(i), w; vec2 d = vec2(cos(2.4 * float(i)), sin(2.4 * float(i)));
+      w = max(0., dot(n, normalize(vec3(d.x, .55, d.y))));
+      float h = max(0., textureLod(blockTop, at + d * r * blockPlan.z, log2(1. + r * blockPlan.z * ${TOP}. * .7)).r - y);
+      shut += w * h * h / (h * h + r * r); all += w;
+    }
+    return 1. - .88 * shut / all;
   }`;
 
 const FRAGMENT = /* glsl */`
@@ -80,6 +111,7 @@ const FRAGMENT = /* glsl */`
   ${AIR_PARS} ${SH} ${DEVELOP}
 
   ${OPEN}
+  ${BLOCKS}
   vec3 clean(vec3 c) { vec3 v = veil * (1. - smoothstep(.25, .9, dot(c, LUMA))), d = c - v; return .5 * (d + sqrt(d * d + .18 * v * v)) * mix(white, vec3(1.), smoothstep(.55, .95, max(c.r, max(c.g, c.b)))); }
 
   void main() {
@@ -129,8 +161,9 @@ const FRAGMENT = /* glsl */`
     clear = mix(smoothstep(.15, .85, clear), clear, step(.5, face.w)); // the sun is small, so the edge of a shadow is sharper than its map
     if (drone.w > 0. && clear > 0.) { vec3 q = drone.xyz - p; float along = dot(q, airSun); clear *= along > 0. ? smoothstep(.06 + along * .003, .2 + along * .006, length(q - airSun * along)) : 1.; } // the drone's own shadow
     float same = smoothstep(.9994, .99996, dot(photoSun, airSun)); // under the sun of the pictures their own shadows stay as they are
+    float built = sunLight.g > 0. ? blocks(p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1))) : 1.;
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
-    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift + sunLight * mix(get * clear, hit * lit, same); // a camera set for daylight, with the light that bounces between houses
+    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * roomy(p, n) + sunLight * mix(get * clear, hit * lit, same) * built; // a camera set for daylight, with the light that bounces between houses
     c *= now * expose;
     c = airBetween(c, way);
     gl_FragColor = vec4(develop(c), 1.);
@@ -138,6 +171,82 @@ const FRAGMENT = /* glsl */`
   }`;
 
 const CASTER = 'void main(){gl_FragColor=vec4(1.);}';
+
+/** The shadow map of what is built: one square around it. */
+class BlockShade {
+  constructor(renderer, u) {
+    const depth = new DepthTexture(SIZE, SIZE, FloatType);
+    depth.compareFunction = LessEqualCompare;
+    depth.minFilter = depth.magFilter = LinearFilter;
+    this.target = new WebGLRenderTarget(SIZE, SIZE, { depthTexture: depth, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+    renderer.initRenderTarget(this.target);
+    this.renderer = renderer;
+    this.on = u.blockOn = { value: 0 };
+    this.box = (u.blockBox = { value: new Matrix4() }).value;
+    u.blockDepth = { value: depth };
+    this.cam = new OrthographicCamera();
+    this.cam.matrixAutoUpdate = false;
+    this.top = new WebGLRenderTarget(TOP, TOP, { type: HalfFloatType, format: RedFormat, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
+    renderer.initRenderTarget(this.top);
+    u.blockTop = { value: this.top.texture };
+    this.plan = (u.blockPlan = { value: new Vector4() }).value;
+    this.above = new OrthographicCamera();
+    this.above.up.set(0, 0, -1);
+    this.height = new ShaderMaterial({ side: DoubleSide, uniforms: { blockPlan: u.blockPlan }, fragmentShader: 'uniform vec4 blockPlan;varying float y;void main(){gl_FragColor=vec4(max(0.,y-blockPlan.w),0.,0.,1.);}',
+      vertexShader: 'varying float y;void main(){vec4 p=vec4(position,1.);\n#ifdef USE_INSTANCING\np=instanceMatrix*p;\n#endif\np=modelMatrix*p;y=p.y;gl_Position=projectionMatrix*viewMatrix*p;}' });
+  }
+
+  /** How high everything stands, seen from above. */
+  #heights(stage, mid, half, base) {
+    const { above, renderer, plan } = this;
+    plan.set(mid.x - half, mid.z - half, 0.5 / half, base);
+    above.left = above.bottom = -half;
+    above.right = above.top = half;
+    above.near = 1;
+    above.far = 900;
+    above.position.set(mid.x, base + 400, mid.z);
+    above.lookAt(mid.x, base, mid.z);
+    above.updateMatrixWorld();
+    above.updateProjectionMatrix();
+    stage.overrideMaterial = this.height;
+    renderer.setRenderTarget(this.top);
+    renderer.setClearColor(0, 0);
+    renderer.clear();
+    renderer.render(stage, above);
+    renderer.setClearColor(0, 1);
+    stage.overrideMaterial = null;
+  }
+
+  /** stage: a scene of its own with what throws shadows. mid, half: the square it covers. dir: toward the sun. base: the height of the ground. Without a stage it is off. */
+  draw(stage, mid, half, dir, base) {
+    if (!stage) { this.on.value = this.plan.z = 0; return; }
+    const before = this.renderer.getRenderTarget();
+    this.#heights(stage, mid, half, base);
+    this.renderer.setRenderTarget(before);
+    if (dir.y < 0.02) { this.on.value = 0; return; } // the sun is down
+    const { cam, renderer } = this, t = 2 * half / SIZE;
+    _z.copy(dir);
+    _x.set(0, 1, 0).cross(_z);
+    if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0);
+    _y.copy(_z).cross(_x.normalize());
+    const x = Math.round(mid.dot(_x) / t) * t, y = Math.round(mid.dot(_y) / t) * t;
+    cam.matrixWorld.makeBasis(_x, _y, _z).setPosition(_v.set(0, 0, 0).addScaledVector(_x, x).addScaledVector(_y, y).addScaledVector(_z, mid.dot(_z)));
+    cam.matrix.copy(cam.matrixWorld);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    cam.left = cam.bottom = -half;
+    cam.right = cam.top = half;
+    cam.near = -4 * half;
+    cam.far = 16 * half; // a low sun throws long shadows
+    cam.updateProjectionMatrix();
+    const was = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.target);
+    renderer.clear();
+    renderer.render(stage, cam);
+    renderer.setRenderTarget(was);
+    this.box.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    this.on.value = t;
+  }
+}
 
 /** The shadow maps of one sun: four squares around the drone in one picture. */
 class Shade {
@@ -208,6 +317,7 @@ export class Light {
     const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() } };
     this.sun = new Shade(renderer, 'sun', u);
     this.photo = new Shade(renderer, 'photo', u);
+    this.blocks = new BlockShade(renderer, u);
     this.stack = this.#material({ value: null }, { STACK: 1 });
     this.caster = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, vertexShader: VERTEX, fragmentShader: CASTER, uniforms: {}, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2 });
     this.caster.colorWrite = false;
@@ -226,16 +336,20 @@ export class Light {
     renderer.setRenderTarget(null);
   }
 
-  /** Lets a thing that is not Google's stand in the shade of what is. */
+  /** Lets a thing that is not Google's stand in the shade of what is, and gives it the same light from the sky. */
   dress(material) {
     if (material.userData.dressed || !material.isMeshStandardMaterial) return;
     material.userData.dressed = true;
-    const { sunBox, sunDepth } = this.uniforms;
+    const { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose } = this.uniforms;
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { sunBox, sunDepth });
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\ninWorld = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth;\n${OPEN}`)
-        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\ndirectLight.color *= open(sunDepth, sunBox, inWorld, inverseTransformDirection(normal, viewMatrix), .6, 0.);'));
+      Object.assign(s.uniforms, { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose;\n${OPEN}\n${BLOCKS}\n${SH}`)
+        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\ndirectLight.color *= open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8);'))
+        .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+          { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing);
+            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free;
+            radiance = mix(radiance, vec3(dot(radiance, luma)), .7 * material.roughness) * free; }`);
     };
     material.needsUpdate = true;
   }
