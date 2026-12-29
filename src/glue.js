@@ -118,9 +118,9 @@ export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) 
     const of = blocks.map(() => []);
     bonds.forEach((g, k) => { of[g.a].push(k); if (g.b >= 0) of[g.b].push(k); });
     const count = of.map((l) => l.length), gone = new Set();
-    blocks.forEach((b, i) => { // the others can spare it as long as they keep three themselves, or are nailed on like that, too
+    blocks.forEach((b, i) => { // the others can spare it as long as they keep three themselves. Its own largest ones stay in any case
       if (!b.few || count[i] <= b.few) return;
-      for (const k of of[i].filter((x) => !gone.has(x)).sort((x, y) => bonds[x].area - bonds[y].area)) { const j = bonds[k].a === i ? bonds[k].b : bonds[k].a; if (count[i] <= b.few) break; if (j >= 0 && count[j] <= 3) continue; gone.add(k); count[i]--; if (j >= 0) count[j]--; }
+      for (const k of of[i].filter((x) => !gone.has(x)).sort((x, y) => bonds[x].area - bonds[y].area).slice(0, -b.few)) { const j = bonds[k].a === i ? bonds[k].b : bonds[k].a; if (count[i] <= b.few) break; if (j >= 0 && count[j] <= 3) continue; gone.add(k); count[i]--; if (j >= 0) count[j]--; }
     });
     for (let k = bonds.length - 1, last = k; k >= 0; k--) if (gone.has(k)) { bonds[k] = bonds[last]; bonds.length = last--; }
   }
@@ -130,6 +130,6 @@ export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) 
   blocks.forEach((_, i) => size.set(top(i), (size.get(top(i)) ?? 0) + 1));
   const main = [...size].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0])[0];
   blocks.forEach((b, i) => { b.apart = top(i) !== main && !bonds.some((g) => g.a === i && g.b < 0); });
-  blocks.forEach((b, i) => { b.bare = covered[i].reduce((r, area, k) => { const [u, v] = [[1, 2], [0, 2], [0, 1]][k >> 1]; return area < 0.6 * b.s[u] * b.s[v] ? r | (1 << k) : r; }, 0); });
+  blocks.forEach((b, i) => { b.bare = covered[i].reduce((r, area, k) => { const [u, v] = [[1, 2], [0, 2], [0, 1]][k >> 1]; return area < (k === b.out ? 0.98 : 0.6) * b.s[u] * b.s[v] ? r | (1 << k) : r; }, 0); }); // the outside of a roof or a wall shows even where only a corner of it looks out
   return bonds;
 }

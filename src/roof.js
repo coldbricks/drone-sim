@@ -124,10 +124,11 @@ export function joined(all, list) {
   for (let again = true; again;) {
     again = false;
     search: for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+      if (!out[i].low !== !out[j].low) continue; // what strips() took apart stays that way
       const box = both(out[i].box, out[j].box), a = out[i].roof, b = out[j].roof, one = box && (a || b) ? roofOf(all, box) : null, s = area(out[i].box), t = area(out[j].box);
       if (!one || one.cost > 1.25 * ((a?.cost ?? 0.4) * s + (b?.cost ?? 0.4) * t) / (s + t) + 0.03) continue;
       out.splice(j, 1);
-      out[i] = { box, roof: one };
+      out[i] = { box, roof: one, low: out[i].low };
       again = true;
       break search;
     }
@@ -165,4 +166,36 @@ function cutOf(all, { box, roof }, least = 1.8) {
   for (let y = Math.max(box[k] + least, best.x - 1.2); y <= Math.min(box[k + 2] - least, best.x + 1.2); y += 0.1) tried.push([y, near.reduce((s, q) => s + (q[0] < y ? q[1] : q[2]), 0)]);
   const low = Math.min(...tried.map((t) => t[1])), same = tried.filter((t) => t[1] < low + 0.01).map((t) => t[0]), x = same.length ? (same[0] + same.at(-1)) / 2 : best.x;
   return { gain, parts: [box.map((v, i) => (i === k + 2 ? x : v)), box.map((v, i) => (i === k ? x : v))] };
+}
+
+/** What lies a whole storey lower along one side of a roof, like the one over the front of a ground floor, is too narrow for roofs(), which cuts in the middle. It becomes a roof of its own that leans on the wall above or runs on as the high one does, or part of the roof next to it. */
+export function strips(all, list) {
+  const out = list.map((w) => ({ ...w, box: [...w.box] })), mid = (l) => l.sort((a, b) => a - b)[l.length >> 1];
+  for (const w of [...out]) for (const i of [0, 1, 2, 3]) {
+    const k = i % 2, e = i < 2 ? 1 : -1, b = w.box, from = b[i];
+    if (!w.roof || w.roof.off > 0.5 || b[k + 2] - b[k] < 4.2 || b[3 - k] - b[1 - k] < 2.4) continue;
+    const near = all.filter((q) => q[0] > b[0] && q[0] < b[2] && q[1] > b[1] && q[1] < b[3] && e * (q[k] - from) < 3.4 && q[1 - k] > b[1 - k] + 0.3 && q[1 - k] < b[3 - k] - 0.3).map((q) => [e * (q[k] - from), q[2] - over(w.roof, b, q[0], q[1]), q]);
+    let best = null;
+    for (let t = 0.375; t < 2.26; t += 0.05) {
+      const band = near.filter((q) => q[0] < t), rest = near.filter((q) => q[0] >= t && q[0] < t + 1.1), low = band.filter((q) => q[1] < -0.9), fine = rest.filter((q) => Math.abs(q[1]) < 0.6).length;
+      if (low.length < Math.max(5, 0.7 * band.length) || fine < Math.max(5, 0.7 * rest.length)) continue;
+      const right = (low.length + fine) / (band.length + rest.length);
+      if (!best || right > best.right + 0.002) best = { right, t, low, to: t }; else if (right > best.right - 0.002 && t - best.to < 0.06) Object.assign(best, { to: t, low }); // between two rows of spots it may be anywhere: the middle
+    }
+    if (!best) continue;
+    const { low } = best, t = (best.t + best.to) / 2, strip = [...b], had = w.roof, high = mid(low.map((q) => q[2][2])), next = out.find((o) => o !== w && o.roof && Math.abs(o.box[(i + 2) % 4] - from) < 0.3 && Math.abs(o.box[1 - k] - b[1 - k]) < 0.5 && Math.abs(o.box[3 - k] - b[3 - k]) < 0.5);
+    const goes = next && mid(low.map(([, , q]) => Math.abs(q[2] - over(next.roof, next.box, q[0], q[1])))) < 0.5;
+    if (!goes && (t < 0.6 || high < 2.3)) continue; // the edge of the roof, or the ground next to it
+    b[i] = strip[(i + 2) % 4] = from + e * t;
+    w.roof = roofOf(all, b) ?? had;
+    if (goes) { // the roof next door only goes on a bit farther
+      next.box[(i + 2) % 4] = b[i];
+      if (next.roof.kind === 'hip') next.roof = roofOf(all, next.box) ?? next.roof;
+      continue;
+    }
+    const inner = low.filter((q) => q[0] > t / 2), outer = low.filter((q) => q[0] <= t / 2), slope = inner.length > 2 && outer.length > 2 ? Math.max(0.15, Math.min(0.6, (mid(inner.map((q) => q[2][2])) - mid(outer.map((q) => q[2][2]))) / (t / 2))) : 0.3, lean = { kind: 'lean', way: k ? (e > 0 ? 2 : 3) : e > 0 ? 0 : 1, eave: high - slope * t / 2, rise: slope * t, off: 0.2, cost: 0.2, n: low.length };
+    const same = had.kind !== 'hip' && { ...had, eave: had.eave + mid(low.map((q) => q[1])), off: 0.2, cost: 0.2, n: low.length }, far = (r) => mid(low.map(([, , q]) => Math.abs(q[2] - over(r, strip, q[0], q[1]))));
+    out.push({ box: strip, low: true, roof: same && same.eave > 1.7 && far(same) < far(lean) ? same : lean });
+  }
+  return out;
 }

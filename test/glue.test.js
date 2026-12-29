@@ -32,3 +32,12 @@ test('a wall is glued to the ground and to itself, every pair once', () => {
   assert.equal(g.filter((x) => x.b >= 0).length, 4 * 4 + 3 * 9);
   assert.ok(Math.abs(g[0].pull * g[0].la.length - 1000 * g[0].area) < 1e-9);
 });
+
+test('a shingle that keeps only a few nails keeps the ones into the board under it', () => {
+  const nail = () => [1e4, 1e4], board = { p: [0, 0, 0], s: [1.2, 0.02, 3], lay: 1 }, shingle = { p: [0, 0.02, 0], s: [1.1, 0.02, 0.6], lay: 2, few: 3 };
+  const caps = [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].map((x) => ({ p: [x, 0.04, 0.22], s: [0.19, 0.02, 0.14], lay: 3, few: 4 })); // every one of these hangs on that shingle alone
+  const others = [-1.2, -0.9, -0.6, 0.8, 1.2].map((z) => ({ p: [0, 0.02, z], s: [1.1, 0.02, 0.25], lay: 2 })); // so the board has plenty to spare
+  const all = [board, shingle, ...caps, ...others], bonds = glueUp(all, (a, b) => (b && Math.abs(a.lay - b.lay) === 1 ? nail() : null)), of = (i, j) => bonds.filter((g) => (g.a === i && g.b === j) || (g.a === j && g.b === i));
+  assert.equal(of(0, 1).length, 1, 'the board has let go of it');
+  assert.ok(caps.every((_, i) => of(1, i + 2).length === 1), 'a cap hangs on nothing');
+});

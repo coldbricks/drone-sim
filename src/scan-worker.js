@@ -1,19 +1,19 @@
-// Reads the laser scan of a square of the map, some millions of points, and finds out how high every house is, all over its roof, and from the aerial
-// photo what color that roof has, spot by spot. This runs once for a square, the server keeps the answer (server.py). The points come as LAZ files one after the other,
+// Reads the laser scan of a square of the map, some millions of points, and finds out how high every house is, all over its roof, how the bare ground lies
+// around it, and from the aerial photo what color that roof has, spot by spot. This runs once for a square, the server keeps the answer (server.py). The points come as LAZ files one after the other,
 // places in the measure of web maps, heights in meters.
 import createLazPerf from 'laz-perf/lib/worker/laz-perf.js';
 import { beside, within } from './real.js';
 
-const R = 6378137, RAD = Math.PI / 180, NORTH = 110950, CELL = 0.0002, ROOM = 0.0004, GROUND = 2, NOISE = new Set([7, 18]);
+const R = 6378137, RAD = Math.PI / 180, NORTH = 110950, CELL = 0.0002, ROOM = 0.0004, AROUND = 25, GROUND = 2, NOISE = new Set([7, 18]);
 const latOf = (y) => (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / RAD, yOf = (lat) => R * Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2));
 const middle = (list, part = 0.5) => { if (!list.sorted) { list.sort((a, b) => a - b); list.sorted = true; } return list[Math.min(list.length - 1, Math.floor(list.length * part))]; };
 
 self.onmessage = async ({ data }) => { try { self.postMessage({ homes: await read(data) }); } catch (err) { self.postMessage({ error: err?.message ?? String(err) }); } };
 
-/** homes: [{ id, ring }], points: the files, photo: a Blob, one of them may be null. Gives for every id a grid { x, z, s, nx, nz } with h: heights over the ground in steps of u, and p: colors, see roof.js. */
+/** homes: [{ id, ring }], points: the files, photo: a Blob, one of them may be null. Gives for every id a grid { x, z, s, nx, nz } with h: heights over the ground in steps of u, p: colors, see roof.js, and g: the ground around it, see yard.js. */
 async function read({ row, col, homes, points, photo }) {
-  const all = homes.map(plan), near = index(all, row, col);
-  if (points) await scan(points, near);
+  const all = homes.map(plan);
+  if (points) await scan(points, index(all, row, col, 1), index(all, row, col, AROUND));
   const picture = photo && await look(photo, row, col).catch(() => null), out = {};
   if (picture) picture.gain = balance(all, picture);
   for (const h of all) { const close = h.ground.filter(([far]) => far > 0.4 && far < 5).map(([, y]) => y), wide = close.length > 5 ? close : h.ground.map(([, y]) => y); h.foot = wide.length > 3 ? middle(wide, 0.35) : null; }
@@ -23,7 +23,7 @@ async function read({ row, col, homes, points, photo }) {
     if (next.length) h.foot = middle(next.map((n) => n[1]));
   }
   const r = (v) => Math.round(v * 1000) / 1000;
-  for (const h of all) { const high = heights(h), paint = picture && colors(h, picture); if (high || paint) out[h.id] = { x: r(h.x), z: r(h.z), s: r(h.s), nx: h.nx, nz: h.nz, u: 1, ...high, ...paint }; }
+  for (const h of all) { const high = heights(h), paint = picture && colors(h, picture); if (high || paint) out[h.id] = { x: r(h.x), z: r(h.z), s: r(h.s), nx: h.nx, nz: h.nz, u: 1, ...high, ...paint, ...bare(h, r) }; }
   return out;
 }
 
@@ -31,20 +31,21 @@ async function read({ row, col, homes, points, photo }) {
 function plan({ id, ring }) {
   const [lon, lat] = ring[0], kx = 111320 * Math.cos(lat * RAD), poly = ring.map(([a, b]) => [(a - lon) * kx, (lat - b) * NORTH]), X = poly.map((p) => p[0]), Z = poly.map((p) => p[1]), x = Math.min(...X) - 0.5, z = Math.min(...Z) - 0.5, w = Math.max(...X) + 0.5 - x, d = Math.max(...Z) + 0.5 - z;
   const s = Math.max(0.6, Math.sqrt(w * d / 2400)), nx = Math.max(1, Math.ceil(w / s)), nz = Math.max(1, Math.ceil(d / s));
-  return { id, lon, lat, kx, poly, x, z, w, d, s, nx, nz, cells: Array.from({ length: nx * nz }, () => []), ground: [] };
+  const gs = Math.max(3, Math.sqrt((w + 2 * AROUND) * (d + 2 * AROUND) / 1600)), gx = Math.ceil((w + 2 * AROUND) / gs), gz = Math.ceil((d + 2 * AROUND) / gs);
+  return { id, lon, lat, kx, poly, x, z, w, d, s, nx, nz, cells: Array.from({ length: nx * nz }, () => []), ground: [], gs, gx, gz, bare: Array.from({ length: gx * gz }, () => []) };
 }
 
-/** Which houses are close to a spot. */
-function index(all, row, col) {
+/** Which houses are that close to a spot, or a little farther. */
+function index(all, row, col, reach) {
   const n = Math.round(0.012 / CELL), x0 = col / 100 - 0.001, y0 = row / 100 - 0.001, cells = Array.from({ length: n * n }, () => null);
   for (const h of all) {
     const i = (m) => Math.max(0, Math.min(n - 1, Math.floor((h.lon + m / h.kx - x0) / CELL))), j = (m) => Math.max(0, Math.min(n - 1, Math.floor((h.lat - m / NORTH - y0) / CELL)));
-    for (let b = j(h.z + h.d + 7); b <= j(h.z - 7); b++) for (let a = i(h.x - 7); a <= i(h.x + h.w + 7); a++) (cells[b * n + a] ??= []).push(h);
+    for (let b = j(h.z + h.d + reach); b <= j(h.z - reach); b++) for (let a = i(h.x - reach); a <= i(h.x + h.w + reach); a++) (cells[b * n + a] ??= []).push(h);
   }
   return (lon, lat) => { const a = Math.floor((lon - x0) / CELL), b = Math.floor((lat - y0) / CELL); return a < 0 || b < 0 || a >= n || b >= n ? null : cells[b * n + a]; };
 }
 
-async function scan(points, near) {
+async function scan(points, near, around) {
   const L = await createLazPerf({ locateFile: () => 'laz-perf.wasm' }), size = new DataView(points);
   for (let at = 0; at < points.byteLength;) {
     const n = size.getUint32(at, true), file = new Uint8Array(points, at + 4, n), v = new DataView(points, at + 4, n);
@@ -59,12 +60,17 @@ async function scan(points, near) {
       if (!p.buffer.byteLength) p = new DataView(L.HEAPU8.buffer, one, long); // the memory has grown and lies somewhere else now
       const what = form >= 6 ? p.getUint8(16) : p.getUint8(15) & 31;
       if (NOISE.has(what)) continue;
-      const lon = (p.getInt32(0, true) * sx + ox) / R / RAD, lat = latOf(p.getInt32(4, true) * sy + oy), list = near(lon, lat);
+      const lon = (p.getInt32(0, true) * sx + ox) / R / RAD, lat = latOf(p.getInt32(4, true) * sy + oy), list = (what === GROUND ? around : near)(lon, lat);
       if (!list) continue;
       const y = p.getInt32(8, true) * sz + oz, turns = p.getUint8(14), last = form >= 6 ? (turns & 15) === turns >> 4 : (turns & 7) === ((turns >> 3) & 7);
       for (const h of list) {
         const u = (lon - h.lon) * h.kx, w = (h.lat - lat) * NORTH, a = Math.floor((u - h.x) / h.s), b = Math.floor((w - h.z) / h.s);
-        if (what === GROUND) { if (u > h.x - 6 && u < h.x + h.w + 6 && w > h.z - 6 && w < h.z + h.d + 6 && !within(h.poly, u, w)) h.ground.push([beside(h.poly, u, w), y]); } else if (last && a >= 0 && b >= 0 && a < h.nx && b < h.nz) h.cells[b * h.nx + a].push(y); // the last echo went through the leaves of a tree
+        if (what === GROUND) {
+          if (within(h.poly, u, w)) continue;
+          const c = Math.floor((u - h.x + AROUND) / h.gs), d = Math.floor((w - h.z + AROUND) / h.gs);
+          if (c >= 0 && d >= 0 && c < h.gx && d < h.gz) h.bare[d * h.gx + c].push(y);
+          if (u > h.x - 6 && u < h.x + h.w + 6 && w > h.z - 6 && w < h.z + h.d + 6) h.ground.push([beside(h.poly, u, w), y]);
+        } else if (last && a >= 0 && b >= 0 && a < h.nx && b < h.nz) h.cells[b * h.nx + a].push(y); // the last echo went through the leaves of a tree
       }
     }
     z.delete();
@@ -90,6 +96,12 @@ function heights(h) {
   if (filled < 7 || filled < 0.04 * inside) return null; // black roofs swallow most of the light
   const u = Math.max(0.1, Math.ceil(top / 250 * 20) / 20);
   return { u, h: btoa(String.fromCharCode(...high.map((v) => (v < 0 ? 255 : Math.min(254, Math.round(v / u)))))) };
+}
+
+/** How the bare ground lies around it, also under trees and cars: over its foot, in steps of 10 cm, 100 is level with it, 255 where the laser saw no ground. */
+function bare(h, r) {
+  if ((h.foot ?? null) === null || h.bare.filter((l) => l.length).length < 5) return null;
+  return { g: { x: r(h.x - AROUND), z: r(h.z - AROUND), s: r(h.gs), nx: h.gx, nz: h.gz, v: btoa(String.fromCharCode(...h.bare.map((l) => (l.length ? Math.max(0, Math.min(254, Math.round((middle(l) - h.foot) * 10) + 100)) : 255)))) } };
 }
 
 async function look(photo, row, col) {

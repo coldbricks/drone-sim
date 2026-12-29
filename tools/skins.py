@@ -1,6 +1,6 @@
 """Makes web/skins and src/skins.json: the photographed surfaces of what can be smashed.
 
-  python tools/skins.py [folder]     fetches what is missing into the folder (about 270 MB), then packs it
+  python tools/skins.py [folder]     fetches what is missing into the folder (about 290 MB for all), then packs it. What is made already stays.
 
 Everything is public domain (CC0), from polyhaven.com and ambientcg.com. Each surface becomes three pictures: _c its color, _n which way it leans
 (red, green) and how rough it is (blue), _h how high it is (red) and how much light gets into its corners (green).
@@ -24,6 +24,7 @@ SKINS = {
     "ceiling": ("beige_wall_002", 3.0, 0.75, 0.002), "stones": ("stone_brick_wall_001", 2.5, 2.5, 0.045), "sandstone": ("sandstone_blocks_05", 3.0, 3.0, 0.035),
     "rock": ("rock_08", 1.5, 1.5, 0.03), "metal": ("blue_metal_plate", 2.5, 2.5, 0.002), "rust": ("rust_coarse_01", 2.2, 2.2, 0.002),
     "ribs": ("corrugated_iron_02", 2.7, 2.7, 0.022), "floor": ("wood_floor", 1.7, 1.7, 0.001), "tiles": ("floor_tiles_06", 3.0, 3.0, 0.002), "carpet": ("dirty_carpet", 0.6, 0.6, 0.004),
+    "grass": ("Grass004", 1.4, 1.4, 0.02),
 }
 AGENT = {"User-Agent": "Mozilla/5.0"}
 get = lambda url: urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=90).read()
@@ -71,8 +72,13 @@ def pack(name, folder):
 if __name__ == "__main__":
     raw = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "data" / "skins_raw"
     OUT.mkdir(parents=True, exist_ok=True)
+    file = HERE / "src" / "skins.json"
+    was = {d["name"]: d for d in json.loads(file.read_text(encoding="utf-8"))} if file.exists() else {}
+    made = {n: was[n] for n, (_, w, h, relief) in SKINS.items() if n in was and (was[n]["w"], was[n]["h"], was[n]["relief"]) == (w, h, relief) and all((OUT / f"{n}{end}.jpg").exists() for end in ("_c", "_n", "_h"))}
+    new = [n for n in SKINS if n not in made]
     with cf.ThreadPoolExecutor(8) as p:
-        list(p.map(lambda s: fetch(s[0], raw / s[0]), SKINS.values()))
-        done = list(p.map(lambda n: pack(n, raw / SKINS[n][0]), SKINS))
-    (HERE / "src" / "skins.json").write_text("[\n" + ",\n".join(" " + json.dumps(d) for d in done) + "\n]\n", encoding="utf-8")
+        list(p.map(lambda n: fetch(SKINS[n][0], raw / SKINS[n][0]), new))
+        made |= dict(zip(new, p.map(lambda n: pack(n, raw / SKINS[n][0]), new)))
+    done = [made[n] for n in SKINS]
+    file.write_text("[\n" + ",\n".join(" " + json.dumps(d) for d in done) + "\n]\n", encoding="utf-8", newline="\n")
     print(len(done), "surfaces,", round(sum(f.stat().st_size for f in OUT.glob("*.jpg")) / 1e6), "MB in", OUT)

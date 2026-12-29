@@ -88,6 +88,18 @@ export class Finish {
 
   #to(target, name, pic) { this.u.pic.value = pic.texture; this.renderer.setRenderTarget(target); this.quads[name].render(this.renderer); }
 
+  /** Has the graphics card translate all of it before the first explosion needs it. */
+  warm(smoke, camera) {
+    const was = this.renderer.getRenderTarget();
+    this.fit();
+    this.#to(this.dim, 'SHADE', this.full);
+    this.#to(this.dim2, 'SOFTEN', this.dim);
+    smoke.draw(this.half, camera, this.full.depthTexture);
+    this.#to(this.bright, 'GLOW', this.full);
+    this.#to(null, 'LAST', this.full);
+    this.renderer.setRenderTarget(was);
+  }
+
   /** smoke: what is in the air. zone: { at, r }, where things are close together, in the scene, or null. */
   draw(scene, camera, smoke, zone) {
     const { renderer, u } = this;

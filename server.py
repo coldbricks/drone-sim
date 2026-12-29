@@ -247,6 +247,7 @@ KINDS = {"house": "house detached residential semidetached_house terrace bungalo
          "shop": "retail supermarket kiosk shop", "works": "industrial warehouse manufacture hangar storage_tank service", "parking": "parking"}
 KIND = {word: kind for kind, words in KINDS.items() for word in words.split()}
 SQUARES, SCANNING = threading.Lock(), threading.Lock()
+TAKING = threading.Lock()  # one photo at a time
 
 
 def number(v):
@@ -457,8 +458,18 @@ def scan(row, col, fine=0.6, most=400):
 
 
 def aerial(row, col):
-    """The square from above with a little of what is around it, as a JPEG in the measure of web maps, a pixel for every 30 cm in New York and 60 elsewhere."""
+    """The square from above with a little of what is around it, as a JPEG in the measure of web maps, a pixel for every 30 cm in New York and 60 elsewhere. It is kept: the yards get their colors from it (yard.js)."""
     known_square(row, col)
+    kept = DATA / f"buildings/{row}_{col}.jpg"
+    with TAKING:
+        if not kept.exists():
+            tmp = kept.with_suffix(".tmp")
+            tmp.write_bytes(from_above(row, col))
+            tmp.replace(kept)
+        return kept.read_bytes()
+
+
+def from_above(row, col):
     lat, lon, room, lost = row / 100, col / 100, 0.0004, None
     (x0, y0), (x1, y1) = mercator(lon - room, lat - room), mercator(lon + 0.01 + room, lat + 0.01 + room)
     for url, wide in ([(NYS, 2700)] if 40.4 < lat < 45.1 and -79.8 < lon < -71.8 else []) + [(u, 1800) for u in NAIP]:
@@ -472,11 +483,14 @@ def aerial(row, col):
     raise Refused(502 if lost else 404, "No aerial photo of that square")
 
 
+SCAN_VERSION = 2  # goes up when scan-worker.js finds out more: then every square is read again
+
+
 def put_scan(d):
-    """What the page found out about the houses of a square, on a grid for each: how high the roof is over the ground (h), and what color it has (p)."""
+    """What the page found out about the houses of a square, on a grid for each: how high the roof is over the ground (h), what color it has (p), and how high the bare ground is around it (g)."""
     row, col = int(d["row"]), int(d["col"])
     known_square(row, col)
-    ids, out = {b["id"] for b in load(f"buildings/{row}_{col}.json", [])}, {}
+    ids, out = {b["id"] for b in load(f"buildings/{row}_{col}.json", [])}, {"version": SCAN_VERSION}
     for id, s in d["homes"].items():
         one = {}
         if id in ids and isinstance(s, dict):
@@ -485,13 +499,16 @@ def put_scan(d):
                 one |= {k: s[k] for k in ("h", "p") if isinstance(s.get(k), str) and re.fullmatch(r"[A-Za-z0-9+/=]{4,12000}", s[k])}
                 if len(one) == 6:
                     one = {}
+                g = s.get("g")
+                if one and isinstance(g, dict) and all(NUM(g.get(k), *r) for k, r in {"x": (-2000, 2000), "z": (-2000, 2000), "s": (1, 40), "nx": (1, 100), "nz": (1, 100)}.items()) and isinstance(g.get("v"), str) and re.fullmatch(r"[A-Za-z0-9+/=]{4,14000}", g["v"]):
+                    one["g"] = {k: g[k] for k in ("x", "z", "s", "nx", "nz", "v")}
         if one:
             out[id] = one
     with LOCK:
         tmp = DATA / f"buildings/{row}_{col}.scan.tmp"
         tmp.write_text(json.dumps(out), encoding="utf-8")
         os.replace(tmp, DATA / f"buildings/{row}_{col}.scan.json")
-    return {"ok": True, "homes": len(out)}
+    return {"ok": True, "homes": len(out) - 1}
 
 
 def buildings(lat, lon, reach=180):
@@ -503,7 +520,7 @@ def buildings(lat, lon, reach=180):
     for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
         for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1):
             homes, scans = square(row, col), load(f"buildings/{row}_{col}.scan.json", None)
-            if scans is None and homes:
+            if (scans or {}).get("version") != SCAN_VERSION and homes:
                 new.append([row, col])
             for b in homes:
                 if scans and b["id"] in scans:

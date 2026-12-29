@@ -33,7 +33,7 @@ class Lists(unittest.TestCase):
                     return url, answer if isinstance(answer, bytes) else json.dumps(answer).encode()
             raise OSError("no net")
         server.get = get
-        for f in Path(TMP.name).rglob("*.json"):
+        for f in Path(TMP.name).rglob("*.j*"):
             f.unlink()
 
     def tearDown(self):
@@ -81,6 +81,21 @@ class Lists(unittest.TestCase):
         server.square(ROW, COL)
         self.assertEqual(server.aerial(ROW, COL)[:2], b"\xff\xd8")
         self.assertIn("-73.8004%2C42.6596%2C-73.7896%2C42.6704", self.asked[-1])  # the corners of the square, not of what one looks at
+        before = len(self.asked)
+        self.assertEqual(server.aerial(ROW, COL)[:2], b"\xff\xd8")
+        self.assertEqual(len(self.asked), before)  # it is kept
+
+    def test_the_ground_around_a_house_is_checked_and_what_was_read_before_that_is_read_again(self):
+        self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), way(2, box(LON + .0004, LAT), building="house")]}, server.FEMA: {"features": []}}
+        server.square(ROW, COL)
+        roof, g = {"x": -.5, "z": -.5, "s": .6, "nx": 4, "nz": 3, "u": .1, "h": "AAAAAAAAAAAAAAAA"}, {"x": -25, "z": -25, "s": 3, "nx": 2, "nz": 2, "v": "ZGRkZA=="}
+        server.save(f"buildings/{ROW}_{COL}.scan.json", {"w1": roof})  # by the version before
+        r = server.buildings(LAT, LON)
+        self.assertEqual([r["new"][0], next(b for b in r["buildings"] if b["id"] == "w1")["scan"]], [[ROW, COL], roof])  # good enough until then
+        server.put_scan({"row": ROW, "col": COL, "homes": {"w1": {**roof, "g": {**g, "evil": 1}}, "w2": {**roof, "g": {**g, "v": "<b>"}}}})
+        r = server.buildings(LAT, LON)
+        self.assertNotIn([ROW, COL], r["new"])
+        self.assertEqual({b["id"]: b["scan"] for b in r["buildings"]}, {"w1": {**roof, "g": g}, "w2": roof})
 
     def test_what_the_page_found_out_is_checked_and_handed_back(self):
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), way(2, box(LON + .0004, LAT), building="house")]}, server.FEMA: {"features": []}}

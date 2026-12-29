@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { within } from '../src/real.js';
-import { over, paints, roofOf, roofs, spots } from '../src/roof.js';
+import { joined, over, paints, roofOf, roofs, spots, strips } from '../src/roof.js';
 
 const dice = (s) => () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
 /** Spots over a box as a laser would see them: every 60 cm, a hand's breadth up or down. extra(x, z) may put something on top. */
@@ -34,6 +34,20 @@ test('cuts a house where a lower part begins, and leaves a plain one whole', () 
   assert.ok(Math.abs(two[0].box[2] - 2) < 0.5 && two[0].box[2] === two[1].box[0], `cut at ${two[0].box[2]}`);
   assert.deepEqual(two.map((w) => w.roof.kind), ['gable', 'flat']);
   assert.ok(Math.abs(two[1].roof.eave - 3) < 0.2);
+});
+
+test('finds the narrow part along one side that lies a storey lower', () => {
+  const high = { kind: 'gable', way: 0, eave: 5.6, rise: 2.2 }, all = [{ box: BOX, roof: high }], parts = (low) => strips(seen(BOX, high, { extra: low }), all);
+  assert.deepEqual(parts(() => 0).map((w) => w.box), [BOX]); // a plain house stays in one piece
+  const [main, end] = parts((x) => (x < -4 ? -2.4 : 0)); // the same roof goes on lower at the end of the house
+  assert.ok(Math.abs(main.box[0] + 4) < 0.4 && main.box[0] === end.box[2] && end.box[0] === -6, `${main.box} and ${end.box}`);
+  assert.deepEqual([end.roof.kind, end.roof.way], ['gable', 0]);
+  assert.ok(Math.abs(end.roof.eave - 3.2) < 0.3, `${end.roof.eave}`);
+  const front = seen(BOX, high).map(([x, z, h]) => (z > 2.4 ? [x, z, 3.1 - 0.35 * (z - 2.4)] : [x, z, h])), [, porch] = strips(front, all); // one that leans on the wall
+  assert.deepEqual([porch.roof.kind, porch.roof.way], ['lean', 3]);
+  assert.ok(Math.abs(porch.roof.eave + porch.roof.rise - 3.1) < 0.35, `up to ${porch.roof.eave + porch.roof.rise}`);
+  assert.equal(strips(seen(BOX, high).map(([x, z, h]) => (x < -5 ? [x, z, 0.2] : [x, z, h])), all).length, 1); // that is only the lawn next to it
+  assert.equal(joined(front, strips(front, all)).length, 2); // and nobody glues it back on
 });
 
 test('heights and colors come out of their text again', () => {

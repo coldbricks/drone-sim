@@ -1,9 +1,9 @@
 // Real buildings: the lists on the server know the outline of a house, how high it is and what it is for. From that this builds everything one cannot see
 // from outside: floors, columns, stairs, rooms, and walls in the way such houses are built. Google's picture stays in front of it until something
 // breaks. Nothing in here comes from Google: only the outlines (OpenStreetMap, FEMA's USA Structures) and what is usual for a building of that kind.
-import { BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
+import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
 import { Kit, MADE, SKIN, kit } from './kit.js';
-import { joined, level, over, paints, roofs, spots } from './roof.js';
+import { joined, level, over, paints, roofs, spots, strips } from './roof.js';
 
 const { concrete, wood, steel, glass, brick, plaster, sheet, stone } = MADE;
 const BUDGET = 9000; // so many pieces at most per part of a building
@@ -187,7 +187,15 @@ export function measured({ seen, ...s }) {
 
 /** The boxes a house is made of, each with the storeys and the roof the laser saw there. */
 function wingsOf(p, seen, kind) {
-  const mid = level(seen), clear = seen.filter(([, , h]) => h < mid + 4.5), list = joined(clear, roofs(clear, p, (x, z) => within(p, x, z), kind === 'shed' ? 3 : 8)).map((w) => ({ ...w, a: (w.box[2] - w.box[0]) * (w.box[3] - w.box[1]) }));
+  const mid = level(seen), clear = seen.filter(([, , h]) => h < mid + 4.5), plain = joined(clear, roofs(clear, p, (x, z) => within(p, x, z), kind === 'shed' ? 3 : 8)), more = strips(clear, plain);
+  const [a, b] = [plain, more.length > plain.length || more.some((w, i) => w.box.some((v, k) => v !== plain[i].box[k])) ? joined(clear, more) : null].map((list) => list && partsOf(p, seen, kind, list, mid, clear));
+  const { off, ...best } = (b && b.off + 0.012 * (b.wings.length - a.wings.length) < a.off ? b : a) ?? {}; // the one that is closer to what the laser saw
+  return best.wings ? best : null;
+}
+
+/** A house out of its roofs: how many floors are under each, where they meet, where a chimney stands. off: how far that is from what the laser saw. */
+function partsOf(p, seen, kind, roofs, mid, clear) {
+  const list = roofs.map((w) => ({ ...w, a: (w.box[2] - w.box[0]) * (w.box[3] - w.box[1]) }));
   if (!list.some((w) => w.roof?.eave > 1.7)) { if (mid < 2.2) return null; for (const w of list) w.roof = { kind: 'flat', way: 0, eave: mid, rise: 0, off: 1 }; } // only a few spots: black roofs swallow the light of the laser, and they are flat
   const main = list.filter((w) => w.roof?.eave > 1.7).sort((x, y) => y.a - x.a)[0];
   const e = main.roof.eave + 0.03, floors = kind === 'shed' ? 1 : Math.max(1, Math.min(3, Math.round((e - 0.5) / 2.85))), base = Math.max(0.25, Math.min(1.3, e - floors * Math.max(2.5, Math.min(3.05, (e - 0.45) / floors)))), H = Math.max(kind === 'shed' ? 2.1 : 2.35, Math.min(3.5, (e - base) / floors)); // what is left over goes under it: many stand on a cellar that looks out of the ground
@@ -209,6 +217,12 @@ function wingsOf(p, seen, kind) {
     q[k] = w.box[i] - out / 3;
     return o && top(o, ...p) > top(w, ...q) - 0.35;
   }).length > 1);
+  for (const w of list) w.on = w.shut.map((shut, i) => { // a gable that runs into another roof goes on until it meets its slope, or one would look in under it
+    const k = i % 2, m = [0, 1].map((q) => (w.box[q] + w.box[q + 2]) / 2), high = w.rise > 0.4 && base + w.floors * H + w.rise;
+    if (!shut || w.kind !== 'gable' || w.way !== k) return 0;
+    for (let far = 0, was = -Infinity; far < 7; far += 0.1) { const p = [...m]; p[k] = w.box[i] + (i < 2 ? -far - 0.05 : far + 0.05); const o = at(...p, w), y = o ? top(o, ...p) : -Infinity; if (y > high - 0.05) return far && far + 0.15; if (y < was - 0.02 || !o) return far > 0.3 ? far : 0; was = y; }
+    return 0;
+  });
   const stacks = []; // something small that stands out of a roof is a chimney
   for (const { box, roof } of list) if (roof && roof.off < 0.3) {
     const high = seen.filter(([x, z, h]) => x > box[0] && x < box[2] && z > box[1] && z < box[3] && h - over(roof, box, x, z) > 0.55 && h - over(roof, box, x, z) < 2.6);
@@ -217,8 +231,8 @@ function wingsOf(p, seen, kind) {
       if (some.length < 5 && some.every((q) => q[2] <= h) && calm.length > 0.7 * (near.length - some.length) && near.length > 7 && !stacks.some((q) => Math.hypot(q.x - x, q.z - z) < 2) && ![[-1.3, 0], [1.3, 0], [0, -1.3], [0, 1.3]].some(([a, b]) => { const o = list.find((q) => q.box !== box && x + a > q.box[0] && x + a < q.box[2] && z + b > q.box[1] && z + b < q.box[3]); return o && top(o, x + a, z + b) > over(roof, box, x, z) + 0.5; })) stacks.push({ x: some.reduce((n, q) => n + q[0], 0) / some.length, z: some.reduce((n, q) => n + q[1], 0) / some.length, y: over(roof, box, x, z), up: Math.max(0.7, h - over(roof, box, x, z)), wide: some.length > 2 ? 0.95 : 0.74 });
     }
   }
-  const wide = [0, 1].map((k) => Math.max(...p.map((a) => a[k])) - Math.min(...p.map((a) => a[k])));
-  return { row: floors > 1 && Math.min(...wide) < 8.6 && ['flat', 'lean'].includes(main.kind), wings: list.map(({ roof, a, ...w }) => w), rooms: list.flatMap((w) => rectangles(p, 5, 1.2, 0.5, w.box).map((box) => ({ box, floors: w.floors }))), stacks: stacks.sort((x, y) => y.up - x.up).slice(0, 2), floors: main.floors, base, H, rise: main.rise, tall: Math.max(...list.map((w) => base + w.floors * H + w.rise + 0.4)) };
+  const wide = [0, 1].map((k) => Math.max(...p.map((a) => a[k])) - Math.min(...p.map((a) => a[k]))), miss = clear.map(([x, z, h]) => { const o = at(x, z); return o ? Math.min(1.5, Math.abs(h - top(o, x, z))) : null; }).filter((v) => v !== null);
+  return { off: miss.reduce((a, v) => a + v, 0) / (miss.length || 1), row: floors > 1 && Math.min(...wide) < 8.6 && ['flat', 'lean'].includes(main.kind), wings: list.map(({ roof, a, low, ...w }) => w), rooms: list.flatMap((w) => rectangles(p, 5, 1.2, 0.5, w.box).map((box) => ({ box, floors: w.floors }))), stacks: stacks.sort((x, y) => y.up - x.up).slice(0, 2), floors: main.floors, base, H, rise: main.rise, tall: Math.max(...list.map((w) => base + w.floors * H + w.rise + 0.4)) };
 }
 
 /** The outlines of some upright boxes together, inside to the right of the way like everywhere. */
@@ -297,7 +311,20 @@ export function fit(all, least = 0.012) {
   const list = Object.assign(all.flatMap((b) => { const k = b.s.indexOf(Math.max(...b.s)), n = Math.ceil(b.s[k] / LONGEST); if (n < 2) return [b]; const t = [0, 1, 2].map((i) => (i === k ? 1 : 0)), d = b.q ? (() => { const u = cross3(b.q, t).map((x) => 2 * x), v = cross3(b.q, u); return t.map((x, i) => x + b.q[3] * u[i] + v[i]); })() : t; return Array.from({ length: n }, (_, i) => ({ ...b, s: b.s.map((x, j) => (j === k ? x / n : x)), p: b.p.map((x, j) => x + d[j] * b.s[k] * ((i + 0.5) / n - 0.5)) })); }), { links: all.links ?? [] });
   const n = list.length, out = new Uint8Array(n), gone = new Set(), cell = 1.6, cells = new Map(), base = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   const axes = list.map((b) => (b.q ? base.map((v) => { const t = cross3(b.q, v).map((x) => 2 * x), u = cross3(b.q, t); return v.map((x, i) => x + b.q[3] * t[i] + u[i]); }) : base)), wide = (i, d) => { const { s } = list[i], A = axes[i]; return (s[0] * Math.abs(dot3(A[0], d)) + s[1] * Math.abs(dot3(A[1], d)) + s[2] * Math.abs(dot3(A[2], d))) / 2; };
+  const corners = list.map((b, i) => { // pieces with slanted ends are no boxes
+    if (!b.slant) return null;
+    const [X, Y, Z] = axes[i], [w, h, t] = b.s.map((v) => v / 2), [l, r] = b.slant.map((v) => v / 2), at = (x, y, z) => b.p.map((v, q) => v + X[q] * x + Y[q] * y + Z[q] * z), side = (x, y) => { const n = Math.hypot(x, y); return X.map((v, q) => (v * x + Y[q] * y) / n); };
+    return { all: [-t, t].flatMap((z) => [at(-w - l, -h, z), at(w + r, -h, z), at(w - r, h, z), at(-w + l, h, z)]), out: [Y, Z, side(-h, l), side(h, r)], along: [X, Z, side(l, h), side(-r, h)] };
+  }), from = (i, d) => { const c = corners[i]; if (c) { let a = Infinity, b = -Infinity; for (const p of c.all) { const v = dot3(p, d); if (v < a) a = v; if (v > b) b = v; } return [a, b]; } const m = dot3(list[i].p, d), r = wide(i, d); return [m - r, m + r]; };
+  const deeper = (i, j) => { // the same as deep() for all shapes
+    let best = Infinity;
+    const all = (d) => { const [a, b] = from(i, d), [c, e] = from(j, d), s = Math.min(b - c, e - a); if (s < best) best = s; return best > least; }, [A, B] = [i, j].map((q) => corners[q] ?? { out: axes[q], along: axes[q] });
+    if (![...A.out, ...B.out].every(all)) return 0;
+    for (const x of A.along) for (const y of B.along) { const c = cross3(x, y), l = Math.hypot(...c); if (l > 0.05 && !all(c.map((z) => z / l))) return 0; }
+    return best;
+  };
   const deep = (i, j) => { // how far two are in each other, the shortest way
+    if (corners[i] || corners[j]) return deeper(i, j);
     const A = axes[i], B = axes[j], d = [0, 1, 2].map((k) => list[i].p[k] - list[j].p[k]);
     let best = Infinity;
     for (const x of [...A, ...B]) { const s = wide(i, x) + wide(j, x) - Math.abs(dot3(d, x)); if (s < best) best = s; if (best <= least) return 0; }
@@ -307,10 +334,10 @@ export function fit(all, least = 0.012) {
   const saw = (i, j) => { // what it costs to cut i off where j begins: the cheapest side
     const b = list[i], v = b.s[0] * b.s[1] * b.s[2];
     let best = null;
-    for (let k = 0; k < 3; k++) { const x = axes[i][k], c = dot3([0, 1, 2].map((q) => list[j].p[q] - b.p[q]), x), r = wide(j, x); for (const e of [-1, 1]) { const cut = b.s[k] / 2 - (e * c - r) + 0.001, part = cut / b.s[k]; if (part > 0 && part < 0.72 && (!best || part * v < best.cost)) best = { i, k, e, cut, cost: part * v }; } }
+    for (let k = 0; k < 3; k++) { const x = axes[i][k], c = dot3(b.p, x), r = from(j, x); for (const e of [-1, 1]) { const cut = b.s[k] / 2 - (e > 0 ? r[0] - c : c - r[1]) + 0.001, part = cut / b.s[k]; if (part > 0 && part < 0.72 && (!best || part * v < best.cost)) best = { i, k, e, cut, cost: part * v }; } }
     return best;
   };
-  const last = list.map((b, i) => (b.item ? 3 : b.late ? 2 : axes[i].some((a) => Math.abs(a[1]) > 0.995) ? 0 : 1)); // where a roof runs into a wall, the roof ends
+  const last = list.map((b, i) => (b.item ? 3 : b.late ? 1 + +b.late : axes[i].some((a) => Math.abs(a[1]) > 0.995) ? 0 : 1)); // where a roof runs into a wall, the roof ends
   const order = list.map((_, i) => i).sort((a, b) => last[a] - last[b] || list[b].s[0] * list[b].s[1] * list[b].s[2] - list[a].s[0] * list[a].s[1] * list[a].s[2]); // the building first, large pieces first, furniture last
   for (const i of order) {
     const b = list[i];
@@ -444,13 +471,54 @@ function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wing
       }
     });
   });
-  const cover = ({ box: [x0, z0, x1, z1], floors: up, kind: form, way, rise: r, held, shut = [] }, n) => { // a roof over each
-    const w = x1 - x0, d = z1 - z0, m = [(x0 + x1) / 2, (z0 + z1) / 2], top = base + up * H - deck, o = { roof, roll, held, ends: { tint: side.tint || 0x9a8f78 } }, sides = (order) => order.map((i) => (shut[i] ? 0 : n ? 0.25 : 0.35)), turned = (a, f) => (a ? k.at([m[0], 0, m[1]], a, () => f([-d / 2, -w / 2], [d / 2, w / 2], sides(a > 0 ? [3, 0, 1, 2] : [1, 2, 3, 0]))) : f([x0, z0], [x1, z1], sides([0, 1, 2, 3]))); // sides: how far it reaches over the walls, in the order it has after the turn
+  const cover = ({ box: [x0, z0, x1, z1], floors: up, kind: form, way, rise: r, held, shut = [], on = [] }, n) => { // a roof over each
+    const w = x1 - x0, d = z1 - z0, m = [(x0 + x1) / 2, (z0 + z1) / 2], top = base + up * H - deck, o = { roof, roll, held, ends: { tint: side.tint || 0x9a8f78 } }, sides = (order) => order.map((i) => (shut[i] ? on[i] || 0 : n ? 0.25 : 0.35)), turned = (a, f) => (a ? k.at([m[0], 0, m[1]], a, () => f([-d / 2, -w / 2], [d / 2, w / 2], sides(a > 0 ? [3, 0, 1, 2] : [1, 2, 3, 0]))) : f([x0, z0], [x1, z1], sides([0, 1, 2, 3]))); // sides: how far it reaches over the walls, in the order it has after the turn
     if (r < 0.4 || form === 'flat') { const flat = { deep: 0.2, roll, top: { skin: SKIN.bitumen }, under: shed ? null : undefined }, y = top + (shed ? 0.22 : 0.238); if (Math.min(w, d) < 1) { for (const [x, z, a, b] of tiles([[x0, z0], [x0, z1], [x1, z1], [x1, z0]], 1.2)) k.one([x, top + 0.06, z], [a, 0.12, b], { m: wood, skin: SKIN.bitumen, inner: SKIN.lumber, out: 2 }); return; } if (w >= d) joists(k, [x0, z0], [x1, z1], y, flat); else k.at([m[0], 0, m[1]], Math.PI / 2, () => joists(k, [z0 - m[1], x0 - m[0]], [z1 - m[1], x1 - m[0]], y, flat)); return; }
     if (form === 'lean') { if (way < 2) turned(way ? -Math.PI / 2 : Math.PI / 2, (a, b, over) => lean(k, a, b, top, r, { ...o, over })); else k.at([m[0], 0, m[1]], way === 2 ? 0 : Math.PI, () => lean(k, [-w / 2, -d / 2], [w / 2, d / 2], top, r, { ...o, over: sides(way === 2 ? [0, 1, 2, 3] : [2, 3, 0, 1]) })); return; }
-    turned(form === 'hip' ? (w >= d ? 0 : Math.PI / 2) : way * Math.PI / 2, (a, b, over) => trusses(k, a, b, top, r, { ...o, over, hip: form === 'hip' }));
+    turned(form === 'hip' ? (w >= d ? 0 : Math.PI / 2) : way * Math.PI / 2, (a, b, over) => trusses(k, a, b, top, r, { ...o, over, on: way ? [on[3], on[1]] : [on[0], on[2]], hip: form === 'hip' }));
   };
-  wings.forEach((w, n) => { const from = k.list.length; cover(w, n); for (let i = from; i < k.list.length; i++) k.list[i].wing = n; });
+  const high = (w, x, z) => over({ kind: w.kind, way: w.kind === 'hip' || w.kind === 'flat' ? 0 : w.way, eave: base + w.floors * H, rise: w.rise }, w.box, x, z), out = ({ box: b }, x, z) => x < b[0] || x > b[2] || z < b[1] || z > b[3];
+  wings.forEach((w, n) => {
+    const from = k.list.length;
+    cover(w, n);
+    const inner = w.box.map((v, i) => v + (w.on?.[i] ? (i < 2 ? 0.8 : -0.8) : 0)), others = wings.filter((q) => q !== w && q.on?.some(Boolean)).map((q) => ({ q, box: q.box.map((v, i) => v + (i < 2 ? -1 : 1) * (q.on[i] ? q.on[i] + 0.4 : 0.1)) })), meets = (x, z) => others.some(({ q, box }) => !out({ box }, x, z) && Math.abs(high(q, x, z) - high(w, x, z)) < 0.6), small = (b) => { // small shingles where they get sawn off
+      if (b.skin !== SKIN.shingles || b.lay !== 2 || !((w.on?.some(Boolean) && out({ box: inner }, b.p[0], b.p[2])) || meets(b.p[0], b.p[2]))) return [b];
+      const [u, v] = [0, 1, 2].filter((i) => b.s[i] > 0.1), a = axis(b, u), c = axis(b, v);
+      return v === undefined ? [b] : [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([e, f]) => ({ ...b, s: b.s.map((x, i) => (i === u || i === v ? x / 2 : x)), p: b.p.map((x, i) => x + (a[i] * e * b.s[u] + c[i] * f * b.s[v]) / 4) }));
+    };
+    k.list.push(...k.list.splice(from).flatMap(small).filter((b) => {
+      b.wing = n;
+      if (!w.on?.some(Boolean) || !out(w, b.p[0], b.p[2])) return true;
+      const o = wings.find((q) => q !== w && !out(q, b.p[0], b.p[2])); // over another roof only what is higher than that one stays
+      if (!o) return true;
+      b.late = 0.5; // that one was there first
+      if (b.skin !== SKIN.lumber) return high(w, b.p[0], b.p[2]) > high(o, b.p[0], b.p[2]) + 0.03;
+      const long = b.s.indexOf(Math.max(...b.s)), a = axis(b, long), at = [];
+      for (let t = -b.s[long] / 2; t <= b.s[long] / 2; t += 0.05) { const x = b.p[0] + a[0] * t, z = b.p[2] + a[2] * t; if (high(w, x, z) > high(o, x, z) + 0.24) at.push(t); }
+      if (at.length < 7) return false;
+      b.s[long] = at.at(-1) - at[0];
+      b.p = b.p.map((v, i) => v + a[i] * (at[0] + at.at(-1)) / 2);
+      return true;
+    }));
+    w.on?.forEach((far, i) => { // a strip along the line where the two slopes meet
+      if (!far) return;
+      const c = i % 2, m = (w.box[1 - c] + w.box[3 - c]) / 2, wide = (w.box[3 - c] - w.box[1 - c]) / 2, spot = (t, v) => { const p = [0, 0]; p[c] = w.box[i] + (i < 2 ? -t : t); p[1 - c] = m + v; return p; }, higher = (t, v) => { const p = spot(t, v), o = wings.find((q) => q !== w && !out(q, ...p)) ?? (t < 0 ? wings.find((q) => q !== w && !out(q, ...spot(0.1, v))) : null); return o ? high(w, ...p) - high(o, ...p) : -1; };
+      for (const e of [-1, 1]) {
+        const line = [];
+        for (let v = 0.02; v <= wide; v += 0.1) { let t = -0.3; while (t < far + 0.3 && higher(t, e * v) > 0) t += 0.04; if (t > -0.28 && t < far + 0.3) line.push(spot(t, e * v)); } // from the edge of the higher roof, which hangs over its wall
+        if (line.length < 5) continue;
+        const [a, b] = [line[0], line.at(-1)].map(([x, z]) => [x, high(w, x, z), z]), g = [0, 2].map((q) => { const p = [a[0], a[2]], r = [...p]; p[q / 2] -= 0.1; r[q / 2] += 0.1; const [u, v] = spot(-0.5, e * 0.3).map((x, j) => x - [a[0], a[2]][j]); return (high(w, r[0] + u, r[1] + v) - high(w, p[0] + u, p[1] + v)) / 0.2; }), l = Math.hypot(g[0], 1, g[1]), N = [-g[0] / l, 1 / l, -g[1] / l]; // N: straight up from this roof
+        let U = cross3(N, b.map((x, j) => x - a[j]));
+        const s = Math.hypot(...U), mid = a.map((x, j) => (x + b[j]) / 2);
+        U = U.map((x) => x / s);
+        const gain = (k) => { const x = mid[0] + 0.2 * k * U[0], z = mid[2] + 0.2 * k * U[2], o = wings.find((q) => q !== w && !out(q, x, z)); return o ? high(w, x, z) - high(o, x, z) : 1; };
+        if (gain(-1) > gain(1)) U = U.map((x) => -x);
+        const from = k.list.length, lift = (p) => p.map((x, j) => x + U[j] * 0.27 + N[j] * 0.052);
+        k.board(lift(a), lift(b), [0.02, 0.46], { up: U, cut: 1.1, dice: roll, ...cap(roof) });
+        for (let q = from; q < k.list.length; q++) Object.assign(k.list[q], { wing: n, late: 0.75 });
+      }
+    });
+  });
   for (const c of stacks) { // they reach down into the attic, and the roof closes around them
     const w = wings.find(({ box: b }) => c.x >= b[0] && c.x <= b[2] && c.z >= b[1] && c.z <= b[3]);
     if (!w || Math.min(w.box[2] - w.box[0], w.box[3] - w.box[1]) < 2) continue;

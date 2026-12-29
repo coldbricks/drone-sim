@@ -1,6 +1,7 @@
 // What really stands around here: outlines of houses from public lists (server.py asks OpenStreetMap and FEMA, a square kilometer at a time), in the
 // measure of the smashing. For every house it knows how it would be built (real.js), so the wrecking ball can open it.
 import { beside, survey, within } from './real.js';
+import { ground } from './yard.js';
 
 const FAR = 110; // meters: once the drone is that far from where it last asked, it asks again
 const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
@@ -23,7 +24,7 @@ export class Town {
     return this.#asking = this.ask(lat, lon).then(({ buildings, new: more = [] }) => {
       this.#at = at;
       const now = new Map(), better = [];
-      for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && !old.b.scan && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
+      for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g)) && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
       this.homes = now;
       this.lost = null;
       if (better.length) this.changed(better);
@@ -52,7 +53,7 @@ export class Town {
     h.frame = this.#frame;
     if (!s) return Object.assign(h, { x: Infinity, z: Infinity, out: [], r: 0 });
     const c = Math.cos(s.turn), n = Math.sin(s.turn);
-    return Object.assign(h, { x: x + s.at[0], z: z + s.at[1], out: s.poly.map(([u, v]) => [x + s.at[0] + u * c + v * n, z + s.at[1] + v * c - u * n]), r: Math.max(...s.poly.map((p) => Math.hypot(...p))) });
+    return Object.assign(h, { corner: [x, z], x: x + s.at[0], z: z + s.at[1], out: s.poly.map(([u, v]) => [x + s.at[0] + u * c + v * n, z + s.at[1] + v * c - u * n]), r: Math.max(...s.poly.map((p) => Math.hypot(...p))) });
   }
 
   /** The lists and Google's pictures lie a meter or two beside each other, in a whole neighborhood by about the same. This moves a house, as it is, by the small step with which its walls stand where the ground drops. high(x, z): how high it is there, or null. */
@@ -73,6 +74,12 @@ export class Town {
     home.frame = -1;
     this.put(home);
   }
+
+  /** How much higher the bare ground is at a spot than at the foot of a house, by the laser scan. Null without one. */
+  rise(h, x, z) { const g = this.lies(h); return g ? g(x - h.corner[0], z - h.corner[1]) : null; }
+
+  /** The ground around it by the laser scan, see yard.js, or 0. */
+  lies(h) { return h.lies ??= ground(h.b.scan?.g) ?? 0; }
 
   /** The houses within reach of a spot, the closest first: { home, far }. far is 0 inside of one. */
   near(x, z, reach) {

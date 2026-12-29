@@ -5,6 +5,7 @@ import { glueUp } from '../src/glue.js';
 import { SKIN, hold } from '../src/kit.js';
 import { areaOf, beside, measured, openings, raise, survey, within } from '../src/real.js';
 import { over } from '../src/roof.js';
+import { lookDown } from './above.js';
 
 const L = [[0, 0], [14, 0], [14, 8], [6, 8], [6, 14], [0, 14]], turned = (p, a) => p.map(([x, z]) => [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)]);
 /** The grid a house gets from the laser and the photo. high(x, z), color(x, z): in the measure of the outline. */
@@ -77,5 +78,10 @@ test('every kind of roof is made of wood, shingles and siding, and closes', () =
     assert.ok(high.every((b) => b.m === high[0].m || b.skin === SKIN.wool), `${kind} ${way}: something up there is not of wood`);
     const flat = roof.reduce((n, b) => n + b.s[0] * b.s[1] * b.s[2] / Math.min(...b.s), 0), slope = kind === 'lean' ? Math.hypot(1, 2.2 / (way < 2 ? 12 : 8)) : Math.hypot(1, 2.2 / (kind === 'gable' && way ? 6 : 4)); // shingles there are, and shingles it takes
     assert.ok(flat > 0.9 * 96 * slope && flat < 1.35 * 96 * slope, `${kind} ${way} ${shut}: ${flat.toFixed(0)} m2 of shingles for ${(96 * slope).toFixed(0)}`);
+    const see = lookDown(blocks);
+    let open = 0, all = 0;
+    for (let x = -5.97; x < 6; x += 0.06) for (let z = -3.97; z < 4; z += 0.06) { all++; if (see(x, z)?.skin !== SKIN.shingles) open++; }
+    if (process.env.OPEN) console.log('OPEN', kind, way, String(shut), (100 * open / all).toFixed(2) + '%');
+    else assert.ok(open < 0.004 * all, `${kind} ${way} ${shut}: ${(100 * open / all).toFixed(1)}% of the roof is open`);
   }
 });
