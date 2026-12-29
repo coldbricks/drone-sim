@@ -11,15 +11,15 @@
 ![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
 [![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
 
-[Start](#start) · [Drones](#six-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
+[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
 
-<img src="docs/flight.avif" width="100%" alt="A rocket drone flies under the Eiffel Tower at 220 MPH, a jet crosses Monument Valley at 1,500 MPH, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
+<img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
-<sub>Recorded live in the sim. 220 MPH under the Eiffel Tower, 1,500 MPH through Monument Valley, a 100 ton ball, a meteor, and BELLA, who was lost.</sub>
+<sub>Filmed in the sim, picture by picture. 420 MPH through the Golden Gate, 220 under the Eiffel Tower, 1,500 across Monument Valley, engines off over the Grand Canyon,<br>a 100 ton ball, a meteor, and BELLA, who was lost.</sub>
 
 </div>
 
-Any place on Earth that Google has in 3D, with the sun where it really is at that time of day. Six drones, from one that flies like a DJI Mini 4 Pro to a jet that
+Any place on Earth that Google has in 3D, with the sun where it really is at that time of day. Eight drones, from one that flies like a DJI Mini 4 Pro to a jet that
 bursts windows. Real buildings that come apart stud by stud. And five lost animals to find in the dark with a heat camera.
 
 It runs in Chrome or Edge, from a small server on your own computer. Nothing to sign up for except your own Google key.
@@ -46,18 +46,23 @@ since July 2025, and the world can stay empty.
 **Sharper rubble:** what breaks wears photographed brick, wood, concrete and so on. A small set is in here. `python tools/skins.py` gets the same surfaces twice as sharp, once,
 about 290 MB, all public domain (it needs `pip install pillow numpy`).
 
-## Six drones
+## Eight drones
 
-<img src="docs/fleet.jpg" width="100%" alt="The six drones in the evening sky">
+<img src="docs/fleet.jpg" width="100%" alt="The eight drones in the evening sky">
 
 | | Top speed | |
 |---|---|---|
 | **MINI 4 PRO** | 36 MPH | Flies like the real one, and stops for obstacles like it |
+| **MAVIC 3 PRO** | 47 MPH | The real one, scanned, with its three cameras: 24, 70 and 166 mm |
 | **THERMAL** | 47 MPH | Sees heat in six color palettes, and has a lamp |
 | **RACER** | 150 MPH | Throws itself into every turn |
 | **BULLET** | 220 MPH | A rocket with propellers |
+| **QUADJET** | 400+ MPH | A COLDBRICKS 5 PRO with four small jets. Keeps pulling past 400, touches 500 in a dive, and climbs 6,000 feet a minute |
 | **MACH 2** | 1,500 MPH | Breaks the sound barrier, and windows |
 | **TANK** | 90 MPH | Goes in one side of a house and out the other |
+
+**Engines off.** Hold both sticks down and in, like on a DJI, or press Delete, and any of them falls. The quadcopters tumble, BULLET comes down like a dart, MACH 2 glides.
+Switch them on again on the way down, and it catches itself, if there is room left for that.
 
 Or fly your own: drop a `.glb` file on the page. It can be one single skin, the program finds the propellers, motors and arms by their shape. So they turn, and in a
 crash it comes apart into its own pieces.
@@ -82,7 +87,7 @@ The temperatures are worked out, not painted on: asphalt keeps the day's sun, gr
 
 <sub>One real house. Laser points from a public scan, colored by a public aerial photo, then the frame, boards, siding and roof the sim builds from them. Then 36 tons of steel.</sub>
 
-Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a bomb, a meteor, an earthquake. Or build one of 23 things and smash that, from a
+Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a bomb, a meteor that comes at you out of the sky, an earthquake. Or build one of 23 things and smash that, from a
 castle to a skyscraper with 15,000 blocks.
 
 Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is our own building, put up behind Google's picture the moment you
@@ -123,7 +128,8 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | View: camera, behind, pilot | X | V |
 | Come home | Y | H |
 | Another drone | Hold Y | 5 |
-| Heat colors, then the normal camera | D-pad left | 6, 9 |
+| Engines off, and on again | Hold both sticks down and in | Delete |
+| Heat colors, then the normal camera. On the MAVIC 3 PRO the next lens | D-pad left | 6, 9 |
 | Lamp, snow | | 8, 7 |
 | Rings on or off | | O |
 | Ring here, undo ring, with the rings on | A, D-pad left | G, Backspace |
@@ -223,12 +229,17 @@ No game engine. A page in [three.js](https://threejs.org), a small Python server
 - **The physics.** Up to 32,000 blocks on the graphics card, in WebGPU, beside the picture. Joints give a little and then tear, glass shatters, wood splinters. It follows
   [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). Three things are not real: the drone hits like something thousands of times heavier,
   it carries balls of any weight, and the buildings are weaker than real ones, or they would not fall.
-- **The dust and fire.** Air in a box of a million cells. It flows, swirls and rises where it is hot, and the sun shines into it.
+- **The dust and fire.** Air in a box of a million cells. It flows, swirls and rises where it is hot, and the sun shines into it. Embers, burning pieces and the
+  wave of the blast come on top, and what burnt leaves a mark on the ground.
+- **The pace.** The physics and the planning of the houses have their own threads. What you see is a blink behind what is worked out, so it moves evenly even when one step of it
+  takes longer.
 - **The houses.** Framed like real ones, wall by wall. The roof is found in the laser points: ridges, slopes, dormers, chimneys.
 - **The animals.** Grown from a few round shapes, with 18 layers of fur, bones that move, and eyes that shine in the lamp.
 
-On the laptop it was built on (RTX 5090, 3840 × 2160 at 240 Hz) a picture takes the graphics card 2 to 6 milliseconds, so it draws 120 to 240 of them a second, evenly spaced. A
-meteor in three houses, 23,000 pieces, costs single pictures 20 to 40 milliseconds. It has not been measured on other computers yet. Slower ones get coarser tiles and smaller shadow maps.
+On the laptop it was built on (RTX 5090, 3840 × 2160 at 240 Hz) it draws 120 to 240 pictures a second while you fly, evenly spaced, and 60 or more while something breaks. In the
+last check no picture took longer than 30 milliseconds, not even with a meteor in three houses and 21,000 pieces on the move. With the card held at a third of its power (55 watts)
+it still drew 50 and more, and only a whole house or a skyscraper came down slower than in real life. Other computers have not been measured yet. Slower ones get coarser tiles and
+smaller shadow maps.
 
 <details>
 <summary><b>Change it</b></summary>
@@ -239,20 +250,22 @@ meteor in three houses, 23,000 pieces, costs single pictures 20 to 40 millisecon
 |---|---|
 | Build | `npm run build` (`node build.js --dev` keeps it readable) |
 | Test | `npm test` and `python -m unittest discover -s test -p "test_*.py"`. The physics needs a graphics card: `python test/smash_in_chrome.py`, with Playwright |
+| Does anything stutter? | `python test/whole_in_chrome.py` flies every drone, builds and breaks everything in a real browser, and reports every picture that stands still. One opened page at Google per run |
 | Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
+| Real sounds | Everything one hears is made from tones and noise on the spot. If you have better ones, put them into `web/sounds`: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
 | Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY` |
 
 | In `src` | |
 |---|---|
-| Flying | `drone.js` flight model, `fleet.js` the six drones, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `body.js` the drone and its parts, `design.js` finds the parts of your own |
+| Flying | `drone.js` flight model, `fleet.js` the eight drones, `frames.js` and `scans.js` what they look like, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `body.js` the drone and its parts, `design.js` finds the parts of your own |
 | World | `world.js` Google's tiles, `around.js` which ones are needed, `swaps.js` how they change, `onedraw.js` draws them in one go, `pace.js` an even pace |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
-| Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `skins.js`, `smoke.js`, `dust.js`, `ears.js` what one hears |
+| Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 
-Speeds, tilt, camera range and sensor ranges of the MINI 4 PRO are DJI's. How hard it accelerates and turns is set by feel, DJI does not publish it.
+Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, camera range and sensor ranges of the MINI 4 PRO. How hard they accelerate and turn is set by feel, DJI does not publish it.
 
 </details>
 
@@ -266,12 +279,14 @@ Speeds, tilt, camera range and sensor ranges of the MINI 4 PRO are DJI's. How ha
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
 **Surfaces:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). **The RC 2's language and the recording:**
-[dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
+[dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
+[DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
+([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
 License texts that have to travel along are in [`licenses`](licenses).
 
 ## License
 
-[MIT](LICENSE) for everything of ours. Google's world is not ours and not in here: you see it through your own key, under
+[MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones` stays under CC BY 4.0. Google's world is not ours and not in here: you see it through your own key, under
 [Google's terms](https://cloud.google.com/maps-platform/terms). Clip at the top: for promotional purposes only, map data as credited in the picture.
 
-Not affiliated with DJI, Google or Microsoft. Mini 4 Pro and RC 2 are DJI's, Xbox is Microsoft's. And please do not fly a real drone like this.
+Not affiliated with DJI, Google or Microsoft. Mini 4 Pro, Mavic 3 Pro and RC 2 are DJI's, Xbox is Microsoft's. And please do not fly a real drone like this.
