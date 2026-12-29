@@ -11,7 +11,7 @@
 ![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
 [![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
 
-[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
+[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
 
 <img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
@@ -22,7 +22,7 @@
 Any place on Earth that Google has in 3D, with the sun where it really is at that time of day. Eight drones, from one that flies like a DJI Mini 4 Pro to a jet that
 bursts windows. Real buildings that come apart stud by stud. And five lost animals to find in the dark with a heat camera.
 
-It runs in Chrome or Edge, from a small server on your own computer. Nothing to sign up for except your own Google key.
+It runs in Chrome or Edge, from a small server on your own computer, and in a VR headset if you have one. Nothing to sign up for except your own Google key.
 
 ## Start
 
@@ -100,6 +100,33 @@ aim at it, from public sources:
 
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
 usual roofs. Trees do not break, but a ball goes through the leaves.
+
+## In VR
+
+Put on a headset that hangs on this computer (a Quest over Virtual Desktop or Link, or anything SteamVR knows), open the page in Chrome or Edge, press **VR**, and allow it. The graphics card of the
+computer draws both eyes, nothing gets installed on the headset. **X** takes you from one seat to the next:
+
+- **Behind it.** The drone flies an arm's length ahead of you.
+- **In it.** Nothing between you and the ground.
+- **On the ground.** You stand in the street like a real pilot. What the drone sees is on the screen in your hands. A sign over it says how far away it is, and when you
+  look elsewhere, the screen tells you on which side it is.
+- **As a giant.** 40 times your size, over the rooftops.
+
+| | Left hand | Right hand |
+|---|---|---|
+| Stick | Up, down, turn | Move |
+| Trigger | Slow motion. On the ground: camera down | Throw, or shutter, where you point. On the ground: camera up |
+| Grip | Everything back up | Faster. On the ground, or as a giant: go there |
+| Lower button | **X**: next seat | **A**: build. In a rescue: lamp |
+| Upper button | **Y**: menu with drones, places, light, all of it | **B**: something else to throw, to build, to fly |
+| Click the stick | Land | Sit straight again |
+| Both sticks down and in | Engines off, and on again | |
+
+Labels next to your hands say what the buttons do right now. The horizon stays level whatever the drone does, nothing shakes, and in turns it gets dark at the sides (the menu can switch that off).
+
+**Where it stands:** tested with the real Chrome on a real graphics card (RTX 5090 laptop), but so far against a headset made of nothing (`test/headset.cpp`), not on somebody's head. There it draws both eyes
+90 times a second, up to 2457 × 2573 each, and 70 to 90 times while a meteor takes a house apart. When it cannot keep up, the picture gets a little coarser for a moment. Set the headset to 90 Hz: 120 is
+too much for a whole city.
 
 ## Controls
 
@@ -234,6 +261,8 @@ No game engine. A page in [three.js](https://threejs.org), a small Python server
   wave of the blast come on top, and what burnt leaves a mark on the ground.
 - **The pace.** The physics and the planning of the houses have their own threads. What you see is a blink behind what is worked out, so it moves evenly even when one step of it
   takes longer.
+- **Two eyes.** In VR both are drawn first, with the head exactly where it is, and only then the world moves on. And the page waits for the graphics card itself. Otherwise Chrome does,
+  by asking over and over, and NVIDIA's driver takes a nap of up to 15 milliseconds at every question. That cost half of all pictures.
 - **The houses.** Framed like real ones, wall by wall. The roof is found in the laser points: ridges, slopes, dormers, chimneys.
 - **The animals.** Grown from a few round shapes, with 18 layers of fur, bones that move, and eyes that shine in the lamp.
 
@@ -252,6 +281,7 @@ smaller shadow maps.
 | Build | `npm run build` (`node build.js --dev` keeps it readable) |
 | Test | `npm test` and `python -m unittest discover -s test -p "test_*.py"`. The physics needs a graphics card: `python test/smash_in_chrome.py`, with Playwright |
 | Does anything stutter? | `python test/whole_in_chrome.py` flies every drone, builds and breaks everything in a real browser, and reports every picture that stands still. One opened page at Google per run |
+| VR without a headset | `python test/vr_in_chrome.py`, on Windows, with Microsoft's C++ compiler. It builds a headset that is not there, puts it on, and tries everything |
 | Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
 | Real sounds | Everything one hears is made from tones and noise on the spot. If you have better ones, put them into `web/sounds`: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
 | Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY` |
@@ -260,6 +290,7 @@ smaller shadow maps.
 |---|---|
 | Flying | `drone.js` flight model, `fleet.js` the eight drones, `frames.js` and `scans.js` what they look like, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `awake.js` keeps the screen on, `body.js` the drone and its parts, `design.js` finds the parts of your own |
 | World | `world.js` Google's tiles, `around.js` which ones are needed, `swaps.js` how they change, `onedraw.js` draws them in one go, `pace.js` an even pace |
+| VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
@@ -282,7 +313,7 @@ photos by the New York State ITS Geospatial Services and the Department of Agric
 **Surfaces:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
 [DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
-([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
+([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
 License texts that have to travel along are in [`licenses`](licenses).
 
 ## License
@@ -290,4 +321,4 @@ License texts that have to travel along are in [`licenses`](licenses).
 [MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones` stays under CC BY 4.0. Google's world is not ours and not in here: you see it through your own key, under
 [Google's terms](https://cloud.google.com/maps-platform/terms). Clip at the top: for promotional purposes only, map data as credited in the picture.
 
-Not affiliated with DJI, Google or Microsoft. Mini 4 Pro, Mavic 3 Pro and RC 2 are DJI's, Xbox is Microsoft's. And please do not fly a real drone like this.
+Not affiliated with DJI, Google, Meta or Microsoft. Mini 4 Pro, Mavic 3 Pro and RC 2 are DJI's, Quest is Meta's, Xbox is Microsoft's. And please do not fly a real drone like this.

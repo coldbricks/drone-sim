@@ -28,6 +28,7 @@ const ZERO = () => ({ throttle: 0, yaw: 0, pitch: 0, roll: 0, gimbal: 0, zoom: 0
 export class Input {
   rc2 = new RC2();
   pad = null;
+  headset = null; // the two controllers of a headset, as one pad: its sticks. What their buttons do is said in main.js
   hands = false; // is somebody at the sticks right now?
   source = 'KEYBOARD';
   menu = () => false; // is a window open that has a list to pick from?
@@ -72,8 +73,8 @@ export class Input {
   #point(e) { this.pointer = { x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }; }
 
   read(dt) {
-    const out = ZERO(), smash = this.smashing(), game = smash && this.game, keys = smash ? GAME : DRONE, more = ZERO(), way = this.flip ? -1 : 1;
-    const pad = this.pad = [...navigator.getGamepads()].find((g) => g?.connected && g.mapping === 'standard') ?? null;
+    const out = ZERO(), smash = this.smashing(), game = smash && this.game && !this.headset, keys = smash ? GAME : DRONE, more = ZERO(), way = this.flip ? -1 : 1;
+    const pad = this.pad = this.headset ?? [...navigator.getGamepads()].find((g) => g?.connected && g.mapping === 'standard') ?? null;
     if (!pad) this.squeeze = 0;
     const rc = this.rc2.read(), corners = (yaw, throttle, roll, pitch) => throttle < -CORNER && pitch < -CORNER && Math.min(Math.abs(yaw), Math.abs(roll)) > CORNER && yaw * roll < 0; // both inward, or both outward
     let cut = Boolean(rc) && corners(rc.yaw, rc.throttle, rc.roll, rc.pitch);
@@ -127,7 +128,7 @@ export class Input {
     }
     this.hands = Object.values(out).some(Boolean) || Boolean(pad?.buttons.some((b) => b.pressed));
     for (const k in out) out[k] = Math.max(-1, Math.min(1, out[k]));
-    this.source = rc ? 'DJI RC 2' : pad ? (/045e|xbox|xinput/i.test(pad.id) ? 'XBOX' : 'GAMEPAD') : 'KEYBOARD';
+    this.source = this.headset ? 'HEADSET' : rc ? 'DJI RC 2' : pad ? (/045e|xbox|xinput/i.test(pad.id) ? 'XBOX' : 'GAMEPAD') : 'KEYBOARD';
     return out;
   }
 
@@ -136,6 +137,7 @@ export class Input {
 
   /** A nudge in the hands. strong: the big motor, weak: the fine one, both 0 to 1. trigger: in the triggers, Xbox only. */
   rumble(ms, strong, weak = strong, trigger = 0) {
+    if (this.headset) return this.headset.rumble?.(ms, Math.max(strong, 0.6 * weak, trigger));
     const v = this.pad?.vibrationActuator;
     if (!v) return;
     const kind = trigger && v.effects?.includes('trigger-rumble') ? 'trigger-rumble' : 'dual-rumble';

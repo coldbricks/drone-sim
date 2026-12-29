@@ -47,3 +47,12 @@ test('it is refused, or does not exist: one flies on without it, and it does not
     assert.ok(asked >= 2 && asked <= 4, `${asked}`);
   }
 });
+
+test('the headset was taken off: it lets go right away, even if the answer comes later', async () => {
+  const { a, given } = setup();
+  a.tick(0, true); await calm();
+  a.rest(); assert.equal(a.on, false); assert.ok(given[0].free);
+  a.tick(AGAIN + 1, true); a.rest(); await calm();
+  assert.equal(given.length, 2); assert.equal(a.on, false); assert.ok(given[1].free);
+  a.tick(AGAIN + 1.1, true); await calm(); assert.ok(a.on, 'on again: right away');
+});

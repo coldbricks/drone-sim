@@ -16,18 +16,21 @@ export class Awake {
   /** Once per picture. now: in seconds. hands: is somebody at the sticks right now? */
   tick(now, hands) {
     if (hands) this.#touched = now;
-    if (now - this.#touched >= REST) { this.#lock?.release(); this.#lock = null; return; }
+    if (now - this.#touched >= REST) return this.rest();
     if (this.#lock || this.#asking || now - this.#tried < AGAIN) return;
     this.#tried = now;
     this.#hold();
   }
+
+  /** Lets go right away: the headset was taken off, and then no more pictures come that could count the time. With the next touch it asks again at once. */
+  rest() { this.#touched = this.#tried = -Infinity; this.#lock?.release(); this.#lock = null; }
 
   async #hold() {
     this.#asking = true;
     try {
       const lock = await this.#ask();
       lock?.addEventListener('release', () => { if (this.#lock === lock) this.#lock = null; }); // the browser takes it back when the page is hidden. Then tick() asks again
-      this.#lock = lock ?? null;
+      if (this.#touched === -Infinity) lock?.release(); else this.#lock = lock ?? null; // too late, nobody needs it any more
     } catch { /* the battery is low, or the page is hidden: then without */ }
     this.#asking = false;
   }

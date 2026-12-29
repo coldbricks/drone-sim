@@ -1481,7 +1481,7 @@ export class Wreck {
     this.dust.material.uniforms.clock.value = this.bits.clock.value = this.clock;
     this.bits.rest(this.clock);
     this.fire.tick(this.clock);
-    this.dust.material.uniforms.tall.value = this.renderer.domElement.height * 0.5;
+    this.dust.material.uniforms.tall.value = (this.tall ?? this.renderer.domElement.height) * 0.5;
     this.#singles(k);
     this.#glare();
     this.#stains(Math.max(0, this.clock - this.#breath));

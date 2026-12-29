@@ -55,6 +55,9 @@ export class Ears {
     return this.on;
   }
 
+  /** Quiet while nobody wears the headset. What the user has chosen stays as it is. */
+  hush(quiet) { if (quiet) this.ctx?.suspend(); else if (this.on) this.ctx?.resume().catch(() => {}); }
+
   #make() {
     const c = new AudioContext(), out = this.out = c.createDynamicsCompressor(), all = this.all = c.createGain(), noise = this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;

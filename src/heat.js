@@ -51,6 +51,9 @@ export function airAt(minutes, day = 213, lat = 42.7) {
   return mean + 5.5 * swing;
 }
 
+/** Where the horizon runs in the picture of a camera: what has a x + b y + c > 0 lies above it, x and y from -1 to 1. */
+export const horizon = ({ projectionMatrix: { elements: p }, matrixWorld: { elements: m } }) => [m[1] / p[0], m[5] / p[5], m[1] * p[8] / p[0] + m[5] * p[9] / p[5] - m[9]];
+
 export class Heat {
   on = false;
   palette = 0;
@@ -86,32 +89,33 @@ export class Heat {
   ask(now = performance.now()) { if (this.#busy || now < this.#due) return false; this.#due = now + AGAIN; return true; }
 
   /** Takes the fields from the graphics card when they are there, without anything waiting for it. */
-  async hear(renderer, target, chip) {
+  async hear(renderer, target, chip, camera) {
     this.#busy = true;
-    const [w, h] = FIELDS, px = new Float32Array(4 * w * h);
-    try { await renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, px); this.read(px, chip); } catch { /* next time */ } finally { this.#busy = false; }
+    const [w, h] = FIELDS, px = new Float32Array(4 * w * h), line = horizon(camera);
+    try { await renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, px); this.read(px, chip, line); } catch { /* next time */ } finally { this.#busy = false; }
   }
 
-  /** px: four numbers per field from the bottom left: mean, hottest, coldest, which pixel of the field was the hottest. */
-  read(px, chip) {
-    const [w, h] = FIELDS, nx = Math.ceil(chip.x / w), ny = Math.ceil(chip.y / h), used = [Math.ceil(chip.x / nx), Math.ceil(chip.y / ny)], all = [];
+  /** px: four numbers per field from the bottom left: mean, hottest, coldest, which pixel of the field was the hottest. The sky is so cold that it would leave nothing for the rest, so only what lies below the horizon counts. */
+  read(px, chip, [a, b, c] = [0, 0, -1]) {
+    const [w, h] = FIELDS, nx = Math.ceil(chip.x / w), ny = Math.ceil(chip.y / h), used = [Math.ceil(chip.x / nx), Math.ceil(chip.y / ny)], dx = nx / chip.x, dy = ny / chip.y, top = c + Math.abs(a) * dx + Math.abs(b) * dy,
+      all = [], ground = [];
     let best = -1e9, at = null;
     for (let j = 0; j < used[1]; j++) for (let i = 0; i < used[0]; i++) {
       const o = 4 * (j * w + i);
-      all.push(px[o]);
+      (a * ((2 * i + 1) * dx - 1) + b * ((2 * j + 1) * dy - 1) + top < 0 ? ground : all).push(px[o]);
       const y = 1 - (j + 0.5) / used[1];
       if (px[o + 1] > best && y > 0.1 && y < 0.86) { // not under the instruments
         best = px[o + 1]; at = { x: (i * nx + px[o + 3] % nx + 0.5) / chip.x, y: 1 - (j * ny + Math.floor(px[o + 3] / nx) + 0.5) / chip.y, t: best }; }
     }
-    all.sort((a, b) => a - b);
-    const part = (k) => all[Math.max(0, Math.min(all.length - 1, Math.round(k * (all.length - 1))))], lo = Math.max(part(0.02), (this.air ?? 10) - 11), hi = Math.max(lo + 8, part(0.985)), // and where all is as cold, it stays dark
-      // the sky is so cold that it would leave nothing for the rest: it may be black
-      mid = 4 * (Math.floor(used[1] / 2) * w + Math.floor(used[0] / 2));
-    // something small and hot stands out against what is around it, but does not turn everything else black
-    const room = Math.max(4, hi - lo, Math.min(16, (best - lo) * 0.42));
-    this.#want.set(lo - 0.04 * room, lo + 1.02 * room);
-    this.middle = px[mid];
+    this.middle = px[4 * (Math.floor(used[1] / 2) * w + Math.floor(used[0] / 2))];
     this.hottest = at;
+    const seen = ground.length > 60 ? ground : all;
+    if (seen === all && !this.#fresh) return; // nothing but sky: it stays as it was
+    seen.sort((a, b) => a - b);
+    const part = (k) => seen[Math.max(0, Math.min(seen.length - 1, Math.round(k * (seen.length - 1))))], lo = Math.max(part(0.02), (this.air ?? 10) - 11), hi = Math.max(lo + 8, part(0.985)), // and where all is as cold, it stays dark
+      // something small and hot stands out against what is around it, but does not turn everything else black
+      room = Math.max(4, hi - lo, Math.min(16, (best - lo) * 0.42));
+    this.#want.set(lo - 0.04 * room, lo + 1.02 * room);
     if (this.#fresh) { this.span.copy(this.#want); this.#fresh = false; }
   }
 

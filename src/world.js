@@ -148,6 +148,9 @@ export class World extends Touch {
 
   // ------------------------------------------------ loading
 
+  also = null; // a second camera that looks somewhere else
+  #along = null;
+
   update(camera, size, drone) {
     const { tiles } = this, now = performance.now();
     this.fast = drone ? drone.vel.length() : 0;
@@ -180,6 +183,8 @@ export class World extends Touch {
       tiles.setCamera(s);
       tiles.setResolution(s, size.x * WIDER, size.y * WIDER);
     } else tiles.deleteCamera(s);
+    if (this.also) { tiles.setCamera(this.also); tiles.setResolution(this.also, 960, 540); } else if (this.#along) tiles.deleteCamera(this.#along);
+    this.#along = this.also;
     if (drone) {
       const inv = tiles.group.matrixWorldInverse, lead = Math.min(1.5, 130 / (v + 1)), late = Math.max(0, v - 60) * 0.02;
       this.bubble.sphere.center.copy(drone.pos).addScaledVector(drone.vel, lead).applyMatrix4(inv);

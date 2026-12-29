@@ -160,8 +160,9 @@ table{border-collapse:collapse;width:100%}
 th{text-align:left;color:var(--info);font-weight:700}td,th{padding:4px 10px 4px 0;vertical-align:top}
 tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 
-#curtain{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);z-index:2}
-#curtain h2{margin:0;font-size:32px;color:var(--bright);letter-spacing:0;text-align:center}
+#curtain,.worn>#worn{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);z-index:2}
+#curtain h2,#worn h2{margin:0;font-size:32px;color:var(--bright);letter-spacing:0;text-align:center}
+#worn,.worn>:not(#worn){display:none}/* with the headset on nobody looks at the page, and whatever changes on it would cost the headset pictures */
 #curtain p{margin:0;max-width:640px;text-align:center;color:var(--caution);font-size:15px}
 #keyform{width:min(560px,92vw);user-select:text}#keyform ol{margin:0;padding-left:20px}#keyform li{padding:4px 0}#keyform a{color:var(--info)}#keyform p{margin:8px 0 0;text-align:left}#keyform .small{color:var(--muted)}#curtain:has(#keyform:not([hidden])) .load{display:none}
 .load{width:320px;height:6px;background:var(--recess);border:1px solid var(--borderHi)}
@@ -193,7 +194,7 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] .chip{border:0}[data-faa] .chip.ok{background:var(--kit-screen);color:var(--kit-clear)}[data-faa] .chip.off{color:inherit}
 [data-faa] button:disabled{opacity:.5}
 [data-faa] input[type=range]{background:none!important;border:0!important;accent-color:var(--text)}
-[data-faa] #curtain{background:var(--kit-screen);color:var(--kit-screenText)}[data-faa] #curtain h2{color:var(--kit-screenText)}[data-faa] #curtain p{color:var(--kit-cautionMark)}
+[data-faa] :is(#curtain,#worn){background:var(--kit-screen);color:var(--kit-screenText)}[data-faa] :is(#curtain,#worn) h2{color:var(--kit-screenText)}[data-faa] #curtain p{color:var(--kit-cautionMark)}
 [data-faa] .window .stick rect{fill:var(--kit-screen)}[data-faa] .window .stick circle{fill:var(--kit-screenText)}
 [data-faa] #credit{background:var(--kit-screen);color:var(--kit-screenText)}
 </style>
@@ -272,7 +273,7 @@ const coldbricksThemes = (() => {
  <h1>DRONE SIM</h1><span id="place"></span>
  <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span><button data-act="engines" id="enginesOn" title="Delete" aria-pressed="true">ENGINES</button>
  <span class="chip ok" id="source">KEYBOARD</span><span class="chip off" id="smooth"></span>
- <span class="group end"><button data-act="high" title="4"><span class="long">START AT </span>3500</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
+ <span class="group end"><button data-act="high" title="4"><span class="long">START AT </span>3500</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
 
 <div class="heading screen"><svg viewBox="0 0 520 58" role="img" aria-label="Heading">
@@ -427,6 +428,18 @@ const coldbricksThemes = (() => {
  <tr><td>Faster, and back</td><td>LB</td><td>3, 2</td></tr>
  <tr><td>The list, and the end of the search</td><td>B</td><td>0</td></tr>
 </table>
+<h2>IN A HEADSET</h2>
+<p class="small">Quest, over Virtual Desktop or Link: open this page on the computer, press VR, take a controller in each hand. Labels next to your hands say what the buttons do right now.</p>
+<table>
+ <tr><th></th><th>LEFT HAND</th><th>RIGHT HAND</th></tr>
+ <tr><td>Fly, one stick each</td><td>Up, down, turn</td><td>Move</td></tr>
+ <tr><td>Trigger</td><td>Slow motion. On the ground: camera down</td><td>Throw, or shutter, where you point. On the ground: camera up</td></tr>
+ <tr><td>Grip</td><td>Everything back up</td><td>Faster. On foot, or as a giant: go there</td></tr>
+ <tr><td>Lower button</td><td>X: behind it, in it, on the ground, as a giant</td><td>A: build. In a rescue: lamp</td></tr>
+ <tr><td>Upper button</td><td>Y: menu</td><td>B: something else to throw, to build, to fly</td></tr>
+ <tr><td>Click the stick</td><td>Land</td><td>Sit straight again</td></tr>
+ <tr><td>Engines off, and on again</td><td colspan="2">Hold both sticks down and in</td></tr>
+</table>
 <h2>FLYING</h2>
 <table>
  <tr><th></th><th>XBOX</th><th>KEYBOARD, MOUSE</th></tr>
@@ -459,6 +472,7 @@ const coldbricksThemes = (() => {
  <tr><td>Full screen</td><td></td><td>F</td></tr>
 </table></div></aside>
 
+<div id="worn"><h2>IN THE HEADSET</h2><button data-act="vr">LEAVE VR</button></div>
 <div id="curtain"><h2 id="where2">DRONE SIM</h2><div class="load"><i id="bar"></i></div><p id="how"></p><p id="story"></p>
 <form id="keyform" hidden autocomplete="off">
  <ol><li>Make a project in the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud console</a>, with billing switched on. The first 1,000 page loads a month are free, and this program stops at 900.</li>

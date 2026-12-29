@@ -1,8 +1,9 @@
-import { Euler, PerspectiveCamera, Quaternion, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
+import { Euler, LinearMipmapLinearFilter, PerspectiveCamera, Quaternion, SRGBColorSpace, Scene, Vector2, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
 import { Air, PHOTO } from './air.js';
 import { Areas, api } from './areas.js';
 import { Awake } from './awake.js';
 import { Body } from './body.js';
+import { Cabin } from './cabin.js';
 import { photoDay, photoTime, sunFor, timeOf } from './clock.js';
 import { Course } from './course.js';
 import { CRASH, Drone, forward } from './drone.js';
@@ -16,11 +17,13 @@ import { Input } from './input.js';
 import { Light, VERTEX } from './light.js';
 import { Look, VIEWS } from './look.js';
 import { Pace, Timer } from './pace.js';
-import { CRASHED } from './rescue.js';
+import { CRASHED, MISSIONS } from './rescue.js';
 import { Search, startOf } from './search.js';
+import { BEHIND, GIANT, GROUND, INSIDE, SEATS, Seat, heading } from './seat.js';
 import { Flakes } from './snow.js';
 import { Terrain } from './terrain.js';
 import { Models, Scope, Sky } from './things.js';
+import { Vr } from './vr.js';
 import { World } from './world.js';
 import { ARMS, KINDS, Wreck, nameOf } from './wreck.js';
 
@@ -32,8 +35,9 @@ const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // me
 const LAMP = Math.cos(23 * RAD), BRIGHT = 1.7; // how wide its light is, and how bright
 const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0, -1, 0); // how fast slewing goes, and how high up one can send it
 
-const canvas = $('view');
-const renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); // the scene is drawn into a picture of its own, see finish.js
+const canvas = $('view'), AGAIN = 'drone_vr', second = sessionStorage.getItem(AGAIN); // set when the headset hangs on the other graphics card of this computer, see putOn()
+const plain = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }; // the scene is drawn into a picture of its own, see finish.js
+const renderer = new WebGLRenderer({ canvas, ...plain, ...(second ? { context: canvas.getContext('webgl2', { ...plain, xrCompatible: true }) } : {}) });
 const card = cardOf(renderer), strong = /RTX (50[789]|40[89]|A[56]000|[56]000)/.test(card) || /RX (79|90)[05-9]0/.test(card) || /M[2-9] (Max|Ultra)/.test(card); // what has room for finer shadows and more of the city
 const pace = new Pace(), timer = new Timer(renderer.getContext()), awake = new Awake();
 const met = new WeakSet();
@@ -104,7 +108,7 @@ function shine(dt) {
   const { lampAt, lampWay, lampLight } = light.uniforms, on = lampOn && !heat.on && !busy && !drone.crashed?.apart, tilt = drone.gimbal * RAD;
   glow += ((on ? 1 : 0) - glow) * (1 - Math.exp(-dt / 0.07));
   if (!on && glow < 0.004) glow = 0;
-  lampWay.value.set(Math.sin(drone.yaw) * Math.cos(tilt), Math.sin(tilt), -Math.cos(drone.yaw) * Math.cos(tilt));
+  if (vr.on) lampWay.value.copy(ray.dir); else lampWay.value.set(Math.sin(drone.yaw) * Math.cos(tilt), Math.sin(tilt), -Math.cos(drone.yaw) * Math.cos(tilt));
   lampAt.value.set(drone.pos.x + 0.12 * lampWay.value.x, drone.pos.y - 0.05, drone.pos.z + 0.12 * lampWay.value.z, LAMP);
   lampLight.value.set(1, 0.95, 0.86).multiplyScalar(glow * BRIGHT);
 }
@@ -123,7 +127,7 @@ function picked(kind, quiet, name = kind.name) {
   if (!quiet) say(`${name}: ${quick(kind.modes.S.h, kind.modes.S.surge)}. ${kind.line}.`, 'good', 4);
   if (kind.tough && !quiet) sim.setPlay('wreck', true); // there is nothing to go through otherwise
 }
-const onPad = () => /XBOX|GAMEPAD/.test(input.source);
+const onPad = () => /XBOX|GAMEPAD|HEADSET/.test(input.source);
 const WINDOWS = ['areas', 'keys', 'look', 'fleet', 'lost'];
 const panel = (id, on = $(id).hidden) => { for (const p of WINDOWS) $(p).hidden = p !== id || !on; if (on) ({ areas, lost: search })[id]?.draw(); };
 const listed = () => (!$('fleet').hidden ? hangar : !$('lost').hidden ? search : areas); // the open window with a list
@@ -164,6 +168,7 @@ const actions = {
     if (no) return say(no, 'warn', 4);
     if (wreck.built.length <= had) return;
     if (!first) learn('build');
+    if (vr.on) return;
     face(wreck.middle(wreck.built.at(-1)));
     const { tilt, off } = glide;
     if (!first && Math.abs(off) <= 0.5) glide = Math.abs(tilt - drone.gimbal) > 25 ? { tilt, off: 0 } : null; // it stands where the ground is level, which is not always where one looked
@@ -189,13 +194,14 @@ const actions = {
     if (search.run.state !== 'search') { panel('lost', true); return search.offer(); }
     ears.shutter();
     input.rumble(50, 0.2, 0.5);
-    search.shutter(camera);
+    search.shutter(sight());
     learn('shutter');
   },
   areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
   prev: () => listed().step(-1), next: () => listed().step(1), pick: () => { const { chosen: b } = listed(); if (b) { panel('areas', false); b.click(); } },
   winter: () => { const next = !climate.snow ? [1, 0.5] : climate.falling ? [1, 0] : [0, 0]; sim.setWinter(...next); say(next[1] ? 'It snows' : next[0] ? 'Snow and a clear sky' : 'No snow', '', 2); }, // falling, lying, gone
   light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => { say(`${hud.nextUnits()} units`, '', 1.5); tools(); hangar?.draw(); },
+  vr: () => (vr.on ? vr.stop() : putOn()),
   full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
 };
 const input = new Input((name) => { if (!busy || ['areas', 'keys', 'camera', 'fleet', 'rescue', 'back', 'full'].includes(name)) actions[name]?.(); });
@@ -285,7 +291,7 @@ const heavier = (by) => { smashing(); wreck.arm = ARMS[(ARMS.indexOf(wreck.arm) 
 // What to press next. Each hint goes away for good once that was done a few times.
 const known = JSON.parse(localStorage.getItem('drone_known') ?? '{}');
 function learn(what) { known[what] = (known[what] ?? 0) + 1; if (known[what] < 9) localStorage.setItem('drone_known', JSON.stringify(known)); }
-const GLYPHS = { a: ['A', 'B'], b: ['B', 'X'], throw: ['RB', 'CLICK', 'RT'], again: ['X', 'BACKSPACE'], pick: ['◀ ▶', 'WHEEL'], arm: ['◀ ▶', 'M', '▲ ▼'], hold: ['LB', 'T', 'LT'], shutter: ['RB', 'SPACE'], eye: ['X', '9'], colors: ['◀', '6'] }; // on the controller, on the keyboard, and on the controller when it is laid out like in a game
+const GLYPHS = { a: ['A', 'B', 'A', 'A'], b: ['B', 'X', 'B', 'Y'], throw: ['RB', 'CLICK', 'RT', 'TRIGGER'], again: ['X', 'BACKSPACE', 'X', 'LEFT GRIP'], pick: ['◀ ▶', 'WHEEL', '◀ ▶', 'B'], arm: ['◀ ▶', 'M', '▲ ▼', 'B'], hold: ['LB', 'T', 'LT', 'LEFT TRIGGER'], shutter: ['RB', 'SPACE', 'RB', 'TRIGGER'], eye: ['X', '9', 'X', 'B'], colors: ['◀', '6', '◀', 'B'] }; // on the controller, on the keyboard, on the controller when it is laid out like in a game, and in the headset
 let tipped = '';
 function tip() {
   let line = [];
@@ -300,10 +306,10 @@ function tip() {
   else if (!wreck.built.length) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
   else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
   else if (wreck.down > wreck.all * 0.2 && wreck.calm > 1) line = known.again > 3 ? [] : ['again', 'stands it up again', 'pick', 'something else to build', 'hold', 'slow motion'];
-  const pad = onPad(), key = line.join('|') + pad + input.game;
+  const at = vr.on ? 3 : !onPad() ? 1 : input.game ? 2 : 0, key = line.join('|') + at;
   if (key === tipped) return;
   tipped = key;
-  $('tip').replaceChildren(...line.map((x, i) => { if (i % 2) return x; const k = document.createElement('kbd'); k.textContent = x && (pad ? (input.game && GLYPHS[x][2]) || GLYPHS[x][0] : GLYPHS[x][1]); return k; }));
+  $('tip').replaceChildren(...line.map((x, i) => { if (i % 2) return x; const k = document.createElement('kbd'); k.textContent = x && GLYPHS[x][at]; return k; }));
   $('tip').hidden = !line.length;
 }
 /** What is written on the little keys: the ones of the keyboard, or of the controller the way it is laid out right now. */
@@ -337,7 +343,7 @@ function tools() {
 
 const sim = {
   drone, input, hud, cam,
-  get course() { return course; }, get wreck() { return wreck; }, ears, awake, body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, ears, awake, vr: () => ({ vr, seat, cabin, pages }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   /** What there is to do besides flying: 'free' is nothing, 'rings' shows the rings of the area and counts them, 'wreck' is for building and smashing. */
@@ -409,6 +415,14 @@ async function begin() {
 /** Where one aims: with the mouse, or with the middle of the picture. */
 const ray = { eye: new Vector3(), dir: new Vector3() };
 function pointing(middle) {
+  if (vr.on) { // with the right hand, or by looking there
+    const { there, from, way } = vr.hands.right;
+    if (there) { seat.place(from, ray.eye); seat.way(way, ray.dir); } else { ray.eye.copy(camera.position); camera.getWorldDirection(ray.dir); }
+    pointer.position.copy(ray.eye);
+    pointer.lookAt(_v.copy(ray.eye).add(ray.dir));
+    pointer.updateMatrixWorld();
+    return;
+  }
   const p = play === 'wreck' && !middle ? input.pointer : null, x = p?.x ?? 0, y = p?.y ?? 0;
   ray.eye.copy(camera.position);
   ray.dir.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
@@ -520,6 +534,7 @@ function homeAgain() {
 
 /** Turns the camera to a spot. zoom: that close, too, and it keeps looking there until a stick moves. */
 function face(p, zoom = null) {
+  if (vr.on) return; // nobody but oneself turns one's head
   const x = p.x - drone.pos.x, z = p.z - drone.pos.z, a = Math.atan2(x, -z) - drone.yaw;
   glide = { zoom, at: zoom && p, tilt: Math.max(-90, Math.min(60, Math.atan2(p.y - drone.pos.y, Math.hypot(x, z)) / RAD)), off: Math.atan2(Math.sin(a), Math.cos(a)) };
 }
@@ -574,11 +589,14 @@ async function go(a) {
     light.update(scene, camera.position, noShadow(), true);
     if (learned) areas.changed(); // waits until everything is in place
     curtain('');
-    if (a.hello) say(a.hello, '', 7);
+    seat.sit(seat.view);
+    if (sessionStorage.getItem(AGAIN) === 'new') { sessionStorage.setItem(AGAIN, 'on'); say('NOW ON THE GRAPHICS CARD OF THE HEADSET. PRESS VR ONCE MORE.', 'good', 0); }
+    else if (a.hello) say(a.hello, '', 7);
     else if (play !== 'wreck') say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. X is for wrecking. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves${input.source === 'DJI RC 2' ? '' : ', A is for wrecking'}`, '', 6);
   } catch (err) { if (late()) return; if (err.need === 'key') askKey(err.message); else curtain(a.name, err.message); }
   world.hurry(false);
   pace.anew();
+  vr.anew();
   busy = false;
   areas.draw();
   if (play === 'wreck') begin();
@@ -652,7 +670,7 @@ let rang = 0;
 function bell(name, every) { const now = performance.now(); if (now - rang < 1000 * every) return; rang = now; ears.chime(name); }
 function warn() {
   const above = env.ground === null ? Infinity : drone.pos.y - env.ground;
-  const w = drone.crashed ? 'crash' : strain ? 'high' : drone.braking && drone.braking < 6 ? 'brake' : '', put = ['wreck', 'rescue'].includes(play) ? (input.source === 'XBOX' ? 'A' : 'R') : input.source === 'XBOX' ? 'View button' : 'R', feet = (m) => `${Math.round(m * hud.u.height[0])} ${hud.u.height[1]}`;
+  const w = drone.crashed ? 'crash' : strain ? 'high' : drone.braking && drone.braking < 6 ? 'brake' : '', put = vr.on ? 'THE TRIGGER' : ['wreck', 'rescue'].includes(play) ? (onPad() ? 'A' : 'R') : onPad() ? 'View button' : 'R', feet = (m) => `${Math.round(m * hud.u.height[0])} ${hud.u.height[1]}`;
   if (drone.falling && !drone.engines) { // the last height at which it can still catch itself
     const need = drone.last, room = above - need, text = room < -0.2 * need ? 'TOO LOW TO CATCH IT' : room < 0.6 * -drone.vel.y ? 'START THEM NOW' : `ENGINES OFF. ${onPad() ? 'BOTH STICKS DOWN AND IN' : 'DELETE'} STARTS THEM, NOT BELOW ${Math.ceil(need * hud.u.height[0] / 5) * 5} ${hud.u.height[1]}`;
     if (warned !== text) { say(text, room < 0.6 * -drone.vel.y ? 'bad' : 'warn', 0); if (text === 'START THEM NOW') input.rumble(400, 0.7, 0.7); warned = text; }
@@ -672,7 +690,11 @@ function warn() {
 
 // Loading and sorting run right after a picture is out, not while one is being made.
 const after = new MessageChannel();
-after.port1.onmessage = () => world?.update(camera, size, area?.ground === undefined ? null : drone);
+after.port1.onmessage = () => {
+  if (due !== null) ahead(due);
+  world?.update(camera, size, area?.ground === undefined ? null : drone);
+  if (vr.on) renderer.getContext().flush(); // so the card is through with it before the next picture begins
+};
 
 setInterval(() => { if (shown === 'now' && !busy) sim.setLight('now', { quiet: true, live: true }); }, 60000); // the real sun moves on
 
@@ -685,14 +707,40 @@ function credits(t) {
 }
 
 const shotReady = () => timer.end();
-let frames = 0, since = performance.now();
-function frame(t) {
-  requestAnimationFrame(frame);
-  if (!pace.due(t)) return;
+let frames = 0, since = performance.now(), loop = 0;
+function frame(t) { loop = 0; if (vr.on) return; loop = requestAnimationFrame(frame); if (pace.due(t)) picture(t); } // with the headset on the screen rests
+/** One picture for the screen: everything moves on, then it is drawn. */
+function picture(t) {
+  const now = onward(t);
+  draw(camera, now.how);
+  tell(t, now);
+  after.port2.postMessage(0);
+}
+
+let hinted = false;
+let ready = null, due = null; // what the next picture in the headset shows, and the time of the last one as long as that is not worked out yet
+/** One picture for the headset, the other way around: both eyes are drawn at once, with the head and the hands as they are right now, and only then, while the headset shows them, everything moves on for the next one.
+ *  Chrome does not hand a picture over before this function is through, and the physics would take the graphics card away from the eyes in the middle of it. */
+function both(t) {
+  if (due !== null || !ready) ahead(due ?? t); // there was no time for it in between
+  timer.begin();
+  show(ready.dt, ready.how);
+  if (vr.spent(timer.last, t)) finish.size = vr.size;
+  if (vr.strained && !hinted) { hinted = true; say('THE HEADSET IS SET TO 120 HZ. WITH 90 IT RUNS SMOOTHER AND SHARPER HERE.', '', 12); }
+  due = t;
+  after.port2.postMessage(0);
+}
+function ahead(t) { due = null; ready = onward(t); tell(t, ready); filming(ready.how); }
+
+const draw = (eye, how) => finish.draw(scene, eye, busy ? null : wreck?.smoke, busy ? null : wreck?.zone, how);
+
+/** What has happened since the last picture: the sticks, the drone, the camera, all that falls. Gives what it takes to draw it. */
+function onward(t) {
   const dt = Math.min(0.05, (t - last) / 1000 || 0.004);
   last = t;
   const sticks = input.read(dt);
-  awake.tick(t / 1000, input.hands);
+  awake.tick(t / 1000, input.hands || vr.on); // in a headset nobody touches the computer, and it must not fall asleep
+  if (vr.on) { press(); vr.heard(); }
   input.flip = cam.flip;
   drone.look = cam.pace(drone.zoom);
   if (cam.pull(sticks.zoom, dt)) { sticks.zoom = 0; clearTimeout(kept2); kept2 = setTimeout(() => cam.save(), 600); }
@@ -705,6 +753,7 @@ function frame(t) {
     if (Math.hypot(drone.pos.x, drone.pos.z) > (drone.kind.modes.S.h > 200 ? 7000 : 2500)) { // far from the middle numbers get coarse, so the middle moves along
       const e = world.toEarth(drone.pos), m = world.setOrigin(e.lat, e.lon, e.h), { y } = drone.pos;
       for (const p of [drone.pos, drone.home, chase, ...trail.map((x) => x.pos)]) p.applyMatrix4(m);
+      seat.moved(m);
       fine += drone.pos.y - y;
       if (drone.want !== null) drone.want += drone.pos.y - y;
       if (below !== null) below += drone.pos.y - y;
@@ -742,9 +791,11 @@ function frame(t) {
     if (!slewing) course.check(before, drone.pos, t);
     if (!drone.crashed && !slewing && !(t - trail.at(-1)?.t < 250)) { trail.push({ t, pos: drone.pos.clone(), yaw: drone.yaw, gimbal: drone.gimbal }); if (trail.length > 16) trail.shift(); }
   }
-  aim(dt);
-  body.visible = cam.view > 0 && !drone.crashed?.apart;
+  if (vr.on) sit(dt); else aim(dt);
+  body.heat = heat.on && !onFoot();
+  body.visible = (vr.on ? seat.view !== INSIDE || Boolean(drone.crashed) : cam.view > 0) && !drone.crashed?.apart;
   body.follow(drone, t / 1000, strain);
+  body.scale.setScalar(vr.on && seat.view === GIANT ? 0.11 * seat.big / drone.kind.r : 1); // a giant could not see it otherwise
   sky.dome.position.copy(camera.position);
   light.uniforms.drone.value.set(drone.pos.x, drone.pos.y, drone.pos.z, busy || drone.crashed?.apart ? 0 : 1);
   pointing();
@@ -755,11 +806,11 @@ function frame(t) {
   shine(dt);
   if (play === 'rescue' && !busy && search.run) {
     if (!search.moved && Object.values(sticks).some((v) => Math.abs(v) > 0.15)) search.moved = true;
-    search.tick(dt, t, { drone, above: env.ground === null ? 100 : drone.pos.y - env.ground, camera, sight: cam.view === 2 ? 0 : heat.on ? 75 * drone.zoom : lampOn ? 26 : 0, lamp: glow, waits: !$('lost').hidden, sharp: 2 * Math.tan(camera.fov * RAD / 2) / size.y });
+    search.tick(dt, t, { drone, above: env.ground === null ? 100 : drone.pos.y - env.ground, camera: sight(), sight: !vr.on && cam.view === 2 ? 0 : heat.on ? 75 * drone.zoom : lampOn ? 26 : 0, lamp: glow, waits: !$('lost').hidden || (vr.on && cabin.page !== null), sharp: 2 * Math.tan(camera.fov * RAD / 2) / size.y });
   }
   if (climate.falling || flakes.mesh.visible) flakes.tick(dt, climate.falling, camera.position, drone.vel);
   meet();
-  timer.begin();
+  if (!vr.on) timer.begin();
   if (!busy) {
     if (t < shaking) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
     const far = wreck.built.length ? wreck.middle(wreck.built.at(-1), 0.2).distanceTo(camera.position) : 60;
@@ -767,15 +818,18 @@ function frame(t) {
     ears.fire(wreck.on ? wreck.burning : 0, far);
     wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
   }
-  if (world) { world.beat = pace.every * (pace.refresh || 8); world.batch.fade(); }
-  if (wreck) wreck.smoke.still = pace.hz < 100;
+  if (world) { world.beat = vr.on ? 0.6 * vr.beat : pace.every * (pace.refresh || 8); world.batch.fade(); }
+  if (wreck) wreck.smoke.still = (vr.on ? 1000 / vr.beat : pace.hz) < 100;
   heat.tick(dt);
   const rush = drone.vel.length(), streaks = busy || slewing || drone.crashed || rush < 25 ? 0 : Math.min(1, (rush - 25) / 50) * 0.011 / Math.max(dt, 0.002); // what goes by in a hundredth of a second draws a streak
-  finish.draw(scene, camera, busy ? null : wreck?.smoke, busy ? null : wreck?.zone, { heat: heat.on ? heat : null, ready: shotReady, wave: busy ? null : wreck?.pressure ?? null, streaks, changing: world?.batch.swaps.changing, own: cam.view === 1 ? camera.position.distanceTo(drone.pos) + 3 * drone.kind.r : 0 });
+  return { dt, sticks, rush, how: { heat: heat.on ? heat : null, ready: shotReady, wave: busy ? null : wreck?.pressure ?? null, streaks, changing: world?.batch.swaps.changing, own: cam.view === 1 ? camera.position.distanceTo(drone.pos) + 3 * drone.kind.r : 0 } };
+}
+
+/** What there is to hear and to read about it. */
+function tell(t, { rush, sticks }) {
   ears.wind(!busy && !slewing && !drone.crashed && drone.falling ? Math.min(1, rush / 55) : 0);
-  ears.motor(drone.kind.hum, !busy && !drone.landed && !drone.crashed && !slewing && drone.engines, Math.min(1.25, rush / drone.kind.modes.S.h), Math.min(1, drone.acc.length() / drone.gear.accel), cam.view === 2 ? camera.position.distanceTo(drone.pos) : 1, wreck?.slow ? 0.3 : 1 - 0.7 * (wreck?.hold ?? 0));
-  if (!busy) pace.spent(timer.last, t, Boolean(wreck?.behind), wreck?.load ?? 0);
-  after.port2.postMessage(0);
+  ears.motor(drone.kind.hum, !busy && !drone.landed && !drone.crashed && !slewing && drone.engines, Math.min(1.25, rush / drone.kind.modes.S.h), Math.min(1, drone.acc.length() / drone.gear.accel), vr.on ? Math.max(1, camera.position.distanceTo(drone.pos) / seat.big) : cam.view === 2 ? camera.position.distanceTo(drone.pos) : 1, wreck?.slow ? 0.3 : 1 - 0.7 * (wreck?.hold ?? 0));
+  if (!vr.on && !busy) pace.spent(timer.last, t, Boolean(wreck?.behind), wreck?.load ?? 0);
 
   if (!busy) {
     const above = warn(), next = course.target(_ring), home = { dist: Math.hypot(drone.home.x - drone.pos.x, drone.home.z - drone.pos.z), bearing: bearing(drone.home) };
@@ -812,6 +866,194 @@ function frame(t) {
   }
 }
 
+// ------------------------------------------------ in the headset
+
+const seat = new Seat(), pointer = new PerspectiveCamera(40, 1.5, 0.1, 1000), spot = new Vector3(), STORE = 'drone_calm';
+const vr = new Vr(renderer, finish.exact, { picture: both, ended: takenOff, shown: (on) => { ears.hush(!on); if (!on) awake.rest(); }, straight: () => seat.straighten(vr.head.p, vr.head.q) });
+if (!strong) vr.most = 8.2e6;
+const paint = () => { const c = css('--second'); spot.set(...[1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255)); cabin?.colors(css); }; // the colors of the page, there, too
+const own = new PerspectiveCamera(50, 16 / 9, 0.1, 45000); // the drone's camera, when one stands on the ground with its picture in the hands
+let film = null, live = null, reel = 0;
+let cabin = null, blink = 0, sideways = 0, calm = localStorage.getItem(STORE) !== 'off', hurried = null, cut = null; // blink: 1 right after a jump to another seat, sideways: how dark it gets to the sides in a turn, cut: the seat it was dark for
+
+/** The headset hangs on another graphics card than the page: once more, over there. */
+function other() { if (second) curtain('NO PICTURE FOR THE HEADSET', 'It hangs on a graphics card the browser does not get along with. Reload the page.'); else { sessionStorage.setItem(AGAIN, 'new'); location.reload(); } }
+
+/** The button on the page. The browser only lets one in right after a click. When the headset hangs on another graphics card than the page, the browser starts its graphics over on that one, and all pictures
+ *  are gone: then the page loads once more, right there from the beginning, and VR has to be pressed again. */
+async function putOn() {
+  const start = vr.start();
+  $('vrOn').blur();
+  say('STARTING THE HEADSET. IF THE BROWSER ASKS: ALLOW.', '', 0);
+  try { await start; } catch (err) { if (vr.asking) other(); else say(err.message, 'warn', 12); return; }
+  cabin ??= new Cabin(vr);
+  paint();
+  ready = due = null;
+  Object.assign(vr.pad, { rumble: (ms, hard) => vr.rumble(ms, hard) });
+  input.headset = vr.pad;
+  panel('areas', false);
+  slew(false);
+  drone.zoom = 1;
+  glide = null;
+  finish.forget();
+  seat.sit(seat.view);
+  $('vrOn').setAttribute('aria-pressed', true);
+  document.body.classList.add('worn');
+  say('LEFT STICK: UP, DOWN, TURN. RIGHT STICK: FLY. Y: MENU.', '', 9);
+}
+
+function takenOff() {
+  ready = due = null;
+  Object.assign(finish, { size: null });
+  input.headset = wreck.tall = null;
+  body.scale.setScalar(1);
+  cabin?.open(null);
+  if (world) world.also = null;
+  lens(heat.on);
+  ears.hush(false);
+  chase.set(0, 0, 0);
+  resize();
+  finish.forget();
+  pace.anew();
+  $('vrOn').setAttribute('aria-pressed', false);
+  document.body.classList.remove('worn');
+  loop ||= requestAnimationFrame(frame);
+  say('BACK ON THE SCREEN', '', 2);
+}
+
+const onFoot = () => vr.on && seat.view === GROUND, sight = () => (!vr.on ? camera : onFoot() ? own : pointer); // what looks for the animals
+const flying = () => (hangar?.now ? hangar.now.replace(/\.glb$/i, '') : drone.kind.name), armed = () => $('mass').textContent;
+/** The ground under a spot: right under the drone that is known already. */
+const floor = (p) => (seat.view === BEHIND && !drone.crashed ? env.ground : ((seat.view === GROUND ? null : world.hit(_eye.copy(p).setY(p.y + 0.5), DOWN, 4000)) ?? world.hit(_eye.copy(p).setY(p.y + 3000), DOWN, 9000))?.y ?? null);
+const wayBack = (from, way, most) => (drone.kind.tough || slewing || !world ? most : world.cast(from, way, most)?.distance ?? most);
+
+/** Where one sits. */
+function sit(dt) {
+  glide = null;
+  drone.agile = 1;
+  if (jolt > 0.05 && last - shook > 90) { shook = last; vr.rumble(90, jolt); } // the hands shake, never the picture
+  jolt *= Math.exp(-dt / 0.35);
+  seat.follow(dt, drone, { far: cam.far * drone.kind.far, ground: floor, free: wayBack });
+  if (cut !== seat.view || blink > 1) { cut = seat.view; blink = 1; }
+  eyes();
+}
+/** Where the eyes are, right now. */
+function eyes() {
+  vr.sit(seat, camera, size);
+  finish.size = vr.size;
+  wreck.tall = finish.size.y;
+}
+
+/** What the buttons of the two controllers do. The sticks go the way of all the others, through input.js. */
+function press() {
+  const { left, right } = vr.hands, l = left.went, r = right.went;
+  const tilts = onFoot() && play !== 'wreck' && !menu();
+  vr.pad.buttons[4].pressed = play === 'wreck' && left.held.has('trigger'); // slow motion
+  vr.pad.buttons[6].value = tilts ? left.pull : 0; // with the picture in the hands they tilt the camera, like the dial of the real one
+  vr.pad.buttons[7].value = tilts ? right.pull : 0;
+  if (hurried && !right.held.has('grip')) { mode(hurried); hurried = null; }
+  if (l.has('high')) return cabin.open(cabin.page ? null : 'main');
+  if (cabin.page) {
+    if (r.has('high')) return cabin.open(cabin.page === 'main' ? null : 'main');
+    if ((r.has('trigger') || r.has('low')) && cabin.chosen) { vr.rumble(25, 0.5, 'right'); cabin.chosen.act(); }
+    return;
+  }
+  if (busy) return;
+  if (l.has('low')) move();
+  if (r.has('stick')) { seat.straighten(vr.head.p, vr.head.q); blink = 2; }
+  if (r.has('grip')) {
+    if (seat.view >= GROUND) { const p = world.hit(ray.eye, ray.dir, 2500 * Math.sqrt(seat.big)); if (p) { seat.stand(p); blink = 2; } } else if (drone.mode !== 'S') { hurried = drone.mode; mode('S'); }
+  }
+  if (drone.crashed) { if (r.has('trigger') || r.has('low')) actions.reset(); return; }
+  if (l.has('stick')) actions.land();
+  if (play === 'rescue') { if (r.has(tilts ? 'low' : 'trigger')) actions.shutter(); if (tilts ? l.has('grip') : r.has('low')) actions.lamp(); if (r.has('high')) actions.eye(); return; }
+  if (l.has('grip') && play === 'wreck') actions.again();
+  if (r.has('trigger') && !tilts) { if (wreck.picking && !wreck.building) actions.build(); else actions.throw(); }
+  if (r.has('low')) actions.a();
+  if (r.has('high')) { if (play !== 'wreck') another(1); else if (wreck.picking) actions.kind(); else actions.heavier(); }
+}
+const menu = () => cabin?.page != null, move = () => { seat.sit((seat.view + 1) % SEATS.length); say(SEATS[seat.view], '', 1.5); };
+const another = (by) => hangar.fly(null, FLEET[(FLEET.indexOf(drone.kind) + by + FLEET.length) % FLEET.length]);
+const then = (f) => () => { cabin.open(null); f(); }, go2 = (page) => () => cabin.open(page), BACK = { name: 'BACK', act: go2('main') };
+
+/** What is in the menu. */
+const pages = {
+  main: () => ({ title: 'DRONE SIM', items: [
+    { name: 'JUST FLY', on: play === 'free', act: then(() => sim.setPlay('free')) }, { name: 'WRECK', on: play === 'wreck', act: then(() => sim.setPlay('wreck')) }, { name: 'ANIMAL RESCUE', on: play === 'rescue', act: go2('rescue') }, { name: 'RINGS', on: play === 'rings', act: then(() => sim.setPlay('rings')) },
+    { name: 'DRONE', value: flying(), act: go2('drones') }, { name: 'PLACE', value: area?.name ?? '', act: go2('places') }, { name: 'YOU ARE', value: SEATS[seat.view], act: move }, { name: 'LIGHT', value: sunNow.label, act: actions.light },
+    { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: 'STAND IT UP AGAIN', off: play !== 'wreck' || !wreck.built.length, act: then(actions.again) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.built.length, act: then(actions.clear) },
+    { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter }, { name: 'SOUND', value: ears.on ? 'ON' : 'OFF', act: actions.sound }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: 'START AT 3500 FT', off: play === 'rescue', act: then(actions.high) },
+    { name: 'COME HOME', act: then(actions.home) }, { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'DARK SIDES IN TURNS', value: calm ? 'ON' : 'OFF', act: () => { calm = !calm; localStorage.setItem(STORE, calm ? 'on' : 'off'); } }, { name: 'LEAVE VR', act: () => vr.stop() },
+  ] }),
+  drones: () => ({ title: 'DRONES', items: [...FLEET.map((k) => ({ name: k.name, value: quick(k.modes.S.h, k.modes.S.surge), on: !hangar.now && drone.kind === k, act: then(() => hangar.fly(null, k)) })), ...hangar.list.slice(0, 11).map((x) => ({ name: x.file.replace(/\.glb$/i, ''), on: hangar.now === x.file, act: then(() => hangar.fly(x)) })), BACK] }),
+  places: () => ({ title: 'PLACES', items: [...areas.list.slice(0, 19).map((a) => ({ name: a.name, on: a.id === area?.id, act: then(() => go(a)) })), BACK] }),
+  rescue: () => ({ title: 'WHO IS LOST?', items: [...MISSIONS.map((m) => ({ name: m.name, value: search.best[m.id] ? lap(search.best[m.id]) : 'MISSING', on: play === 'rescue' && search.mission === m, act: then(() => search.fly(m)) })), { name: 'END THE SEARCH', off: play !== 'rescue', act: then(actions.quit) }, BACK] }),
+};
+
+/** What the buttons do, for the labels next to them. */
+function labels() {
+  if (cabin.page) return { left: [['Y', 'closes this']], right: [['TRIGGER', 'takes it'], ['B', 'goes back']] };
+  const walk = seat.view >= GROUND, seatNext = SEATS[(seat.view + 1) % SEATS.length].toLowerCase(), left = [['STICK', 'up, down, turn'], ['X', `sit ${seatNext}`], ['Y', 'menu']], grip = ['GRIP', walk ? 'go there' : 'faster'];
+  if (drone.crashed) return { left, right: [['TRIGGER', 'next drone']] };
+  if (onFoot() && play !== 'wreck') return { left: [...left, ['TRIGGER', 'camera down'], ...(play === 'rescue' ? [['GRIP', 'lamp']] : [])], right: [['STICK', 'flies'], ['TRIGGER', 'camera up'], ...(play === 'rescue' ? [['A', 'is that the one?'], ['B', heat.on ? 'normal camera' : 'heat camera']] : [['A', 'wreck'], ['B', 'next drone']]), grip] };
+  if (play === 'rescue') return { left, right: [['STICK', 'flies'], ['TRIGGER', 'found it'], ['A', 'lamp'], ['B', heat.on ? 'normal camera' : 'heat camera'], grip] };
+  if (play !== 'wreck') return { left, right: [['STICK', 'flies'], ['TRIGGER', 'throws'], ['A', 'wreck'], ['B', 'next drone'], grip] };
+  return { left: [...left, ['TRIGGER', 'slow motion'], ['GRIP', 'stand it up']], right: [['STICK', 'flies'], ['TRIGGER', wreck.picking ? 'puts it there' : $('throwing').textContent.toLowerCase()], ['A', wreck.picking ? 'puts it there' : 'build'], ['B', wreck.picking ? 'something else' : `now ${armed()}`], grip] };
+}
+
+/** What the drone's own camera sees, thirty times a second, as long as one stands on the ground and looks at the screen in the hands. The heat camera is only in there. */
+function filming(how) {
+  const on = onFoot() && !busy && !drone.crashed?.apart;
+  if (world) world.also = on ? own : null;
+  if (!on) { if (cabin) cabin.live = null; return; }
+  if (!film) {
+    film = new Finish(renderer, light);
+    film.size = { x: 960, y: 540 };
+    live = new WebGLRenderTarget(960, 540, { colorSpace: SRGBColorSpace, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, depthBuffer: false });
+    live.isXRRenderTarget = true; // its colors are ready for the eye, like those of a screen
+  }
+  own.position.copy(drone.pos).addScaledVector(forward(drone.yaw, _v), 0.09);
+  own.rotation.set(drone.gimbal * RAD, -drone.yaw, 0, 'YXZ');
+  own.fov = 2 * Math.atan(WIDE / own.aspect / drone.zoom) / RAD;
+  own.updateProjectionMatrix();
+  own.updateMatrixWorld();
+  if (cabin.live && (cabin.looked < 0.02 || reel++ % 3)) return;
+  const was = body.visible, { heatOn } = light.uniforms;
+  body.visible = false;
+  heatOn.value = heat.on ? 1 : 0;
+  film.draw(scene, own, wreck?.smoke, wreck?.zone, { ...how, heat: heat.on ? heat : null, ready: null, streaks: 0, own: 0, to: live, second: true, measure: true });
+  body.visible = was;
+  cabin.live = live.texture;
+}
+
+/** Both eyes, and what is laid over them. */
+function show(dt, how) {
+  eyes();
+  sky.dome.position.copy(camera.position);
+  pointing();
+  const menu = cabin.page !== null, text = (id) => $(id).textContent, part = Math.round((world?.tiles.loadProgress ?? 0) * 100);
+  blink = Math.max(busy ? 1 : 0, Math.min(1, blink) * Math.exp(-dt / 0.09));
+  if (blink < 0.004) blink = 0;
+  sideways += ((calm && seat.view <= INSIDE && !drone.crashed ? Math.min(1, Math.max(0, Math.abs(drone.yawRate) - 0.25) / 0.9) * 0.9 : 0) - sideways) * (1 - Math.exp(-dt / 0.15));
+  const now = {
+    name: flying(), mode: `${play === 'wreck' ? `${armed()} · ` : ''}${drone.gear.name}`, speed: [text('spdNow'), text('spdUnit')], height: [text('altNow'), text('altUnit')], up: text('vs'), home: text('home'), time: text('time'), say: { text: $('say').hidden ? '' : text('say'), level: $('say').className },
+    tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: text('credit'), score: wreck.on && !$('score').hidden ? `${text('part')} DOWN` : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
+  };
+  if (onFoot() && !drone.crashed && !busy) { // where is it?
+    const way = _v.copy(drone.pos).sub(camera.position), l = way.length(), room = new Vector3().copy(way.divideScalar(l)).applyQuaternion(_turned.copy(seat.around).invert()), off = Math.atan2(room.x, -room.z) + heading(vr.head.q), a = Math.round(Math.atan2(Math.sin(off), Math.cos(off)) / RAD);
+    if (l > 8) now.tag = { way: room, text: `${Math.round(l * hud.u.height[0])} ${hud.u.height[1]}` };
+    if (Math.abs(a) > 50 && !now.tip) now.tip = `IT IS TO YOUR ${a > 0 ? 'RIGHT' : 'LEFT'}`;
+  }
+  cabin.tick(seat, now, pages, seat.view !== GROUND);
+  const aims = !menu && !busy && !drone.crashed && (['wreck', 'rescue'].includes(play) || seat.view >= GROUND);
+  vr.beam.visible = menu || aims;
+  vr.beam.scale.z = menu ? cabin.touched || 1.5 : 3;
+  const beam = aims ? { from: ray.eye, way: ray.dir, wide: 0.006, color: spot } : null;
+  light.uniforms.heatOn.value = heat.on && !onFoot() ? 1 : 0;
+  let first = true;
+  vr.draw((eye, to, final) => { draw(eye, { ...how, heat: onFoot() ? null : how.heat, streaks: 0, own: 0, ready: final ? how.ready : null, to, second: !first, beam, dusk: [sideways, blink] }); first = false; });
+}
+
 // ------------------------------------------------ DJI RC 2
 
 const RC = { off: 'Plug it in with a data cable and switch it on, then press CONNECT.', opening: 'Opening...', live: 'Flying with it. The left dial tilts the camera, the right one zooms.', silent: 'Connected, but it sends no sticks. Is it switched on?',
@@ -823,9 +1065,11 @@ function rcState() { const s = RC[input.rc2.state]; if ($('rcsay').textContent !
 $('rc').onclick = () => input.rc2.pick();
 document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { actions[b.dataset.mode](); b.blur(); }; });
 document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => { actions[b.dataset.act](); b.blur(); }; });
-addEventListener('resize', () => { resize(); finish.forget(); });
-canvas.addEventListener('webglcontextlost', () => curtain('THE PICTURE STOPPED', 'The graphics driver restarted. Reload the page.'));
-coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); search?.colors(css); $('theme').blur(); });
+addEventListener('resize', () => { if (vr.on) return; resize(); finish.forget(); });
+canvas.addEventListener('webglcontextlost', () => {
+  if (vr.asking) other(); else curtain('THE PICTURE STOPPED', 'The graphics driver restarted. Reload the page.');
+});
+coldbricksThemes($('theme'), () => { paint(); course?.colors(css); wreck?.colors(css); search?.colors(css); $('theme').blur(); });
 
 (async () => {
   curtain('DRONE SIM');

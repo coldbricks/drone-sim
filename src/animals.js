@@ -135,7 +135,8 @@ const _v = new Vector3(), _q = new Quaternion(), _x = new Vector3(1, 0, 0), _y =
 /** All animals that are out there. */
 export class Animals extends Group {
   #grown = new Map();
-  #turn = 0;
+  #turn = 0; // who was last looked at
+  #steep = null; // and still needs to know how steep it is there
 
   constructor(light) {
     super();
@@ -206,13 +207,24 @@ export class Animals extends Group {
   follow(dt, t, place, eye, lamp = 0, sharp = 0) {
     const n = this.children.length;
     if (!n) return;
-    this.#turn = (this.#turn + 1) % n;
+    // looking for the ground takes long, so it is done for one of them per picture, only when it has moved, and first how high it is, then in the next picture how steep
+    let next = -1, steep = this.#steep;
+    this.#steep = null;
+    if (!steep?.parent) for (let k = 1; k <= n && next < 0; k++) { const j = (this.#turn + k) % n, { a, spot } = this.children[j].userData; if (!spot || Math.hypot(a.x - spot[0], a.z - spot[1]) > 0.2) next = j; }
+    if (next >= 0) this.#turn = next;
     const plain = Boolean(this.light.uniforms.heatOn.value);
     this.children.forEach((one, i) => {
       const u = one.userData, { a, bones, shape, base } = u, { h } = shape;
-      if (i === this.#turn || u.y === null) { // one of them per picture gets a new look at the ground
-        const p = place(a.x, a.z), l = 0.6 * a.is.size, f = p && place(a.x + Math.sin(a.heading) * l, a.z - Math.cos(a.heading) * l);
-        if (p) { u.at = p.clone(); u.spot = [a.x, a.z]; u.want = p.y; u.slope = f ? Math.max(-0.5, Math.min(0.5, Math.atan2(f.y - p.y, l))) : 0; if (u.y === null) { u.y = p.y; u.pitch = u.slope; } }
+      const new1 = u.y === null, l = 0.6 * a.is.size;
+      if (i === next || new1) {
+        const p = place(a.x, a.z);
+        u.spot = [a.x, a.z];
+        if (p) { u.want = p.y; if (new1) u.y = p.y; this.#steep = one; }
+      }
+      if (one === steep || (new1 && u.y !== null)) {
+        const f = place(a.x + Math.sin(a.heading) * l, a.z - Math.cos(a.heading) * l);
+        u.slope = f ? Math.max(-0.5, Math.min(0.5, Math.atan2(f.y - u.want, l))) : 0;
+        if (new1) u.pitch = u.slope;
       }
       if (u.y === null) { one.visible = false; return; }
       one.visible = true;

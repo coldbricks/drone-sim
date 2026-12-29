@@ -1,0 +1,182 @@
+// What one reads in the headset: a screen on top of the two hands, like the phone on a remote. The numbers that matter in the view. What the buttons do right now, right next to them. And a menu to point at.
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { Board, box, write } from './board.js';
+import { heading } from './seat.js';
+
+const _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _p = new Vector3(), _q = new Quaternion(), _m = new Matrix4(), UP = new Vector3(0, 1, 0);
+const COLORS = ['bg', 'panel', 'recess', 'card', 'border', 'borderHi', 'text', 'muted', 'dim', 'brand', 'bright', 'second', 'ok', 'caution', 'alarm', 'info'], LEVELS = { good: 'ok', warn: 'caution' };
+const ACROSS = 4, DOWN = 5, W = 1400, H = 960, TOP = 120, GAP = 18; // the menu, in pixels
+
+export class Cabin {
+  page = null; // which page of the menu is open, or null
+  ink = {};
+  looked = 0; // 0 to 1: does one look at the screen in the hands?
+  live = null; // what the drone's own camera sees: then that is on it
+  #screen = new Board(1024, 600, 0.25, 10);
+  #glass = new Board(1400, 300, 1.15, 8);
+  #menu = new Board(W, H, 0.68, 12);
+  #tag = new Board(420, 120, 0.42, 7); // hangs over the drone when it is far away
+  #keys = { left: new Board(480, 330, 0.115, 11), right: new Board(480, 330, 0.115, 11) };
+  #tiles = [];
+  #over = -1;
+  #far = 0;
+  #skin = 0;
+  #turn = 0;
+
+  constructor(vr) { this.vr = vr; vr.room.add(this.#screen, this.#glass, this.#menu, this.#tag, this.#keys.left, this.#keys.right); }
+
+  colors(css) { for (const c of COLORS) this.ink[c] = css(`--${c}`); this.#skin++; }
+
+  /** Opens a page in front of the eyes, or closes the menu with null. */
+  open(page) {
+    const { vr: { head } } = this, m = this.#menu;
+    if (page && !this.page) {
+      const a = heading(head.q);
+      m.position.set(-Math.sin(a) * 0.78, -0.12, -Math.cos(a) * 0.78).add(head.p);
+      this.#toward(m, head.p);
+    }
+    this.page = page;
+    this.#over = -1;
+    m.visible = Boolean(page);
+  }
+
+  /** The tile the hand points at. */
+  get chosen() { return this.#tiles[this.#over] ?? null; }
+
+  /** How far away the menu is where the hand points at it, or 0. */
+  get touched() { return this.#far; }
+
+  /** Turns a board to the eyes. along: which way its lower edge runs, if that is not level. */
+  #toward(b, eye, along = null) {
+    _z.copy(eye).sub(b.position).normalize();
+    _x.copy(along ?? _y.crossVectors(UP, _z));
+    _x.addScaledVector(_z, -_x.dot(_z)).normalize();
+    b.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _y.crossVectors(_z, _x), _z));
+  }
+
+  /** Once per picture. seat: where one sits, now: what there is to read, pages: what is in the menu. glass: numbers in the view, too? */
+  tick(seat, now, pages, glass) {
+    const { vr: { hands: { left, right }, head } } = this, side = _p.set(1, 0, 0).applyQuaternion(head.q).setY(0).normalize().clone();
+    // the screen sits on top of the hands, however they are held. With one hand it sits on that one
+    const s = this.#screen, both = left.there && right.there && left.p.distanceTo(right.p) < 0.6;
+    let seen = 0;
+    s.visible = left.there || right.there;
+    if (s.visible) {
+      s.position.copy(both ? left.p : left.there ? left.p : right.p);
+      if (both) s.position.add(right.p).multiplyScalar(0.5);
+      s.position.y += s.high / 2 + 0.06;
+      s.position.addScaledVector(_y.crossVectors(UP, side), 0.06); // a little ahead of the thumbs
+      this.#toward(s, head.p, both ? _y.copy(right.p).sub(left.p) : side);
+      const off = _y.copy(s.position).sub(head.p).angleTo(_z.set(0, 0, -1).applyQuaternion(head.q)); // it is there when one looks at it. Otherwise it would hang in front of the world
+      seen = Math.min(1, Math.max(0, (0.52 - off) / 0.12));
+      s.fade = seen;
+      s.under(this.live, 32, 16, 960, 540);
+    }
+    for (const [name, h, to] of [['left', left, -1], ['right', right, 1]]) {
+      const b = this.#keys[name];
+      b.visible = h.there && now.keys[name].length > 0;
+      if (!b.visible) continue;
+      b.position.copy(h.p).addScaledVector(side, 0.105 * to).addScaledVector(UP, 0.015);
+      this.#toward(b, head.p, side);
+    }
+    this.looked = seen;
+    const g = this.#glass, a = this.#tag;
+    a.visible = Boolean(now.tag);
+    if (a.visible) { a.position.copy(now.tag.way).multiplyScalar(3.2).add(head.p).addScaledVector(UP, 0.24); this.#toward(a, head.p); a.show(JSON.stringify([this.#skin, now.tag.text]), (p, w) => { box(p, 60, 8, w - 120, 66, 20, `${this.ink.bg}a8`); write(p, now.tag.text, w / 2, 42, 40, this.ink.bright, { at: 'center', wide: w - 150 }); write(p, '▼', w / 2, 96, 34, this.ink.bright, { at: 'center' }); }); }
+    g.visible = glass || Boolean(now.load);
+    if (g.visible) { seat.ahead(1.9, now.load ? 4 : 27, 0, g.position); this.#toward(g, seat.ahead(0, 0, 0, _p)); g.fade = now.load ? 1 : 1 - seen; } // the same numbers once are enough
+    this.#point(right, pages);
+    // one of them is written per picture, so none comes late
+    const n = this.#turn = (this.#turn + 1) % 5;
+    if (n === 0 && g.visible) this.#writeGlass(now); else if (n < 3 && s.visible) this.#writeScreen(now); else for (const k of ['left', 'right']) if (this.#keys[k].visible) this.#writeKeys(this.#keys[k], now.keys[k]);
+  }
+
+  #point(hand, pages) {
+    const m = this.#menu;
+    this.#far = 0;
+    if (!this.page) return;
+    const { title, items } = pages[this.page](), at = hand.there ? m.hit(hand.from, hand.way) : null, w = (W - GAP * (ACROSS + 1)) / ACROSS, h = (H - TOP - GAP * (DOWN + 1)) / DOWN;
+    this.#tiles = items.slice(0, ACROSS * DOWN).map((it, i) => (it && { ...it, x: GAP + (i % ACROSS) * (w + GAP), y: TOP + GAP + Math.floor(i / ACROSS) * (h + GAP) }));
+    if (at) this.#far = at.far;
+    const over = at ? this.#tiles.findIndex((t) => t && !t.off && at.x > t.x - GAP / 2 && at.x < t.x + w + GAP / 2 && at.y > t.y - GAP / 2 && at.y < t.y + h + GAP / 2) : -1;
+    if (over !== this.#over && over >= 0) this.vr.rumble(12, 0.25, 'right');
+    this.#over = over;
+    m.show(JSON.stringify([this.#skin, title, over, this.#tiles.map((t) => t && [t.name, t.value, t.on, t.off])]), (c) => {
+      const { ink } = this;
+      box(c, 3, 3, W - 6, H - 6, 34, `${ink.panel}f4`, ink.borderHi, 4);
+      write(c, title, 40, 66, 48, ink.brand);
+      write(c, this.page === 'main' ? 'Y CLOSES' : 'B GOES BACK', W - 40, 66, 30, ink.muted, { at: 'right' });
+      this.#tiles.forEach((t, i) => {
+        if (!t) return;
+        const hot = i === over;
+        box(c, t.x, t.y, w, h, 18, hot ? ink.card : ink.recess, hot ? ink.bright : t.on ? ink.info : ink.border, hot ? 6 : 3);
+        const two = t.value !== undefined && t.value !== '', color = t.off ? ink.dim : t.on ? ink.info : ink.text;
+        write(c, t.name, t.x + w / 2, t.y + h * (two ? 0.34 : 0.5), two ? 30 : 38, two ? ink.muted : color, { at: 'center', wide: w - 30 });
+        if (two) write(c, t.value, t.x + w / 2, t.y + h * 0.68, 38, color, { at: 'center', wide: w - 30 });
+      });
+    });
+  }
+
+  #writeScreen(now) {
+    this.#screen.show(JSON.stringify([this.#skin, Boolean(this.live), now.name, now.mode, now.speed, now.height, now.up, now.home, now.time, now.say, now.tip, now.credit, now.load]), (c, w, h) => {
+      const { ink } = this;
+      if (this.live) { // like the app of the real one: the picture, and the numbers at its edges
+        const pill = (text, x, y, size, color, at, wide = 460) => { c.font = `700 ${size}px "Cascadia Mono",Consolas,monospace`; const l = Math.min(wide, c.measureText(text).width) + 32; box(c, at === 'right' ? x - l + 16 : at === 'center' ? x - l / 2 : x - 16, y - size * 0.75, l, size * 1.5, 12, `${ink.bg}a0`); write(c, text, x, y, size, color, { at, wide }); };
+        box(c, 24, 8, 976, 556, 22, null, ink.borderHi, 16);
+        box(c, 160, 572, w - 320, 26, 10, `${ink.bg}c8`);
+        pill(now.name, 66, 56, 32, ink.brand, 'left');
+        pill(now.mode, w - 66, 56, 32, ink.text, 'right');
+        pill(`H ${now.height[0]} ${now.height[1]}`, 66, 512, 44, ink.bright, 'left');
+        pill(`${now.speed[0]} ${now.speed[1]}`, w - 66, 512, 44, ink.bright, 'right');
+        const [text, color] = now.say.text ? [now.say.text, ink[LEVELS[now.say.level]] ?? (now.say.level === 'bad' ? ink.alarm : ink.bright)] : [now.tip, ink.text];
+        if (text) pill(text, w / 2, 442, 30, color, 'center', w - 170);
+        c.strokeStyle = ink.bright; c.lineWidth = 3; c.beginPath(); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(w / 2 + 10 * x, 286 + 10 * y); c.lineTo(w / 2 + 30 * x, 286 + 30 * y); } c.stroke();
+        return write(c, now.credit, w / 2, 586, 18, ink.text, { at: 'center', bold: false, wide: w - 350 });
+      }
+      box(c, 3, 3, w - 6, h - 6, 40, `${ink.panel}ee`, ink.borderHi, 5);
+      write(c, now.name, 44, 58, 44, ink.brand, { wide: 520 });
+      write(c, now.mode, w - 44, 58, 40, ink.text, { at: 'right', wide: 380 });
+      c.fillStyle = ink.border;
+      c.fillRect(30, 100, w - 60, 3);
+      write(c, now.speed[0], 44, 200, 140, ink.bright, { wide: 400 });
+      write(c, now.speed[1], 44, 292, 34, ink.muted);
+      write(c, now.height[0], w - 44, 200, 140, ink.bright, { at: 'right', wide: 470 });
+      write(c, `${now.up}  ${now.height[1]}`, w - 44, 292, 34, ink.muted, { at: 'right' });
+      write(c, `HOME ${now.home}`, 44, 366, 38, ink.text);
+      write(c, now.time, w - 44, 366, 38, ink.text, { at: 'right' });
+      const bad = !now.load && now.say.text && now.say.level === 'bad', [text, color] = now.load ? [now.load, ink.info] : bad ? [now.say.text, '#ffffff'] : now.say.text ? [now.say.text, ink[LEVELS[now.say.level]] ?? ink.bright] : [now.tip, ink.muted];
+      box(c, 30, 412, w - 60, 100, 18, bad ? ink.alarm : ink.recess, ink.border, 2);
+      write(c, text, w / 2, 463, 38, color, { at: 'center', wide: w - 100 });
+      write(c, now.credit, w / 2, 552, 20, ink.muted, { at: 'center', bold: false, wide: w - 80 });
+    });
+  }
+
+  #writeGlass(now) {
+    this.#glass.show(JSON.stringify([this.#skin, now.speed, now.height, now.say, now.load, now.score, now.credit]), (c, w, h) => {
+      const { ink } = this, pill = (text, x, y, size, color, wide, back = `${ink.bg}b8`) => {
+        write(c, text, -9999, -9999, size, color, { at: 'center', wide });
+        const l = Math.min(wide, c.measureText(text).width) + 56;
+        box(c, x - l / 2, y - size * 0.8, l, size * 1.6, 20, back);
+        write(c, text, x, y, size, color, { at: 'center', wide });
+      };
+      if (now.load) return pill(now.load, w / 2, h / 2, 64, ink.bright, w - 80);
+      pill(`${now.speed[0]} ${now.speed[1]}`, 190, 66, 58, ink.bright, 330);
+      pill(`${now.height[0]} ${now.height[1]}`, w - 190, 66, 58, ink.bright, 330);
+      if (now.score) pill(now.score, w / 2, 66, 44, ink.text, 560);
+      if (now.say.text) { if (now.say.level === 'bad') pill(now.say.text, w / 2, 176, 48, '#ffffff', w - 80, ink.alarm); else pill(now.say.text, w / 2, 176, 48, ink[LEVELS[now.say.level]] ?? ink.bright, w - 80); }
+      write(c, now.credit, w / 2, h - 26, 20, ink.muted, { at: 'center', bold: false, wide: w - 40 });
+    });
+  }
+
+  #writeKeys(b, list) {
+    b.show(JSON.stringify([this.#skin, list]), (c, w, h) => {
+      const { ink } = this, step = Math.min(66, h / list.length);
+      list.forEach(([key, what], i) => {
+        const y = (i + 0.5) * step + (h - step * list.length) / 2;
+        box(c, 4, y - step * 0.42, w - 8, step * 0.84, 14, `${ink.bg}c8`);
+        write(c, key, 20, y, 30, ink.info, { wide: 130 });
+        write(c, what, 168, y, 32, ink.text, { wide: w - 190 });
+      });
+    });
+  }
+}

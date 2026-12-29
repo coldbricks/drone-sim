@@ -284,8 +284,8 @@ export class Smoke {
     u.clock.value = clock;
   }
 
-  /** Paints it into a small picture. depth: how far away everything else is. */
-  draw(target, camera, depth) {
+  /** Paints it into a small picture. depth: how far away everything else is. second: the same moment once more, for the other eye: the grain has to be the same. */
+  draw(target, camera, depth, second = false) {
     const { u, renderer } = this;
     u.depth.value = depth;
     u.older.value = this.dust[0].texture;
@@ -293,7 +293,7 @@ export class Smoke {
     u.wind.value = this.wind[0].texture;
     u.eye.value.setFromMatrixPosition(camera.matrixWorld);
     u.fromEye.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-    u.jitter.value = this.still ? 0 : (this.#frame = (this.#frame + 1) % 64) * 0.61803399 % 1;
+    u.jitter.value = this.still ? 0 : (this.#frame = (this.#frame + (second ? 0 : 1)) % 64) * 0.61803399 % 1;
     renderer.setRenderTarget(target);
     this.march.render(renderer);
   }
