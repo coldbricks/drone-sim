@@ -362,9 +362,10 @@ export class Blocks {
   /** Has these things drawn. */
   add(first, n) {
     const { fine } = this, look = this.look.image.data;
+    let real = false; // all pieces of a thing go the same way
     for (let i = first; i < first + n; i++) {
       const style = look[16 * i + 13] >> 10; // furniture there is a real model of
-      if (style >= PIECES && this.goods.has(Math.floor(style / PIECES) - 1)) { if (style % PIECES === 0) this.goods.add(style / PIECES - 1, i); continue; }
+      if (style >= PIECES) { if (style % PIECES === 0 && (real = this.goods.has(style / PIECES - 1))) this.goods.add(style / PIECES - 1, i); if (real) continue; }
       const what = (look[16 * i + 12] >> 5) & 3, k = look[16 * i + 3] === MADE.glass ? 'panes' : what === 1 || what === 2 ? 'round' : null;
       if (k) { const g = fine[k]; g.attributes.who.array[g.instanceCount] = i; this.#count(k, g.instanceCount + 1); g.attributes.who.needsUpdate = true; } else { const s = [0, 1, 2].map((k) => look[16 * i + k]); this.shape[i] = SHAPES.findLastIndex((x) => x.fits(s, look[16 * i + 13] & 31)); this.boxes.push(i); }
     }

@@ -19,6 +19,11 @@ export class Smash {
   big = [1]; // what is too large for the cells: the drone, balls, long beams
   rope = null; // { i, length }
   push = [0, -9.81, 0];
+  flies = null; // where the drone is, and how large
+  girth = 0;
+  era = 0; // goes up when everything is cleared away: what was asked before that does not count anymore
+  #gave = { last: 0, holds: 0 }; // for how much there was room in the last steps
+  #told = true; // was everything reported that happened? Then the counting begins anew
   tune = { rounds: 12, /* with fewer than 12 a hard hit makes more energy than it brings: a house blows up instead of coming down */ colors: 3, grow: 0.3, fade: 0.98, start: 0.6, top: 60, hold: 1, learn: 0.7, stiff: 4, apart: 0.2, firm: 4, quick: 2, touch: 0.0005, aparts: 1, over: 1.2, calm: 0.03 };
   time = 0;
   colors = COLORS; // in use
@@ -49,7 +54,6 @@ export class Smash {
     this.b = Object.fromEntries(ORDER.map((name) => [name, device.createBuffer({ size: BYTES[name], usage: STORAGE | COPY_SRC | COPY_DST })]));
     this.b.now = device.createBuffer({ size: 320, usage: UNIFORM | COPY_DST });
     this.b.args = device.createBuffer({ size: 48, usage: INDIRECT | COPY_DST });
-    this.kept = Object.fromEntries(['pose', 'holds', 'glue'].map((name) => [name, device.createBuffer({ size: name === 'holds' ? BONDS * 304 : BYTES[name], usage: COPY_SRC | COPY_DST })])); // how it stood
     this.map = device.createTexture({ size: [GRID, GRID, 2], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.clear();
   }
@@ -85,7 +89,14 @@ export class Smash {
     this.free = Array.from({ length: this.singles }, (_, i) => 1 + this.singles - i);
     this.ranges = [];
     this.big = [1];
-    this.rope = null;
+    this.rope = this.flies = null; // the drone is told anew, too
+    this.girth = 0;
+    this.push = [0, -9.81, 0]; // whatever shook
+    this.colors = COLORS;
+    this.contacts = CONTACTS;
+    this.turns = null;
+    this.era++;
+    this.#told = true;
     const first = new Float32Array(16 * this.n), pose = new Float32Array(8 * this.n); // the ground, and the drone and the others, which are not there yet
     first[13] = 0.8;
     for (let i = 0; i < this.n; i++) pose.set([0, i ? -5000 : 0, 0, i > 1 ? 1 : 0, 0, 0, 0, 1], 8 * i);
@@ -232,7 +243,7 @@ export class Smash {
   /** Where the drone is and how fast, or null when it is not there. */
   fly(p, v, r = 0.24) {
     const { queue } = this.device, thing = new ArrayBuffer(64);
-    if (Boolean(p) !== Boolean(this.flies) || (p && r !== this.wide)) { this.wide = r; if (p) Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, { p: [0, 0, 0], ball: r, mass: 900, made: 4, grip: 0.4 }); queue.writeBuffer(this.b.things, 64, thing); }
+    if (Boolean(p) !== Boolean(this.flies) || (p && r !== this.girth)) { this.girth = r; if (p) Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, { p: [0, 0, 0], ball: r, mass: 900, made: 4, grip: 0.4 }); queue.writeBuffer(this.b.things, 64, thing); }
     this.flies = p;
     if (!p) return;
     queue.writeBuffer(this.b.pose, 32, new Float32Array([...p, 0, 0, 0, 0, 1]));
@@ -249,20 +260,6 @@ export class Smash {
 
   /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. */
   burst(p, reach, v, out) { this.#blast = [...p, reach, ...v, out]; }
-
-  /** Remembers how things first to first + n and their bonds stand now. */
-  keep(first, n, bond, bonds) { this.#encode((e) => { e.copyBufferToBuffer(this.b.pose, first * 32, this.kept.pose, first * 32, n * 32); if (bonds) for (const [name, size] of [['holds', 304], ['glue', 144]]) e.copyBufferToBuffer(this.b[name], bond * size, this.kept[name], bond * size, bonds * size); }); }
-
-  /** And puts them back like that. */
-  again(first, n, bond, bonds) {
-    this.#encode((e) => {
-      e.copyBufferToBuffer(this.kept.pose, first * 32, this.b.pose, first * 32, n * 32);
-      if (bonds) for (const [name, size] of [['holds', 304], ['glue', 144]]) e.copyBufferToBuffer(this.kept[name], bond * size, this.b[name], bond * size, bonds * size);
-      e.clearBuffer(this.b.motion, first * 32, n * 32);
-      for (const k of [2, 3]) e.clearBuffer(this.b.marks, (k * MOST + first) * 4, n * 4);
-      e.clearBuffer(this.b.hash, 0, SIZES.hash * 4);
-    });
-  }
 
   /** Another stage on the same graphics card, with its own things and ground. */
   twin() { const s = new Smash(this.device); Object.assign(s, { programs: this.programs, kinds: this.kinds, wide: this.wide }); s.#join(); return s; }
@@ -281,9 +278,13 @@ export class Smash {
 
   /** How many things of each color get a turn: as many colors as were in use lately and one to spare, and some room. What does not fit goes last, together with what is large. */
   #room() {
-    const { n, turns } = this, used = Math.min(COLORS - 1, this.colors + 1);
-    return Array.from({ length: COLORS }, (_, c) => (c >= used && c < COLORS - 1 ? 0 : turns ? Math.min(n, Math.ceil(turns[c] * 1.3) + (c < COLORS - 1 ? 128 : 512)) : n));
+    const { n, turns, braced } = this, used = this.#used();
+    return Array.from({ length: COLORS }, (_, c) => (c >= used && c < COLORS - 1 ? 0 : turns ? Math.min(n, Math.max(Math.ceil(turns[c] * 1.3) + (c < COLORS - 1 ? 128 : 512), braced ? Math.ceil(n / (c < COLORS - 1 ? 7 : 4)) : 0)) : n));
   }
+
+  /** As long as little touches, a blow can wake thousands of things from one step to the next, and what the graphics card has to do then was said before that. So there is room for them from the start, or they would sit out just the moment that counts. */
+  get braced() { return this.contacts < 1.2 * this.n; }
+  #used() { return Math.min(COLORS - 1, this.braced ? Math.max(10, this.colors + 1) : this.colors + 1); }
 
   #tell(settle, room) {
     const f = new Float32Array(this.#now), u = new Uint32Array(this.#now), { tune, push, rope, big } = this;
@@ -294,7 +295,7 @@ export class Smash {
     f.set([...this.#land[0], ...this.#land[1]], 12);
     f.set(this.#blast ?? new Array(8).fill(0), 20);
     u.set(big, 28);
-    f.set([rope?.i ?? 0, rope?.length ?? 0, Math.min(COLORS - 1, this.colors + 1), tune.over], 52);
+    f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], 52);
     u.set(room, 64);
     f.set([tune.start, tune.top, tune.hold, tune.learn, tune.apart, tune.firm, tune.quick, tune.touch], 56);
     this.device.queue.writeBuffer(this.b.now, 0, this.#now);
@@ -302,12 +303,14 @@ export class Smash {
 
   /** Lets n steps pass. settle: a new building finds its rest, nothing breaks. rounds: how often everything is balanced per step. dry: only finds out what touches what, and gives neighbors different colors. */
   steps(n, { settle = false, rounds = this.tune.rounds, dry = false } = {}) {
-    const { device, b, groups: [group, balance, learning], programs: { run, solve, apart, learn } } = this, all = Math.ceil(this.n / 64), glue = Math.ceil(this.bonds / 64), holds = Math.ceil((this.bonds + Math.min(CONTACTS, Math.ceil(this.contacts * 1.3) + 4096)) / 16);
+    const { device, b, groups: [group, balance, learning], programs: { run, solve, apart, learn } } = this, all = Math.ceil(this.n / 64), glue = Math.ceil(this.bonds / 64), holds = Math.ceil((this.bonds + Math.min(CONTACTS, Math.max(Math.ceil(this.contacts * 1.3) + 4096, this.braced ? 6 * this.n : 0))) / 16);
     const room = this.#room(), turn = (p, list) => list.forEach((c, i) => { if (room[i]) { p.setPipeline(c); p.dispatchWorkgroups(this.wide ? room[i] : Math.ceil(room[i] / 64)); } }); // one color after the other
     this.#tell(settle, room);
+    this.#gave = { last: room[COLORS - 1], holds: 16 * holds - this.bonds };
     this.#blast = null;
     const e = device.createCommandEncoder(), pass = (f) => { const p = e.beginComputePass(); p.setBindGroup(0, group); f((name, x) => { p.setPipeline(run[name]); if (x === undefined) return p; p.dispatchWorkgroups(x); return p; }, p); p.end(); };
-    e.clearBuffer(b.out, 24, 40);
+    if (this.#told || settle || dry) e.clearBuffer(b.out, 24, 40); // an explosion is a step of its own, and what it broke is told together with the next ones
+    this.#told = false;
     for (let s = 0; s < n; s++) {
       e.clearBuffer(b.out, 0, 24);
       e.clearBuffer(b.out, 128, 64);
@@ -348,18 +351,21 @@ export class Smash {
 
   /** Brings back where everything is. room: memory from an earlier one that can be used again. {  n, pose: eight numbers each, fast, down, moving, broken, drone, contacts, pairs, hits: [x, y, z, energy, what, speed, thing] each }. */
   async report(room) {
-    const { device, b } = this, n = this.n, at = this.time, head = BYTES.out, size = head + MOST * 32;
+    const { device, b, era } = this, gave = this.#gave, n = this.n, at = this.time, head = BYTES.out, size = head + MOST * 32;
     const s = this.#staging.pop() ?? device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     this.#encode((e) => { e.copyBufferToBuffer(b.out, 0, s, 0, head); e.copyBufferToBuffer(b.pose, 0, s, head, n * 32); });
+    this.#told = true;
     await s.mapAsync(GPUMapMode.READ, 0, head + n * 32);
     const all = s.getMappedRange(0, head + n * 32), u = new Uint32Array(all, 0, head / 4), f = new Float32Array(all, 0, head / 4), k = Math.min(u[6], HITS), hits = new Float32Array(k * 7);
     for (let i = 0; i < k; i++) { const o = HIT0 + 8 * i; for (let j = 0; j < 7; j++) hits[7 * i + j] = j === 4 || j === 6 ? u[o + j] : f[o + j]; }
     const pose = room?.length >= n * 8 ? room : new Float32Array(MOST * 8);
     pose.set(new Float32Array(all, head, n * 8));
-    const r = { n, time: at, pose, entries: u[0], pairs: u[1], contacts: u[2], fast: u[3] / 1e6, down: u[4], moving: u[5], heard: u[6], broken: u[7], drone: u[8] / 1000, clash: u[9], colors: u[10], hits };
-    this.colors = u[10] || COLORS;
-    this.contacts = u[2];
-    this.turns = u[32 + COLORS - 1] || u[32] ? [...u.subarray(32, 32 + COLORS)] : null; // after a dry run nobody had a turn yet
+    const r = { n, time: at, pose, entries: u[0], pairs: u[1], contacts: u[2], fast: u[3] / 1e6, down: u[4], moving: u[5], heard: u[6], broken: u[7], drone: u[8] / 1000, clash: u[9], colors: u[10], hits, skipped: Math.max(0, u[32 + COLORS - 1] - gave.last) + Math.max(0, u[2] - gave.holds) }; // skipped: what there was no room for, that should never be
+    if (era === this.era) {
+      this.colors = u[10] || COLORS;
+      this.contacts = u[2];
+      this.turns = u[32 + COLORS - 1] || u[32] ? [...u.subarray(32, 32 + COLORS)] : null; // after a dry run nobody had a turn yet
+    }
     s.unmap();
     this.#staging.push(s);
     return r;

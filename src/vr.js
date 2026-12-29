@@ -167,8 +167,8 @@ export class Vr {
   /** Whoever wanted to know which buttons went down knows it now. */
   heard() { for (const h of Object.values(this.hands)) h.went.clear(); }
 
-  /** Something else is shown from now on. */
-  anew() { this.#gaps = []; this.#bad = this.#vain = this.#up = 0; this.#from = null; this.#wait = 1500; this.#rest = 30000; this.#limit = Infinity; this.#since = this.#low = performance.now(); }
+  /** Something else is shown from now on. If every other picture had to do before, it is worth another try. */
+  anew() { if (this.#half) { this.#half = false; this.beat /= 2; this.sharp = SHARP.length >> 1; } this.#gaps = []; this.#bad = this.#vain = this.#up = 0; this.#from = null; this.#wait = 1500; this.#rest = 30000; this.#limit = Infinity; this.#since = this.#low = performance.now(); }
 
   #frame = (t, f) => {
     const session = this.#session;

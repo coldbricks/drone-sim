@@ -67,21 +67,31 @@ export class Gap {
   /** Does it reach there? */
   holds(x, z, room = 0) { return this.on && Math.abs(x - this.from.x - NX / 2) < NX / 2 - room && Math.abs(z - this.from.z - NZ / 2) < NZ / 2 - room; }
 
-  /** Everything is whole again. */
+  /** Everything is whole again, and nothing is known of the place anymore. */
   clear() {
+    this.close();
+    this.on = false;
+    this.#low.fill(Infinity);
+    this.#own.fill(0);
+  }
+
+  /** Everything is whole again, but what may open there is still known. */
+  close() {
     if (this.used) {
       const a = this.#least, b = this.#most;
       for (let k = a.z; k <= b.z; k++) for (let j = a.y; j <= b.y; j++) { const o = NX * (j + NY * k); this.#data.fill(0, o + a.x, o + b.x + 1); }
       this.#touch(a.x, a.y, a.z, b.x, b.y, b.z);
       this.flush();
     }
-    this.used = this.on = false;
+    this.used = false;
     this.#least.set(NX, NY, NZ);
     this.#most.set(-1, -1, -1);
-    this.#low.fill(Infinity);
-    this.#own.fill(0);
     this.version++;
   }
+
+  /** All the holes there are, to be put back with fill(). */
+  copy() { return this.used ? { data: this.#data.slice(), least: this.#least.toArray(), most: this.#most.toArray() } : null; }
+  fill(copy) { this.close(); if (!copy) return false; this.#data.set(copy.data); this.#used(...copy.least, ...copy.most); return this.flush(); }
 
   #touch(x0, y0, z0, x1, y1, z1) { const d = this.#dirty ??= [NX, NY, NZ, -1, -1, -1]; d[0] = Math.min(d[0], x0); d[1] = Math.min(d[1], y0); d[2] = Math.min(d[2], z0); d[3] = Math.max(d[3], x1); d[4] = Math.max(d[4], y1); d[5] = Math.max(d[5], z1); }
 

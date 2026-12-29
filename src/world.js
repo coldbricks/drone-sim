@@ -34,7 +34,7 @@ export class World extends Touch {
   #soon = new PerspectiveCamera();
   #changed = true;
 
-  constructor({ key, scene, renderer, renew, light }) {
+  constructor({ key, scene, renderer, renew, light, roomy = true }) { // roomy: is there much memory on the graphics card?
     super();
     const tiles = this.tiles = new TilesRenderer();
     const google = new GoogleCloudAuthPlugin({ apiToken: key, useRecommendedSettings: false });
@@ -66,8 +66,8 @@ export class World extends Touch {
     tiles.errorFalloff = 16;
     tiles.errorFalloffDensity = 2.5e-4;
     const cache = tiles.lruCache, clean = cache.scheduleUnload.bind(cache);
-    cache.maxBytesSize = 2.6 * GB;
-    cache.minBytesSize = 1.6 * GB;
+    cache.maxBytesSize = (roomy ? 2.6 : 1.1) * GB;
+    cache.minBytesSize = (roomy ? 1.6 : 0.7) * GB;
     cache.maxSize = 24000;
     cache.minSize = 16000;
     let due = 0; // cleaning up sorts thousands of tiles, so it is done every few seconds instead of every time

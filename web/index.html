@@ -120,6 +120,11 @@ body:not(.smash) #aim,.smash :is(#foot,.heading){display:none}.smash #view{curso
 #wreck{bottom:30px;left:50%;transform:translateX(-50%);gap:8px}#wreck .group{gap:3px}#wreck .group kbd:only-child{margin:0}.smash #say{top:122px}
 kbd{display:inline-block;font:inherit;font-size:12px;line-height:18px;min-width:20px;padding:0 5px;border:1px solid currentColor;border-radius:6px;text-align:center;color:var(--muted)}kbd:empty,kbd:not(:empty)+i{display:none}button i{font-style:normal;color:var(--muted)}
 button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{color:inherit}
+#film{bottom:30px;left:50%;transform:translateX(-50%);gap:8px;z-index:2}#film .group{gap:6px;align-items:center}#film .group kbd:only-child{margin:0}#takeName{min-width:15ch;text-align:center;color:var(--bright)}#film #angling{display:inline-block;min-width:15ch}#film #gearing,#film #playing{display:inline-block;min-width:9ch}
+#reel{width:min(22vw,320px);padding:0;accent-color:var(--info)}#reelTime{min-width:11ch;font-variant-numeric:tabular-nums;color:var(--bright)}
+@media(max-width:1300px){#film{gap:5px}#film kbd{display:none}#reel{width:16vw}#takeName,#film #angling{min-width:12ch}}@media(max-width:900px){#reelTime{display:none}#film button{padding:6px}#reel{width:12vw}}
+.watching>:not(canvas,#film,#credit,#say,#making,script){display:none!important}.watching #view{cursor:grab}
+#making{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;width:420px;max-width:92vw;padding:22px 26px;text-align:center;background:var(--panel)}#making[hidden]{display:none}#making h2{margin:0 0 6px}#making b{display:block;font-size:40px;line-height:52px;color:var(--bright);font-variant-numeric:tabular-nums}#making .meter{display:block;height:8px;margin:8px 0 12px;background:var(--bg);border:1px solid var(--borderHi)}#madeBar{display:block;height:100%;width:0;background:var(--info)}
 #kind{min-width:20ch}#mass{display:inline-block;min-width:8ch}
 #tip{position:fixed;bottom:88px;left:50%;transform:translateX(-50%);margin:0;padding:5px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 80%,transparent);color:var(--bright);font-size:15px;white-space:pre}body:not(.smash) #tip{bottom:118px}#tip kbd{font-size:13px;margin:0 7px 0 18px}#tip kbd:first-child{margin-left:0}
 #score{position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:4px 16px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -312,7 +317,16 @@ const coldbricksThemes = (() => {
  <span class="group"><button data-act="kindBack" aria-label="What to build: the one before"><kbd data-key="[" data-pad="" data-pick="◀" data-game="◀"></kbd><i>◀</i></button><button data-act="build" id="kind"></button><button data-act="kind" aria-label="What to build: the next one"><kbd data-key="]" data-pad="" data-pick="▶" data-game="▶"></kbd><i>▶</i></button></span>
  <button data-act="build"><kbd data-key="B" data-pad="A"></kbd>BUILD</button><button data-act="throw"><kbd data-key="CLICK" data-pad="RB" data-game="RT"></kbd><span id="throwing">THROW</span></button>
  <span class="group"><button data-act="lighter" aria-label="What to throw: the one before"><kbd data-key="−" data-pad="◀" data-pick="" data-game="▼"></kbd><i>◀</i></button><button data-act="heavier"><kbd data-key="M" data-pad="▶" data-pick="" data-game="▲"></kbd><span id="mass"></span></button></span>
- <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button>
+ <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
+</div>
+<div class="window strip" id="film" hidden>
+ <span class="group"><button data-act="takeBack" aria-label="What happened before"><kbd data-key="[" data-pad="◀"></kbd><i>◀</i></button><b id="takeName"></b><button data-act="takeNext" aria-label="What happened next"><kbd data-key="]" data-pad="▶"></kbd><i>▶</i></button></span>
+ <button data-act="play"><kbd data-key="SPACE" data-pad="A"></kbd><span id="playing">PAUSE</span></button>
+ <input type="range" id="reel" min="0" max="1000" value="0" aria-label="Which moment"><output id="reelTime"></output>
+ <button data-act="angle"><kbd data-key="V" data-pad="Y"></kbd><span id="angling">DIRECTOR</span></button>
+ <button data-act="gear"><kbd data-key="T" data-pad="▲ ▼"></kbd><span id="gearing">SPEED AUTO</span></button>
+ <button data-act="clip"><kbd data-key="ENTER" data-pad="RB" data-game="RT"></kbd>SAVE CLIP</button>
+ <button data-act="replay"><kbd data-key="ESC" data-pad="B"></kbd>CLOSE</button>
 </div>
 <p id="say" class="" role="status" hidden></p>
 
@@ -388,6 +402,7 @@ const coldbricksThemes = (() => {
  <tr><td>What to build, once A was pressed</td><td>D-pad left, right</td><td>Wheel, [ ]</td></tr>
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
+ <tr><td>Watch it again</td><td>Hold X</td><td>P</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
  <tr><td>Engines off, and on again</td><td>Hold both sticks down and in</td><td>Delete</td></tr>
@@ -408,6 +423,7 @@ const coldbricksThemes = (() => {
  <tr><td>What to build</td><td>D-pad left, right</td><td>Wheel, [ ]</td></tr>
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
+ <tr><td>Watch it again</td><td>Hold X</td><td>P</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
  <tr><td>Engines off, and on again</td><td>Hold both sticks down and in</td><td>Delete</td></tr>
@@ -472,6 +488,7 @@ const coldbricksThemes = (() => {
  <tr><td>Full screen</td><td></td><td>F</td></tr>
 </table></div></aside>
 
+<div class="window" id="making" hidden><h2>MAKING YOUR CLIP</h2><b id="made">0%</b><i class="meter"><i id="madeBar"></i></i><p>Every picture is drawn for itself, so nothing stutters in it.</p><button data-act="replay"><kbd data-key="ESC" data-pad="B"></kbd>STOP</button></div>
 <div id="worn"><h2>IN THE HEADSET</h2><button data-act="vr">LEAVE VR</button></div>
 <div id="curtain"><h2 id="where2">DRONE SIM</h2><div class="load"><i id="bar"></i></div><p id="how"></p><p id="story"></p>
 <form id="keyform" hidden autocomplete="off">

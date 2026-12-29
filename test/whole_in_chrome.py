@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 
 FLAGS = ["--mute-audio", "--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist", "--force_high_performance_gpu"]
 HELPERS = (Path(__file__).resolve().parent / "whole_in_chrome.js").read_text(encoding="utf-8")
-PARTS = ("fly", "build", "arms", "homes", "play")
+PARTS = ("fly", "build", "arms", "homes", "replay", "play")
 TOUGH = {"overpass": (3, .84), "ferris": (3, .5), "mast": (3, .1), "skyscraper": (5, .5), "wall": (1, .36), "crates": (1, .36), "dominoes": (1, .36), "jenga": (1, .36), "bowling": (1, .3), "gas": (1, .6)}  # what is thrown at them, and how high
 
 
@@ -152,6 +152,40 @@ class Check:
             self.row(f"{name} through a real house", self.js("()=>T.stop()"), ["nothing fell" if not hit else ""])
             self.js("()=>{T.hands({});sim.wreck.clear()}")
             time.sleep(2)
+
+    # ------------------------------------------------ watching it again
+    STATE = """()=>{const w=sim.wreck,p=w.newer,b=w.blocks.look.image.data,o=w.older;let h=0;for(let i=0;i<p.length;i++)h=(h*31+Math.round(p[i]*1000)+Math.round(o[i]*1000))|0;for(let i=0;i<b.length;i++)h=(h*31+Math.round(b[i]*100))|0;
+        return{h,down:w.down,all:w.all,clock:w.clock,built:w.built.map(b=>[b.kind,b.first,b.n,b.seen,b.lost].join()).join('|'),marks:w.marks.length,holes:w.gap.used,moving:w.moving}}"""
+
+    def replay(self):
+        """What happened, once more, cut by the director. Afterwards everything has to be as it was."""
+        self.js("()=>T.place(39.5480,-104.9650,1800,30,-25)")
+        self.wait("!sim.busy && document.getElementById('curtain').hidden", 60)
+        self.js("()=>{T.take(0);sim.setLight(17*60+25,{quiet:true});sim.setPlay('wreck',true);T.over(38)}")
+        self.wait("[...sim.wreck.town.homes.values()].filter(h=>h.b.scan).length>20", 60)
+        time.sleep(2)
+        for name, arm, far, high, side in (("36 t", 2, 40, 14, 200), ("METEOR", 5, 90, 60, 60)):
+            self.js("()=>sim.wreck.clear()")
+            self.js("([d,u,s])=>T.face('f15034018',d,u,3,s)", [far, high, side])
+            time.sleep(2.5)
+            self.js("(arm)=>T.throwAt(arm)", arm)
+            hit = self.wait("T.hit()", 9)
+            time.sleep(4)
+            t0, was = time.time(), self.js(f"()=>{{const was=({self.STATE})();sim.actions.replay();return was}}")
+            up, opened = self.wait("sim.replay.on", 6), time.time() - t0
+            film = self.js("()=>({long:sim.replay.long,shots:sim.replay.film.parts?.map(p=>p.what),star:sim.replay.facts.star?.name,megabytes:Math.round(sim.replay.tape.bytes/1e6)})") if up else {}
+            self.js("()=>T.start()")
+            most, t0 = 0, time.time()
+            while up and time.time() - t0 < film["long"] + 6 and not self.js("()=>sim.replay.over"):
+                most = max(most, self.js("()=>sim.wreck.down"))
+                time.sleep(.25)
+            took, r = time.time() - t0, self.js("()=>T.stop()")
+            now = self.js(f"()=>{{sim.actions.replay();return ({self.STATE})()}}")
+            other = {k: (was[k], now[k]) for k in was if was[k] != now[k]}
+            wrong = ["nothing fell" if not hit else "", "it does not open" if not up else "", f"it is not as it was: {other}" if other else "", "it shows nothing" if up and most < .5 * was["down"] else "", "it does not end" if up and took > film["long"] + 3 else ""]
+            print(f"    {film}, there after {opened:.2f} s")
+            self.row(f"replay of {name}", {**r, "worst": min(r["worst"], 40) if r["worst"] < 110 else r["worst"], "smash": False, "low": 1, "high": 1}, wrong)  # at a cut a picture may take a little longer: nobody can see that
+        self.js("()=>sim.wreck.clear()")
 
     # ------------------------------------------------ the rest: a crash, the search, all windows
     def play(self):

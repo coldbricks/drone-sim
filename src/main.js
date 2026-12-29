@@ -26,6 +26,8 @@ import { Models, Scope, Sky } from './things.js';
 import { Vr } from './vr.js';
 import { World } from './world.js';
 import { ARMS, KINDS, Wreck, nameOf } from './wreck.js';
+import { ANGLES, Replay, SPEEDS } from './replay.js';
+import { FPS, RATE, able, make } from './clip.js';
 
 const $ = (id) => document.getElementById(id), RAD = Math.PI / 180;
 const WIDE = 0.6966; // half the width of the picture at 1 m: 82.1 degrees corner to corner on a 4:3 chip, the Mini 4 Pro's 24 mm lens
@@ -58,6 +60,7 @@ resize();
 finish.fit();
 light.warm(scene, finish);
 
+let replay = null, making = null; // watching it again, and the clip that is made of it right now
 let world, course, models, scope, wreck, hangar, search, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
 let kept = 0, kept2 = 0, kept3 = null, going = 0, play = localStorage.getItem('drone_play') ?? 'free';
@@ -133,7 +136,7 @@ const panel = (id, on = $(id).hidden) => { for (const p of WINDOWS) $(p).hidden 
 const listed = () => (!$('fleet').hidden ? hangar : !$('lost').hidden ? search : areas); // the open window with a list
 const actions = {
   C: () => mode('C'), N: () => mode('N'), S: () => mode('S'),
-  slower: () => mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]), faster: () => mode({ C: 'N', N: 'S', S: 'S' }[drone.mode]), sprint: () => mode(drone.mode === 'S' ? 'N' : 'S'),
+  faster: () => mode({ C: 'N', N: 'S', S: 'S' }[drone.mode]), sprint: () => mode(drone.mode === 'S' ? 'N' : 'S'),
   view: () => { cam.view = (cam.view + 1) % 3; chase.set(0, 0, 0); say(`VIEW: ${VIEWS[cam.view]}`, '', 1.5); },
   // the camera window: the D-pad picks a line and changes it, while one flies on
   camera: () => { panel('look'); if ($('look').hidden) return; cam.row = 1; thumbs = onPad(); turned = performance.now(); learn('camera'); looks(); },
@@ -178,6 +181,8 @@ const actions = {
   slow: () => { smashing(); wreck.slow = !wreck.slow; tools(); }, heavier: () => heavier(1), lighter: () => heavier(-1),
   game: () => { input.setGame(true); tools(); }, asdrone: () => { input.setGame(false); tools(); },
   sound: () => { ears.toggle(); tools(); },
+  replay: () => (replay?.on ? unwatch() : watch()), play: () => { replay.toggle(); filmBar(); }, rewind: () => { replay.again(); filmBar(); }, angle: () => { replay.turn(1); filmBar(); }, takeNext: () => { replay.choose(replay.n + 1); filmBar(); }, takeBack: () => { replay.choose(replay.n - 1); filmBar(); },
+  slower: () => { if (!replay?.on) return mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]); replay.gear(1); filmBar(); }, quicker: () => { replay.gear(-1); filmBar(); }, gear: () => { if (replay.speed === SPEEDS.at(-1)) replay.gear(-9); else replay.gear(1); filmBar(); }, clip: () => clip(),
   breaks: () => { breaks = !breaks; localStorage.setItem('drone_breaks', breaks ? 'on' : 'off'); tools(); },
   fleet: () => { panel('fleet'); if (!$('fleet').hidden) hangar?.step(0); }, colors: () => { // one after the other, and the normal camera at the end
     if (drone.kind.lenses) return pickLens(cam.view ? 0 : (lensNow() + 1) % drone.kind.lenses.length);
@@ -204,13 +209,15 @@ const actions = {
   vr: () => (vr.on ? vr.stop() : putOn()),
   full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
 };
-const input = new Input((name) => { if (!busy || ['areas', 'keys', 'camera', 'fleet', 'rescue', 'back', 'full'].includes(name)) actions[name]?.(); });
+const WATCH = { play: 'play', throw: 'play', a: 'clip', replay: 'replay', back: 'replay', b: 'replay', wreck: 'replay', view: 'angle', angle: 'angle', kind: 'takeNext', kindBack: 'takeBack', takeNext: 'takeNext', takeBack: 'takeBack', heavier: 'takeNext', slow: 'gear', gear: 'gear', slower: 'slower', quicker: 'quicker', again: 'rewind', undo: 'rewind', rewind: 'rewind', clip: 'clip', build: 'clip', sound: 'sound', full: 'full' }; // what buttons and keys do while one watches it again
+const input = new Input((name) => { if (making) { if (['back', 'replay', 'b'].includes(name)) making.stop = true; return; } if (replay?.on) return actions[WATCH[name]]?.(); if (!busy || ['areas', 'keys', 'camera', 'fleet', 'rescue', 'back', 'full'].includes(name)) actions[name]?.(); });
 input.menu = () => !$('areas').hidden || !$('fleet').hidden || !$('lost').hidden;
 input.rescuing = () => play === 'rescue';
 input.smashing = () => play === 'wreck';
 input.picking = () => wreck.picking;
 input.tuning = () => !$('look').hidden;
 input.slewing = () => slewing;
+input.watching = () => Boolean(replay?.on);
 input.mouse(canvas);
 
 // ------------------------------------------------ the camera window
@@ -291,7 +298,7 @@ const heavier = (by) => { smashing(); wreck.arm = ARMS[(ARMS.indexOf(wreck.arm) 
 // What to press next. Each hint goes away for good once that was done a few times.
 const known = JSON.parse(localStorage.getItem('drone_known') ?? '{}');
 function learn(what) { known[what] = (known[what] ?? 0) + 1; if (known[what] < 9) localStorage.setItem('drone_known', JSON.stringify(known)); }
-const GLYPHS = { a: ['A', 'B', 'A', 'A'], b: ['B', 'X', 'B', 'Y'], throw: ['RB', 'CLICK', 'RT', 'TRIGGER'], again: ['X', 'BACKSPACE', 'X', 'LEFT GRIP'], pick: ['◀ ▶', 'WHEEL', '◀ ▶', 'B'], arm: ['◀ ▶', 'M', '▲ ▼', 'B'], hold: ['LB', 'T', 'LT', 'LEFT TRIGGER'], shutter: ['RB', 'SPACE', 'RB', 'TRIGGER'], eye: ['X', '9', 'X', 'B'], colors: ['◀', '6', '◀', 'B'] }; // on the controller, on the keyboard, on the controller when it is laid out like in a game, and in the headset
+const GLYPHS = { a: ['A', 'B', 'A', 'A'], b: ['B', 'X', 'B', 'Y'], throw: ['RB', 'CLICK', 'RT', 'TRIGGER'], again: ['X', 'BACKSPACE', 'X', 'LEFT GRIP'], watch: ['HOLD X', 'P', 'HOLD X', 'Y'], pick: ['◀ ▶', 'WHEEL', '◀ ▶', 'B'], arm: ['◀ ▶', 'M', '▲ ▼', 'B'], hold: ['LB', 'T', 'LT', 'LEFT TRIGGER'], shutter: ['RB', 'SPACE', 'RB', 'TRIGGER'], eye: ['X', '9', 'X', 'B'], colors: ['◀', '6', '◀', 'B'] }; // on the controller, on the keyboard, on the controller when it is laid out like in a game, and in the headset
 let tipped = '';
 function tip() {
   let line = [];
@@ -305,6 +312,7 @@ function tip() {
   else if (!wreck.built.length && wreck.town.homes.size) line = known.throw > 6 ? [] : ['', 'Put the cross on any building', ...(far ? [] : ['a', `builds a ${nameOf(wreck.kind)}`])];
   else if (!wreck.built.length) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
   else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
+  else if (wreck.thrown && wreck.down > 20 && wreck.clock - (wreck.tape.takes.at(-1)?.from ?? 0) > 3.5 && !((known.replay ?? 0) > 2)) line = ['watch', vr.on ? 'and then WATCH IT AGAIN' : 'watch it again, in slow motion', 'again', 'stands it up again'];
   else if (wreck.down > wreck.all * 0.2 && wreck.calm > 1) line = known.again > 3 ? [] : ['again', 'stands it up again', 'pick', 'something else to build', 'hold', 'slow motion'];
   const at = vr.on ? 3 : !onPad() ? 1 : input.game ? 2 : 0, key = line.join('|') + at;
   if (key === tipped) return;
@@ -343,11 +351,12 @@ function tools() {
 
 const sim = {
   drone, input, hud, cam,
-  get course() { return course; }, get wreck() { return wreck; }, ears, awake, vr: () => ({ vr, seat, cabin, pages }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   /** What there is to do besides flying: 'free' is nothing, 'rings' shows the rings of the area and counts them, 'wreck' is for building and smashing. */
   setPlay(what, quiet) {
+    unwatch();
     if (play === 'rescue' && what !== 'rescue') homeAgain();
     play = what;
     if (what !== 'rescue') localStorage.setItem('drone_play', what);
@@ -708,7 +717,7 @@ function credits(t) {
 
 const shotReady = () => timer.end();
 let frames = 0, since = performance.now(), loop = 0;
-function frame(t) { loop = 0; if (vr.on) return; loop = requestAnimationFrame(frame); if (pace.due(t)) picture(t); } // with the headset on the screen rests
+function frame(t) { loop = 0; if (vr.on || making) return; loop = requestAnimationFrame(frame); if (pace.due(t)) picture(t); } // with the headset on the screen rests
 /** One picture for the screen: everything moves on, then it is drawn. */
 function picture(t) {
   const now = onward(t);
@@ -744,12 +753,19 @@ function onward(t) {
   input.flip = cam.flip;
   drone.look = cam.pace(drone.zoom);
   if (cam.pull(sticks.zoom, dt)) { sticks.zoom = 0; clearTimeout(kept2); kept2 = setTimeout(() => cam.save(), 600); }
-  if (input.drag.x || input.drag.y) { // the mouse turns the camera like in a game
+  if (replay?.on && !wreck.film) unwatch();
+  const watched = replay?.on ? replay : null;
+  if (watched) {
+    const k = camera.fov * RAD / innerHeight * 1.6;
+    Object.assign(sticks, { turned: input.drag.x * k, tilted: -input.drag.y * k });
+    input.drag.x = input.drag.y = 0;
+    watched.tick(dt, { sticks: vr.on ? null : sticks, hold: input.squeeze, camera });
+  } else if (input.drag.x || input.drag.y) { // the mouse turns the camera like in a game
     const k = camera.fov * RAD / innerHeight * 1.6;
     if (!busy && !drone.crashed) { drone.yaw += input.drag.x * k; drone.gimbal = Math.max(-90, Math.min(60, drone.gimbal - input.drag.y * k / RAD)); glide = null; }
     input.drag.x = input.drag.y = 0;
   }
-  if (!busy) {
+  if (!busy && !watched) {
     if (Math.hypot(drone.pos.x, drone.pos.z) > (drone.kind.modes.S.h > 200 ? 7000 : 2500)) { // far from the middle numbers get coarse, so the middle moves along
       const e = world.toEarth(drone.pos), m = world.setOrigin(e.lat, e.lon, e.h), { y } = drone.pos;
       for (const p of [drone.pos, drone.home, chase, ...trail.map((x) => x.pos)]) p.applyMatrix4(m);
@@ -791,13 +807,16 @@ function onward(t) {
     if (!slewing) course.check(before, drone.pos, t);
     if (!drone.crashed && !slewing && !(t - trail.at(-1)?.t < 250)) { trail.push({ t, pos: drone.pos.clone(), yaw: drone.yaw, gimbal: drone.gimbal }); if (trail.length > 16) trail.shift(); }
   }
-  if (vr.on) sit(dt); else aim(dt);
+  if (vr.on) sit(dt); else if (watched) { if (watched.aim(camera, dt)) finish.forget(); } else aim(dt);
   body.heat = heat.on && !onFoot();
   body.visible = (vr.on ? seat.view !== INSIDE || Boolean(drone.crashed) : cam.view > 0) && !drone.crashed?.apart;
-  body.follow(drone, t / 1000, strain);
+  const then0 = watched?.where(), kind0 = FLEET.indexOf(drone.kind); // the drone as it was then
+  if (watched) body.visible = Boolean(then0?.whole && !then0.apart && then0.kind0 === kind0 && (making || watched.view !== 'drone' || then0.shown));
+  else if (wreck && !busy) wreck.track(drone, camera, !drone.crashed?.apart, body.visible ? 1 : 0, kind0);
+  body.follow(then0 ?? drone, t / 1000, watched ? 0 : strain);
   body.scale.setScalar(vr.on && seat.view === GIANT ? 0.11 * seat.big / drone.kind.r : 1); // a giant could not see it otherwise
   sky.dome.position.copy(camera.position);
-  light.uniforms.drone.value.set(drone.pos.x, drone.pos.y, drone.pos.z, busy || drone.crashed?.apart ? 0 : 1);
+  { const p = then0?.pos ?? drone.pos; light.uniforms.drone.value.set(p.x, p.y, p.z, busy || (watched ? !body.visible : drone.crashed?.apart) ? 0 : 1); }
   pointing();
   wreck.hold = input.squeeze;
   wreck.eye = camera.position;
@@ -812,26 +831,26 @@ function onward(t) {
   meet();
   if (!vr.on) timer.begin();
   if (!busy) {
-    if (t < shaking) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
+    if (t < shaking && !watched) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
     const far = wreck.built.length ? wreck.middle(wreck.built.at(-1), 0.2).distanceTo(camera.position) : 60;
-    ears.roar(wreck.loud, far, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
+    ears.roar(wreck.loud, far, slowly());
     ears.fire(wreck.on ? wreck.burning : 0, far);
     wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
   }
   if (world) { world.beat = vr.on ? 0.6 * vr.beat : pace.every * (pace.refresh || 8); world.batch.fade(); }
   if (wreck) wreck.smoke.still = (vr.on ? 1000 / vr.beat : pace.hz) < 100;
   heat.tick(dt);
-  const rush = drone.vel.length(), streaks = busy || slewing || drone.crashed || rush < 25 ? 0 : Math.min(1, (rush - 25) / 50) * 0.011 / Math.max(dt, 0.002); // what goes by in a hundredth of a second draws a streak
-  return { dt, sticks, rush, how: { heat: heat.on ? heat : null, ready: shotReady, wave: busy ? null : wreck?.pressure ?? null, streaks, changing: world?.batch.swaps.changing, own: cam.view === 1 ? camera.position.distanceTo(drone.pos) + 3 * drone.kind.r : 0 } };
+  const rush = watched ? 0 : drone.vel.length(), streaks = busy || slewing || drone.crashed || rush < 25 ? 0 : Math.min(1, (rush - 25) / 50) * 0.011 / Math.max(dt, 0.002); // what goes by in a hundredth of a second draws a streak
+  return { dt, sticks, rush, how: { heat: heat.on ? heat : null, ready: shotReady, wave: busy ? null : wreck?.pressure ?? null, streaks, changing: world?.batch.swaps.changing, own: cam.view === 1 && !watched ? camera.position.distanceTo(drone.pos) + 3 * drone.kind.r : 0 } };
 }
 
 /** What there is to hear and to read about it. */
 function tell(t, { rush, sticks }) {
-  ears.wind(!busy && !slewing && !drone.crashed && drone.falling ? Math.min(1, rush / 55) : 0);
-  ears.motor(drone.kind.hum, !busy && !drone.landed && !drone.crashed && !slewing && drone.engines, Math.min(1.25, rush / drone.kind.modes.S.h), Math.min(1, drone.acc.length() / drone.gear.accel), vr.on ? Math.max(1, camera.position.distanceTo(drone.pos) / seat.big) : cam.view === 2 ? camera.position.distanceTo(drone.pos) : 1, wreck?.slow ? 0.3 : 1 - 0.7 * (wreck?.hold ?? 0));
+  ears.wind(!busy && !replay?.on && !slewing && !drone.crashed && drone.falling ? Math.min(1, rush / 55) : 0);
+  if (replay?.on) { const w = replay.where(); ears.motor(drone.kind.hum, Boolean(body.visible && w?.engines), Math.min(1.25, (w?.vel.length() ?? 0) / drone.kind.modes.S.h), 0.4, w ? camera.position.distanceTo(w.pos) : 99, replay.rate); } else ears.motor(drone.kind.hum, !busy && !drone.landed && !drone.crashed && !slewing && drone.engines, Math.min(1.25, rush / drone.kind.modes.S.h), Math.min(1, drone.acc.length() / drone.gear.accel), vr.on ? Math.max(1, camera.position.distanceTo(drone.pos) / seat.big) : cam.view === 2 ? camera.position.distanceTo(drone.pos) : 1, wreck?.slow ? 0.3 : 1 - 0.7 * (wreck?.hold ?? 0));
   if (!vr.on && !busy) pace.spent(timer.last, t, Boolean(wreck?.behind), wreck?.load ?? 0);
 
-  if (!busy) {
+  if (replay?.on) filmBar(t); else if (!busy) {
     const above = warn(), next = course.target(_ring), home = { dist: Math.hypot(drone.home.x - drone.pos.x, drone.home.z - drone.pos.z), bearing: bearing(drone.home) };
     hud.thermal(heat, cam.marker);
     hud.draw(drone, { above, home, ring: next && { bearing: bearing(next) }, sticks, found: drone.gear.senses && !drone.crashed ? env.found : null, earth: world.toEarth(drone.pos), light: sunNow.label });
@@ -864,6 +883,125 @@ function tell(t, { rush, sticks }) {
     $('credit').textContent = `Google Maps · ${credits(t)}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: © OpenStreetMap contributors, FEMA, USGS, USDA, NYS ITS' : ''}`;
     rcState();
   }
+}
+
+// ------------------------------------------------ watching it again
+
+/** How fast time goes by, for the ears. */
+const slowly = () => (replay?.on ? replay.rate : wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
+
+async function watch() {
+  if (busy || making || !replay || replay.on) return;
+  if (!wreck.taped) return say('Nothing to watch yet. Break something first.', '', 4);
+  panel('areas', false);
+  if (slewing) slew(false);
+  wreck.drop();
+  if (!(await replay.open())) return say('One moment, something is still being built', '', 3);
+  jolt = 0;
+  learn('replay');
+  document.body.classList.add('watching');
+  $('film').hidden = false;
+  say('', '', 0.01);
+  finish.forget();
+  tools();
+  filmBar();
+}
+
+function unwatch() {
+  if (!replay?.on) return;
+  replay.close();
+  document.body.classList.remove('watching');
+  $('film').hidden = true;
+  finish.forget();
+  before.copy(drone.pos);
+  tools();
+}
+
+const clockOf = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+let reeled = '', dragged = false, shone = null;
+/** What the bar under the film says. */
+function filmBar(t = 0) {
+  const { playing, over, view, speed, tape, n, s, long, starring } = replay;
+  if (starring && starring !== shone) say(`${starring.name}: ${Math.round(starring.far * hud.u.height[0])} ${hud.u.height[1]} AT ${Math.round(starring.fast * hud.u.speed[0])} ${hud.u.speed[1]}`, '', replay.view === 'star' ? 6 : Math.max(2.5, replay.left));
+  shone = starring;
+  const part = long ? Math.round(1000 * s / long) : 0, key = [playing, over, view, speed, n, tape.takes.length, part >> (t ? 1 : 0), clockOf(s)].join();
+  if (key === reeled) return;
+  reeled = key;
+  const name = tape.takes[n]?.name || 'IT BEGAN', put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+  put('takeName', tape.takes.length > 1 ? `${name} · ${n + 1} OF ${tape.takes.length}` : name);
+  put('playing', playing ? 'PAUSE' : over ? 'ONCE MORE' : 'PLAY');
+  put('angling', view === 'star' ? `FOLLOW ${replay.facts.star.name}` : ANGLES[view]);
+  put('gearing', speed === null ? 'SPEED AUTO' : speed === 1 ? 'FULL SPEED' : `SPEED ${speed * 100}%`);
+  put('reelTime', `${clockOf(s)} / ${clockOf(long)}`);
+  if (!dragged) $('reel').value = part;
+  keycaps();
+}
+$('reel').oninput = () => { dragged = true; replay.playing = false; replay.seek($('reel').value / 1000); filmBar(); };
+$('reel').onchange = () => { dragged = false; $('reel').blur(); };
+
+const breath = new MessageChannel(), waiting = [];
+breath.port1.onmessage = () => waiting.shift()?.();
+const pause = () => new Promise((ok) => { waiting.push(ok); breath.port2.postMessage(0); }); // lets the page do something else, also when nobody looks at it
+const OURS = "What breaks is our own, not Google's: © OpenStreetMap contributors, FEMA, USGS, USDA, NYS ITS";
+
+/** A clip of what was just watched, to keep: 1920 x 1080, 60 pictures a second, drawn one by one. Who made the world stands in it, Google wants that. */
+async function clip([width, height] = [1920, 1080]) {
+  if (!replay?.on || making || vr.on) return;
+  if (!able()) return say('This browser cannot make videos. Chrome or Edge can.', 'warn', 6);
+  making = { stop: false };
+  $('made').textContent = '0%';
+  $('madeBar').style.width = '0%';
+  $('making').hidden = false;
+  await replay.ready;
+  if (making.stop || !replay.on) { making = null; $('making').hidden = true; return; }
+  const film = replay.wanted, page = document.createElement('canvas'), c = Object.assign(page, { width, height }).getContext('2d', { alpha: false }), fine = strong ? 2 : 1, name = `drone-sim-${(replay.take.name || 'wreck').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${new Date().toLocaleString('sv').replace(/[^0-9]+/g, '-')}.mp4`, began = performance.now();
+  cancelAnimationFrame(loop);
+  loop = 0;
+  let clock = last, sounds = false, blob = null;
+  const step = (ms) => { clock += ms; return onward(clock); }, see = (now) => draw(camera, now.how);
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(width * fine, height * fine, false);
+    renderer.getDrawingBufferSize(size);
+    camera.aspect = width / height;
+    replay.make(film);
+    c.imageSmoothingQuality = 'high';
+    ears.record(film.long, RATE);
+    sounds = true;
+    blob = await make({ width, height, long: film.long, told: (part) => { const text = `${Math.round(100 * part)}%`; if ($('made').textContent !== text) { $('made').textContent = text; $('madeBar').style.width = text; } return !making.stop; },
+      paint: async (i, s) => {
+        replay.s = s;
+        ears.at = s;
+        let now = step(1000 / FPS);
+        if (replay.cut) { // another camera: what it sees of Google's world has to be there first
+          finish.forget();
+          for (const t0 = performance.now(); performance.now() - t0 < 4000 && !making.stop;) { see(now); await new Promise((ok) => setTimeout(ok, 30)); now = step(0.01); if (performance.now() - t0 > 350 && world.tiles.loadProgress >= 1) break; }
+        }
+        see(now);
+        ears.roar(wreck.loud, 0.6 * camera.position.distanceTo(wreck.spot(replay.facts.spot, _v)), slowly());
+        c.drawImage(canvas, 0, 0, width, height);
+        const lines = [`Google Maps · ${credits(clock)}`, `${wreck.town.homes.size ? `${OURS} · ` : ''}For promotional purposes only`], high = Math.round(height / 60);
+        c.font = `600 ${high}px system-ui, sans-serif`;
+        c.textBaseline = 'middle';
+        lines.forEach((text, k) => { const y = height - (lines.length - k) * high * 1.45; c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, y, c.measureText(text).width + 1.4 * high, high * 1.45); c.fillStyle = '#fff'; c.fillText(text, 0.7 * high, y + high * 0.74); });
+        if (i % 4 === 0) await pause();
+        return page;
+      }, sound: () => { sounds = false; return ears.recorded(); } });
+  } catch (err) { say(`No clip: ${err.message}`, 'bad', 8); }
+  if (sounds) ears.recorded(false);
+  replay.make(null);
+  making = null;
+  last = performance.now();
+  $('making').hidden = true;
+  resize();
+  finish.forget();
+  loop ||= requestAnimationFrame(frame);
+  if (!blob) return;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  say(`CLIP SAVED TO YOUR DOWNLOADS: ${Math.round(film.long)} SECONDS, ${Math.round(blob.size / 1e6)} MB`, 'good', 8);
+  sim.clip = { name, size: blob.size, long: film.long, took: performance.now() - began };
 }
 
 // ------------------------------------------------ in the headset
@@ -964,6 +1102,7 @@ function press() {
   if (r.has('grip')) {
     if (seat.view >= GROUND) { const p = world.hit(ray.eye, ray.dir, 2500 * Math.sqrt(seat.big)); if (p) { seat.stand(p); blink = 2; } } else if (drone.mode !== 'S') { hurried = drone.mode; mode('S'); }
   }
+  if (replay?.on) { if (r.has('low')) actions.play(); if (r.has('high')) actions.replay(); if (r.has('trigger')) actions.takeNext(); if (l.has('grip')) actions.rewind(); return; }
   if (drone.crashed) { if (r.has('trigger') || r.has('low')) actions.reset(); return; }
   if (l.has('stick')) actions.land();
   if (play === 'rescue') { if (r.has(tilts ? 'low' : 'trigger')) actions.shutter(); if (tilts ? l.has('grip') : r.has('low')) actions.lamp(); if (r.has('high')) actions.eye(); return; }
@@ -981,7 +1120,7 @@ const pages = {
   main: () => ({ title: 'DRONE SIM', items: [
     { name: 'JUST FLY', on: play === 'free', act: then(() => sim.setPlay('free')) }, { name: 'WRECK', on: play === 'wreck', act: then(() => sim.setPlay('wreck')) }, { name: 'ANIMAL RESCUE', on: play === 'rescue', act: go2('rescue') }, { name: 'RINGS', on: play === 'rings', act: then(() => sim.setPlay('rings')) },
     { name: 'DRONE', value: flying(), act: go2('drones') }, { name: 'PLACE', value: area?.name ?? '', act: go2('places') }, { name: 'YOU ARE', value: SEATS[seat.view], act: move }, { name: 'LIGHT', value: sunNow.label, act: actions.light },
-    { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: 'STAND IT UP AGAIN', off: play !== 'wreck' || !wreck.built.length, act: then(actions.again) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.built.length, act: then(actions.clear) },
+    { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: replay?.on ? 'END THE REPLAY' : 'WATCH IT AGAIN', on: Boolean(replay?.on), off: !wreck.taped, act: then(actions.replay) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.built.length, act: then(actions.clear) },
     { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter }, { name: 'SOUND', value: ears.on ? 'ON' : 'OFF', act: actions.sound }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: 'START AT 3500 FT', off: play === 'rescue', act: then(actions.high) },
     { name: 'COME HOME', act: then(actions.home) }, { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'DARK SIDES IN TURNS', value: calm ? 'ON' : 'OFF', act: () => { calm = !calm; localStorage.setItem(STORE, calm ? 'on' : 'off'); } }, { name: 'LEAVE VR', act: () => vr.stop() },
   ] }),
@@ -994,6 +1133,7 @@ const pages = {
 function labels() {
   if (cabin.page) return { left: [['Y', 'closes this']], right: [['TRIGGER', 'takes it'], ['B', 'goes back']] };
   const walk = seat.view >= GROUND, seatNext = SEATS[(seat.view + 1) % SEATS.length].toLowerCase(), left = [['STICK', 'up, down, turn'], ['X', `sit ${seatNext}`], ['Y', 'menu']], grip = ['GRIP', walk ? 'go there' : 'faster'];
+  if (replay?.on) return { left: [['TRIGGER', 'slower'], ['GRIP', 'from the beginning'], ['X', `sit ${seatNext}`], ['Y', 'menu']], right: [['A', replay.playing ? 'pause' : 'play'], ['B', 'ends the replay'], ['TRIGGER', 'next throw'], ...(walk ? [['GRIP', 'go there']] : [])] };
   if (drone.crashed) return { left, right: [['TRIGGER', 'next drone']] };
   if (onFoot() && play !== 'wreck') return { left: [...left, ['TRIGGER', 'camera down'], ...(play === 'rescue' ? [['GRIP', 'lamp']] : [])], right: [['STICK', 'flies'], ['TRIGGER', 'camera up'], ...(play === 'rescue' ? [['A', 'is that the one?'], ['B', heat.on ? 'normal camera' : 'heat camera']] : [['A', 'wreck'], ['B', 'next drone']]), grip] };
   if (play === 'rescue') return { left, right: [['STICK', 'flies'], ['TRIGGER', 'found it'], ['A', 'lamp'], ['B', heat.on ? 'normal camera' : 'heat camera'], grip] };
@@ -1018,11 +1158,12 @@ function filming(how) {
   own.updateProjectionMatrix();
   own.updateMatrixWorld();
   if (cabin.live && (cabin.looked < 0.02 || reel++ % 3)) return;
-  const was = body.visible, { heatOn } = light.uniforms;
+  const was = body.visible, { heatOn } = light.uniforms, hot = heatOn.value;
   body.visible = false;
   heatOn.value = heat.on ? 1 : 0;
   film.draw(scene, own, wreck?.smoke, wreck?.zone, { ...how, heat: heat.on ? heat : null, ready: null, streaks: 0, own: 0, to: live, second: true, measure: true });
   body.visible = was;
+  heatOn.value = hot; // the eyes see no heat
   cabin.live = live.texture;
 }
 
@@ -1037,7 +1178,7 @@ function show(dt, how) {
   sideways += ((calm && seat.view <= INSIDE && !drone.crashed ? Math.min(1, Math.max(0, Math.abs(drone.yawRate) - 0.25) / 0.9) * 0.9 : 0) - sideways) * (1 - Math.exp(-dt / 0.15));
   const now = {
     name: flying(), mode: `${play === 'wreck' ? `${armed()} · ` : ''}${drone.gear.name}`, speed: [text('spdNow'), text('spdUnit')], height: [text('altNow'), text('altUnit')], up: text('vs'), home: text('home'), time: text('time'), say: { text: $('say').hidden ? '' : text('say'), level: $('say').className },
-    tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: text('credit'), score: wreck.on && !$('score').hidden ? `${text('part')} DOWN` : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
+    tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: text('credit'), score: replay?.on ? `REPLAY ${text('reelTime')}` : wreck.on && !$('score').hidden ? `${text('part')} DOWN` : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
   };
   if (onFoot() && !drone.crashed && !busy) { // where is it?
     const way = _v.copy(drone.pos).sub(camera.position), l = way.length(), room = new Vector3().copy(way.divideScalar(l)).applyQuaternion(_turned.copy(seat.around).invert()), off = Math.atan2(room.x, -room.z) + heading(vr.head.q), a = Math.round(Math.atan2(Math.sin(off), Math.cos(off)) / RAD);
@@ -1079,7 +1220,7 @@ coldbricksThemes($('theme'), () => { paint(); course?.colors(css); wreck?.colors
     sim.gpu = card;
     ears.files(s.sounds ?? []);
     $('scope').parentElement.hidden = !s.scope;
-    world = new World({ key: s.key, scene, renderer, light, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
+    world = new World({ key: s.key, scene, renderer, light, roomy: strong, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
     course = new Course(world, ({ ring, of, t, done, record }) => {
       input.rumble(done ? 260 : 70, done ? 0.7 : 0.25, 0.6);
       ears.chime(done && of > 1 ? 'good' : 'ring');
@@ -1090,16 +1231,18 @@ coldbricksThemes($('theme'), () => { paint(); course?.colors(css); wreck?.colors
     wreck = new Wreck({ world, light, renderer, terrain, fine: strong, ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
       boom: (at, reach) => {
         const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
-        ears.boom(d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
+        ears.boom(d, slowly());
+        if (replay.on) return;
         jolt = Math.max(jolt, Math.min(1, reach * 2.2 / (d + 12)));
         input.rumble(420, Math.min(1, 3 * reach / (d + 10)), Math.min(1, 2 * reach / (d + 10)));
         if (!drone.crashed && !drone.landed && !drone.kind.tough && near < 0.45 * reach) breakUp(9);
       },
       falls: (seconds) => ears.falls(seconds),
-      quake: (long) => { shaking = performance.now() + long * 1000; },
+      quake: (long) => { if (!replay.on) shaking = performance.now() + long * 1000; },
       crash: (speed) => { if (!drone.crashed && !drone.landed && speed > CRASH) { if (drone.kind.tough) { jolt = Math.max(jolt, Math.min(0.7, speed / 50)); input.rumble(90, Math.min(1, speed / 25), 0.5); } else breakUp(speed); } },
-      hit: (hard, made, at) => { const d = at.distanceTo(camera.position); ears.hit(hard, made, d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold); if (hard > 0.3 && d < 120) input.rumble(60 + 220 * hard, hard * (1 - d / 120), 0.6 * hard * (1 - d / 120)); },
+      hit: (hard, made, at) => { const d = at.distanceTo(camera.position); ears.hit(hard, made, d, slowly()); if (hard > 0.3 && d < 120 && !making) input.rumble(60 + 220 * hard, hard * (1 - d / 120), 0.6 * hard * (1 - d / 120)); },
     } });
+    replay = new Replay({ wreck, world, drone });
     search = new Search({ world, light, terrain, fly: rescue, units: () => hud.u, told: {
       low: () => ears.chime('careful'),
       wrong: () => { ears.chime('no'); input.rumble(260, 0.7, 0.2); },

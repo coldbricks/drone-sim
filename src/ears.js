@@ -38,6 +38,8 @@ export class Ears {
   #names = [];
   #rung = {}; // when each of them was last played
   #last = 0;
+  #kept = null; // what plays for the ears while the sound of a clip is made
+  at = null; // the second of the clip that is made right now
 
   constructor() { for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => this.wake(), true); }
 
@@ -45,7 +47,7 @@ export class Ears {
   wake() {
     if (!this.on) return;
     if (!this.ctx) { this.ctx = this.#make(); this.#load(); }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    if (this.at === null && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
   toggle() {
@@ -58,8 +60,37 @@ export class Ears {
   /** Quiet while nobody wears the headset. What the user has chosen stays as it is. */
   hush(quiet) { if (quiet) this.ctx?.suspend(); else if (this.on) this.ctx?.resume().catch(() => {}); }
 
-  #make() {
-    const c = new AudioContext(), out = this.out = c.createDynamicsCompressor(), all = this.all = c.createGain(), noise = this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0);
+  /** What plays now, by the clock of the clip or by the one of the sound card. */
+  get #plays() { return this.at !== null || this.ctx?.state === 'running'; }
+  get #now() { return this.at ?? this.ctx.currentTime; }
+
+  /** From here on nothing is heard, it goes into the sound of a clip. Say `at` for every picture. seconds: how long it can get at most. */
+  record(seconds, rate) {
+    const { ctx, out, all, noise, bells, roaring, motors, rush, burning, was, burnt, on } = this;
+    this.#kept = { ctx, out, all, noise, bells, roaring, motors, rush, burning, was, burnt, on };
+    this.motors = this.rush = this.burning = this.was = this.burnt = undefined;
+    this.#ends = [];
+    this.#rung = {};
+    this.#last = 0;
+    this.on = true;
+    this.at = 0;
+    this.ctx = this.#make(new OfflineAudioContext(2, Math.ceil(seconds * rate), rate));
+    this.all.gain.value = 0.6;
+  }
+
+  /** Back to the ears. Gives all that would have been heard, as an AudioBuffer, or nothing if nobody wants it. */
+  recorded(wanted = true) {
+    const c = this.ctx, { on, ...rest } = this.#kept;
+    Object.assign(this, rest, { on, at: null });
+    this.#kept = null;
+    this.#ends = [];
+    this.#rung = {};
+    this.#last = 0;
+    return wanted ? c.startRendering() : null;
+  }
+
+  #make(c = new AudioContext()) {
+    const out = this.out = c.createDynamicsCompressor(), all = this.all = c.createGain(), noise = this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     out.threshold.value = -16;
     out.ratio.value = 7;
@@ -102,10 +133,10 @@ export class Ears {
   /** Plays one of them if it is there, and says whether it does. rest: so many seconds it is not played again. after: later than now, from: where it begins, long: when it fades out, swell: in how many seconds it grows, all in seconds. */
   #tape(name, { loud = 1, far = 0, slow = 1, rest = 0, after = 0, from = 0, long = 0, swell = 0 } = {}) {
     const c = this.ctx, b = this.#tapes[name];
-    if (!b || !this.on || c?.state !== 'running') return false;
-    if (c.currentTime < (this.#rung[name] ?? -1) + rest) return true;
-    this.#rung[name] = c.currentTime;
-    const s = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + after + far / SOUND, v = loud * Math.min(1, 45 / (far + 20));
+    if (!b || !this.on || !this.#plays) return false;
+    if (this.#now < (this.#rung[name] ?? -1) + rest) return true;
+    this.#rung[name] = this.#now;
+    const s = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), t = this.#now + after + far / SOUND, v = loud * Math.min(1, 45 / (far + 20));
     s.buffer = b;
     s.playbackRate.value = (0.45 + 0.55 * slow) * (0.95 + 0.1 * Math.random());
     low.type = 'lowpass';
@@ -127,16 +158,16 @@ export class Ears {
   /** What burns, n pieces of it. */
   fire(n, far) {
     const c = this.ctx, v = this.on && n ? 0.7 * Math.min(1, 0.25 + n / 16) * Math.min(1, 16 / (far + 8)) : 0;
-    if (c?.state !== 'running' || (!this.burning && (!v || !this.#tapes.fire))) return;
+    if (!this.#plays || (!this.burning && (!v || !this.#tapes.fire))) return;
     if (!this.burning) { const s = c.createBufferSource(); this.burning = c.createGain(); this.burning.gain.value = 0; s.buffer = this.#tapes.fire; s.loop = true; s.connect(this.burning).connect(this.all); s.start(); }
-    if (Math.abs(v - (this.burnt ?? 0)) > 0.01 || (!v && this.burnt)) { this.burnt = v; this.burning.gain.setTargetAtTime(v, c.currentTime, 0.3); }
+    if (Math.abs(v - (this.burnt ?? 0)) > 0.01 || (!v && this.burnt)) { this.burnt = v; this.burning.gain.setTargetAtTime(v, this.#now, 0.3); }
   }
 
   /** One of the calm tones. */
   chime(name) {
     const c = this.ctx;
-    if (!this.on || c?.state !== 'running') return;
-    const t0 = c.currentTime + 0.01;
+    if (!this.on || !this.#plays) return;
+    const t0 = this.#now + 0.01;
     for (const [hz, at, loud] of CHIMES[name]) for (const [times, part, long] of BELL) {
       const o = c.createOscillator(), g = c.createGain(), t = t0 + at, ring = name === 'near' ? 0.3 * long : long;
       o.frequency.value = hz * times;
@@ -151,18 +182,18 @@ export class Ears {
 
   /** How loud the rumble is, 0 to 1. slow: 1, or less in slow motion. */
   roar(level, far, slow = 1) {
-    if (this.ctx?.state !== 'running') return;
+    if (!this.#plays) return;
     if (level > 0.42) this.#tape('collapse', { loud: 1.1, far, slow, rest: 6 }); else if (level > 0.05 && level < 0.25) this.#tape('beam', { loud: 0.5, far, slow, rest: 8, from: 1.5 * Math.random(), long: 2.4 }); // wood groans before it gives way
     const v = this.on ? Math.min(1, level) * Math.min(1, 40 / (far + 15)) : 0;
     if (Math.abs(v - (this.was ?? 0)) < 0.004 && v) return;
     this.was = v;
-    this.roaring.gain.setTargetAtTime(v < 0.004 ? 0 : v, this.ctx.currentTime + Math.min(0.5, far / SOUND), 0.05 + 0.1 / (0.3 + slow));
+    this.roaring.gain.setTargetAtTime(v < 0.004 ? 0 : v, this.#now + Math.min(0.5, far / SOUND), 0.05 + 0.1 / (0.3 + slow));
   }
 
   /** The motors. hum: what they sound like (fleet.js), on: do they run, full: how fast it flies for what it can, push: how hard they work, both 0 to 1. far: meters. */
   motor(hum, on, full, push, far, slow = 1) {
     const c = this.ctx;
-    if (c?.state !== 'running') return;
+    if (!this.#plays) return;
     if (!this.motors) { // two tones that are not quite the same, one above them, and the rush of air
       const tone = c.createGain(), dull = c.createBiquadFilter(), air = c.createGain(), band = c.createBiquadFilter(), n = c.createBufferSource(), all = [['sawtooth', 1, 0.4], ['sawtooth', 1.013, 0.34], ['triangle', 2.02, 0.5], ['square', 0.5, 0.12]].map(([type, times, loud]) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; g.gain.value = loud; o.connect(g).connect(dull); o.start(); return { o, times }; });
       dull.type = 'lowpass';
@@ -176,7 +207,7 @@ export class Ears {
       n.start();
       this.motors = { tone, dull, air, band, all, t: 0 };
     }
-    const m = this.motors, now = c.currentTime;
+    const m = this.motors, now = this.#now;
     if (now - m.t < 0.03) return;
     m.t = now;
     const work = on && this.on ? Math.min(1 + 0.6 * Math.max(0, full - 1), 0.25 + 0.55 * full + 0.45 * push) : 0, hz = (hum.from + (hum.to - hum.from) * work) * (0.35 + 0.65 * slow), near = Math.min(1, 6 / (far + 5)), to = (p, v, s = 0.06) => p.setTargetAtTime(v, now, s);
@@ -190,7 +221,7 @@ export class Ears {
   /** The rush of air around a drone that falls, 0 to 1. */
   wind(full) {
     const c = this.ctx;
-    if (c?.state !== 'running' || (!full && !this.rush)) return;
+    if (!this.#plays || (!full && !this.rush)) return;
     if (!this.rush) {
       const n = c.createBufferSource(), band = c.createBiquadFilter(), g = c.createGain();
       n.buffer = this.noise;
@@ -204,16 +235,16 @@ export class Ears {
     }
     if (full === this.rush.was) return;
     this.rush.was = full;
-    this.rush.band.frequency.setTargetAtTime(260 + 1500 * full, c.currentTime, 0.1);
-    this.rush.g.gain.setTargetAtTime(this.on ? 0.34 * full * full : 0, c.currentTime, 0.12);
+    this.rush.band.frequency.setTargetAtTime(260 + 1500 * full, this.#now, 0.1);
+    this.rush.g.gain.setTargetAtTime(this.on ? 0.34 * full * full : 0, this.#now, 0.12);
   }
 
   /** The shutter button: it opens and closes. */
   shutter() {
     const c = this.ctx;
-    if (!this.on || c?.state !== 'running') return;
+    if (!this.on || !this.#plays) return;
     for (const [at, high, loud] of [[0, 3600, 0.34], [0.075, 2400, 0.24]]) {
-      const n = c.createBufferSource(), band = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + at;
+      const n = c.createBufferSource(), band = c.createBiquadFilter(), g = c.createGain(), t = this.#now + at;
       n.buffer = this.noise;
       band.type = 'bandpass';
       band.frequency.value = high;
@@ -229,8 +260,8 @@ export class Ears {
   /** An explosion. */
   boom(far, slow = 1, real = true) {
     const c = this.ctx;
-    if (!this.on || c?.state !== 'running') return;
-    const t = c.currentTime + far / SOUND, loud = Math.min(1, 60 / (far + 25)), long = 2.4 / (0.4 + 0.6 * slow), tape = real && this.#tape('blast', { loud: 1.6, far, slow, rest: 0.4 });
+    if (!this.on || !this.#plays) return;
+    const t = this.#now + far / SOUND, loud = Math.min(1, 60 / (far + 25)), long = 2.4 / (0.4 + 0.6 * slow), tape = real && this.#tape('blast', { loud: 1.6, far, slow, rest: 0.4 });
     if (tape) this.#tape('debris', { loud: 0.6, far, slow, rest: 6, after: 1.1 / (0.3 + 0.7 * slow) }); // what flew up comes down again
     const n = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), o = c.createOscillator(), og = c.createGain();
     n.buffer = this.noise;
@@ -257,9 +288,9 @@ export class Ears {
   /** hard: 0 to 1. far: meters. slow: 1, or less in slow motion: everything deeper and longer. */
   hit(hard, made, far, slow = 1) {
     const c = this.ctx, loud = Math.min(1, hard * hard * 1.6) * Math.min(1, 14 / (far + 6));
-    if (!this.on || c?.state !== 'running' || loud < 0.004) return;
+    if (!this.on || !this.#plays || loud < 0.004) return;
     if (made === MADE.glass && hard > 0.4) this.#tape('window', { loud: 0.8 * hard, far, slow, rest: 0.35 });
-    const now = c.currentTime, t = now + far / SOUND + Math.random() * 0.006;
+    const now = this.#now, t = now + far / SOUND + Math.random() * 0.006;
     this.#ends = this.#ends.filter((e) => e > now);
     if (this.#ends.length >= VOICES || (now - this.#last < 0.004 && loud < 0.1)) return;
     this.#last = now;

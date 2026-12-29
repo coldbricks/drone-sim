@@ -103,6 +103,10 @@ aim at it, from public sources:
 
 <sub>What stands in the houses, without most of the walls. Below: the same after 36 tons of steel. The fridge has lost its doors.</sub>
 
+**Watch it again.** Hold X, or press P, and the sim cuts a film of it: behind the ball until it hits, the hit once more and slowly from the street, then the most ridiculous thing that flew off, and all of it from
+above. A toilet bowl counts more than a chair leg, and the page says what it was, how far it went and how fast: *THE MATTRESS: 133 FT AT 48 MPH*. Take another angle, any speed, or just move a stick and fly the camera
+yourself. SAVE CLIP makes a video of it: 1080p, 60 pictures a second, with sound, never longer than 30 seconds, because that is what Google allows for clips of its world.
+
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
 usual roofs. Trees do not break, but a ball goes through the leaves.
 
@@ -123,7 +127,7 @@ computer draws both eyes, nothing gets installed on the headset. **X** takes you
 | Trigger | Slow motion. On the ground: camera down | Throw, or shutter, where you point. On the ground: camera up |
 | Grip | Everything back up | Faster. On the ground, or as a giant: go there |
 | Lower button | **X**: next seat | **A**: build. In a rescue: lamp |
-| Upper button | **Y**: menu with drones, places, light, all of it | **B**: something else to throw, to build, to fly |
+| Upper button | **Y**: menu with drones, places, light, watching it again, all of it | **B**: something else to throw, to build, to fly |
 | Click the stick | Land | Sit straight again |
 | Both sticks down and in | Engines off, and on again | |
 
@@ -206,12 +210,26 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Build something: once to see it, again to put it there | A | B, or click |
 | What to build, while it is see-through | D-pad left, right | Wheel, [ ] |
 | Everything back up | X | Backspace |
+| Watch it again | Hold X | P |
 | Faster | Click left stick | 3, 2 |
 | View: camera, behind, pilot | Y | V |
 | Another drone | Hold Y | 5 |
 | Camera settings, slew | Hold right stick in, hold left stick in | I, Y |
 | Out, or never mind | B | X, Esc |
 | Sound, clear everything | | J, Z |
+
+**While you watch it again**
+
+| | Xbox | Keyboard, mouse |
+|---|---|---|
+| Pause, and on | A | Space |
+| Fly the camera yourself | Sticks and triggers | W A S D, E, Q, arrows, or drag |
+| Another angle | Y | V |
+| Slower, faster | D-pad down, up | Wheel, T |
+| The throw before, the next one | D-pad left, right | [ ] |
+| From the beginning | X | Backspace |
+| Save it as a video | RB | Enter |
+| Close | B | P, Esc |
 
 Whoever likes it more like in a game (left stick moves, right stick looks, RT throws) finds the switch in CONTROLS.
 
@@ -264,6 +282,9 @@ No game engine. A page in [three.js](https://threejs.org), a small Python server
   it carries balls of any weight, and the buildings are weaker than real ones, or they would not fall.
 - **The dust and fire.** Air in a box of a million cells. It flows, swirls and rises where it is hot, and the sun shines into it. Embers, burning pieces and the
   wave of the blast come on top, and what burnt leaves a mark on the ground.
+- **Watching it again.** Every step of the physics is written on a tape, only what moved, some 100 megabytes for a whole house. A replay runs that tape through the same code that drew it live, so dust, fire, holes and
+  noise come out of it again, while the physics itself waits. The cameras feel their way through Google's world for spots on the street that nothing hides. A clip is drawn picture by picture, however long each takes, and
+  packed by the browser's own video encoder.
 - **The pace.** The physics and the planning of the houses have their own threads. What you see is a blink behind what is worked out, so it moves evenly even when one step of it
   takes longer.
 - **Two eyes.** In VR both are drawn first, with the head exactly where it is, and only then the world moves on. And the page waits for the graphics card itself. Otherwise Chrome does,
@@ -301,6 +322,7 @@ smaller shadow maps.
 | Heat | `heat.js` temperatures and palettes |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
 | Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
+| Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 
 Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, camera range and sensor ranges of the MINI 4 PRO. How hard they accelerate and turn is set by feel, DJI does not publish it.

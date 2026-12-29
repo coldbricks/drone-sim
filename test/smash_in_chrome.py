@@ -30,11 +30,12 @@ def main(only, plain):
         lost = page.evaluate("()=>alone()")
         bad += bool(lost)
         print("BAD" if lost else "ok ", "balls where nothing stands", *lost, sep="  ")
+        print("     two of 36 tons", *page.evaluate("()=>met"), sep="  ")
         for kind in only or page.evaluate("()=>kinds"):
             r = page.evaluate("(k)=>check(k)", kind)
             wrong = [w for w, ok in {"does not come to rest": r["fast"] < .1, "breaks by itself": r["broke"] <= .002 * r["blocks"], "moves by itself": r["moved"] < .15 + .002 * r["tall"],  # what is tall gives a little under its own weight
                                      "nothing falls": r["down"] > 0,
-                                     "numbers went bad": r["sound"], "something was shot away": r["most"] < 130, "does not go back up": r["back"] < .02, "does not stand in a street": r["street"] <= .004 * r["blocks"] and r["calm"] < .1 and r["walked"] < .15 + .002 * r["tall"]}.items() if not ok]
+                                     "numbers went bad": r["sound"], f"{r['skipped']} sit out": not r["skipped"], "something was shot away": r["most"] < 130, "does not go back up": r["back"] < .02, "does not stand in a street": r["street"] <= .004 * r["blocks"] and r["calm"] < .1 and r["walked"] < .15 + .002 * r["tall"]}.items() if not ok]
             bad += bool(wrong)
             print(f"{'ok ' if not wrong else 'BAD'} {kind:<11}{r['blocks']:>6} blocks, still after {r['still']:>3} steps, moved {r['moved'] * 100:.1f} cm, {r['down']:>5} down after a ball, {r['ms']:.1f} ms a step", *wrong, sep="  ")
         browser.close()

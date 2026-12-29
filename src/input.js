@@ -7,7 +7,7 @@ import { RC2 } from './rc2.js';
 const ZOOM = { Equal: ['zoom', 1], Minus: ['zoom', -1] };
 const DRONE = { KeyW: ['throttle', 1], KeyS: ['throttle', -1], KeyA: ['yaw', -1], KeyD: ['yaw', 1], ArrowUp: ['pitch', 1], ArrowDown: ['pitch', -1], ArrowLeft: ['roll', -1], ArrowRight: ['roll', 1], KeyE: ['gimbal', 1], KeyQ: ['gimbal', -1], ...ZOOM };
 const GAME = { KeyW: ['pitch', 1], KeyS: ['pitch', -1], KeyA: ['roll', -1], KeyD: ['roll', 1], ArrowUp: ['gimbal', 1], ArrowDown: ['gimbal', -1], ArrowLeft: ['yaw', -1], ArrowRight: ['yaw', 1], KeyE: ['throttle', 1], KeyQ: ['throttle', -1], ...ZOOM };
-const ACTIONS = { Digit1: 'C', Digit2: 'N', Digit3: 'S', Digit4: 'high', Digit5: 'fleet', Digit6: 'colors', Digit7: 'winter', Digit8: 'lamp', Digit9: 'eye', Digit0: 'rescue', KeyV: 'view', KeyH: 'home', KeyL: 'land', KeyR: 'reset', KeyG: 'ring', Backspace: 'undo', KeyO: 'rings', KeyX: 'wreck', KeyB: 'build', KeyP: 'kind', BracketRight: 'kind', BracketLeft: 'kindBack',
+const ACTIONS = { Digit1: 'C', Digit2: 'N', Digit3: 'S', Digit4: 'high', Digit5: 'fleet', Digit6: 'colors', Digit7: 'winter', Digit8: 'lamp', Digit9: 'eye', Digit0: 'rescue', KeyV: 'view', KeyH: 'home', KeyL: 'land', KeyR: 'reset', KeyG: 'ring', Backspace: 'undo', KeyO: 'rings', KeyX: 'wreck', KeyB: 'build', KeyP: 'replay', BracketRight: 'kind', BracketLeft: 'kindBack',
   Space: 'throw', Enter: 'a', KeyT: 'slow', KeyM: 'heavier', KeyZ: 'clear', KeyJ: 'sound', Tab: 'areas', KeyK: 'keys', KeyN: 'light', Comma: 'earlier', Period: 'later', KeyU: 'units', KeyC: 'level', KeyF: 'full', KeyI: 'camera', KeyY: 'slew', Delete: 'engines', Escape: 'back' };
 // 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 8 View, 9 Menu, 10 left stick, 11 right stick, 12 to 15 D-pad up, down, left, right.
 const FLYING = { 0: 'a', 1: 'b', 2: 'view', 3: 'home', 4: 'slower', 5: 'faster', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 14: 'undo', 15: 'light' };
@@ -15,10 +15,11 @@ const WRECKING = { 0: 'a', 1: 'b', 2: 'again', 3: 'view', 5: 'throw', 8: 'reset'
 const RESCUING = { 0: 'shutter', 1: 'b', 2: 'eye', 3: 'home', 4: 'sprint', 5: 'shutter', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 14: 'colors', 15: 'lamp' }; // the right shoulder is the shutter button, like on the drone's own
 const PICKING = { 14: 'kindBack', 15: 'kind' }; // while the see-through one is shown
 const GAMING = { 0: 'a', 1: 'b', 2: 'again', 3: 'view', 8: 'reset', 9: 'areas', 10: 'sprint', 11: 'level', 12: 'heavier', 13: 'lighter', 14: 'kindBack', 15: 'kind' };
+const WATCHING = { 0: 'play', 1: 'replay', 2: 'rewind', 3: 'angle', 5: 'clip', 12: 'quicker', 13: 'slower', 14: 'takeBack', 15: 'takeNext' }; // while one watches it again: the sticks fly the camera
 const MENU = { 0: 'pick', 1: 'b', 9: 'areas', 12: 'prev', 13: 'next' }; // while a window with a list is open
 const TUNING = { 1: 'camera', 12: 'camPrev', 13: 'camNext', 14: 'camLess', 15: 'camMore' }; // while the camera window is open
 const SLEWING = { 1: 'slew', 12: 'altUp', 13: 'altDown', 14: 'altLess', 15: 'altMore' };
-const HELD = { 3: 'fleet', 8: 'high', 9: 'rescue', 10: 'slew', 11: 'camera' }, LONG = 0.55, LATE = [3, 9, 10, 11]; // what buttons do when they stay down that many seconds. These wait until it is clear which of the two it is
+const HELD = { 2: 'replay', 3: 'fleet', 8: 'high', 9: 'rescue', 10: 'slew', 11: 'camera' }, LONG = 0.55, LATE = [2, 3, 9, 10, 11]; // what buttons do when they stay down that many seconds. These wait until it is clear which of the two it is
 const CORNER = 0.6, CUT = 0.7; // both sticks in their lower corners for so many seconds: DJI's way to stop the motors, and to start them
 const DEAD = 0.08;
 const live = (x) => (Math.abs(x) < DEAD ? 0 : (x - Math.sign(x) * DEAD) / (1 - DEAD));
@@ -37,6 +38,7 @@ export class Input {
   picking = () => false; // is the see-through building shown?
   tuning = () => false; // is the camera window open?
   slewing = () => false;
+  watching = () => false; // is the replay on?
   game = localStorage.getItem('drone_layout') === 'game'; // the sticks when smashing: like a game, or like the drone
   flip = false; // up and down of the camera the other way around
   squeeze = 0; // how much slow motion is asked for, 0 to 1
@@ -58,22 +60,22 @@ export class Input {
     });
     addEventListener('keyup', (e) => this.#down.delete(e.code));
     addEventListener('blur', () => this.#down.clear());
-    addEventListener('wheel', (e) => { if (e.target.closest('.window')) return; if (this.smashing()) act(e.deltaY > 0 ? 'kind' : 'kindBack'); else this.#wheel -= Math.sign(e.deltaY) * 0.22; }, { passive: true });
+    addEventListener('wheel', (e) => { if (e.target.closest('.window')) return; if (this.watching()) act(e.deltaY > 0 ? 'slower' : 'quicker'); else if (this.smashing()) act(e.deltaY > 0 ? 'kind' : 'kindBack'); else this.#wheel -= Math.sign(e.deltaY) * 0.22; }, { passive: true });
     this.rc2.resume();
   }
 
   /** The picture itself: point and click when smashing, drag to look around. */
   mouse(canvas) {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    canvas.addEventListener('pointerdown', (e) => { document.activeElement?.blur(); this.#point(e); if (this.smashing() && e.button === 0) this.act('click'); else canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) this.#point(e); if (e.buttons & (this.smashing() ? 6 : 7)) { this.drag.x += e.movementX; this.drag.y += e.movementY; } });
+    canvas.addEventListener('pointerdown', (e) => { document.activeElement?.blur(); this.#point(e); if (this.smashing() && !this.watching() && e.button === 0) this.act('click'); else canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => { if (e.movementX || e.movementY) this.#point(e); if (e.buttons & (this.smashing() && !this.watching() ? 6 : 7)) { this.drag.x += e.movementX; this.drag.y += e.movementY; } });
     canvas.addEventListener('pointerleave', () => { this.pointer = null; });
   }
 
   #point(e) { this.pointer = { x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }; }
 
   read(dt) {
-    const out = ZERO(), smash = this.smashing(), game = smash && this.game && !this.headset, keys = smash ? GAME : DRONE, more = ZERO(), way = this.flip ? -1 : 1;
+    const out = ZERO(), watch = this.watching(), smash = this.smashing() || watch, game = smash && this.game && !this.headset, keys = smash ? GAME : DRONE, more = ZERO(), way = this.flip ? -1 : 1;
     const pad = this.pad = this.headset ?? [...navigator.getGamepads()].find((g) => g?.connected && g.mapping === 'standard') ?? null;
     if (!pad) this.squeeze = 0;
     const rc = this.rc2.read(), corners = (yaw, throttle, roll, pitch) => throttle < -CORNER && pitch < -CORNER && Math.min(Math.abs(yaw), Math.abs(roll)) > CORNER && yaw * roll < 0; // both inward, or both outward
@@ -86,22 +88,22 @@ export class Input {
       if (game) {
         more.throttle = (b[5].pressed ? 1 : 0) - (b[4].pressed ? 1 : 0); // the shoulders do what the sticks leave over
         this.squeeze = Math.max(0, (b[6].value - 0.1) / 0.9);
-        if (b[7].value < 0.25) this.#ready = true; else if (b[7].value > 0.45 && this.#ready && !menu) { this.#ready = false; this.act('throw'); }
+        if (b[7].value < 0.25) this.#ready = true; else if (b[7].value > 0.45 && this.#ready && !menu) { this.#ready = false; this.act(watch ? 'clip' : 'throw'); }
       } else {
         out.gimbal += (b[7].value - b[6].value) * way;
-        if (!menu && !tuning && !slewing) out.zoom += (b[12].pressed ? 1 : 0) - (b[13].pressed ? 1 : 0);
+        if (!menu && !tuning && !slewing && !watch) out.zoom += (b[12].pressed ? 1 : 0) - (b[13].pressed ? 1 : 0);
         this.squeeze += ((smash && b[4].pressed ? 1 : 0) - this.squeeze) * (1 - Math.exp(-dt / 0.06));
         this.#ready = false;
       }
-      const what = menu ? MENU : { ...(this.rescuing() ? RESCUING : !smash ? FLYING : game ? GAMING : WRECKING), ...(smash && this.picking() ? PICKING : {}), ...(slewing ? SLEWING : {}), ...(tuning ? TUNING : {}) };
+      const what = menu ? MENU : watch ? WATCHING : { ...(this.rescuing() ? RESCUING : !smash ? FLYING : game ? GAMING : WRECKING), ...(smash && this.picking() ? PICKING : {}), ...(slewing ? SLEWING : {}), ...(tuning ? TUNING : {}) };
       b.forEach((x, i) => {
-        const was = this.#was[i], late = LATE.includes(i) && !menu;
+        const was = this.#was[i], late = LATE.includes(i) && !menu && !watch;
         this.#was[i] = x.pressed;
         if (x.pressed && !was && what[i] && !late) this.act(what[i]);
         if (!HELD[i]) return;
         const long = this.#long[i] ?? 0;
         this.#long[i] = x.pressed ? long + dt : 0;
-        if (menu) return;
+        if (menu || watch) return;
         if (x.pressed && long < LONG && long + dt >= LONG) this.act(HELD[i]);
         if (!x.pressed && was && late && long < LONG && what[i]) this.act(what[i]);
       });
