@@ -12,6 +12,7 @@ let S, stage, run = 0, owed = 0, awake = false, still = 0, tired = 0, burst = nu
 let stamp = 0; // counts everything that is added: a report that was on its way already does not have the newest things yet
 const born = new Map(); // balls and parts of the drone: their own number -> stamp
 let groups = 0, single = new Map(); // balls and parts of the drone: their own number -> place among the things
+const cracks = []; // panes a blow of air breaks: { i, at }
 const bombs = new Map(), fuses = [], blasts = []; // what blows up when it breaks or hits something: place among the things -> { reach, out, p, v }
 const built = [], ready = new Map(), spare = [], land = [null, null];
 let line = Promise.resolve(); // the stage takes one building at a time
@@ -44,7 +45,7 @@ function raise({ list, bonds, at, colors, n, kind }, [x, y, z], a, group) {
   const first = S.add(things, glue, colors), bond = S.last;
   if (first < 0) return null;
   S.keep(first, n, bond, glue.length);
-  const b = { kind, first, n, bond, bonds: glue.length, stamp: ++stamp };
+  const b = { kind, first, n, bond, bonds: glue.length, stamp: ++stamp, glass: things.flatMap((t, i) => (t.made === MADE.glass ? [[first + i, t.p]] : [])) };
   built.push(b);
   list.forEach((t, i) => { if (t.boom) bombs.set(first + i, { reach: 8, out: 21 }); });
   bounds ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; // so that it notices the drone
@@ -106,27 +107,30 @@ const jobs = {
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },
   parts({ list }) { for (const t of list) put(t.id, { ...t, mass: Math.max(0.03, t.s[0] * t.s[1] * t.s[2] * 420), made: MADE.plastic, grip: 0.5, part: true }); },
   burst(d) { burst = d; wake(); },
+  /** A blow of air: glass within reach bursts, the closest first. */
+  shock({ p, reach }) { for (const b of built) for (const [i, q] of b.glass) { const far = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); if (far < reach) cracks.push({ i, at: S.time + far / 343 + 0.03 * Math.random() }); } if (cracks.length) wake(); },
   quake({ hard, long }) { quake = { hard, long, t: 0 }; wake(); },
   gone({ ids }) { sweep((id) => ids.includes(id)); },
   sweep({ balls, parts }) { sweep((id) => (id > 0 ? balls : parts)); },
-  again() { sweep(); for (const b of built) S.again(b.first, b.n, b.bond, b.bonds); broken = 0; awake = false; burst = quake = null; },
-  clear({ run: n }) { S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = 0; hung = -1; run = n; broken = 0; awake = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
+  again() { cracks.length = 0; sweep(); for (const b of built) S.again(b.first, b.n, b.bond, b.bonds); broken = 0; awake = false; burst = quake = null; },
+  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = 0; hung = -1; run = n; broken = 0; awake = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
   /** back: memory that can be used again. */
-  async tick({ dt, p, v, back }) {
+  async tick({ dt, p, v, wide, back }) {
     if (back) spare.push(back);
     if (p && !there) there = true;
-    if (p && bounds && !awake) { const far = 1.5 + 0.15 * Math.hypot(...v); if (p.every((x, i) => x > bounds[i] - far && x < bounds[i + 3] + far)) wake(); }
+    if (p && bounds && !awake) { const far = 1.5 + wide + 0.15 * Math.hypot(...v); if (p.every((x, i) => x > bounds[i] - far && x < bounds[i + 3] + far)) wake(); }
     if (p && hung >= 0 && !awake && Math.hypot(...v) > 0.15) wake(); // the ball on the cable has to come along
     owed = Math.min(owed + dt, 6 * STEP);
     if (!awake) { owed = 0; return null; }
     let n = Math.floor(owed / STEP + 1e-6);
     if (!n) return null;
     owed -= n * STEP;
-    S.fly(p, v);
+    S.fly(p, v, wide);
     if (quake) { quake.t += n * STEP; const k = quake.hard * Math.min(1, quake.t * 2, (quake.long - quake.t) * 0.7), w = quake.t; S.push = k > 0 ? [k * (Math.sin(w * 13.1) + 0.7 * Math.sin(w * 21.7)), -9.81 + 0.4 * k * Math.sin(w * 17.3), k * (Math.cos(w * 11.3) + 0.7 * Math.sin(w * 24.1 + 1))] : [0, -9.81, 0]; if (k <= 0) quake = null; still = 0; }
     const steps = n, bang = blasts.shift();
     if (bang) { S.burst(bang.p, bang.reach, [0, 0.3 * bang.out, 0], bang.out); S.steps(1); n--; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
+    if (cracks.length) { const now = cracks.filter((c) => c.at <= S.time + n * STEP).map((c) => c.i); if (now.length) { S.smash(now); cracks.splice(0, cracks.length, ...cracks.filter((c) => !now.includes(c.i))); } still = 0; }
     if (n) S.steps(n);
     const seen = stamp, r = await S.report(spare.pop());
     if (bombs.size) {

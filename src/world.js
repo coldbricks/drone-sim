@@ -12,6 +12,7 @@ import { AHEAD, Touch } from './touch.js';
 
 const RAD = Math.PI / 180, GB = 2 ** 30;
 const WIDER = 1.18; // how much wider it looks than the picture is
+const SOON = 0.8; // seconds: what a fast drone will see then is loaded now
 const _v = new Vector3(), _m = new Matrix4(), _s = new Sphere(), _q = new Quaternion(), _up = new Vector3(0, 1, 0);
 
 export class World extends Touch {
@@ -19,6 +20,7 @@ export class World extends Touch {
   origin = { lat: 0, lon: 0, h: 0 };
   solids = new Map(); // mesh -> what is needed to bump into it
   calm = 0; // updates in a row with nothing left to load
+  fast = 0; // how fast the drone is, m/s: the faster, the coarser what is loaded, or it would come when the drone is gone
   beat = 8; // milliseconds from one picture to the next: how long everything here may take depends on that
   #jobs = new Map();
   #job = 0;
@@ -26,6 +28,7 @@ export class World extends Touch {
   #next = 0;
   #seen = new Matrix4();
   #wide = new PerspectiveCamera();
+  #soon = new PerspectiveCamera();
   #changed = true;
 
   constructor({ key, scene, renderer, renew, light }) {
@@ -131,6 +134,7 @@ export class World extends Touch {
 
   update(camera, size, drone) {
     const { tiles } = this, now = performance.now();
+    this.fast = drone ? drone.vel.length() : 0;
     if (drone && this.#tick++ % 6 === 0) this.#lookAround(drone);
     // Sorting out which tiles are needed takes a few milliseconds, so it runs 20 times a second and only when something moved.
     // It looks through a slightly wider lens than the picture and a little ahead in a turn, so a fast turn never shows an edge.
@@ -152,10 +156,20 @@ export class World extends Touch {
     w.updateMatrixWorld();
     tiles.setCamera(w);
     tiles.setResolution(w, size.x * WIDER, size.y * WIDER);
+    const v = this.fast, s = this.#soon;
+    if (v > 45) { // and once more from where it will be soon
+      s.copy(w);
+      s.position.addScaledVector(drone.vel, SOON * Math.min(1, (v - 45) / 40));
+      s.updateMatrixWorld();
+      tiles.setCamera(s);
+      tiles.setResolution(s, size.x * WIDER, size.y * WIDER);
+    } else tiles.deleteCamera(s);
     if (drone) {
-      const inv = tiles.group.matrixWorldInverse;
-      this.bubble.sphere.center.copy(drone.pos).addScaledVector(drone.vel, 1.5).applyMatrix4(inv);
-      this.bubble.sphere.radius = 30 + drone.vel.length() * 1.5;
+      const inv = tiles.group.matrixWorldInverse, lead = Math.min(1.5, 130 / (v + 1)), late = Math.max(0, v - 60) * 0.02;
+      this.bubble.sphere.center.copy(drone.pos).addScaledVector(drone.vel, lead).applyMatrix4(inv);
+      this.bubble.sphere.radius = 30 + v * lead;
+      this.bubble.errorTarget = 1.5 + late;
+      this.below.errorTarget = 4 + late;
       this.below.sphere.center.set(drone.pos.x, Math.min(drone.pos.y, this.floor ?? drone.pos.y), drone.pos.z).applyMatrix4(inv);
       this.below.sphere.radius = 25;
       const sun = this.light.air.uniforms.airSun.value, flat = Math.hypot(sun.x, sun.z) || 1, low = sun.y > 0 ? Math.min(1, Math.max(0.35, flat / sun.y / 3.5)) : 0.35;
@@ -175,8 +189,8 @@ export class World extends Touch {
 
   /** As fine as there is room for. All tiles have to fit into the one big draw call: what does not is drawn on its own, slower and less calm. */
   #balance() {
-    const { tiles, batch } = this, used = batch.used, was = tiles.errorTarget;
-    if (used > 0.84 * ROOM) tiles.errorTarget = Math.min(90, was * (used > 0.93 * ROOM ? 1.12 : 1.04)); else if (used < 0.66 * ROOM && this.calm > 3 && was > this.finest) tiles.errorTarget = Math.max(this.finest, was * 0.97);
+    const { tiles, batch } = this, used = batch.used, was = tiles.errorTarget, finest = this.finest + Math.min(60, 0.12 * Math.max(0, this.fast - 40));
+    if (used > 0.84 * ROOM) tiles.errorTarget = Math.min(90, was * (used > 0.93 * ROOM ? 1.12 : 1.04)); else if (was < finest) tiles.errorTarget = Math.min(finest, was * 1.05); else if (used < 0.66 * ROOM && this.calm > 3 && was > finest) tiles.errorTarget = Math.max(finest, was * 0.97);
     if (tiles.errorTarget !== was) this.#changed = true;
   }
 
@@ -271,14 +285,15 @@ export class World extends Touch {
 
   /** Picks what is close to the drone or under it, and orders the search trees that are missing. */
   #lookAround({ pos, vel }) {
-    const live = this.tiles.activeTiles, reach = AHEAD + 10 + vel.length();
+    const live = this.tiles.activeTiles, v = Math.hypot(vel.x, vel.z), reach = AHEAD + 10 + Math.min(v, 60), way = Math.max(0, v * 0.9 - reach + 25), ux = vel.x / (v || 1), uz = vel.z / (v || 1); // a fast drone also needs a lane along its way
     this.near.length = 0;
     let missing = 0;
     for (const s of this.solids.values()) {
       if (s.tile ? !live.has(s.tile) : !s.mesh.visible || !s.mesh.parent?.visible) continue;
       _s.copy(s.mesh.geometry.boundingSphere).applyMatrix4(s.mesh.matrixWorld);
-      if (Math.hypot(_s.center.x - pos.x, _s.center.z - pos.z) > _s.radius + reach) continue;
-      if (!s.tree) {
+      const dx = _s.center.x - pos.x, dz = _s.center.z - pos.z;
+      if (Math.hypot(dx, dz) > _s.radius + reach && !(way && dx * ux + dz * uz > 0 && dx * ux + dz * uz < reach + way + _s.radius && Math.abs(dx * uz - dz * ux) < _s.radius + 25)) continue;
+      if (!this.#tree(s)) {
         missing++;
         if (!s.asked) {
           s.asked = true;
@@ -294,16 +309,24 @@ export class World extends Touch {
     this.ready = missing === 0 && this.near.length > 0;
   }
 
+  /** The search tree of a solid, if there is one. Fine tiles bring theirs along. */
+  #tree(s) {
+    const g = s.mesh.geometry, { tree } = g.userData;
+    if (!s.tree && tree) { s.tree = MeshBVH.deserialize({ ...tree, index: null }, g, { setIndex: false }); g.userData.tree = null; }
+    return s.tree;
+  }
+
   /** Where a look from here meets the world, for putting models down. */
   hit(from, dir, far = 1000) { const h = this.#first(from, dir, far); return h === null ? null : from.clone().addScaledVector(dir, h); }
 
-  /** Distance to the first thing on a line, near or far. For single questions: too slow for every picture. */
+  /** Distance to the first thing on a line, near or far. */
   #first(from, dir, far = Infinity) {
-    const { group, activeTiles } = this.tiles, ray = new Ray(from.clone(), dir.clone()).applyMatrix4(group.matrixWorldInverse), caster = new Raycaster(from, dir, 0, far), hits = [];
-    for (const { engineData: e } of activeTiles) if (e.scene && e.boundingVolume.intersectsRay(ray)) caster.intersectObject(e.scene, true, hits);
-    for (const s of this.solids.values()) if (!s.tile && s.mesh.visible) caster.intersectObject(s.mesh, false, hits);
-    const solid = this.gap?.used ? hits.filter((h) => !this.gap.at(h.point)) : hits;
-    return solid.length ? Math.min(...solid.map((h) => h.distance)) : null;
+    const { group, activeTiles } = this.tiles, ray = new Ray(from.clone(), dir.clone()).applyMatrix4(group.matrixWorldInverse), quick = [], slow = [];
+    const add = (s) => { if (!this.#tree(s)) { slow.push(s.mesh); return; } if (!s.inverse) this.settle(s); quick.push(s); };
+    for (const { engineData: e } of activeTiles) if (e.scene && e.boundingVolume.intersectsRay(ray)) e.scene.traverse((m) => { const s = this.solids.get(m); if (s) add(s); });
+    for (const s of this.solids.values()) if (!s.tile && s.mesh.visible) add(s);
+    const best = this.cast(from, dir, Math.min(far, 1e6), false, quick, false)?.distance ?? Infinity, hits = new Raycaster(from, dir, 0, Math.min(far, best)).intersectObjects(slow, false), solid = this.gap?.used ? hits.filter((h) => !this.gap.at(h.point)) : hits, d = Math.min(best, ...solid.map((h) => h.distance));
+    return d < Infinity ? d : null;
   }
 }
 

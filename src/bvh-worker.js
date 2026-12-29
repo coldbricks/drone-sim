@@ -7,13 +7,23 @@ import { finish, tile } from './glb.js';
 import { bend } from './scope-math.js';
 import { sunFit } from './sunfit.js';
 
+/** What makes looking for the first triangle on a line quick. */
+function treeOf(position, index) {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(position, 3));
+  if (index) g.setIndex(new BufferAttribute(index, 1));
+  return MeshBVH.serialize(new MeshBVH(g, { indirect: true, targetLeafSize: 8 }), { cloneBuffers: false });
+}
+const NEAR = 12; // half of how rough a tile is, in meters: finer ones can be hit, so they bring their search tree along
+
 const jobs = {
   /** One of Google's tiles, from its address to what the graphics card needs. When it is packed in another way its bytes come back as they are. */
   async tile({ url, turn, deep, signal }) {
     const r = await fetch(url, { signal });
     if (!r.ok) throw new Error(`Google answered ${r.status}`);
     const buffer = await r.arrayBuffer(), t = await tile(buffer, { turn, deep }, (bytes, type) => createImageBitmap(new Blob([bytes], { type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-    return t ? { ...t, give: t.parts.flatMap((p) => [p.position.buffer, p.index.buffer, p.packed.corners.buffer, p.photo]) } : { buffer, give: [buffer] };
+    if (t && deep < NEAR) for (const p of t.parts) p.tree = treeOf(p.position, p.index);
+    return t ? { ...t, give: t.parts.flatMap((p) => [p.position.buffer, p.index.buffer, p.packed.corners.buffer, p.photo, ...(p.tree ? [...p.tree.roots, p.tree.indirectBuffer?.buffer] : [])]) } : { buffer, give: [buffer] };
   },
   /** The same for a mesh that another loader has read. */
   face({ position, uv, index, up, deep }) { const r = finish(position, uv, index, { up, deep }); return { ...r, give: [r.packed.corners.buffer] }; },
@@ -22,10 +32,7 @@ const jobs = {
   tree({ position, index, bend: how, tree }) {
     const out = how ? bend(position, how) : null;
     if (tree === false) return { position: out };
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(out ?? position, 3));
-    if (index) g.setIndex(new BufferAttribute(index, 1));
-    const s = MeshBVH.serialize(new MeshBVH(g, { indirect: true, targetLeafSize: 8 }), { cloneBuffers: false });
+    const s = treeOf(out ?? position, index);
     return { tree: s, position: out, give: [...s.roots, s.indirectBuffer?.buffer] };
   },
 };

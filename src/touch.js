@@ -10,22 +10,24 @@ const _w = new Vector3(), _d = new Vector3(), _n = new Vector3(), _u = new Vecto
 
 export class Touch {
   gap = null; // holes in what is solid (gap.js)
+  through = null; // (spot) => true where nothing stops the drone, although something is there: the walls of a house our own one stands behind, for a drone that goes through walls
+  bare = null; // (spot) => how high the ground is there: under a tree one goes through there may be none in the picture
   near = []; // the solids around the drone: { mesh, tree, inverse, scale, sees }
 
   /** Remembers where a solid is, so points can be asked about in its own coordinates. */
   settle(s) { s.inverse = new Matrix4().copy(s.mesh.matrixWorld).invert(); s.scale = s.inverse.getMaxScaleOnAxis(); }
 
-  /** The first solid on a line. seenOnly: what the sensors can see. */
-  cast(from, dir, far, seenOnly = false) {
+  /** The first solid on a line. seenOnly: what the sensors can see. among: which ones, and pass: does one go through what the drone goes through? */
+  cast(from, dir, far, seenOnly = false, among = this.near, pass = true) {
     let best = null;
-    for (const s of this.near) {
+    for (const s of among) {
       if (seenOnly && !s.sees) continue;
       _ray.origin.copy(from).applyMatrix4(s.inverse);
       _ray.direction.copy(dir).transformDirection(s.inverse);
       for (let from0 = 0, n = 0; n < 8; n++) { // through holes it goes on behind them
         const h = s.tree.raycastFirst(_ray, DoubleSide, from0, (best ? best.distance : far) * s.scale);
         if (!h) break;
-        if (this.gap?.used && this.gap.at(_o2.copy(from).addScaledVector(dir, h.distance / s.scale))) { from0 = h.distance + 0.05 * s.scale; continue; }
+        if ((this.gap?.used && this.gap.at(_o2.copy(from).addScaledVector(dir, h.distance / s.scale))) || (pass && this.through?.(_o2.copy(from).addScaledVector(dir, h.distance / s.scale)))) { from0 = h.distance + 0.05 * s.scale; continue; }
         best = { distance: h.distance / s.scale, normal: h.face.normal.clone().transformDirection(s.mesh.matrixWorld) };
         break;
       }
@@ -38,7 +40,7 @@ export class Touch {
   #closest(s, at, far) {
     let best = null;
     _s.set(at, far);
-    s.tree.shapecast({ intersectsBounds: (box) => box.intersectsSphere(_s), intersectsTriangle: (t) => { t.closestPointToPoint(at, _p); const d = _p.distanceTo(at); if (d < _s.radius && !this.gap.at(_o2.copy(_p).applyMatrix4(s.mesh.matrixWorld))) { best = { distance: d, point: _p.clone() }; _s.radius = d; } return false; } });
+    s.tree.shapecast({ intersectsBounds: (box) => box.intersectsSphere(_s), intersectsTriangle: (t) => { t.closestPointToPoint(at, _p); const d = _p.distanceTo(at); if (d < _s.radius && !(this.gap?.used && this.gap.at(_o2.copy(_p).applyMatrix4(s.mesh.matrixWorld))) && !this.through?.(_o2.copy(_p).applyMatrix4(s.mesh.matrixWorld))) { best = { distance: d, point: _p.clone() }; _s.radius = d; } return false; } });
     return best;
   }
 
@@ -47,7 +49,9 @@ export class Touch {
     const { pos, vel, yaw } = drone;
     const down = this.cast(pos, _d.set(0, -1, 0), 3000);
     let ground = down ? pos.y - down.distance : null;
-    if (ground === null) { // fell through while finer tiles came in: back on top
+    const bare = this.bare?.(pos) ?? null;
+    if (bare !== null && bare < pos.y + 1.5 && (ground === null || ground < bare)) { ground = bare; pos.y = Math.max(pos.y, bare + 0.3); }
+    if (ground === null && !this.through) { // fell through while finer tiles came in: back on top
       const up = this.cast(pos, _d.set(0, 1, 0), 12);
       if (up) { ground = pos.y + up.distance; pos.y = ground + 0.3; }
     }
@@ -100,7 +104,7 @@ export class Touch {
     let best = null;
     for (const s of this.near) {
       _w.copy(to).applyMatrix4(s.inverse);
-      const h = this.gap?.used ? this.#closest(s, _w, (best ? best.dist : r) * s.scale) : s.tree.closestPointToPoint(_w, {}, 0, (best ? best.dist : r) * s.scale);
+      const h = this.gap?.used || this.through ? this.#closest(s, _w, (best ? best.dist : r) * s.scale) : s.tree.closestPointToPoint(_w, {}, 0, (best ? best.dist : r) * s.scale);
       if (h && h.distance / s.scale < (best ? best.dist : r)) best = { dist: h.distance / s.scale, point: h.point.clone().applyMatrix4(s.mesh.matrixWorld) };
     }
     if (!best || best.dist < 1e-5) return null;

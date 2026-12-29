@@ -398,14 +398,13 @@ export class Light {
   opened() { this.holed = (this.holed ?? 0) + 1; }
 
   /** Has the graphics card translate the light and the shadows of single tiles now, for this very scene. In flight that would stop the picture for a moment. */
-  warm(scene, target) {
+  warm(scene, finish) {
     const g = new BufferGeometry(), dot = new DataTexture(new Uint8Array(4), 1, 1);
     g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('uv', new BufferAttribute(new Float32Array(6), 2));
     g.setAttribute('facing', new BufferAttribute(new Int8Array(12), 4, true));
     const { renderer } = this, eye = new PerspectiveCamera();
-    renderer.setRenderTarget(target);
-    renderer.compile(new Mesh(g, this.kept = this.single(dot)), eye, scene);
+    finish.prepare(() => renderer.compile(new Mesh(g, this.kept = this.single(dot)), eye, scene));
     renderer.setRenderTarget(this.sun.target);
     renderer.compile(new Mesh(g, this.caster), eye, scene);
     renderer.setRenderTarget(null);

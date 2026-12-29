@@ -16,6 +16,8 @@ export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 export const lap = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
 export class Hud {
+  most = 16; // m/s
+
   constructor() {
     this.name = localStorage.getItem('drone_units') in UNITS ? localStorage.getItem('drone_units') : 'US';
     this.#tapes();
@@ -27,6 +29,9 @@ export class Hud {
 
   get u() { return UNITS[this.name]; }
 
+  /** The fastest it will have to show, in m/s. */
+  reach(most) { this.most = most; this.#tapes(); }
+
   nextUnits() {
     const names = Object.keys(UNITS);
     this.name = names[(names.indexOf(this.name) + 1) % names.length];
@@ -37,10 +42,11 @@ export class Hud {
 
   #tapes() {
     const metric = this.name === 'METRIC';
-    this.sp = 5; // pixels per unit of speed
+    const most = this.most * this.u.speed[0], [px, step, every] = most < 110 ? [5, 5, 10] : most < 500 ? [1.6, 10, 50] : [0.3, 100, 200]; // pixels per unit of speed: a fast drone has a longer tape
+    this.sp = px;
     this.hp = metric ? 3 : 1; // and per unit of height
     const line = (n, step, every, px, side) => Array.from({ length: n }, (_, i) => i * step).map((v) => `<path d="M${side} ${-v * px}h${(side ? -1 : 1) * (v % every ? 7 : 13)}"/>` + (v % every ? '' : `<text x="${side ? side - 18 : 18}" y="${-v * px + 5}" text-anchor="${side ? 'end' : 'start'}">${v}</text>`)).join('');
-    $('spdTape').innerHTML = line(33, 5, 10, this.sp, 90);
+    $('spdTape').innerHTML = line(Math.ceil(Math.max(160, most * 1.15) / step) + 1, step, every, px, 90);
     this.page = null; // the tape of heights is drawn piece by piece, it can get long
     put('spdUnit', this.u.speed[1]);
     put('altUnit', this.u.height[1]);

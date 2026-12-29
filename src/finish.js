@@ -222,6 +222,16 @@ export class Finish {
     this.#to(null, 'LAST', this.full);
   }
 
+  /** Has things translated for the graphics card the way the scene is drawn here: into the same kind of picture, with the same depth. work: () => renderer.compile(...). Anything else would be translated once more the
+   *  first time it is seen, and the picture would stand still for seconds. */
+  prepare(work) {
+    const { renderer, exact } = this, { depth } = renderer.state.buffers, was = renderer.getRenderTarget();
+    this.fit();
+    renderer.setRenderTarget(this.full);
+    if (exact) depth.setReversed(true);
+    try { return work(); } finally { if (exact) depth.setReversed(false); renderer.setRenderTarget(was); }
+  }
+
   /** The middle of the scene moved: what was before does not count. */
   forget() { this.#seen = false; }
 }

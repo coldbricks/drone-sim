@@ -4,9 +4,10 @@ import { Areas, api } from './areas.js';
 import { Body } from './body.js';
 import { photoTime, sunFor, timeOf } from './clock.js';
 import { Course } from './course.js';
-import { CRASH, Drone, MODES, forward } from './drone.js';
+import { CRASH, Drone, forward } from './drone.js';
 import { Ears } from './ears.js';
 import { Finish } from './finish.js';
+import { FLEET, SOUND } from './fleet.js';
 import { Heat, PALETTES, airAt, degrees } from './heat.js';
 import { Hangar } from './hangar.js';
 import { Hud, far, lap, say } from './hud.js';
@@ -33,10 +34,11 @@ const card = cardOf(renderer), strong = /RTX (50[789]|40[89]|A[56]000|[56]000)/.
 const pace = new Pace(), timer = new Timer(renderer.getContext());
 const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 0.15, 45000), size = new Vector2();
 const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air, strong ? 4096 : 2048), sky = new Sky(scene, air), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light), heat = new Heat(light), flakes = new Flakes(scene, light);
+drone.kind = FLEET[0];
 scene.add(body);
 resize();
 finish.fit();
-light.warm(scene, finish.full);
+light.warm(scene, finish);
 
 let world, course, models, scope, wreck, hangar, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
@@ -44,19 +46,40 @@ let kept = 0, kept2 = 0, going = 0, play = localStorage.getItem('drone_play') ??
 let jolt = 0, shaking = 0; // how much the camera shakes, and until when the ground does
 let breaks = localStorage.getItem('drone_breaks') !== 'off', strain = 0, shed = 0, shook = 0, trail = [], glide = null, fine = 0;
 let slewing = false, below = null, asked = 0; // while slewing: the height of what is below, and when that was looked up
+let rustled = 0; // when leaves were heard the last time
+let supersonic = false; // was it faster than sound a moment ago?
 let turned = 0, thumbs = false; // when the camera window was last used, and whether it was opened from the controller
 const cam = new Look();
-const before = new Vector3(), chase = new Vector3(), look = new Vector3(), aside = new Vector3(), _v = new Vector3(), _ring = new Vector3();
+const before = new Vector3(), chase = new Vector3(), look = new Vector3(), aside = new Vector3(), _v = new Vector3(), _ring = new Vector3(), _eye = new Vector3();
 
 // ------------------------------------------------ what the buttons do
 
 const mode = (m) => {
   drone.mode = m;
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m));
-  say(`${MODES[m].name}: ${Math.round(MODES[m].h * hud.u.speed[0])} ${hud.u.speed[1]}, ${MODES[m].senses ? 'stops for obstacles' : 'does not stop for obstacles'}`, '', 2.5);
+  const { name, h, senses } = drone.gear;
+  say(`${name}: ${quick(h)}, ${senses ? 'stops for obstacles' : drone.kind.tough ? 'stops for nothing' : 'does not stop for obstacles'}`, '', 2.5);
 };
+const quick = (v) => `${Math.round(v * hud.u.speed[0]).toLocaleString('en-US')} ${hud.u.speed[1]}`;
+/** Where the tank goes, the walls of a house do not count, only its blocks. */
+const walls = () => { if (world) [world.through, world.bare] = drone.kind.tough && play === 'wreck' ? [wreck.inside, wreck.bare] : [null, null]; };
+/** Another drone is in the air. */
+function picked(kind, quiet, name = kind.name) {
+  const was = drone.kind;
+  drone.kind = kind;
+  hud.reach(kind.modes.S.h);
+  heat.switch(Boolean(kind.heat));
+  body.heat = heat.on;
+  walls();
+  chase.set(0, 0, 0);
+  body.whole();
+  if (kind !== was || quiet) mode(kind.first);
+  if (!quiet) say(`${name}: ${quick(kind.modes.S.h)}. ${kind.line}.`, 'good', 4);
+  if (kind.tough && !quiet) sim.setPlay('wreck', true); // there is nothing to go through otherwise
+}
 const onPad = () => /XBOX|GAMEPAD/.test(input.source);
-const panel = (id, on = $(id).hidden) => { for (const p of ['areas', 'keys', 'look']) $(p).hidden = p !== id || !on; if (id === 'areas' && on) areas.draw(); };
+const WINDOWS = ['areas', 'keys', 'look', 'fleet'];
+const panel = (id, on = $(id).hidden) => { for (const p of WINDOWS) $(p).hidden = p !== id || !on; if (id === 'areas' && on) areas.draw(); };
 const actions = {
   C: () => mode('C'), N: () => mode('N'), S: () => mode('S'),
   slower: () => mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]), faster: () => mode({ C: 'N', N: 'S', S: 'S' }[drone.mode]), sprint: () => mode(drone.mode === 'S' ? 'N' : 'S'),
@@ -73,9 +96,9 @@ const actions = {
   ring: () => areas.ring(), rings: () => sim.setPlay(play === 'rings' ? 'free' : 'rings'), wreck: () => sim.setPlay(play === 'wreck' ? 'free' : 'wreck'),
   // A goes in, B goes out
   a: () => { if (play === 'rings') areas.ring(); else if (play === 'wreck') { if (drone.crashed) actions.reset(); else if (wreck.picking || wreck.building) actions.build(); else { wreck.pick(0); tools(); } } else sim.setPlay('wreck'); }, // shows what could be built, the second time it is
-  b: () => { if (!$('areas').hidden || !$('keys').hidden || drone.auto) actions.back(); else if (play === 'wreck' && wreck.drop()) return; else sim.setPlay(play === 'free' ? 'wreck' : 'free'); },
+  b: () => { if (!$('areas').hidden || !$('keys').hidden || !$('fleet').hidden || drone.auto) actions.back(); else if (play === 'wreck' && wreck.drop()) return; else sim.setPlay(play === 'free' ? 'wreck' : 'free'); },
   click: () => { if (wreck.picking && !wreck.building) actions.build(); else actions.throw(); }, // the mouse: puts down what is shown, or throws
-  undo: () => { if (play === 'wreck') actions.again(); else if (play === 'rings') areas.unring(); },
+  undo: () => { if (play === 'wreck') actions.again(); else if (play === 'rings') areas.unring(); else if (drone.kind.heat) actions.colors(); },
   // smashing. Whichever of these one presses, it switches the smashing on.
   kind: () => { smashing(); wreck.pick(1); tools(); }, kindBack: () => { smashing(); wreck.pick(-1); tools(); },
   build: async (first = false) => {
@@ -93,13 +116,14 @@ const actions = {
   game: () => { input.setGame(true); tools(); }, asdrone: () => { input.setGame(false); tools(); },
   sound: () => { ears.toggle(); tools(); },
   breaks: () => { breaks = !breaks; localStorage.setItem('drone_breaks', breaks ? 'on' : 'off'); tools(); },
-  areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (['areas', 'keys', 'look'].some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
-  prev: () => areas.step(-1), next: () => areas.step(1), pick: () => { const b = areas.picked; if (b) { panel('areas', false); b.click(); } },
-  light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => { say(`${hud.nextUnits()} units`, '', 1.5); tools(); },
+  fleet: () => { panel('fleet'); if (!$('fleet').hidden) hangar?.step(0); }, colors: () => { if (drone.kind.heat) say(heat.next(), '', 2); else say('The THERMAL drone has a heat camera. Press 5, or hold Y.', '', 4); },
+  areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
+  prev: () => ($('fleet').hidden ? areas : hangar).step(-1), next: () => ($('fleet').hidden ? areas : hangar).step(1), pick: () => { const b = $('fleet').hidden ? areas.picked : hangar.chosen; if (b) { panel('areas', false); b.click(); } },
+  light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => { say(`${hud.nextUnits()} units`, '', 1.5); tools(); hangar?.draw(); },
   full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
 };
-const input = new Input((name) => { if (!busy || ['areas', 'keys', 'camera', 'back', 'full'].includes(name)) actions[name]?.(); });
-input.menu = () => !$('areas').hidden;
+const input = new Input((name) => { if (!busy || ['areas', 'keys', 'camera', 'fleet', 'back', 'full'].includes(name)) actions[name]?.(); });
+input.menu = () => !$('areas').hidden || !$('fleet').hidden;
 input.smashing = () => play === 'wreck';
 input.picking = () => wreck.picking;
 input.tuning = () => !$('look').hidden;
@@ -243,6 +267,7 @@ const sim = {
     localStorage.setItem('drone_play', what);
     course.show(what === 'rings');
     wreck.on = what === 'wreck';
+    walls();
     $('wreck').hidden = !wreck.on;
     document.body.classList.toggle('smash', wreck.on);
     drone.agile = wreck.on ? 1.6 : 1;
@@ -331,6 +356,8 @@ function fresh() {
   before.copy(drone.pos);
   chase.set(0, 0, 0);
   aside.set(0, 0, 0);
+  finish.forget();
+  supersonic = false;
   strain = shed = 0;
   glide = null;
   wreck.pace = 1;
@@ -342,14 +369,25 @@ function fresh() {
 
 /** It comes apart: in a hard crash, or too high. From here on the pieces fall on their own, and one watches from outside. */
 function breakUp(speed, high = false) {
-  drone.crashed = { speed, t: 0, high: high && (env.ground === null ? 0 : drone.pos.y - env.ground), from: Math.hypot(drone.vel.x, drone.vel.z) > 1 ? Math.atan2(drone.vel.x, -drone.vel.z) : drone.yaw };
-  if (!breaks || !wreck.apart(body.parts(), drone.vel, high ? 0.9 : Math.min(4, 0.8 + speed * 0.2), drone.pos, true, high ? 0 : speed)) return;
+  const { ram, far } = drone.kind, hit = drone.crashed?.vel; // how it hit, before it bounced off
+  if (hit && speed > 15 && ram && play === 'wreck') wreck.ram(drone.pos, hit, ram);
+  const came = (hit ?? drone.vel).clone(), back = came.length() > 6 ? came.normalize().negate() : null; // where it came from the way is free, so one sees the spot from there
+  drone.vel.clampLength(0, 60);
+  drone.crashed = { back, far: 5.5 + (ram?.boom && speed > 60 ? 24 : Math.min(8, speed * 0.07)) + 2 * (far - 1), speed, t: 0, high: high && (env.ground === null ? 0 : drone.pos.y - env.ground), from: Math.hypot(drone.vel.x, drone.vel.z) > 1 ? Math.atan2(drone.vel.x, -drone.vel.z) : drone.yaw };
+  if (!breaks || !wreck.apart(body.parts(), drone.vel, high ? 0.9 : Math.min(7, 0.8 + speed * 0.2), drone.pos, true, high ? 0 : Math.min(30, speed))) return;
   drone.crashed.apart = true;
   aside.copy(camera.position).sub(drone.pos);
   chase.copy(drone.pos);
   look.copy(drone.pos);
   ears.hit(0.8, 4, 1);
   ears.hit(0.5, 4, 2);
+}
+
+/** Faster than sound: that makes a bang, and windows burst. */
+function barrier() {
+  const v = drone.vel.length(), now = v > SOUND * (supersonic ? 0.94 : 1);
+  if (now && !supersonic) { say('MACH 1', 'good', 1.6); ears.boom(4, 0.5); jolt = 1; input.rumble(500, 1, 1); wreck.shock(drone.pos, 420); }
+  supersonic = now;
 }
 
 /** Too high it shakes and loses parts, and a bit higher it comes apart. */
@@ -427,11 +465,15 @@ function resize() {
   camera.aspect = w / h;
 }
 
+let tilted = 0; // how far the picture leans along in a turn
+const lean = (dt, much) => tilted + (-drone.lean.roll * much - tilted) * (1 - Math.exp(-dt / 0.12));
 function aim(dt) {
-  const { view } = cam, zoom = view === 0 && !drone.crashed?.apart ? drone.zoom : 1, t = last / 1000;
+  const { view } = cam, fast = Math.min(1, drone.vel.length() / drone.kind.modes.S.h), back1 = cam.far * drone.kind.far, zoom = view === 0 && !drone.crashed?.apart ? drone.zoom : 1, t = last / 1000;
   if (drone.crashed?.apart) { // from outside
-    const { t: since, high, from } = drone.crashed, a = from + 0.5 + since * (high ? 0.18 : 0.05), l = high ? 1.7 + Math.min(2.6, since * 0.3) : 5.5;
-    aside.lerp(_v.set(-Math.sin(a) * l, (high ? 0.45 : 0.3) * l, Math.cos(a) * l), 1 - Math.exp(-dt / 0.45));
+    const { t: since, high, from, back, far: away } = drone.crashed, a = from + 0.5 + since * (high ? 0.18 : 0.05), l = high ? 1.7 + Math.min(2.6, since * 0.3) : away;
+    if (back && !high) { const g = 0.45 * Math.sin(since * 0.22), c = Math.cos(g), s = Math.sin(g); _v.set(back.x * c - back.z * s, Math.max(0.2, back.y + 0.08), back.x * s + back.z * c).setLength(l); } else _v.set(-Math.sin(a) * l, (high ? 0.45 : 0.3) * l, Math.cos(a) * l);
+    if (!high && world) { const hit = world.cast(_eye.copy(chase).setY(chase.y + 0.5), _ring.copy(_v).divideScalar(l), l + 0.5); if (hit && hit.distance > 3.5) _v.setLength(hit.distance - 0.5); } // not behind a wall
+    aside.lerp(_v, 1 - Math.exp(-dt / 0.45));
     if (high) { // falling along with what is left of it, slowly around it
       chase.addScaledVector(drone.vel, dt).lerp(drone.pos, 1 - Math.exp(-dt / 0.12));
       look.copy(drone.pos);
@@ -442,26 +484,29 @@ function aim(dt) {
   } else if (view === 0) {
     camera.position.copy(drone.pos).addScaledVector(forward(drone.yaw, _v), 0.09);
     camera.rotation.set(drone.gimbal * RAD, -drone.yaw, 0, 'YXZ');
-    if (drone.crashed && !drone.crashed.down) camera.rotation.z = drone.crashed.t * 5;
+    if (drone.crashed && !drone.crashed.down) camera.rotation.z = drone.crashed.t * 5; else tilted = camera.rotation.z = lean(dt, drone.kind.bank);
     if (strain) { const s = strain * 0.03; camera.rotation.x += s * (Math.sin(t * 71) + Math.sin(t * 113 + 1)); camera.rotation.y += s * (Math.sin(t * 83 + 2) + Math.sin(t * 127)); camera.rotation.z += 1.5 * s * (Math.sin(t * 59 + 4) + Math.sin(t * 101)); }
   } else if (view === 1) {
     camera.rotation.set(Math.max(-88, Math.min(35, drone.gimbal)) * RAD, -drone.yaw, 0, 'YXZ'); // it looks where the drone's own camera looks, with the drone below the middle
-    const want = _v.set(0, 0.41, 1.5).multiplyScalar(cam.far).applyQuaternion(camera.quaternion);
-    if (cam.far > 1.6 && !slewing) { const l = want.length(), hit = world.cast(drone.pos, _ring.copy(want).divideScalar(l), l + 0.4); if (hit) want.setLength(Math.max(0.8, hit.distance - 0.4)); } // not into a house behind it
+    const want = _v.set(0, 0.41, 1.5).multiplyScalar(back1).applyQuaternion(camera.quaternion);
+    if (back1 > 1.6 && !slewing && !drone.kind.tough) { const l = want.length(), hit = world.cast(drone.pos, _ring.copy(want).divideScalar(l), l + 0.4); if (hit) want.setLength(Math.max(0.8, hit.distance - 0.4)); } // not into a house behind it
     want.add(drone.pos);
     if (env.ground !== null) want.y = Math.max(want.y, env.ground + 0.3);
-    if (chase.lengthSq() === 0) chase.copy(want); else chase.lerp(want, 1 - Math.exp(-dt / 0.09));
+    const lag = drone.vel.length() * 0.09, most = 0.2 + 0.3 * back1; // it falls behind a little, but at a thousand miles an hour that would be a block
+    if (chase.lengthSq() === 0) chase.copy(want); else { if (lag > most) chase.addScaledVector(drone.vel, dt * (1 - most / lag)); chase.lerp(want, 1 - Math.exp(-dt / 0.09)); }
     camera.position.copy(chase);
+    camera.rotateZ(tilted = lean(dt, drone.kind.bank * 0.45));
   } else {
     camera.position.copy(drone.home);
     camera.position.y += 1.7;
     camera.lookAt(drone.pos);
   }
   if (jolt > 0.002) { camera.rotateX(jolt * 0.022 * (Math.sin(t * 91) + Math.sin(t * 57 + 1))); camera.rotateY(jolt * 0.018 * (Math.sin(t * 73 + 2) + Math.sin(t * 113))); jolt *= Math.exp(-dt / 0.35); }
-  const tall = drone.crashed?.apart ? 0.42 : view === 2 ? Math.min(0.42, Math.max(0.02, 1.6 / Math.max(4, camera.position.distanceTo(drone.pos)))) : WIDE / camera.aspect / zoom;
+  const tall = drone.crashed?.apart ? 0.42 : view === 2 ? Math.min(0.42, Math.max(0.02, 1.6 / Math.max(4, camera.position.distanceTo(drone.pos)))) : WIDE / camera.aspect / zoom * (1 + drone.kind.wide * (view === 1 ? 0.6 : 1) * fast ** 1.5);
   camera.fov = 2 * Math.atan(tall) / RAD;
   const close = Math.min(...env.near.map((n) => n.dist), 40);
   camera.near = view === 0 && !drone.crashed?.apart ? Math.max(0.05, Math.min(1.5, close * 0.3)) : 0.1;
+  if (world && (drone.crashed?.apart ? !drone.crashed.high : view === 1 && !drone.crashed && drone.kind.tough)) { const to = drone.crashed ? chase : drone.pos, l = camera.position.distanceTo(to); if (world.cast(to, _ring.copy(camera.position).sub(to).divideScalar(l || 1), l, false, world.near, false)) camera.near = Math.max(0.1, l - (drone.crashed ? 2.5 : 1)); } // in a tree or a house one still sees it: what is in between is cut away
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 }
@@ -511,12 +556,13 @@ function frame(t) {
     input.drag.x = input.drag.y = 0;
   }
   if (!busy) {
-    if (Math.hypot(drone.pos.x, drone.pos.z) > 2500) { // far from the middle numbers get coarse, so the middle moves along
+    if (Math.hypot(drone.pos.x, drone.pos.z) > (drone.kind.modes.S.h > 200 ? 7000 : 2500)) { // far from the middle numbers get coarse, so the middle moves along
       const e = world.toEarth(drone.pos), m = world.setOrigin(e.lat, e.lon, e.h), { y } = drone.pos;
       for (const p of [drone.pos, drone.home, chase, ...trail.map((x) => x.pos)]) p.applyMatrix4(m);
       fine += drone.pos.y - y;
       if (drone.want !== null) drone.want += drone.pos.y - y;
       if (below !== null) below += drone.pos.y - y;
+      finish.forget();
     }
     before.copy(drone.pos);
     env = world.sense(drone);
@@ -524,7 +570,8 @@ function frame(t) {
     if (drone.crashed?.apart) { // its pieces fall on their own now, the drone is where the biggest one is
       drone.crashed.t += dt;
       if (wreck.coreAt(drone.pos)) drone.vel.lerp(_v.copy(drone.pos).sub(before).divideScalar(dt), 1 - Math.exp(-dt / 0.1));
-      wreck.pace = Math.min(1, 0.16 + Math.max(0, drone.crashed.t - (drone.crashed.high ? 1.6 : 0.9)) * 1.4); // the moment it bursts in slow motion
+      if (wreck.opening) drone.crashed.wait = drone.crashed.t; // time nearly stands still until what it hit is ready to break
+      wreck.pace = wreck.opening ? 0.04 : Math.min(1, 0.16 + Math.max(0, drone.crashed.t - (drone.crashed.wait ?? 0) - (drone.crashed.high ? 1.6 : 0.9)) * 1.4); // the moment it bursts in slow motion
     } else {
       const flew = !drone.crashed;
       if (glide) { // the camera turns to what was just built, until a stick says otherwise
@@ -536,7 +583,11 @@ function frame(t) {
       }
       if (slewing) drone.slew(dt, sticks, under(t), SLEW[drone.mode]); else drone.step(dt, sticks, env);
       if (flew && drone.crashed) breakUp(drone.crashed.speed);
-      else if (flew && !drone.landed && !slewing && breaks) tooHigh(t); else strain = 0;
+      else if (flew && !drone.landed && !slewing && breaks && drone.kind.ceiling) tooHigh(t); else strain = 0;
+      if (drone.bump > 3 && drone.kind.tough) { ears.hit(Math.min(1, drone.bump / 25), 4, 1); input.rumble(120, Math.min(1, drone.bump / 20), 0.4); jolt = Math.max(jolt, Math.min(0.6, drone.bump / 40)); }
+      drone.bump = 0;
+      if (drone.kind.tough && wreck.brush(drone, dt) && t - rustled > 90) { rustled = t; ears.hit(0.16 + Math.min(0.3, drone.vel.length() / 90), 2, 1); input.rumble(60, 0.12, 0.35); }
+      barrier();
     }
     if (drone.landed && !was) { input.rumble(120, 0.5, 0.2); say('LANDED. Push up to take off.', 'good', 4); }
     if (!slewing) course.check(before, drone.pos, t);
@@ -559,13 +610,15 @@ function frame(t) {
   if (world) { world.beat = pace.every * (pace.refresh || 8); world.batch.fade(); }
   if (wreck) wreck.smoke.still = pace.hz < 100;
   heat.tick(dt);
-  finish.draw(scene, camera, busy ? null : wreck?.smoke, busy ? null : wreck?.zone, { heat: heat.on ? heat : null, ready: shotReady });
+  const rush = drone.vel.length(), streaks = busy || slewing || drone.crashed || rush < 25 ? 0 : Math.min(1, (rush - 25) / 50) * 0.011 / Math.max(dt, 0.002); // what goes by in a hundredth of a second draws a streak
+  finish.draw(scene, camera, busy ? null : wreck?.smoke, busy ? null : wreck?.zone, { heat: heat.on ? heat : null, ready: shotReady, streaks, own: cam.view === 1 ? camera.position.distanceTo(drone.pos) + 3 * drone.kind.r : 0 });
+  ears.motor(drone.kind.hum, !busy && !drone.landed && !drone.crashed && !slewing, Math.min(1, rush / drone.kind.modes.S.h), Math.min(1, drone.acc.length() / drone.gear.accel), cam.view === 2 ? camera.position.distanceTo(drone.pos) : 1, wreck?.slow ? 0.3 : 1 - 0.7 * (wreck?.hold ?? 0));
   if (!busy) pace.spent(timer.last, t, Boolean(wreck?.behind));
   after.port2.postMessage(0);
 
   if (!busy) {
     const above = warn(), next = course.target(_ring), home = { dist: Math.hypot(drone.home.x - drone.pos.x, drone.home.z - drone.pos.z), bearing: bearing(drone.home) };
-    hud.draw(drone, { above, home, ring: next && { bearing: bearing(next) }, sticks, found: MODES[drone.mode].senses && !drone.crashed ? env.found : null, earth: world.toEarth(drone.pos), light: sunNow.label });
+    hud.draw(drone, { above, home, ring: next && { bearing: bearing(next) }, sticks, found: drone.gear.senses && !drone.crashed ? env.found : null, earth: world.toEarth(drone.pos), light: sunNow.label });
     const time = course.time(t), n = course.on ? course.rings.length : 0;
     const text = !n ? '' : `RING ${course.next + 1} OF ${n} · ${far(next.distanceTo(drone.pos), hud.u)}${time === null ? '' : ` · ${lap(time)}`}${course.best ? ` · BEST ${lap(course.best)}` : ''}`;
     if ($('course').textContent !== text) { $('course').textContent = text; $('course').hidden = !text; }
@@ -627,22 +680,21 @@ coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); $(
         ears.boom(d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
         jolt = Math.max(jolt, Math.min(1, reach * 2.2 / (d + 12)));
         input.rumble(420, Math.min(1, 3 * reach / (d + 10)), Math.min(1, 2 * reach / (d + 10)));
-        if (!drone.crashed && !drone.landed && near < 0.45 * reach) breakUp(9);
+        if (!drone.crashed && !drone.landed && !drone.kind.tough && near < 0.45 * reach) breakUp(9);
       },
       quake: (long) => { shaking = performance.now() + long * 1000; },
-      crash: (speed) => { if (!drone.crashed && !drone.landed && speed > CRASH) breakUp(speed); },
+      crash: (speed) => { if (!drone.crashed && !drone.landed && speed > CRASH) { if (drone.kind.tough) { jolt = Math.max(jolt, Math.min(0.7, speed / 50)); input.rumble(90, Math.min(1, speed / 25), 0.5); } else breakUp(speed); } },
       hit: (hard, made, at) => { const d = at.distanceTo(camera.position); ears.hit(hard, made, d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold); if (hard > 0.3 && d < 120) input.rumble(60 + 220 * hard, hard * (1 - d / 120), 0.6 * hard * (1 - d / 120)); },
     } });
-    wreck.warm(scene, camera);
+    wreck.warm(scene, camera, finish);
     finish.warm(wreck.smoke, camera);
     wreck.colors(css);
     tools();
     sim.setPlay(['rings', 'wreck'].includes(play) ? play : 'free', true);
     models = new Models(world);
-    hangar = new Hangar({ body, light, work: (...x) => world.work(...x) });
+    hangar = new Hangar({ body, light, work: (...x) => world.work(...x), picked, speed: quick });
     const drones = hangar.load().catch((err) => say(err.message, 'warn', 8));
     scope = new Scope(world);
-    drone.mode = 'N';
     mode('N');
     requestAnimationFrame(frame);
     await areas.load();

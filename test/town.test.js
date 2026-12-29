@@ -46,7 +46,7 @@ test('moves a house to where its walls stand in the picture', async () => {
   await t.look({ lat: LAT, lon: LON });
   settled(t);
   const real = [[0, 0], [30, 0], [0, 25]], high = (x, z) => (real.some(([a, b]) => x > a + 1.9 && x < a + 13.1 && z > b - 0.6 && z < b + 7.6) ? 6 : 0), a = t.homes.get('a'), before = t.put(a).x; // everything lies 1.5 m further east, and 1 m further north
-  t.align(a, high, 1);
+  await t.align(a, high, 1);
   assert.ok(Math.abs(a.x - before - 1.5) <= 0.5 && Math.abs(a.dz + 1) <= 0.5, `moved by ${a.dx} and ${a.dz}`);
 });
 

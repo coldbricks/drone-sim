@@ -1,6 +1,7 @@
 // What really stands around here: outlines of houses from public lists (server.py asks OpenStreetMap and FEMA, a square kilometer at a time), in the
 // measure of the smashing. For every house it knows how it would be built (real.js), so the wrecking ball can open it.
 import { beside, survey, within } from './real.js';
+import { rest } from './slices.js';
 import { ground } from './yard.js';
 
 const FAR = 110; // meters: once the drone is that far from where it last asked, it asks again
@@ -57,15 +58,18 @@ export class Town {
   }
 
   /** The lists and Google's pictures lie a meter or two beside each other, in a whole neighborhood by about the same. This moves a house, as it is, by the small step with which its walls stand where the ground drops. high(x, z): how high it is there, or null. */
-  align(home, high, map) {
+  async align(home, high, map) {
     const N = 7, W = 2 * N + 1, STEP = 0.5, around = [...this.homes.values()].filter((h) => this.put(h).out.length && Math.hypot(h.x - home.x, h.z - home.z) < Math.max(55, home.r + 20)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
     for (const h of around) {
       if (h.map === map) continue;
+      const r = rest();
+      if (r) await r;
       const fit = h.fit = new Float32Array(W * W), dx = h.dx ?? 0, dz = h.dz ?? 0, spots = [], step = Math.max(1.1, h.r / 12);
       h.out.forEach(([a, b], i) => { const [c, d] = h.out[(i + 1) % h.out.length], l = Math.hypot(c - a, d - b), u = (c - a) / l, v = (d - b) / l; for (let t = 0.7; t < l - 0.5; t += step) spots.push([a - dx + u * t, b - dz + v * t, v, -u]); }); // and the way in
       for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP; let sum = 0; for (const [p, q, u, v] of spots) { const a = high(p + x + 0.9 * u, q + z + 0.9 * v), b = high(p + x - 0.9 * u, q + z - 0.9 * v); if (a !== null && b !== null) sum += Math.max(-1, Math.min(5, a - b)); } fit[j * W + i] = sum / Math.max(1, spots.length); }
       h.map = map;
     }
+    if (!around.length || around.some((h) => !h.fit)) return; // the lists changed in the meantime
     let best = -Infinity, dx = 0, dz = 0;
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP, k = j * W + i, good = around.reduce((s, h) => s + h.fit[k], 0) / around.length + 0.6 * home.fit[k] - 0.025 * (x * x + z * z); if (good > best) { best = good; dx = x; dz = z; } }
     if (dx === (home.dx ?? 0) && dz === (home.dz ?? 0)) return;

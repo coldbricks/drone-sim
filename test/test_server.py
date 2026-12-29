@@ -116,12 +116,15 @@ class Server(unittest.TestCase):
         self.assertEqual(ask("GET", "/api/drones")[1], {"now": None, "drones": []})
         eye = {"lo": [-.1, 0, .1], "hi": [.1, .1, .3], "at": [0, .05, .15]}
         status, r = ask("POST", "/api/drones", {"now": "mine.glb", "drones": [{"file": "mine.glb", "size": .55, "turn": 90, "eye": eye, "junk": 1}, {"file": "other.glb", "size": 99, "turn": "x", "eye": {"lo": [1]}}]})
-        self.assertEqual((status, r), (200, {"now": "mine.glb", "drones": [{"file": "mine.glb", "size": .55, "turn": 90, "eye": eye}, {"file": "other.glb", "size": .5, "turn": 0}]}))
+        self.assertEqual((status, r), (200, {"now": "mine.glb", "kind": "mini", "drones": [{"file": "mine.glb", "size": .55, "turn": 90, "eye": eye}, {"file": "other.glb", "size": .5, "turn": 0}]}))
         self.assertEqual(ask("GET", "/api/drones")[1], r)
         for bad in ({"drones": [{"file": "../../key.txt"}]}, {"drones": [{"file": "a/b.glb"}]}, {"drones": [{}]}):
             self.assertEqual(ask("POST", "/api/drones", bad)[0], 400, bad)
         self.assertEqual(ask("GET", "/api/drones")[1], r)
-        self.assertEqual(ask("POST", "/api/drones", {"now": "gone.glb", "drones": []})[1], {"now": None, "drones": []})
+        self.assertEqual(ask("POST", "/api/drones", {"now": "gone.glb", "drones": []})[1], {"now": None, "kind": "mini", "drones": []})
+        mine = {"file": "mine.glb", "size": .5, "turn": 0, "like": "racer"}
+        self.assertEqual(ask("POST", "/api/drones", {"kind": "mach", "drones": [mine]})[1], {"now": None, "kind": "mach", "drones": [mine]})
+        self.assertEqual(ask("POST", "/api/drones", {"kind": "<b>", "drones": [{**mine, "like": "../x"}]})[1], {"now": None, "kind": "mini", "drones": [{"file": "mine.glb", "size": .5, "turn": 0}]})
 
     def test_places_without_the_internet(self):
         find = lambda q: ask("GET", "/api/find?q=" + urllib.parse.quote(q, safe=""))

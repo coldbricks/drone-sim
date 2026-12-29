@@ -109,7 +109,7 @@ body:not(.smash) #aim,.smash :is(#foot,.heading){display:none}.smash #view{curso
 .line,#say{position:fixed;left:50%;transform:translateX(-50%);margin:0;padding:4px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 88%,transparent);color:var(--bright);font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .line{top:130px}#say{top:170px}
 #wreck{bottom:30px;left:50%;transform:translateX(-50%);gap:8px}#wreck .group{gap:3px}#wreck .group kbd:only-child{margin:0}.smash #say{top:122px}
-kbd{display:inline-block;font:inherit;font-size:12px;line-height:18px;min-width:20px;padding:0 5px;border:1px solid currentColor;border-radius:6px;text-align:center;color:var(--muted)}kbd:empty,kbd:not(:empty)+i{display:none}button i{font-style:normal;color:var(--muted)}
+kbd{display:inline-block;font:inherit;font-size:12px;line-height:18px;min-width:20px;padding:0 5px;border:1px solid currentColor;border-radius:6px;text-align:center;color:var(--muted)}kbd:empty{display:none}
 button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{color:inherit}
 #kind{min-width:20ch}#mass{display:inline-block;min-width:8ch}
 #tip{position:fixed;bottom:88px;left:50%;transform:translateX(-50%);margin:0;padding:5px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 80%,transparent);color:var(--bright);font-size:15px;white-space:pre}#tip kbd{font-size:13px;margin:0 7px 0 18px}#tip kbd:first-child{margin-left:0}
@@ -127,11 +127,6 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 .stick rect{fill:var(--recess);stroke:var(--borderHi)}.stick path{stroke:var(--borderHi)}.stick circle{fill:var(--bright)}
 #credit{position:fixed;left:12px;bottom:4px;max-width:calc(100% - 24px);margin:0;padding:0 6px;font-size:11px;color:var(--text);background:color-mix(in srgb,var(--bg) 72%,transparent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-#slew{bottom:118px;left:50%;transform:translateX(-50%);gap:10px}.smash #slew{bottom:88px}#slew .group{gap:3px}#slew label{color:var(--muted)}#slew .now b{display:inline-block;min-width:10ch;color:var(--bright);font-variant-numeric:tabular-nums}
-#altitude{width:8ch;padding:3px 8px;font-size:20px;text-align:right;color:var(--bright);user-select:text}#altitude.sent{color:var(--second)}
-#look{width:380px}#looks li{display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid transparent;border-radius:8px}#looks li.on{border-color:var(--info)}
-#looks li span{flex:1;color:var(--muted)}#looks li.on span{color:var(--info)}#looks b{width:13ch;text-align:center;color:var(--bright)}#looks button{padding:3px 9px}
-.pad .keyOnly,body:not(.pad) .padOnly{display:none}
 aside.window{background:var(--panel)}
 aside{position:fixed;top:64px;right:12px;width:420px;max-height:calc(100vh - 180px);display:flex;flex-direction:column;z-index:3}
 .title{display:flex;justify-content:space-between;align-items:center;padding:6px 6px 6px 12px;border-bottom:1px solid var(--borderHi);color:var(--info);font-weight:700;letter-spacing:.06em}
@@ -156,9 +151,7 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 .load i{display:block;height:100%;width:0;background:var(--info)}
 #how:not(:empty)~*,.load:has(+#how:not(:empty)){display:none}
 @media(max-width:1450px){.long{display:none}}
-@media(max-width:1400px){#smooth{display:none}}
-@media(max-width:1250px){#foot .wide{display:none}#top{gap:10px}#top button{padding:6px 8px}}
-@media(max-width:1140px){#source{display:none}}
+@media(max-width:1250px){#smooth{display:none}#foot .wide{display:none}}
 @media(max-width:900px){#source,#place{display:none}.tapeBox{scale:.8}#foot dl{gap:10px}#foot dd{min-width:64px}}
 
 [data-faa] .title{letter-spacing:0}
@@ -168,10 +161,10 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] svg text{font:12px "Flightdeck Oceanic S",Consolas,monospace}
 [data-faa] svg .now{font:24px "Flightdeck Oceanic L",Consolas,monospace;fill:var(--kit-screenText)}
 [data-faa] svg .mid,[data-faa] .arc text{font:16px "Flightdeck Oceanic",Consolas,monospace}
-[data-faa] .ringbug path{fill:var(--kit-assigned)}[data-faa] #altitude{font:24px/28px "Flightdeck Oceanic L",Consolas,monospace;background:var(--kit-screen);color:var(--kit-screenText)}[data-faa] #altitude.sent{color:var(--kit-assigned)}[data-faa] #looks li{border-radius:0}
+[data-faa] .ringbug path{fill:var(--kit-assigned)}
 [data-faa] kbd{border-radius:0;line-height:16px}[data-faa] #score b{font:24px/32px "Flightdeck Oceanic L",Consolas,monospace}
 [data-faa] #tip{background:var(--kit-screen);color:var(--kit-screenText);border:1px solid var(--kit-calm);font:16px/1.4 "Flightdeck Oceanic",Consolas,monospace}[data-faa] #score #fell{color:inherit}
-[data-faa] :is(#wreck,#top,#slew) button span,[data-faa] #fell{font:16px/1 "Flightdeck Oceanic",Consolas,monospace!important;color:inherit}
+[data-faa] :is(#wreck,#top) button span,[data-faa] #fell{font:16px/1 "Flightdeck Oceanic",Consolas,monospace!important;color:inherit}
 [data-faa] .chip{border:0}[data-faa] .chip.ok{background:var(--kit-screen);color:var(--kit-clear)}[data-faa] .chip.off{color:inherit}
 [data-faa] button:disabled{opacity:.5}
 [data-faa] input[type=range]{background:none!important;border:0!important;accent-color:var(--text)}
@@ -254,7 +247,7 @@ const coldbricksThemes = (() => {
  <h1>DRONE SIM</h1><span id="place"></span>
  <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span>
  <span class="chip ok" id="source">KEYBOARD</span><span class="chip off" id="smooth"></span>
- <span class="group end"><button data-act="high" title="4"><span class="long">START AT </span>3500</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="areas" title="Tab">AREAS</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
+ <span class="group end"><button data-act="high" title="4"><span class="long">START AT </span>3500</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
 
 <div class="heading screen"><svg viewBox="0 0 520 58" role="img" aria-label="Heading">
@@ -314,13 +307,16 @@ const coldbricksThemes = (() => {
  <div class="row"><button data-light="photo" title="N">AS PHOTOGRAPHED</button><button data-light="now">NOW</button><button data-light="night">NIGHT</button></div>
  <div class="row"><input id="hour" type="range" min="300" max="1260" step="5" value="780" aria-label="Time of day"></div>
  <p class="small" id="lit"></p>
- <h2>DRONE</h2>
- <ul id="drones"></ul>
- <div class="row"><button id="newDrone">LOAD YOUR OWN .GLB</button><input id="droneFile" type="file" accept=".glb" hidden></div>
- <div class="row"><button data-act="breaks" id="breaks">COMES APART OVER 4,000 FT</button></div>
  <h2>DJI RC 2</h2>
  <div class="row"><button id="rc">CONNECT</button></div><p class="small" id="rcsay"></p>
  <p class="small" id="gpu"></p>
+</div></aside>
+
+<aside class="window" id="fleet" hidden><div class="title"><span>DRONES</span><button data-act="back" title="Esc">×</button></div><div class="body">
+ <ul id="fleetList"></ul>
+ <h2>YOUR OWN</h2>
+ <ul id="drones"></ul>
+ <div class="row"><button id="newDrone">LOAD YOUR OWN .GLB</button><input id="droneFile" type="file" accept=".glb" hidden><button data-act="breaks" id="breaks">COMES APART OVER 4,000 FT</button></div>
 </div></aside>
 
 <aside class="window" id="look" hidden><div class="title"><span>CAMERA</span><button data-act="camera" title="I">×</button></div><div class="body">
@@ -347,6 +343,7 @@ const coldbricksThemes = (() => {
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
+ <tr><td>Another drone</td><td>Hold Y</td><td>5</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
  <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
@@ -365,6 +362,7 @@ const coldbricksThemes = (() => {
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
+ <tr><td>Another drone</td><td>Hold Y</td><td>5</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
  <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
@@ -381,6 +379,8 @@ const coldbricksThemes = (() => {
  <tr><td>Cine, normal, sport</td><td>LB, RB</td><td>1 2 3</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>X</td><td>V</td></tr>
  <tr><td>Come home</td><td>Y</td><td>H</td></tr>
+ <tr><td>Another drone: D-pad picks, A flies it</td><td>Hold Y</td><td>5</td></tr>
+ <tr><td>Heat camera: other colors</td><td>D-pad left</td><td>6</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
  <tr><td>Land here</td><td>Click left stick</td><td>L</td></tr>

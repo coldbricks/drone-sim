@@ -1,50 +1,10 @@
-// The drone itself, and what it is made of for when it comes apart: a Mini 4 Pro built from simple shapes, or a design of one's own from a .glb file.
-import { BoxGeometry, BufferAttribute, BufferGeometry, CylinderGeometry, DataTexture, DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster,
-  RingGeometry, Sphere, SphereGeometry, Vector3 } from 'three';
+// The drone itself, and what it is made of for when it comes apart: one of the fleet (frames.js), or a design of one's own from a .glb file.
+import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Raycaster, Sphere, SphereGeometry, Vector3 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { LEGS } from './drone.js';
+import { FRAMES, veilOf } from './frames.js';
 
 const TURNS = 47; // how fast the propellers seem to turn, in radians per second. Really it is ten times that, which nobody could see.
-
-/** A Mini 4 Pro in its real size (298 x 373 x 101 mm with propellers). */
-function mini(light) {
-  const root = new Group(), pieces = [], props = [];
-  const make = (color, roughness, more = {}) => { const m = new MeshStandardMaterial({ color, roughness, ...more }); light.dress(m); return m; };
-  const gray = make(0x9da2a8, 0.5), pale = make(0x868b92, 0.55), dark = make(0x23272c, 0.4), glass = make(0x07090c, 0.06), green = make(0x1f6b3a, 0.5), metal = make(0x4a4e54, 0.35, { metalness: 0.8 });
-  const blur = new MeshBasicMaterial({ color: 0x9aa3ad, transparent: true, opacity: 0.28, side: 2, depthWrite: false });
-  const put = (geometry, material, [x, y, z], turn, on = root) => { const m = new Mesh(geometry, material); m.position.set(x, y, z); if (turn) m.rotation.set(...turn); on.add(m); return m; };
-  const soft = (x, y, z, r) => new RoundedBoxGeometry(x, y, z, 4, r), rod = (r, h, low = r) => new CylinderGeometry(r, low, h, 16);
-  const piece = (mesh, s, drag, loose = false) => { pieces.push({ mesh, s, drag, loose }); return mesh; };
-  const hull = piece(put(soft(0.066, 0.042, 0.142, 0.018), gray, [0, 0, 0]), [0.066, 0.042, 0.142], 0.3); // all of it falls about equally fast, so that one sees it come down together
-  for (const x of [-0.02, 0.02]) { put(rod(0.0075, 0.004), glass, [x, 0.007, -0.0695], [1.35, 0, 0], hull); put(rod(0.0065, 0.004), glass, [x * 0.8, 0.006, 0.0695], [1.8, 0, 0], hull); } // the eyes it sees obstacles with
-  piece(put(soft(0.044, 0.026, 0.05, 0.005), dark, [0, 0.003, 0.05]), [0.044, 0.026, 0.05], 0.295); // the battery sticks out at the back
-  piece(put(soft(0.05, 0.014, 0.106, 0.006), pale, [0, 0.021, -0.002]), [0.05, 0.014, 0.106], 0.32, true); // the cover on top
-  const eye = piece(put(soft(0.032, 0.026, 0.026, 0.008), dark, [0, -0.013, -0.078]), [0.032, 0.026, 0.026], 0.3);
-  put(rod(0.0085, 0.005), glass, [0, 0, -0.0135], [Math.PI / 2, 0, 0], eye);
-  piece(put(new BoxGeometry(0.046, 0.003, 0.08), green, [0, 0, 0]), [0.046, 0.003, 0.08], 0.33); // the board inside: only seen once it is open
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    piece(put(soft(0.017, 0.013, 0.105, 0.005), gray, [x * 0.062, 0.004, z * 0.064], [0, x * z * 0.95, 0]), [0.017, 0.013, 0.105], 0.305);
-    const motor = piece(put(rod(0.0135, 0.024), dark, [x * 0.105, 0.014, z * 0.09]), [0.027, 0.024, 0.027], 0.295);
-    put(rod(0.0125, 0.007), metal, [0, 0.0145, 0], null, motor);
-    piece(put(soft(0.011, 0.038, 0.014, 0.004), gray, [x * 0.105, -0.018, z * 0.09]), [0.011, 0.038, 0.014], 0.31, true);
-    const p = put(new RingGeometry(0.012, 0.076, 28), blur, [x * 0.105, 0.036, z * 0.09], [-Math.PI / 2, 0, 0]);
-    props.push(piece(put(new BoxGeometry(0.15, 0.012, 0.002), dark, [0, 0, 0], null, p), [0.15, 0.012, 0.002], 0.36)); // the propellers a little behind
-  }
-  const lamp = put(new SphereGeometry(0.005, 8, 6), new MeshBasicMaterial({ color: 0x4dff88 }), [0, 0.004, 0.0765]);
-  return { root, pieces, eye, lamp, spin(angle, speed) { blur.opacity = 0.28 * speed; props.forEach((b, i) => { b.rotation.z = i % 3 ? angle : -angle; }); }, tilt(a) { eye.rotation.x = a; } };
-}
-
-/** What fast blades look like: a veil, as dense at every distance from the axis as they cover it. */
-function veilOf(veil) {
-  const n = 256, px = new Uint8Array(4 * n * n);
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const x = (i + 0.5) / n * 2 - 1, y = (j + 0.5) / n * 2 - 1, r = Math.hypot(x, y) * veil.length, k = Math.min(veil.length - 1, Math.floor(r)), a = r < veil.length ? veil[k] + ((veil[k + 1] ?? 0) - veil[k]) * (r - k) : 0, flash = 1 + 0.45 * Math.cos(2 * Math.atan2(y, x));
-    px.set([88, 91, 95, Math.min(225, 255 * 1.9 * a * flash)], 4 * (j * n + i));
-  }
-  const t = new DataTexture(px, n, n);
-  Object.assign(t, { magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, colorSpace: 'srgb', needsUpdate: true });
-  return t;
-}
 
 /** A drone of one's own. scene: what was in the .glb. work: hands a job to a worker. size: how wide it is with its propellers, in meters. turn: which way it looks, in degrees (0: toward +z).
  *  eye: { lo, hi, at }, the box around its camera and where that turns, if one knows. Null when it has no propellers. */
@@ -114,7 +74,7 @@ export async function own(light, scene, work, { size = 0.5, turn = 0, eye = null
   lamp.position.copy(core.g.position).add(v.set(0, 0.3 * h, seen ? seen.distance - l : -l / 2));
   root.add(lamp);
   const eyes = pieces.find((x) => x.mesh.name === 'eye')?.mesh;
-  return { root, pieces, eye: eyes, lamp, rotors: d.rotors.length,
+  return { root, pieces, eye: eyes, lamp, own: true, glows: [], rotors: d.rotors.length, tick() {},
     spin(angle, speed) { // slow ones one can see, fast ones are a veil
       props.forEach((b, i) => { b.rotation.y = i % 3 ? angle : -angle; });
       discs.forEach((b, i) => { b.rotation.z = i % 3 ? angle * 0.31 : -angle * 0.31; b.material.opacity = Math.max(0, Math.min(1, (speed - 0.2) * 2)); b.visible = speed > 0.2 && props[i].userData.on !== false; });
@@ -128,6 +88,8 @@ export class Body extends Group {
   #speed = 0; // of the propellers, 0 to 1
   #angle = 0;
   #off = new Set(); // pieces that came off
+  #frames = new Map(); // the ones of the fleet that were flown already
+  heat = false; // seen by the heat camera
 
   constructor(light) {
     super();
@@ -137,10 +99,11 @@ export class Body extends Group {
     this.wear();
   }
 
-  /** Another drone: what own() made, or nothing for the Mini. */
-  wear(made = null) {
+  /** Another drone: what own() made, or one of the fleet. */
+  wear(made = 'mini') {
     this.lean.clear();
-    this.made = made ?? (this.mini ??= mini(this.light));
+    if (typeof made === 'string') { if (!this.#frames.has(made)) this.#frames.set(made, (FRAMES[made] ?? FRAMES.mini)(this.light)); made = this.#frames.get(made); }
+    this.made = made;
     this.lean.add(this.made.root);
     this.#off.clear();
   }
@@ -161,7 +124,10 @@ export class Body extends Group {
     this.#angle += this.#speed * TURNS * dt;
     made.spin(this.#angle, this.#speed);
     for (const x of made.pieces) x.mesh.visible = !this.#off.has(x) && !(made.fast && x.mesh.name === 'blades') && !(x.inside && !this.#off.size);
-    made.lamp.visible = t % 1 < 0.5;
+    made.lamp.visible = t % 1 < 0.5 && !this.heat;
+    for (const g of made.glows) if (g !== made.lamp) g.visible = !this.heat; // light is not warm
+    const v = drone.vel.length();
+    made.tick({ t, v, push: Math.min(1, drone.acc.length() / drone.gear.accel), full: Math.min(1, v / drone.kind.modes.S.h), heat: this.heat, run });
   }
 
   #take(x) {

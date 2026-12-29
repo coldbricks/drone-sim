@@ -4,6 +4,7 @@
 import { yaw } from './glue.js';
 
 export const MADE = { brick: 0, concrete: 1, wood: 2, steel: 3, plastic: 4, glass: 5, stone: 6, plaster: 7, sheet: 8 };
+export const LEAF = 9; // only flies, see dust.js
 export const SKIN = { raw: 0, brick: 1, siding: 2, stucco: 3, shingles: 4, planks: 5, panels: 6, paint: 7, ashlar: 8, gravel: 9, bands: 10, ribs: 11, tile: 12, sign: 13, tank: 14, oldbrick: 15, palebrick: 16, lumber: 17, osb: 18, carpet: 19, ceiling: 20, floor: 21, bitumen: 22, rust: 23, formed: 24, fieldstone: 25, wool: 26, front: 27 }; // front: a whole storey of a tall house in one piece, with windows in it
 /** What a sign says, and how much wider than high it is. The tint of a sign is its number in here, innerTint the color behind the letters. */
 export const SIGNS = [['GAS', 1.3], ['COLDBRICKS', 6], ['P', 1], ['OPEN 24 HOURS', 3.7], ['DINER', 3], ['EXIT 12', 1.55]];

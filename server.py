@@ -25,6 +25,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'
        "img-src 'self' blob: data:; font-src data:; connect-src 'self' blob: data: https://tile.googleapis.com; frame-ancestors 'none'")
 LOCK = threading.Lock()
 GLB = re.compile(r"[\w .()+-]{1,80}\.glb", re.I)
+WHICH = re.compile(r"[a-z]{2,12}")
 
 
 def load(name, default):
@@ -157,7 +158,7 @@ def drop_area(id):
 
 
 def drones():
-    """Your own drones, and which one flies. now: None is the Mini it comes with."""
+    """Your own drones, and which one flies. now: None is one of the fleet it comes with, kind says which (src/fleet.js)."""
     return load("drones.json", {"now": None, "drones": []})
 
 
@@ -167,14 +168,17 @@ def put_drones(d):
         if not GLB.fullmatch(str(x.get("file", ""))):
             raise Refused(400, "A drone needs the name of its .glb file")
         one = {"file": x["file"], "size": x["size"] if NUM(x.get("size"), 0.1, 3) else 0.5, "turn": x["turn"] if NUM(x.get("turn"), 0, 359) else 0}
+        if WHICH.fullmatch(str(x.get("like", ""))):
+            one["like"] = x["like"]  # which one of the fleet it flies like
         eye = x.get("eye") or {}
         if all(isinstance(eye.get(k), list) and len(eye[k]) == 3 and all(NUM(v, -100, 100) for v in eye[k]) for k in ("lo", "hi", "at")):
             one["eye"] = {k: eye[k] for k in ("lo", "hi", "at")}  # the box around its camera, and where that turns
         out.append(one)
     now = d.get("now") if any(x["file"] == d.get("now") for x in out) else None
+    all_ = {"now": now, "kind": d["kind"] if WHICH.fullmatch(str(d.get("kind", ""))) else "mini", "drones": out}
     with LOCK:
-        save("drones.json", {"now": now, "drones": out})
-    return {"now": now, "drones": out}
+        save("drones.json", all_)
+    return all_
 
 
 def put_model(name, body):

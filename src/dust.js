@@ -80,9 +80,12 @@ const FLIGHT = /* glsl */`
     if (made == 0 && luck(id) < .55) { s = vec3(.2 * (luck(id + 1.) < .5 ? 1. : .55), .064, .096); own = corner * s * .5 + rough * vec3(.022, .008, .012); big = min(1., big * 9.); } // a brick
     else if (made == 2) { s = vec3(1.5, .11 + .16 * luck(id + 2.), .06 + .05 * luck(id + 3.)); own = corner * s * .5; own.x += sign(corner.x) * abs(corner.x) * (luck(n + 5.) - .7) * .55; own *= big; big = 1.; } // a splinter
     else if (made == 5) { s = vec3(1., .035, .55 + .45 * luck(id + 2.)); own = corner * s * .5; vec2 r = vec2(luck(dot(corner.xz, vec2(5.1, 17.7)) + id), luck(dot(corner.xz, vec2(9.1, 3.7)) + id)) - .5; own.xz += r * .55; own *= big; own.y = corner.y * .0035; big = 1.; } // glass
+    else if (made == 9) { // a leaf: the air stops it at once, and it sails down
+      float slow = (1. - exp(-3.4 * t)) / 3.4, falls = .7 + 1.2 * luck(id + 2.), end = max(0., (from.y - fast.w) / falls); vec2 sway = vec2(sin(min(t, end) * 2.7 + id), cos(min(t, end) * 2.1 + 2. * id)) * .35 * (1. - exp(-1.5 * t));
+      f = min(t, end); after = max(0., t - end); at = from.xyz + fast.xyz * slow - vec3(0., falls * max(0., t - slow), 0.); at.xz += sway; s = vec3(1., .03, .62); own = corner * s * .5; own.z *= 1.15 - .75 * abs(corner.x); own *= big; big = 1.; }
     else { s = vec3(1., .62 + .3 * luck(id + 4.), .8); own = normalize(corner + rough * .5) * s * .5 * (.8 + .5 * rough.y + .3); own *= big; big = 1.; } // a crumb
     own *= big; vec3 k = normalize(vec3(kind.w - .5, fract(kind.w * 7.1) - .5, fract(kind.w * 13.7) - .5) + 1e-4); float turn = (4. + 22. * fract(kind.w * 5.3)) * (f + .15 * (1. - exp(-6. * after))) + kind.w * 40.;
-    float flat0 = smoothstep(0., .12, after), low = made == 5 ? .004 : made == 0 ? .032 : made == 2 ? .03 * kind.x : .28 * kind.x; vec3 spun = roll(own, k, turn), lying = roll(own, vec3(0., 1., 0.), id); // at the end it lies on its side
+    float flat0 = smoothstep(0., .12, after), low = made == 5 || made == 9 ? .004 : made == 0 ? .032 : made == 2 ? .03 * kind.x : .28 * kind.x; vec3 spun = roll(own, k, turn), lying = roll(own, vec3(0., 1., 0.), id); // at the end it lies on its side
     at.y = max(at.y, fast.w + low * flat0 + .002); return at + mix(spun, lying, made == 1 || made == 6 || made == 7 ? 0. : flat0);
   }`;
 
@@ -113,8 +116,8 @@ export class Bits extends Mesh {
         .replace('#include <begin_vertex>', 'vec3 transformed = flight(position, vOwn); vTone = kind.z; vLuck = kind.w;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PHOTO}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
         .replace('#include <color_fragment>', `int k0 = int(vTone); vec3 a0 = abs(cross(dFdx(vOwn), dFdy(vOwn))); vec2 uv0 = a0.x > a0.y && a0.x > a0.z ? vOwn.zy : a0.y > a0.z ? vOwn.xz : vOwn.xy; int p0 = k0 == 2 ? P_LUMBER : k0 == 1 ? P_BROKEN : k0 == 7 ? P_PLASTER : P_ROCK;
-          vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
-          diffuseColor.rgb = own0 * (k0 == 5 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
+          vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
+          diffuseColor.rgb = own0 * (k0 == 5 || k0 == 9 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = k0 == 5 ? .05 : .9;');
     };
     m.customProgramCacheKey = () => 'bits';

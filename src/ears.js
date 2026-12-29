@@ -72,6 +72,34 @@ export class Ears {
     this.roaring.gain.setTargetAtTime(v < 0.004 ? 0 : v, this.ctx.currentTime + Math.min(0.5, far / SOUND), 0.05 + 0.1 / (0.3 + slow));
   }
 
+  /** The motors. hum: what they sound like (fleet.js), on: do they run, full: how fast it flies for what it can, push: how hard they work, both 0 to 1. far: meters. */
+  motor(hum, on, full, push, far, slow = 1) {
+    const c = this.ctx;
+    if (c?.state !== 'running') return;
+    if (!this.motors) { // two tones that are not quite the same, one above them, and the rush of air
+      const tone = c.createGain(), dull = c.createBiquadFilter(), air = c.createGain(), band = c.createBiquadFilter(), n = c.createBufferSource(), all = [['sawtooth', 1, 0.4], ['sawtooth', 1.013, 0.34], ['triangle', 2.02, 0.5], ['square', 0.5, 0.12]].map(([type, times, loud]) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; g.gain.value = loud; o.connect(g).connect(dull); o.start(); return { o, times }; });
+      dull.type = 'lowpass';
+      band.type = 'bandpass';
+      band.Q.value = 0.5;
+      n.buffer = this.noise;
+      n.loop = true;
+      tone.gain.value = air.gain.value = 0;
+      dull.connect(tone).connect(this.all);
+      n.connect(band).connect(air).connect(this.all);
+      n.start();
+      this.motors = { tone, dull, air, band, all, t: 0 };
+    }
+    const m = this.motors, now = c.currentTime;
+    if (now - m.t < 0.03) return;
+    m.t = now;
+    const work = on && this.on ? Math.min(1, 0.25 + 0.55 * full + 0.45 * push) : 0, hz = (hum.from + (hum.to - hum.from) * work) * (0.35 + 0.65 * slow), near = Math.min(1, 6 / (far + 5)), to = (p, v, s = 0.06) => p.setTargetAtTime(v, now, s);
+    for (const { o, times } of m.all) to(o.frequency, hz * times);
+    to(m.dull.frequency, hz * (hum.jet ? 3 : 5 + 4 * work) * (0.4 + 0.6 * near));
+    to(m.tone.gain, work ? hum.tone * (0.5 + 0.5 * work) * near : 0, 0.09);
+    to(m.band.frequency, (hum.jet ? 170 + 900 * work : 700 + 1500 * full) * (0.4 + 0.6 * slow));
+    to(m.air.gain, work ? hum.air * (hum.jet ? work * work : full * full) * 2 * near : 0, 0.09);
+  }
+
   /** An explosion. */
   boom(far, slow = 1) {
     const c = this.ctx;

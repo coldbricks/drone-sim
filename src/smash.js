@@ -190,7 +190,7 @@ export class Smash {
   /** Where the drone is and how fast, or null when it is not there. */
   fly(p, v, r = 0.24) {
     const { queue } = this.device, thing = new ArrayBuffer(64);
-    if (Boolean(p) !== Boolean(this.flies)) { if (p) Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, { p: [0, 0, 0], ball: r, mass: 900, made: 4, grip: 0.4 }); queue.writeBuffer(this.b.things, 64, thing); }
+    if (Boolean(p) !== Boolean(this.flies) || (p && r !== this.wide)) { this.wide = r; if (p) Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, { p: [0, 0, 0], ball: r, mass: 900, made: 4, grip: 0.4 }); queue.writeBuffer(this.b.things, 64, thing); }
     this.flies = p;
     if (!p) return;
     queue.writeBuffer(this.b.pose, 32, new Float32Array([...p, 0, 0, 0, 0, 1]));

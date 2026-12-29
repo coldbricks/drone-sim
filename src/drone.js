@@ -1,4 +1,4 @@
-// How the Mini 4 Pro flies. No screen and no map in here, so it can be tested on its own.
+// How the drones fly: the Mini 4 Pro, and the faster ones in fleet.js. No screen and no map in here, so it can be tested on its own.
 // World: x east, y up, z south, meters. Heading: radians clockwise from north.
 import { Vector3 } from 'three';
 
@@ -13,6 +13,7 @@ export const MODES = {
 };
 export const RANGE = { front: 18, back: 15, left: 12, right: 12, up: 15, down: 12 };
 export const GIMBAL = { min: -90, max: 60, speed: 100 };
+const MINI = { modes: MODES, tilt: 35 * RAD, roll: 35 * RAD, bank: 0, wide: 0, r: 0.2 }; // the rest of it is in fleet.js
 export const RADIUS = 0.2, LEGS = 0.08; // half its size, and how high the body sits when it has landed
 export const STOP = 2.0, BRAKE = 4.5, CRASH = 2.5, ROOM = 3; // meters left in front of a wall, planned braking, a bump harder than this breaks it, and what is this far beside the path does not matter
 const RTH_HEIGHT = 40, CLEAR = 1.5; // while slewing it stays that far over everything
@@ -41,6 +42,7 @@ function inTheWay({ dir, dist, normal }) {
 }
 
 export class Drone {
+  kind = MINI; // which one it is, see fleet.js
   mode = 'N';
   pos = new Vector3();
   vel = new Vector3();
@@ -62,6 +64,10 @@ export class Drone {
   time = 0;
   spot = new Vector3(); // where it last moved to, and for how long it has been stuck there on the way down
   still = 0;
+  bump = 0; // how hard it last ran into something
+
+  /** What it does in the gear it is in. */
+  get gear() { return this.kind.modes[this.mode]; }
 
   place(pos, yaw, gimbal = 0) {
     this.pos.copy(pos);
@@ -84,7 +90,7 @@ export class Drone {
   step(dt, st, env) {
     dt = Math.min(dt, 0.05);
     if (this.crashed) return this.#fall(dt, env);
-    const m = MODES[this.mode];
+    const m = this.gear, { tilt, roll, tough, r } = this.kind;
     if (!this.landed) this.time += dt;
 
     this.#camera(dt, st);
@@ -118,14 +124,14 @@ export class Drone {
         _cmd.addScaledVector(w.dir, most - wish);
         if (wish > 0.5 && !w.least) this.braking = this.braking ? Math.min(this.braking, o.dist) : o.dist;
       }
-      if (speed > most) limit = MODES.S.accel;
+      if (speed > most) limit = Math.max(limit, this.kind.modes.S.accel);
     }
     _cmd.y = Math.max(-m.down, Math.min(m.up, _cmd.y));
-    if (_cmd.y < 0) _cmd.y = Math.max(_cmd.y, -Math.max(0.5, room - 0.5 + this.vel.y * lag)); // slows down for the ground
+    if (_cmd.y < 0 && !(this.kind.dives && st.throttle < -0.92 && Math.hypot(this.vel.x, this.vel.z) > 8)) _cmd.y = Math.max(_cmd.y, -Math.max(0.5, room - 0.5 + this.vel.y * lag)); // slows down for the ground
 
     // Speed follows the wish as fast as the tilt allows; the tilt itself needs a moment.
     _a.copy(_cmd).sub(this.vel).divideScalar(m.tau);
-    const up = Math.max(-7, Math.min(7, _a.y));
+    const lift = m.lift ?? 7, up = Math.max(-lift, Math.min(lift, _a.y));
     _a.y = 0;
     _a.clampLength(0, limit).setY(up);
     this.acc.lerp(_a, ease(dt, 0.1));
@@ -133,10 +139,10 @@ export class Drone {
     this.yawRate += (yawWish - this.yawRate) * ease(dt, m.yawTau);
     this.yaw = turn(this.yaw + this.yawRate * dt);
 
-    // Leaning: what pushes it plus what holds it against the air. 35 degrees at full sport speed.
-    const push = (d) => Math.atan((this.acc.dot(d) * 0.6 + this.vel.dot(d) * (G * Math.tan(35 * RAD)) / 16) / G);
-    this.lean.pitch = Math.max(-0.61, Math.min(0.61, push(_f)));
-    this.lean.roll = Math.max(-0.61, Math.min(0.61, push(_r)));
+    // Leaning: what pushes it plus what holds it against the air. The Mini: 35 degrees at full sport speed.
+    const push = (d, most) => Math.max(-most, Math.min(most, Math.atan((this.acc.dot(d) * 0.6 + this.vel.dot(d) * (G * Math.tan(tilt)) / this.kind.modes.S.h) / G)));
+    this.lean.pitch = this.kind.nose ? push(_f, tilt) - Math.atan2(this.vel.y, Math.max(40, Math.abs(this.vel.dot(_f)))) : push(_f, tilt); // an airplane points up when it climbs
+    this.lean.roll = push(_r, roll);
 
     _next.copy(this.pos).addScaledVector(this.vel, dt);
     if (env.ground !== null && _next.y - env.ground <= LEGS && this.vel.y <= 0 && above < 2 && Math.hypot(this.vel.x, this.vel.z) < CRASH) {
@@ -147,11 +153,12 @@ export class Drone {
       this.pos.copy(_next);
       return;
     }
-    const hit = env.sweep(this.pos, _next, Math.min(RADIUS, Math.max(0.04, above - 0.03))); // smaller close to the ground, or it would touch before the legs do
+    const hit = env.sweep(this.pos, _next, Math.min(r, Math.max(0.04, above - 0.03))); // smaller close to the ground, or it would touch before the legs do
     if (hit) {
       const speed = -this.vel.dot(hit.normal);
       this.pos.copy(hit.safe);
-      if (speed > CRASH) this.crashed = { speed: this.vel.length(), t: 0 };
+      if (speed > CRASH && !tough) this.crashed = { speed: this.vel.length(), t: 0, vel: this.vel.clone() };
+      this.bump = speed; // for who wants to hear or feel it
       if (speed > 0) this.vel.addScaledVector(hit.normal, speed * 1.25);
       this.acc.set(0, 0, 0);
     } else this.pos.copy(_next);
@@ -201,10 +208,10 @@ export class Drone {
     }
     const top = this.home.y + RTH_HEIGHT;
     cmd.set(dx, 0, dz).divideScalar(far);
-    const blocked = env.near.some((o) => o.dist < 9 && o.dir.dot(cmd) > 0.35 && !(o.normal?.y > 0.7));
+    const m = this.gear, fast = Math.max(12, Math.min(30, 0.5 * m.h)), blocked = env.near.some((o) => o.dist < 9 + (fast - 12) * 1.6 && o.dir.dot(cmd) > 0.35 && !(o.normal?.y > 0.7));
     if (blocked) return cmd.set(0, 5, 0), 0; // something in the way: straight up until it is clear
     if (this.pos.y < top - 1 && far > 15) return cmd.set(0, 5, 0), turn(Math.atan2(dx, -dz) - this.yaw) * 1.5;
-    cmd.multiplyScalar(Math.min(12, 0.5 + far * 0.45));
+    cmd.multiplyScalar(Math.min(fast, 0.5 + far * 0.45));
     return Math.max(-1.4, Math.min(1.4, turn(Math.atan2(dx, -dz) - this.yaw) * 1.8));
   }
 
