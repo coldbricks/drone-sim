@@ -2,10 +2,11 @@
 // copies as it arrives, so distant buildings stay calm instead of shimmering. And when a finer tile takes the place of a coarse one, they change grain by grain within a
 // third of a second instead of all at once.
 import { BufferAttribute, BufferGeometry, DataTexture, FloatType, Frustum, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, RGBAFormat, RGBAIntegerFormat, RedFormat, ShaderMaterial, Sphere, UnsignedIntType, Vector2, Vector3, WebGLArrayRenderTarget } from 'three';
+import { Swaps } from './swaps.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { HIGH, ROW, Rows, loosen, mark } from './corners.js';
 
-const SIZE = 512, LEVELS = Math.log2(SIZE) + 1, LONG = 330; // how many milliseconds a change takes
+const SIZE = 512, LEVELS = Math.log2(SIZE) + 1;
 export const ROOM = 1024; // the most Chrome takes in one texture (measured on the 5090: 1 GB per level)
 
 // Most of Google's pictures are 256 wide and get twice as big here. A curve through the pixels instead of straight lines, then a little
@@ -45,7 +46,6 @@ export class OneDraw {
   name = 'ONE_DRAW';
   priority = -1;
   hidden = new Set(); // tiles out of view, the longest hidden first. They keep their slot for a quick look back.
-  soft = false; // whether tiles change softly. Not while everything is loaded behind the curtain
   taken = 0; // slots in use
   #slots = new Map(); // tile -> its slots, one per mesh
   #held = Array(ROOM).fill(null); // per slot: { at, rows, count, packed, earth: its matrix in Google's own frame, ball }
@@ -56,19 +56,17 @@ export class OneDraw {
   #balls = new Float64Array(4 * ROOM); // per slot: the middle and the size of a ball around it, in the scene
   #key = new Float64Array(ROOM);
   #order = [];
-  #came = new Set(); // what the last look around brought into the picture, and what it took out
-  #went = new Set();
-  #fades = new Map(); // tile -> { from: since when, out: it is the one that goes }
   #coming = new Set(); // loaded, but not on the graphics card yet
   #late = new Set(); // the same, and they should be in the picture already
-  #waiting = new Set(); // swaps whose new pieces are not all there yet: { into, from }
-  #covered = new Set(); // those pieces
   #grade = new Float32Array(ROOM).fill(1); // per slot: 1 it is all there, below 1 how much of it already is, 1 to 2: how much of it is gone
 
   /** light: gives the material and hears about changes; face(geometry, up, deep): works out which way surfaces face, elsewhere. */
   constructor(renderer, light, face) {
     Object.assign(this, { renderer, light, face });
     this.grades = light.uniforms.fades.value = data(this.#grade, ROOM, 1, RedFormat, FloatType);
+    this.swaps = new Swaps({ ready: (tile) => this.#slots.has(tile), seen: (tile) => tile.traversal?.inFrustum !== false,
+      show: (tile, on) => { for (const id of this.#slots.get(tile) ?? []) this.#shown[id] = on ? 1 : 0; light.changed(); },
+      grade: (tile, v) => { for (const id of this.#slots.get(tile) ?? []) this.#grade[id] = v; this.grades.needsUpdate = true; } });
     const g = new BufferGeometry(), gl = this.gl = renderer.getContext();
     g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3)); // nobody reads it, but three wants to see one
     g.boundingSphere = new Sphere();
@@ -160,7 +158,7 @@ export class OneDraw {
   /** Free rows for a tile. If need be those of tiles that have long been out of view. */
   #find(rows, keep) {
     let at = this.#rows.take(rows);
-    for (const tile of this.hidden) { if (at >= 0) break; if (tile === keep) continue; this.#drop(tile); at = this.#rows.take(rows); }
+    for (const tile of this.hidden) { if (at >= 0) break; if (tile === keep || this.swaps.there.has(tile)) continue; this.#drop(tile); at = this.#rows.take(rows); }
     return at;
   }
 
@@ -193,26 +191,27 @@ export class OneDraw {
   #drop(tile) {
     const ids = this.#slots.get(tile);
     if (!ids) return;
+    if (this.swaps.there.has(tile)) this.swaps.drop(tile);
     for (const id of ids) { const h = this.#held[id]; this.#rows.give(h.at, h.rows); this.#held[id] = null; this.#shown[id] = 0; this.#grade[id] = 1; this.#free.push(id); this.taken--; }
     this.#slots.delete(tile);
-    this.#fades.delete(tile);
     this.hidden.delete(tile);
   }
-
-  #show(ids, on) { for (const id of ids) this.#shown[id] = on ? 1 : 0; }
 
   /** From the library: false when it should put the tile into the scene itself, or take it out. In a fast turn a hundred tiles come at once. They are asked for well before they are really in view,
    *  so those that are not on the graphics card yet get there over the next few pictures, see serve(). */
   setTileVisible(tile, visible) {
     const { tiles } = this, { scene } = tile.engineData;
     this.hidden.delete(tile);
-    if (visible) { if (this.#slots.has(tile)) this.#show(this.#slots.get(tile), true); else { this.#late.add(tile); if (!this.soft) this.#serve(tile); } this.#came.add(tile); }
-    else {
+    if (visible) {
+      if (!this.#slots.has(tile)) this.#late.add(tile);
+      this.swaps.want(tile);
+      if (!this.swaps.soft) { this.#serve(tile); this.swaps.settle(); }
+    } else {
       const ids = this.#slots.get(tile), late = this.#late.delete(tile);
       if (!ids && !late) return false; // it was drawn on its own
-      if (ids) { this.#show(ids, false); this.hidden.add(tile); this.#went.add(tile); }
+      this.swaps.leave(tile);
+      if (ids) this.hidden.add(tile);
     }
-    this.light.changed();
     if (visible) tiles.visibleTiles.add(tile); else tiles.visibleTiles.delete(tile);
     tiles.dispatchEvent({ type: 'tile-visibility-change', scene, tile, visible });
     return true;
@@ -221,8 +220,9 @@ export class OneDraw {
   /** Now it is needed. When there is no room for it, it is drawn on its own. Then it needs a material of its own that knows the light. */
   #serve(tile) {
     if (!this.#late.delete(tile)) return;
+    if (this.#put(tile)) return;
+    this.swaps.drop(tile);
     this.light.changed();
-    if (this.#put(tile)) { this.#show(this.#slots.get(tile), !this.#covered.has(tile)); return; }
     const { scene } = tile.engineData;
     scene.traverse((m) => {
       const { map } = m.material ?? {}, g = m.geometry;
@@ -237,65 +237,11 @@ export class OneDraw {
     this.tiles.group.add(scene);
   }
 
-  /** After every look around: which tiles took the place of others? Those change softly, all pieces of a swap at the same time. Until every new piece is on the graphics card the
-   *  old ones stay. What only came into view is there at once, or a quick turn would show holes. */
-  round(now = performance.now()) {
-    const came = this.#came, went = this.#went, swaps = new Map(), above = (t, all) => { for (let p = t.parent; p; p = p.parent) if (all.has(p)) return p; return null; }, swap = (p) => { let s = swaps.get(p); if (!s) swaps.set(p, s = { into: [], from: [] }); return s; };
-    for (const s of this.#waiting) if ([...s.into, ...s.from].some((t) => came.has(t) || went.has(t))) this.#cut(s); // it changed its mind
-    if (this.soft) {
-      for (const t of came) { const p = above(t, went); if (p && this.#slots.has(p)) { const s = swap(p); s.from[0] = p; s.into.push(t); } }
-      for (const t of went) { const p = this.#slots.has(t) && above(t, came); if (p) { const s = swap(p); s.into[0] = p; s.from.push(t); } }
-      for (const s of swaps.values()) {
-        for (const t of s.from) this.#show(this.#slots.get(t), true);
-        if (s.into.every((t) => !this.#late.has(t))) { this.#begin(s, now); continue; }
-        for (const t of s.into) { this.#covered.add(t); this.#show(this.#slots.get(t) ?? [], false); }
-        this.#waiting.add(s);
-      }
-    }
-    for (const t of came) if (this.#fades.get(t)?.out) this.#end(t); // it is needed again
-    came.clear();
-    went.clear();
-  }
+  /** After every look around: which tiles take the place of others? */
+  round(now = performance.now()) { this.swaps.settle(now); }
 
-  #begin({ into, from }, now) {
-    const go = (tile, out) => {
-      const ids = this.#slots.get(tile), f = this.#fades.get(tile);
-      this.#covered.delete(tile);
-      if (!ids) return;
-      this.#show(ids, true);
-      if (f?.out !== out) this.#fades.set(tile, { from: f ? now - LONG + Math.min(LONG, now - f.from) : now, out }); // when it was just going the other way it turns around right there
-    };
-    for (const t of into) go(t, false);
-    for (const t of from) go(t, true);
-  }
-
-  /** No soft change after all: everything as the library wants it, right now. */
-  #cut(s) {
-    const { visibleTiles } = this.tiles;
-    this.#waiting.delete(s);
-    for (const t of [...s.into, ...s.from]) { this.#covered.delete(t); if (visibleTiles.has(t)) this.#serve(t); this.#show(this.#slots.get(t) ?? [], visibleTiles.has(t)); }
-    this.light.changed();
-  }
-
-  #end(tile) {
-    const f = this.#fades.get(tile), ids = this.#slots.get(tile) ?? [];
-    this.#fades.delete(tile);
-    for (const id of ids) this.#grade[id] = 1;
-    if (f.out && !this.tiles.visibleTiles.has(tile)) this.#show(ids, false);
-    this.grades.needsUpdate = true;
-    if (f.out) this.light.changed(); // its shadow goes, too
-  }
-
-  /** Before every picture: how far each of them is. */
-  fade(now = performance.now()) {
-    if (!this.#fades.size) return;
-    for (const [tile, { from, out }] of this.#fades) {
-      const k = (now - from) / LONG, ids = this.#slots.get(tile);
-      if (k >= 1 || !ids) { this.#end(tile); continue; }
-      for (const id of ids) this.#grade[id] = out ? 1.0001 + 0.9998 * k : 0.9999 * k;
-    }
-    this.grades.needsUpdate = true;
-  }
+  /** Before every picture: how far each change is. */
+  fade(now = performance.now()) { this.swaps.fade(now); }
 
   /** A tile has loaded and will soon be in the picture. */
   expect(tile) { this.#coming.add(tile); }
@@ -305,10 +251,10 @@ export class OneDraw {
     const end = performance.now() + ms, { visibleTiles, group } = this.tiles;
     if (this.#late.size) {
       _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld), camera.coordinateSystem, camera.reversedDepth);
-      for (const tile of this.#late) { if (this.#covered.has(tile)) continue; tile.engineData.boundingVolume.getSphere(_s); if (_f.intersectsSphere(_s)) this.#serve(tile); }
+      for (const tile of this.#late) { if (this.swaps.covered(tile)) continue; tile.engineData.boundingVolume.getSphere(_s); if (_f.intersectsSphere(_s)) this.#serve(tile); }
       for (const tile of this.#late) { if (performance.now() > end) break; this.#serve(tile); }
+      this.swaps.settle();
     }
-    for (const s of this.#waiting) if (s.into.every((t) => !this.#late.has(t))) { this.#waiting.delete(s); this.#begin(s, performance.now()); }
     for (const tile of this.#coming) {
       if (performance.now() > end) return;
       this.#coming.delete(tile);
@@ -320,10 +266,10 @@ export class OneDraw {
   /** How many slots are in the picture. */
   get used() { return this.taken - this.hidden.size + this.#late.size; }
 
-  disposeTile(tile) { for (const s of this.#waiting) if (s.into.includes(tile) || s.from.includes(tile)) this.#cut(s); this.#coming.delete(tile); this.#late.delete(tile); tile.engineData.scene?.traverse((m) => m.isMesh && this.#google(m)); if (this.#fades.get(tile)?.out) this.light.changed(); this.#drop(tile); }
+  disposeTile(tile) { this.#coming.delete(tile); this.#late.delete(tile); tile.engineData.scene?.traverse((m) => m.isMesh && this.#google(m)); this.swaps.drop(tile); this.#drop(tile); }
 
   /** Keeps some slots free for what comes into view next. The others stay filled: a quick look back costs nothing then. */
-  tidy(free = 160) { for (const tile of this.hidden) { if (this.taken <= ROOM - free) return; this.#drop(tile); } }
+  tidy(free = 160) { for (const tile of this.hidden) { if (this.taken <= ROOM - free) return; if (!this.swaps.there.has(tile)) this.#drop(tile); } }
 
   #google(m) { if (m.userData.google) { m.material.dispose(); m.material = m.userData.google; m.userData.google = null; } }
 

@@ -211,7 +211,7 @@ export class World extends Touch {
   }
 
   /** Behind the loading screen everything is unpacked at once, in flight a few tiles at a time, so no picture is late. */
-  hurry(on) { this.hurried = on; this.tiles.parseQueue.maxJobs = on ? 40 : 6; this.batch.soft = !on; }
+  hurry(on) { this.hurried = on; this.tiles.parseQueue.maxJobs = on ? 40 : 6; this.batch.swaps.soft = !on; }
 
   get loading() { const s = this.tiles.stats; return s.queued + s.downloading + s.parsing; }
 

@@ -749,7 +749,7 @@ function frame(t) {
     if ($('source').textContent !== input.source) {
       $('source').textContent = input.source;
     }
-    $('credit').textContent = `Google Maps · ${credits(t)}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: © OpenStreetMap contributors, FEMA, USGS, NYS ITS' : ''}`;
+    $('credit').textContent = `Google Maps · ${credits(t)}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: © OpenStreetMap contributors, FEMA, USGS, USDA, NYS ITS' : ''}`;
     rcState();
   }
 }

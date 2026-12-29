@@ -199,9 +199,9 @@ export class Wreck {
           Skin s0 = photo(k0, on0, dFdx(on0), dFdy(on0), vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); diffuseColor.rgb = k0 == P_RUBBLE ? dye(s0.color, P_RUBBLE, vec3(.155, .125, .092), .85) : k0 == P_ROCK ? dye(s0.color, P_ROCK, vec3(.17, .15, .125), .7) : s0.color * .8; ownShut = s0.shut; vec2 lean0 = s0.lean.xy;
           vec2 at1 = spot.xz, dx1 = dFdx(at1), dy1 = dFdy(at1);
           if (cover0.x > .004) { // around the house it is what the photo shows there
-            Skin g0 = photo(P_GRASS, at1, dx1, dy1, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.), h0 = photo(P_BITUMEN, at1 * 1.7, dx1 * 1.7, dy1 * 1.7, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.);
+            Skin g0 = photo(P_GRASS, at1, dx1, dy1, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.), h0 = photo(P_BROKEN, at1, dx1, dy1, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); // asphalt: little stones, no seams
             float grass0 = smoothstep(.25, .6, cover0.y + (dot(g0.color, vec3(.33)) / dot(MEAN[P_GRASS], vec3(.33)) - 1.) * .18), much0 = smoothstep(.2, .7, cover0.x + (s0.color.g / MEAN[P_RUBBLE].g - 1.) * .3);
-            diffuseColor.rgb = mix(diffuseColor.rgb, mix(dye(h0.color, P_BITUMEN, yard0, .95), dye(g0.color, P_GRASS, yard0, .93), grass0), much0); ownShut = mix(ownShut, mix(h0.shut, g0.shut, grass0), much0); lean0 = mix(lean0, mix(h0.lean.xy, g0.lean.xy, grass0), much0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(dye(h0.color, P_BROKEN, yard0, .9), dye(g0.color, P_GRASS, yard0, .93), grass0), much0); ownShut = mix(ownShut, mix(h0.shut, g0.shut, grass0), much0); lean0 = mix(lean0, mix(h0.lean.xy, g0.lean.xy, grass0), much0);
           }`)
         .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + mat3(viewMatrix) * (wall0 ? along0 * lean0.x + vec3(0., lean0.y, 0.) : vec3(lean0.x, 0., -lean0.y)) * .8);');
     };
@@ -444,14 +444,14 @@ export class Wreck {
     flashLight.value.set(1, 0.52, 0.2).multiplyScalar(most);
   }
 
-  /** Puts the air for the smoke around a spot, with the building that stands there. */
-  #air(p) {
-    const { smoke } = this;
-    if (smoke.holds(p.x, p.y, p.z)) return;
+  /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. */
+  #air(p, boom = 0) {
+    const { smoke } = this, S = boom > 15 ? 2.1 * boom : boom, wide = S && 12 + S, tall = S && 12 + 1.7 * S;
+    if (smoke.holds(p.x, p.y, p.z) && (smoke.on || smoke.box.high >= 0.8 * tall)) return;
     let near = null, best = 30;
     for (const b of this.built) { const d = Math.hypot(p.x - b.at[0], p.z - b.at[2]) - b.size; if (d < best) { best = d; near = b; } }
     const land = (x, z) => this.#floor(x, z, near ? near.at[1] : p.y);
-    if (near) smoke.place(near.at, Math.min(125, Math.max(22, near.size + 13, 0.68 * near.tall + near.size * 0.6)), 1.25 * near.tall + 12, land); else smoke.place([p.x, p.y, p.z], 24, 24, land);
+    if (near) smoke.place(near.at, Math.min(125, Math.max(22, wide, near.size + 13, 0.68 * near.tall + near.size * 0.6)), Math.max(tall, 1.25 * near.tall + 12), land); else smoke.place([p.x, p.y, p.z], Math.max(24, wide), Math.max(24, tall), land);
   }
 
   /** How high the ground is at a spot, for what falls there. */
@@ -858,7 +858,7 @@ export class Wreck {
       this.opening = false;
       if (round !== this.#since0 || !this.on) return;
     }
-    if (boom) this.#air(p);
+    if (boom) this.#air(p, boom.reach ?? 10);
     if (!this.#known(p) && !this.built.length) await this.#survey(p.clone(), true);
     const id = ++this.#ball, speed = Math.min(140, v.length()), from = p.clone().addScaledVector(d, -(r + 1.2));
     this.#balls.set(id, { r: 0, arm: {} }); // nobody sees it
@@ -1198,7 +1198,7 @@ export class Wreck {
       from.copy(spot).add(path);
       v.copy(path).multiplyScalar(-155 / path.length()).y += fall(path);
     }
-    if (to) this.#air(to);
+    if (to) this.#air(to, this.arm.boom?.reach);
     const id = ++this.#ball;
     this.#balls.set(id, { r, arm });
     if (this.#balls.size > BALLS) { const old = this.#balls.keys().next().value; this.#balls.delete(old); this.worker.postMessage({ do: 'gone', ids: [old] }); }

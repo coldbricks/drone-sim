@@ -13,15 +13,15 @@ const DEPTH = /* glsl */`
 
 const SHADE = /* glsl */`${DEPTH}
   uniform vec2 open, px; uniform vec4 zone; // how wide the picture is at one meter, one pixel; where it matters: a ball, as the camera sees it
-  vec3 eyeAt(vec2 at) { return vec3((at * 2. - 1.) * open, -1.) * away(at); }
+  vec3 eyeAt(vec2 at) { at = (floor(at / px) + .5) * px; return vec3((at * 2. - 1.) * open, -1.) * away(at); } // from the middle of a pixel: between two of them rounding decides, and that shows as lines across a lawn
   void main() {
-    vec3 p = eyeAt(spot); float r = .9, inside = 1. - smoothstep(zone.w * .75, zone.w, distance(p, zone.xyz)), wide = r / -p.z / open.y * .5;
+    vec2 here = (floor(spot / px) + .5) * px; vec3 p = eyeAt(here); float r = .9, inside = 1. - smoothstep(zone.w * .75, zone.w, distance(p, zone.xyz)), wide = r / -p.z / open.y * .5;
     gl_FragColor = vec4(1.); if (inside <= 0. || wide < .0025) return;
-    vec3 l = p - eyeAt(spot - vec2(px.x, 0.)), o = eyeAt(spot + vec2(px.x, 0.)) - p, d = p - eyeAt(spot - vec2(0., px.y)), u = eyeAt(spot + vec2(0., px.y)) - p;
+    vec3 l = p - eyeAt(here - vec2(px.x, 0.)), o = eyeAt(here + vec2(px.x, 0.)) - p, d = p - eyeAt(here - vec2(0., px.y)), u = eyeAt(here + vec2(0., px.y)) - p;
     vec3 n = normalize(cross(abs(l.z) < abs(o.z) ? l : o, abs(d.z) < abs(u.z) ? d : u)); wide = min(wide, .12);
     float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))), sum = 0.;
     for (int i = 0; i < 16; i++) {
-      float k = (float(i) + .5) / 16., a = turn + k * 6.2831853 * 5.; vec3 v = eyeAt(spot + vec2(cos(a) * open.y / open.x, sin(a)) * wide * k) - p; float vv = dot(v, v), f = max(r * r - vv, 0.);
+      float k = (float(i) + .5) / 16., a = turn + k * 6.2831853 * 5.; vec3 v = eyeAt(here + vec2(cos(a) * open.y / open.x, sin(a)) * wide * k) - p; float vv = dot(v, v), f = max(r * r - vv, 0.);
       sum += f * f * f * max(0., (dot(v, n) - .012 - .002 * -p.z) / (.02 + vv));
     }
     gl_FragColor = vec4(mix(1., max(0., 1. - sum * 4.2 / (r * r * r * r * r * r * 16.)), inside * smoothstep(.0025, .006, wide)));
