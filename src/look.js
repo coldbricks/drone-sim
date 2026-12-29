@@ -27,12 +27,13 @@ export class Look {
 
   save() { try { this.#keep?.setItem(STORE, JSON.stringify({ speed: this.speed, flip: this.flip, far: Math.round(this.far * 100) / 100, marker: this.marker })); } catch { /* it still works, only not next time */ } }
 
-  /** The lines of the window. drone: whose zoom it is, feet(meters): how a length is written, stick: does a stick look up and down, or a trigger? heat: the heat camera, when it looks through that */
-  rows(drone, feet, stick = false, heat = null) {
+  /** The lines of the window. drone: whose zoom it is, feet(meters): how a length is written, stick: does a stick look up and down, or a trigger? heat: the heat camera, when it looks through that. lamp: { on, step() } */
+  rows(drone, feet, stick = false, heat = null, lamp = null) {
     return [
       { name: 'VIEW', value: VIEWS[this.view], step: (by) => { this.view = (this.view + by + VIEWS.length) % VIEWS.length; } },
       this.view === 1 ? { name: 'DISTANCE', value: feet(NEAR * this.far), step: (by) => { this.far = next(FAR, this.far, by); } } : { name: 'ZOOM', value: this.view ? 'BY ITSELF' : `${drone.zoom.toFixed(1)}x`, off: this.view === 2, step: (by) => { drone.zoom = next(ZOOMS, drone.zoom, by); } },
       ...(heat ? [{ name: 'HEAT COLORS', value: PALETTES[heat.palette], step: (by) => { heat.next(by); } }, { name: 'HOT SPOT MARKER', value: this.marker ? 'ON' : 'OFF', step: () => { this.marker = !this.marker; } }] : []),
+      ...(lamp ? [{ name: 'LAMP', value: lamp.on ? 'ON' : 'OFF', step: () => lamp.step() }] : []),
       { name: 'TURNING SPEED', value: `${Math.round(this.speed * 100)}%`, step: (by) => { this.speed = next(SPEEDS, this.speed, by); } },
       { name: stick ? 'STICK UP LOOKS' : 'RIGHT TRIGGER LOOKS', value: this.flip ? 'DOWN' : 'UP', step: () => { this.flip = !this.flip; } },
       { name: 'ALL OF IT', value: 'BACK TO NORMAL', one: true, step: () => { Object.assign(this, { speed: 1, flip: false, far: 1.5, marker: true }); drone.zoom = 1; } },

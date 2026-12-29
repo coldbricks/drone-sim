@@ -113,7 +113,7 @@ export class Areas {
     all[((at < 0 ? all.findIndex((b) => b.getAttribute('aria-pressed') === 'true') : at) + n + all.length) % all.length]?.focus();
   }
 
-  get picked() { return document.activeElement?.closest('#list .wide'); }
+  get chosen() { return document.activeElement?.closest('#list .wide'); }
 
   draw() {
     const { course, models } = this.sim, make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };

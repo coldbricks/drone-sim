@@ -203,7 +203,12 @@ const FRAGMENT = /* glsl */`
       float dark0 = clamp(1. - dot(c, LUMA) / .24, 0., 1.), warm0 = warm(sunny, dark0, max(tree, leaf), n.y, free0 * (1. - .5 * tree));
       gl_FragColor = vec4(hidden(mix(warm0, warmth.x - 1.2 - .45 * warmth.z * free0 + 1.1 * snowGrain(p * 1.3), white0), length(way)), 0., 0., 1.); return;
     }
-    if (white0 > 0.) { c = mix(c, SNOWY * (.86 + .28 * snowGrain(p * 2.1)), white0); sunny = mix(sunny, get * clear * built, white0); }
+    if (white0 > 0.) { // blown into ripples, and grainy from close up
+      float foot = length(fwidth(p)), near0 = smoothstep(.09, .02, foot), near1 = smoothstep(.02, .004, foot); vec3 q = vec3(p.x * 1.9 + p.z * .7, p.y, p.z * 1.9 - p.x * .7) * vec3(1., 1., .55);
+      float g = snowGrain(p * 2.1) * .28; if (near0 > 0.) g += (snowGrain(q * 3.1) - .5) * .1 * near0 + (snowGrain(p * 17.) - .5) * .09 * near0 + (near1 > 0. ? (snowGrain(p * 61.) - .5) * .13 * near1 : 0.);
+      c = mix(c, SNOWY * (.86 + g), white0); sunny = mix(sunny, get * clear * built, white0);
+      if (near0 > 0.) n = normalize(n + white0 * near0 * (vec3(snowGrain(q * 3.1 + 9.), .5, snowGrain(q * 3.1 + 37.)) - .5) * .42 + white0 * near1 * (vec3(snowGrain(p * 23. + 5.), .5, snowGrain(p * 23. + 41.)) - .5) * .34);
+    }
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
     now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose;
@@ -418,14 +423,14 @@ export class Light {
     material.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, heatOn, warmth, outside, airSun, snow, own });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${SH}\n${WARM}\n${SNOW}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0., ownBlood = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${SH}\n${WARM}\n${SNOW}`)
         .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nownSun = open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit; directLight.color *= ownSun; ownSun *= max(0., dot(outward, airSun));'))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
           { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing) * ownShut;
             irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + (flashed(inWorld, facing) + lit0(inWorld, facing)) * expose * ownShut;
             radiance = mix(radiance, vec3(dot(radiance, luma)), .7 * material.roughness) * free; }`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-          if (heatOn > .5) { vec3 facing1 = inverseTransformDirection(normal, viewMatrix); gl_FragColor = vec4(hidden(warm(ownSun, clamp(1. - dot(diffuseColor.rgb, vec3(.3333)) / .8, 0., 1.), .35, facing1.y, 1.) + own + ownWarm * outside.x * .75, length(vViewPosition)), 0., 0., gl_FragColor.a); }`);
+          if (heatOn > .5) { vec3 facing1 = inverseTransformDirection(normal, viewMatrix); gl_FragColor = vec4(hidden(warm(ownSun, clamp(1. - dot(diffuseColor.rgb, vec3(.3333)) / .8, 0., 1.), .35, facing1.y, 1.) + own + ownWarm * outside.x * .75 + ownBlood * (outside.x + 14.), length(vViewPosition)), 0., 0., gl_FragColor.a); }`);
     };
     material.needsUpdate = true;
   }

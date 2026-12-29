@@ -14,7 +14,12 @@ export const SNOW = /* glsl */`
   float snowed(vec3 p, vec3 n, float tree, float crumpled) {
     if (snow <= 0.) return 0.;
     float g = snowGrain(p * .9) * .5 + snowGrain(p * 3.7) * .3 + snowGrain(p * .17) * .35 - .55;
-    return snow * smoothstep(.34, .66, n.y + g * mix(.22, .75, max(tree, crumpled))) * mix(1., .72, tree);
+    float lies = smoothstep(.34, .66, n.y + g * mix(.22, .75, max(tree, crumpled)));
+    if (tree > .01) { // in a tree it lies on the twigs, with dark in between
+      float foot = length(fwidth(p)), b = snowGrain(p * vec3(2.3, 3.4, 2.3)) * .42 + mix(.5, snowGrain(p * vec3(6.7, 9.5, 6.7)), smoothstep(.16, .05, foot)) * .34 + mix(.5, snowGrain(p * 21.), smoothstep(.05, .015, foot)) * .24;
+      lies = mix(lies, smoothstep(.5, .62, b + .2 * n.y) * .86, tree);
+    }
+    return snow * lies;
   }`;
 
 /** The flakes. They hang in a cube that goes along with the eye, so there are always as many. */
@@ -33,7 +38,7 @@ export class Flakes {
           vec3 p = mod(dice.xyz * ${WIDE}. + drift * (.75 + .5 * dice.w) - eye, ${WIDE}.) - ${WIDE / 2}.; // around the eye
           float far = length(p), size = (.0035 + .006 * dice.w * dice.w); at = position.xy; there = eye + p;
           vec4 v = viewMatrix * vec4(there, 1.); vec3 run = mat3(viewMatrix) * go; vec2 way = run.xy - v.xy / v.z * run.z; float l = length(way); // while the picture is taken it moves, so it draws a streak
-          size = max(size, -v.z * .00085); vec2 a = l > 1e-4 ? way / l : vec2(0., 1.), b = vec2(-a.y, a.x);
+          size = max(size, -v.z * .00085); vec2 a = l > 1e-4 ? way / l : vec2(0., 1.), b = vec2(a.y, -a.x);
           v.xy += b * position.x * size + a * position.y * (size + l * .5); shine = size0(size, l) * smoothstep(${WIDE / 2}., ${WIDE / 2 - 5}., far) * smoothstep(.5, 1.4, far);
           gl_Position = -v.z < .3 ? vec4(2., 2., 2., 1.) : projectionMatrix * v;
         }`.replace('void main()', 'float size0(float s, float l) { return s / (s + .35 * l) * min(1., .011 / s); }\n        void main()'),

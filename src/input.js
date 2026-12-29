@@ -7,17 +7,18 @@ import { RC2 } from './rc2.js';
 const ZOOM = { Equal: ['zoom', 1], Minus: ['zoom', -1] };
 const DRONE = { KeyW: ['throttle', 1], KeyS: ['throttle', -1], KeyA: ['yaw', -1], KeyD: ['yaw', 1], ArrowUp: ['pitch', 1], ArrowDown: ['pitch', -1], ArrowLeft: ['roll', -1], ArrowRight: ['roll', 1], KeyE: ['gimbal', 1], KeyQ: ['gimbal', -1], ...ZOOM };
 const GAME = { KeyW: ['pitch', 1], KeyS: ['pitch', -1], KeyA: ['roll', -1], KeyD: ['roll', 1], ArrowUp: ['gimbal', 1], ArrowDown: ['gimbal', -1], ArrowLeft: ['yaw', -1], ArrowRight: ['yaw', 1], KeyE: ['throttle', 1], KeyQ: ['throttle', -1], ...ZOOM };
-const ACTIONS = { Digit1: 'C', Digit2: 'N', Digit3: 'S', Digit4: 'high', Digit5: 'fleet', Digit6: 'colors', Digit7: 'winter', KeyV: 'view', KeyH: 'home', KeyL: 'land', KeyR: 'reset', KeyG: 'ring', Backspace: 'undo', KeyO: 'rings', KeyX: 'wreck', KeyB: 'build', KeyP: 'kind', BracketRight: 'kind', BracketLeft: 'kindBack',
+const ACTIONS = { Digit1: 'C', Digit2: 'N', Digit3: 'S', Digit4: 'high', Digit5: 'fleet', Digit6: 'colors', Digit7: 'winter', Digit8: 'lamp', Digit9: 'eye', Digit0: 'rescue', KeyV: 'view', KeyH: 'home', KeyL: 'land', KeyR: 'reset', KeyG: 'ring', Backspace: 'undo', KeyO: 'rings', KeyX: 'wreck', KeyB: 'build', KeyP: 'kind', BracketRight: 'kind', BracketLeft: 'kindBack',
   Space: 'throw', Enter: 'a', KeyT: 'slow', KeyM: 'heavier', KeyZ: 'clear', KeyJ: 'sound', Tab: 'areas', KeyK: 'keys', KeyN: 'light', Comma: 'earlier', Period: 'later', KeyU: 'units', KeyC: 'level', KeyF: 'full', KeyI: 'camera', KeyY: 'slew', Escape: 'back' };
 // 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 8 View, 9 Menu, 10 left stick, 11 right stick, 12 to 15 D-pad up, down, left, right.
 const FLYING = { 0: 'a', 1: 'b', 2: 'view', 3: 'home', 4: 'slower', 5: 'faster', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 14: 'undo', 15: 'light' };
 const WRECKING = { 0: 'a', 1: 'b', 2: 'again', 3: 'view', 5: 'throw', 8: 'reset', 9: 'areas', 10: 'sprint', 11: 'level', 14: 'lighter', 15: 'heavier' };
+const RESCUING = { 0: 'shutter', 1: 'b', 2: 'eye', 3: 'home', 4: 'sprint', 5: 'shutter', 8: 'reset', 9: 'areas', 10: 'land', 11: 'level', 14: 'colors', 15: 'lamp' }; // the right shoulder is the shutter button, like on the drone's own
 const PICKING = { 14: 'kindBack', 15: 'kind' }; // while the see-through one is shown
 const GAMING = { 0: 'a', 1: 'b', 2: 'again', 3: 'view', 8: 'reset', 9: 'areas', 10: 'sprint', 11: 'level', 12: 'heavier', 13: 'lighter', 14: 'kindBack', 15: 'kind' };
 const MENU = { 0: 'pick', 1: 'b', 9: 'areas', 12: 'prev', 13: 'next' }; // while a window with a list is open
 const TUNING = { 1: 'camera', 12: 'camPrev', 13: 'camNext', 14: 'camLess', 15: 'camMore' }; // while the camera window is open
 const SLEWING = { 1: 'slew', 12: 'altUp', 13: 'altDown', 14: 'altLess', 15: 'altMore' };
-const HELD = { 3: 'fleet', 8: 'high', 10: 'slew', 11: 'camera' }, LONG = 0.55, LATE = [3, 10, 11]; // what buttons do when they stay down that many seconds. These wait until it is clear which of the two it is
+const HELD = { 3: 'fleet', 8: 'high', 9: 'rescue', 10: 'slew', 11: 'camera' }, LONG = 0.55, LATE = [3, 9, 10, 11]; // what buttons do when they stay down that many seconds. These wait until it is clear which of the two it is
 const DEAD = 0.08;
 const live = (x) => (Math.abs(x) < DEAD ? 0 : (x - Math.sign(x) * DEAD) / (1 - DEAD));
 const typing = (e) => { const f = e.target?.closest?.('input,select,textarea'); return f && !(f.id === 'altitude' && !/^(Digit|Numpad|Backspace|Delete|Enter|Tab|Home|End|Comma|Period)/.test(e.code)); }; // where one types the altitude all other keys still fly
@@ -29,6 +30,7 @@ export class Input {
   source = 'KEYBOARD';
   menu = () => false; // is a window open that has a list to pick from?
   smashing = () => false;
+  rescuing = () => false; // looking for an animal?
   picking = () => false; // is the see-through building shown?
   tuning = () => false; // is the camera window open?
   slewing = () => false;
@@ -84,7 +86,7 @@ export class Input {
         this.squeeze += ((smash && b[4].pressed ? 1 : 0) - this.squeeze) * (1 - Math.exp(-dt / 0.06));
         this.#ready = false;
       }
-      const what = menu ? MENU : { ...(!smash ? FLYING : game ? GAMING : WRECKING), ...(smash && this.picking() ? PICKING : {}), ...(slewing ? SLEWING : {}), ...(tuning ? TUNING : {}) };
+      const what = menu ? MENU : { ...(this.rescuing() ? RESCUING : !smash ? FLYING : game ? GAMING : WRECKING), ...(smash && this.picking() ? PICKING : {}), ...(slewing ? SLEWING : {}), ...(tuning ? TUNING : {}) };
       b.forEach((x, i) => {
         const was = this.#was[i], late = LATE.includes(i) && !menu;
         this.#was[i] = x.pressed;

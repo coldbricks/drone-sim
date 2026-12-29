@@ -41,8 +41,8 @@ export class Hud {
     if ($('heat').hidden === on) $('heat').hidden = !on;
     if (!on || now < this.#heatDue) return;
     this.#heatDue = now + 110;
-    const { span: { x: lo, y: hi }, hottest: h, middle, palette } = heat, show = Boolean(marker && h);
-    put('midT', middle === null ? '' : degrees(middle, us));
+    const { span: { x: lo, y: hi }, hottest: h, middle, palette } = heat, near = h && Math.hypot((h.x - 0.5) * innerWidth, (h.y - 0.5) * innerHeight) < 80, show = Boolean(marker && h && !near); // right at the cross one number is enough
+    put('midT', middle === null ? '' : degrees(near ? h.t : middle, us));
     put('heatTop', degrees(hi, us));
     put('heatLow', degrees(lo, us));
     put('palette', PALETTES[palette]);

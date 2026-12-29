@@ -7,7 +7,7 @@ import { Course } from './course.js';
 import { CRASH, Drone, forward } from './drone.js';
 import { Ears } from './ears.js';
 import { Finish } from './finish.js';
-import { FLEET, SOUND } from './fleet.js';
+import { FLEET, SOUND, kindOf } from './fleet.js';
 import { Heat, PALETTES, airAt, degrees } from './heat.js';
 import { Hangar } from './hangar.js';
 import { Hud, far, lap, say } from './hud.js';
@@ -15,6 +15,8 @@ import { Input } from './input.js';
 import { Light, VERTEX } from './light.js';
 import { Look, VIEWS } from './look.js';
 import { Pace, Timer } from './pace.js';
+import { CRASHED } from './rescue.js';
+import { Search, startOf } from './search.js';
 import { Flakes } from './snow.js';
 import { Terrain } from './terrain.js';
 import { Models, Scope, Sky } from './things.js';
@@ -26,6 +28,7 @@ const WIDE = 0.6966; // half the width of the picture at 1 m: 82.1 degrees corne
 const cardOf = (r) => { const gl = r.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'); return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''; };
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // meters over the ground: from there on it loses parts, and that much higher it comes apart
+const LAMP = Math.cos(23 * RAD), BRIGHT = 1.7; // how wide its light is, and how bright
 const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0, -1, 0); // how fast slewing goes, and how high up one can send it
 
 const canvas = $('view');
@@ -40,14 +43,15 @@ resize();
 finish.fit();
 light.warm(scene, finish);
 
-let world, course, models, scope, wreck, hangar, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
+let world, course, models, scope, wreck, hangar, search, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
-let kept = 0, kept2 = 0, going = 0, play = localStorage.getItem('drone_play') ?? 'free';
+let kept = 0, kept2 = 0, kept3 = null, going = 0, play = localStorage.getItem('drone_play') ?? 'free';
 let jolt = 0, shaking = 0; // how much the camera shakes, and until when the ground does
 let breaks = localStorage.getItem('drone_breaks') !== 'off', strain = 0, shed = 0, shook = 0, trail = [], glide = null, fine = 0;
 let slewing = false, below = null, asked = 0; // while slewing: the height of what is below, and when that was looked up
 let rustled = 0; // when leaves were heard the last time
 let supersonic = false; // was it faster than sound a moment ago?
+let lampOn = false, glow = 0; // the lamp under the drone, and how bright it is right now
 let turned = 0, thumbs = false; // when the camera window was last used, and whether it was opened from the controller
 const cam = new Look();
 const before = new Vector3(), chase = new Vector3(), look = new Vector3(), aside = new Vector3(), _v = new Vector3(), _ring = new Vector3(), _eye = new Vector3();
@@ -69,6 +73,17 @@ function weather() {
   light.uniforms.snow.value = climate.snow;
   heat.weather({ air: airAt(minutes, day, p.lat), sun: Math.min(1, high * 1.15) * (climate.falling ? 0.15 : 1), clear: climate.falling ? 0.25 : 1, snow: climate.snow, thick: climate.falling });
 }
+/** Through which camera one looks: the one that sees heat, or the normal one. */
+function lens(on) { heat.switch(on); body.heat = on; }
+/** The lamp shines where the camera looks. */
+function shine(dt) {
+  const { lampAt, lampWay, lampLight } = light.uniforms, on = lampOn && !heat.on && !busy && !drone.crashed?.apart, tilt = drone.gimbal * RAD;
+  glow += ((on ? 1 : 0) - glow) * (1 - Math.exp(-dt / 0.07));
+  if (!on && glow < 0.004) glow = 0;
+  lampWay.value.set(Math.sin(drone.yaw) * Math.cos(tilt), Math.sin(tilt), -Math.cos(drone.yaw) * Math.cos(tilt));
+  lampAt.value.set(drone.pos.x + 0.12 * lampWay.value.x, drone.pos.y - 0.05, drone.pos.z + 0.12 * lampWay.value.z, LAMP);
+  lampLight.value.set(1, 0.95, 0.86).multiplyScalar(glow * BRIGHT);
+}
 /** Where the tank goes, the walls of a house do not count, only its blocks. */
 const walls = () => { if (world) [world.through, world.bare] = drone.kind.tough && play === 'wreck' ? [wreck.inside, wreck.bare] : [null, null]; };
 /** Another drone is in the air. */
@@ -76,8 +91,7 @@ function picked(kind, quiet, name = kind.name) {
   const was = drone.kind;
   drone.kind = kind;
   hud.reach(kind.modes.S.h);
-  heat.switch(Boolean(kind.heat));
-  body.heat = heat.on;
+  lens(Boolean(kind.heat));
   walls();
   chase.set(0, 0, 0);
   body.whole();
@@ -86,8 +100,9 @@ function picked(kind, quiet, name = kind.name) {
   if (kind.tough && !quiet) sim.setPlay('wreck', true); // there is nothing to go through otherwise
 }
 const onPad = () => /XBOX|GAMEPAD/.test(input.source);
-const WINDOWS = ['areas', 'keys', 'look', 'fleet'];
-const panel = (id, on = $(id).hidden) => { for (const p of WINDOWS) $(p).hidden = p !== id || !on; if (id === 'areas' && on) areas.draw(); };
+const WINDOWS = ['areas', 'keys', 'look', 'fleet', 'lost'];
+const panel = (id, on = $(id).hidden) => { for (const p of WINDOWS) $(p).hidden = p !== id || !on; if (on) ({ areas, lost: search })[id]?.draw(); };
+const listed = () => (!$('fleet').hidden ? hangar : !$('lost').hidden ? search : areas); // the open window with a list
 const actions = {
   C: () => mode('C'), N: () => mode('N'), S: () => mode('S'),
   slower: () => mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]), faster: () => mode({ C: 'N', N: 'S', S: 'S' }[drone.mode]), sprint: () => mode(drone.mode === 'S' ? 'N' : 'S'),
@@ -95,16 +110,16 @@ const actions = {
   // the camera window: the D-pad picks a line and changes it, while one flies on
   camera: () => { panel('look'); if ($('look').hidden) return; cam.row = 1; thumbs = onPad(); turned = performance.now(); learn('camera'); looks(); },
   camPrev: () => tune(-1), camNext: () => tune(1), camLess: () => tune(0, -1), camMore: () => tune(0, 1),
-  slew: () => slew(), altUp: () => climb(1), altDown: () => climb(-1), altMore: () => climb(10), altLess: () => climb(-10),
+  slew: () => { if (play === 'rescue') say('NOT DURING A RESCUE: it has to fly there', '', 3); else slew(); }, altUp: () => climb(1), altDown: () => climb(-1), altMore: () => climb(10), altLess: () => climb(-10),
   home: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'home' ? null : 'home'; say(drone.auto ? 'Coming home. Move a stick to take over.' : 'You have it', '', 3); },
   land: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'land' ? null : 'land'; say(drone.auto ? 'Landing here. Move a stick to stop.' : 'You have it', '', 3); },
   level: () => { drone.gimbal = drone.gimbal < -45 ? 0 : Math.abs(drone.gimbal) < 2 ? -90 : 0; },
-  reset: () => { if (area?.start) { if (play === 'wreck' && drone.crashed && !drone.crashed.high && trail.length) back(trail[0]); else toStart(); } },
-  high: () => { if (area?.start && area.ground !== undefined) { toStart(area.ground + HIGH); say(`${Math.round(HIGH * hud.u.height[0])} ${hud.u.height[1]}. ${Math.round((TOO_HIGH - HIGH) * hud.u.height[0])} more and it comes apart.`, '', 4); } },
+  reset: () => { if (area?.start) { if (['wreck', 'rescue'].includes(play) && drone.crashed && !drone.crashed.high && trail.length) back(trail[0]); else toStart(); } },
+  high: () => { if (play !== 'rescue' && area?.start && area.ground !== undefined) { toStart(area.ground + HIGH); say(`${Math.round(HIGH * hud.u.height[0])} ${hud.u.height[1]}. ${Math.round((TOO_HIGH - HIGH) * hud.u.height[0])} more and it comes apart.`, '', 4); } },
   ring: () => areas.ring(), rings: () => sim.setPlay(play === 'rings' ? 'free' : 'rings'), wreck: () => sim.setPlay(play === 'wreck' ? 'free' : 'wreck'),
   // A goes in, B goes out
-  a: () => { if (play === 'rings') areas.ring(); else if (play === 'wreck') { if (drone.crashed) actions.reset(); else if (wreck.picking || wreck.building) actions.build(); else { wreck.pick(0); tools(); } } else sim.setPlay('wreck'); }, // shows what could be built, the second time it is
-  b: () => { if (!$('areas').hidden || !$('keys').hidden || !$('fleet').hidden || drone.auto) actions.back(); else if (play === 'wreck' && wreck.drop()) return; else sim.setPlay(play === 'free' ? 'wreck' : 'free'); },
+  a: () => { if (play === 'rescue') actions.shutter(); else if (play === 'rings') areas.ring(); else if (play === 'wreck') { if (drone.crashed) actions.reset(); else if (wreck.picking || wreck.building) actions.build(); else { wreck.pick(0); tools(); } } else sim.setPlay('wreck'); }, // shows what could be built, the second time it is
+  b: () => { if (WINDOWS.some((p) => p !== 'look' && !$(p).hidden) || drone.auto) actions.back(); else if (play === 'rescue') panel('lost', true); else if (play === 'wreck' && wreck.drop()) return; else sim.setPlay(play === 'free' ? 'wreck' : 'free'); },
   click: () => { if (wreck.picking && !wreck.building) actions.build(); else actions.throw(); }, // the mouse: puts down what is shown, or throws
   undo: () => { if (play === 'wreck') actions.again(); else if (play === 'rings') areas.unring(); else if (drone.kind.heat) actions.colors(); },
   // smashing. Whichever of these one presses, it switches the smashing on.
@@ -115,24 +130,42 @@ const actions = {
     if (no) return say(no, 'warn', 4);
     if (wreck.built.length <= had) return;
     if (!first) learn('build');
-    const p = wreck.middle(wreck.built.at(-1)), x = p.x - drone.pos.x, z = p.z - drone.pos.z, tilt = Math.max(-90, Math.min(60, Math.atan2(p.y - drone.pos.y, Math.hypot(x, z)) / RAD)), off = Math.atan2(Math.sin(Math.atan2(x, -z) - drone.yaw), Math.cos(Math.atan2(x, -z) - drone.yaw));
-    if (first || Math.abs(tilt - drone.gimbal) > 25 || Math.abs(off) > 0.5) glide = { tilt, off: first || Math.abs(off) > 0.5 ? off : 0 }; // it stands where the ground is level, which is not always where one looked
+    face(wreck.middle(wreck.built.at(-1)));
+    const { tilt, off } = glide;
+    if (!first && Math.abs(off) <= 0.5) glide = Math.abs(tilt - drone.gimbal) > 25 ? { tilt, off: 0 } : null; // it stands where the ground is level, which is not always where one looked
   },
-  throw: () => { if (slewing) slew(false); smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.built.length) learn('throw'); },
+  throw: () => { if (play === 'rescue') return actions.shutter(); if (slewing) slew(false); smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.built.length) learn('throw'); },
   again: () => { smashing(); if (wreck.down) learn('again'); wreck.again(); }, clear: () => { if (play === 'wreck') wreck.clear(); },
   slow: () => { smashing(); wreck.slow = !wreck.slow; tools(); }, heavier: () => heavier(1), lighter: () => heavier(-1),
   game: () => { input.setGame(true); tools(); }, asdrone: () => { input.setGame(false); tools(); },
   sound: () => { ears.toggle(); tools(); },
   breaks: () => { breaks = !breaks; localStorage.setItem('drone_breaks', breaks ? 'on' : 'off'); tools(); },
-  fleet: () => { panel('fleet'); if (!$('fleet').hidden) hangar?.step(0); }, colors: () => { if (drone.kind.heat) say(heat.next(), '', 2); else say('The THERMAL drone has a heat camera. Press 5, or hold Y.', '', 4); },
+  fleet: () => { panel('fleet'); if (!$('fleet').hidden) hangar?.step(0); }, colors: () => { // one after the other, and the normal camera at the end
+    if (!drone.kind.heat) return say('The THERMAL drone has a heat camera. Press 5, or hold Y.', '', 4);
+    if (!heat.on) { heat.palette = 0; lens(true); } else if (heat.palette === PALETTES.length - 1) { lens(false); return say('NORMAL CAMERA', '', 2); } else heat.next();
+    say(PALETTES[heat.palette], '', 2);
+  },
+  eye: () => { if (!drone.kind.heat) return actions.colors(); lens(!heat.on); say(heat.on ? PALETTES[heat.palette] : 'NORMAL CAMERA', '', 1.5); if (play === 'rescue') learn('eye'); },
+  lamp: () => { lampOn = !lampOn; say(lampOn ? (heat.on ? 'THE LAMP IS ON. The heat camera does not see it.' : 'LAMP ON') : 'LAMP OFF', '', 2); },
+  rescue: () => { if (!search) return; panel('lost'); if (!$('lost').hidden && onPad()) search.offer(); }, quit: () => { panel('lost', false); sim.setPlay('free'); },
+  shutter: () => {
+    if (drone.crashed) return actions.reset();
+    if (!search.run || busy) return;
+    if (search.run.state !== 'search') { panel('lost', true); return search.offer(); }
+    ears.shutter();
+    input.rumble(50, 0.2, 0.5);
+    search.shutter(camera);
+    learn('shutter');
+  },
   areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
-  prev: () => ($('fleet').hidden ? areas : hangar).step(-1), next: () => ($('fleet').hidden ? areas : hangar).step(1), pick: () => { const b = $('fleet').hidden ? areas.picked : hangar.chosen; if (b) { panel('areas', false); b.click(); } },
-  winter: () => { sim.setWinter(!climate.snow); say(climate.snow ? 'Snow' : 'No snow', '', 2); },
+  prev: () => listed().step(-1), next: () => listed().step(1), pick: () => { const { chosen: b } = listed(); if (b) { panel('areas', false); b.click(); } },
+  winter: () => { const next = !climate.snow ? [1, 0.5] : climate.falling ? [1, 0] : [0, 0]; sim.setWinter(...next); say(next[1] ? 'It snows' : next[0] ? 'Snow and a clear sky' : 'No snow', '', 2); }, // falling, lying, gone
   light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => { say(`${hud.nextUnits()} units`, '', 1.5); tools(); hangar?.draw(); },
   full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
 };
-const input = new Input((name) => { if (!busy || ['areas', 'keys', 'camera', 'fleet', 'back', 'full'].includes(name)) actions[name]?.(); });
-input.menu = () => !$('areas').hidden || !$('fleet').hidden;
+const input = new Input((name) => { if (!busy || ['areas', 'keys', 'camera', 'fleet', 'rescue', 'back', 'full'].includes(name)) actions[name]?.(); });
+input.menu = () => !$('areas').hidden || !$('fleet').hidden || !$('lost').hidden;
+input.rescuing = () => play === 'rescue';
 input.smashing = () => play === 'wreck';
 input.picking = () => wreck.picking;
 input.tuning = () => !$('look').hidden;
@@ -141,7 +174,7 @@ input.mouse(canvas);
 
 // ------------------------------------------------ the camera window
 
-const length = (m) => `${Math.round(m * hud.u.height[0] * (hud.name === 'METRIC' ? 10 : 1)) / (hud.name === 'METRIC' ? 10 : 1)} ${hud.u.height[1]}`, lines = () => cam.rows(drone, length, play === 'wreck' && input.game, heat.on ? heat : null);
+const length = (m) => `${Math.round(m * hud.u.height[0] * (hud.name === 'METRIC' ? 10 : 1)) / (hud.name === 'METRIC' ? 10 : 1)} ${hud.u.height[1]}`, lines = () => cam.rows(drone, length, play === 'wreck' && input.game, heat.on ? heat : null, { on: lampOn, step: () => { lampOn = !lampOn; } });
 function tune(move, by = 0) {
   const all = lines(), was = cam.view;
   cam.row = (cam.row + move + all.length) % all.length;
@@ -179,7 +212,7 @@ function under(t = performance.now()) {
   return below;
 }
 function slew(on = !slewing) {
-  if (on === slewing || (on && (busy || !area))) return;
+  if (on === slewing || (on && (busy || !area || play === 'rescue'))) return;
   if (on && drone.crashed) actions.reset();
   slewing = on;
   $('slew').hidden = !on;
@@ -217,12 +250,13 @@ const heavier = (by) => { smashing(); wreck.arm = ARMS[(ARMS.indexOf(wreck.arm) 
 // What to press next. Each hint goes away for good once that was done a few times.
 const known = JSON.parse(localStorage.getItem('drone_known') ?? '{}');
 function learn(what) { known[what] = (known[what] ?? 0) + 1; if (known[what] < 9) localStorage.setItem('drone_known', JSON.stringify(known)); }
-const GLYPHS = { a: ['A', 'B'], b: ['B', 'X'], throw: ['RB', 'CLICK', 'RT'], again: ['X', 'BACKSPACE'], pick: ['◀ ▶', 'WHEEL'], arm: ['◀ ▶', 'M', '▲ ▼'], hold: ['LB', 'T', 'LT'] }; // on the controller, on the keyboard, and on the controller when it is laid out like in a game
+const GLYPHS = { a: ['A', 'B'], b: ['B', 'X'], throw: ['RB', 'CLICK', 'RT'], again: ['X', 'BACKSPACE'], pick: ['◀ ▶', 'WHEEL'], arm: ['◀ ▶', 'M', '▲ ▼'], hold: ['LB', 'T', 'LT'], shutter: ['RB', 'SPACE'], eye: ['X', '9'], colors: ['◀', '6'] }; // on the controller, on the keyboard, and on the controller when it is laid out like in a game
 let tipped = '';
 function tip() {
   let line = [];
   const far = env.ground !== null && drone.pos.y - env.ground > 200;
-  if (play !== 'wreck' || busy || wreck.building || slewing) line = [];
+  if (play === 'rescue' && !busy && search.run?.state === 'search') line = drone.crashed ? ['a', 'next drone'] : known.shutter > 4 ? [] : ['shutter', 'when an animal is at the cross', ...(known.eye > 3 ? [] : ['eye', heat.on ? 'normal camera and lamp' : 'heat camera'])];
+  else if (play !== 'wreck' || busy || wreck.building || slewing) line = [];
   else if (drone.crashed) line = ['a', 'next drone'];
   else if (wreck.picking) line = known.build > 4 ? [] : wreck.kind === 'cable' ? ['a', 'hangs it under the drone', 'pick', 'something else'] : wreck.site ? ['a', 'puts it there', 'pick', 'something else', 'b', 'never mind'] : ['', 'NO LEVEL GROUND THERE'];
   else if (wreck.opening) line = ['', wreck.aimed?.home.b.name ? `Getting ${wreck.aimed.home.b.name} ready` : 'Getting that building ready'];
@@ -272,8 +306,11 @@ const sim = {
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   /** What there is to do besides flying: 'free' is nothing, 'rings' shows the rings of the area and counts them, 'wreck' is for building and smashing. */
   setPlay(what, quiet) {
+    if (play === 'rescue' && what !== 'rescue') homeAgain();
     play = what;
-    localStorage.setItem('drone_play', what);
+    if (what !== 'rescue') localStorage.setItem('drone_play', what);
+    $('hunt').hidden = what !== 'rescue';
+    $('lostOn').setAttribute('aria-pressed', what === 'rescue');
     course.show(what === 'rings');
     wreck.on = what === 'wreck';
     walls();
@@ -283,7 +320,7 @@ const sim = {
     wreck.drop();
     $('ringsOn').setAttribute('aria-pressed', what === 'rings');
     $('wreckOn').setAttribute('aria-pressed', wreck.on);
-    if (!quiet) say({ rings: course.rings.length ? 'RINGS' : 'RINGS: put the first one here', wreck: '', free: 'JUST FLYING' }[what], '', 1.5);
+    if (!quiet) say({ rings: course.rings.length ? 'RINGS' : 'RINGS: put the first one here', wreck: '', free: 'JUST FLYING' }[what] ?? '', '', 1.5);
     if (wreck.on) begin();
   },
   start: () => ({ ...world.toEarth(drone.pos), heading: Math.round((drone.yaw / RAD + 360) % 360), gimbal: Math.round(drone.gimbal) }),
@@ -292,6 +329,7 @@ const sim = {
   setLight(how, { quiet, live } = {}) {
     shown = how;
     sunNow = sunFor(how, sim.place);
+    Object.assign(air, { moon: play === 'rescue' ? 0.2 : climate.falling ? 1.3 : 1, clouds: climate.falling ? 1 : 0, murk: 0.0055 * climate.falling }); // nobody would need a heat camera with a full moon on snow
     weather();
     air.set(sunNow, { mirror: !live });
     sky.follow(sim.photo.expose);
@@ -300,7 +338,7 @@ const sim = {
     if (live) areas.light(); else areas.changed();
   },
   /** Snow on everything, and some that falls. falling: 0 to 1, how much. */
-  setWinter(on, falling = 0.45) { Object.assign(climate, { snow: on ? 1 : 0, falling: on ? falling : 0 }); weather(); $('winter').setAttribute('aria-pressed', Boolean(on)); },
+  setWinter(on, falling = 0.45) { Object.assign(climate, { snow: on ? 1 : 0, falling: on ? falling : 0 }); $('winter').setAttribute('aria-pressed', Boolean(on)); sim.setLight(shown, { quiet: true }); },
   get place() { return { lat: area?.start?.lat ?? 42.7, lon: area?.start?.lon ?? -73.8, photo: sim.photo }; },
   get photoClock() { return photoTime(sim.place); },
   /** One after the other: as in the pictures, morning, evening, night. */
@@ -342,7 +380,7 @@ function pointing(middle) {
   if ($('aim').style.translate !== to) $('aim').style.translate = to;
 }
 
-function curtain(title, note = '') { $('curtain').hidden = !title; if (title) { $('where2').textContent = title; $('how').textContent = note; } }
+function curtain(title, note = '', story = '') { $('curtain').hidden = !title; if (title) { $('where2').textContent = title; $('how').textContent = note; $('story').textContent = story; } }
 
 /** Back to where the area starts, or high over it. */
 function toStart(h = area.start.h) {
@@ -412,9 +450,41 @@ function tooHigh(t) {
   while (shed < Math.floor(strain * 6)) { shed++; const part = body.shed(); if (part && wreck.apart([part], drone.vel, 0.7, drone.pos)) ears.hit(0.35, 4, 0.5); }
 }
 
+// ------------------------------------------------ ANIMAL RESCUE
+
+/** Off to the field where somebody is missing, at night, with the heat camera. */
+async function rescue(mission) {
+  const [x, z] = startOf(mission), { lat, lon } = mission.at;
+  panel('lost', false);
+  if (play !== 'rescue') { kept3 = { ...climate, lampOn }; sim.setPlay('rescue', true); }
+  if (!drone.kind.heat) await hangar.lend(kindOf('thermal'));
+  lens(true);
+  drone.zoom = 1;
+  lampOn = true;
+  sim.setWinter(mission.snow > 0, mission.snow);
+  await go({ name: mission.name, rings: [], models: [], layers: [], light: 'night', story: `${mission.story} One battery is 30 minutes.`, hello: `${mission.name} is out there. The clock starts when you move a stick.`,
+    spot: { lat: lat - z / 111320, lon: lon + x / (111320 * Math.cos(lat * RAD)), up: 45, heading: ((mission.from ?? 180) + 180) % 360, gimbal: -34 },
+    ready: (late) => search.prepare(mission, late, (group) => finish.prepare(() => renderer.compileAsync(group, camera, scene))) });
+}
+
+/** Everything as it was before the search. */
+function homeAgain() {
+  search.stop();
+  lampOn = kept3?.lampOn ?? false;
+  sim.setWinter(kept3?.snow, kept3?.falling);
+  hangar.lend(null);
+}
+
+/** Turns the camera to a spot. zoom: that close, too. */
+function face(p, zoom = null) {
+  const x = p.x - drone.pos.x, z = p.z - drone.pos.z, a = Math.atan2(x, -z) - drone.yaw;
+  glide = { zoom, tilt: Math.max(-90, Math.min(60, Math.atan2(p.y - drone.pos.y, Math.hypot(x, z)) / RAD)), off: Math.atan2(Math.sin(a), Math.cos(a)) };
+}
+
 /** Fly somewhere: a saved area, or a new spot { name, spot: { lat, lon } }. */
 async function go(a) {
   const run = ++going, late = () => run !== going; // another area was picked while this one was loading
+  if (play === 'rescue' && !a.ready) sim.setPlay('free', true);
   slew(false);
   busy = true;
   document.activeElement?.blur();
@@ -422,7 +492,7 @@ async function go(a) {
   areas.now = area;
   $('place').textContent = a.name;
   document.title = `${a.name} - Drone Sim`;
-  curtain(a.name);
+  curtain(a.name, '', a.story);
   world.hurry(true);
   wreck.clear();
   const at = a.start ?? a.spot;
@@ -436,7 +506,7 @@ async function go(a) {
     if (top === null) throw new Error(world.error ? 'Google does not answer. If NordVPN is on, switch it off for Chrome.' : 'Google has no 3D picture there');
     area.ground = top;
     // a new spot starts 100 feet over whatever stands there; a saved one where it was saved, but never inside something
-    if (!a.start) { area.start = { lat: at.lat, lon: at.lon, h: top + 30, heading: 0, gimbal: -12 }; world.setOrigin(at.lat, at.lon, top); } else if (a.start.h < top + 0.3 && a.start.h > top - 30) area.start = { ...a.start, h: top + 0.5 };
+    if (!a.start) { area.start = { lat: at.lat, lon: at.lon, h: top + (at.up ?? 30), heading: at.heading ?? 0, gimbal: at.gimbal ?? -12 }; world.setOrigin(at.lat, at.lon, top); } else if (a.start.h < top + 0.3 && a.start.h > top - 30) area.start = { ...a.start, h: top + 0.5 };
     toStart();
     let learned = false;
     if (!area.photo) { // seen for the first time: read the sun off the shadows
@@ -448,6 +518,8 @@ async function go(a) {
     sim.setLight(shown, { quiet: true });
     await Promise.all([sim.toggleScope(a.layers.includes('scope'), true), models.set(a.models).then((gone) => { if (gone.length) say(`Not found: ${gone.join(', ')}`, 'warn', 8); })]);
     if (late()) return;
+    await a.ready?.(late);
+    if (late()) return;
     world.ready = false;
     await world.settled(20000, () => world.ready && world.calm >= 2);
     if (late()) return;
@@ -456,7 +528,8 @@ async function go(a) {
     light.update(scene, camera.position, noShadow(), true);
     if (learned) areas.changed(); // waits until everything is in place
     curtain('');
-    if (play !== 'wreck') say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. X is for wrecking. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves${input.source === 'DJI RC 2' ? '' : ', A is for wrecking'}`, '', 6);
+    if (a.hello) say(a.hello, '', 7);
+    else if (play !== 'wreck') say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. X is for wrecking. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves${input.source === 'DJI RC 2' ? '' : ', A is for wrecking'}`, '', 6);
   } catch (err) { if (late()) return; curtain(a.name, err.message); }
   world.hurry(false);
   pace.anew();
@@ -467,7 +540,7 @@ async function go(a) {
 
 // ------------------------------------------------ the picture
 
-const noShadow = () => [sky.dome, body, course?.group, scope?.group, wreck?.group].filter(Boolean); // what is built has a shadow map of its own
+const noShadow = () => [sky.dome, body, course?.group, scope?.group, wreck?.group, search?.frame].filter(Boolean); // what is built has a shadow map of its own
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -527,9 +600,9 @@ const bearing = (to) => (Math.atan2(to.x - drone.pos.x, -(to.z - drone.pos.z)) /
 
 function warn() {
   const above = env.ground === null ? Infinity : drone.pos.y - env.ground;
-  const w = drone.crashed ? 'crash' : strain ? 'high' : drone.braking && drone.braking < 6 ? 'brake' : '', put = play === 'wreck' ? (input.source === 'XBOX' ? 'A' : 'R') : input.source === 'XBOX' ? 'View button' : 'R', feet = (m) => `${Math.round(m * hud.u.height[0])} ${hud.u.height[1]}`;
+  const w = drone.crashed ? 'crash' : strain ? 'high' : drone.braking && drone.braking < 6 ? 'brake' : '', put = ['wreck', 'rescue'].includes(play) ? (input.source === 'XBOX' ? 'A' : 'R') : input.source === 'XBOX' ? 'View button' : 'R', feet = (m) => `${Math.round(m * hud.u.height[0])} ${hud.u.height[1]}`;
   if (w === warned) return above;
-  if (w === 'crash') { say(drone.crashed.high ? `CAME APART AT ${feet(drone.crashed.high)}. ${put} builds a new one.` : `CRASHED AT ${Math.round(drone.crashed.speed * hud.u.speed[0])} ${hud.u.speed[1]}. ${put} puts you back.`, 'bad', 0); input.rumble(700, 1, 0.8); }
+  if (w === 'crash') { say(drone.crashed.high ? `CAME APART AT ${feet(drone.crashed.high)}. ${put} builds a new one.` : `CRASHED AT ${Math.round(drone.crashed.speed * hud.u.speed[0])} ${hud.u.speed[1]}. ${play === 'rescue' ? `${CRASHED / 60} MINUTES LESS. ` : ''}${put} puts you back.`, 'bad', 0); if (play === 'rescue') search.crashed(); input.rumble(700, 1, 0.8); }
   if (w === 'high') say(`OVER ${feet(TOO_HIGH)}. IT IS COMING APART.`, 'warn', 0);
   if (w === 'brake') { say('BRAKING FOR AN OBSTACLE', 'warn', 2); input.rumble(90, 0.15, 0.5, 0.45); }
   if ((warned === 'crash' || warned === 'high') && !w) say('');
@@ -574,6 +647,7 @@ function frame(t) {
       fine += drone.pos.y - y;
       if (drone.want !== null) drone.want += drone.pos.y - y;
       if (below !== null) below += drone.pos.y - y;
+      flakes.moved(m);
       finish.forget();
     }
     before.copy(drone.pos);
@@ -591,7 +665,8 @@ function frame(t) {
         drone.gimbal += (glide.tilt - drone.gimbal) * k;
         drone.yaw += glide.off * k;
         glide.off *= 1 - k;
-        if (Math.abs(sticks.gimbal) > 0.1 || Math.abs(sticks.yaw) > 0.1 || Math.abs(glide.tilt - drone.gimbal) + Math.abs(glide.off) < 0.2) glide = null;
+        if (glide.zoom) drone.zoom *= (glide.zoom / drone.zoom) ** (1 - Math.exp(-dt / 0.6));
+        if (Math.abs(sticks.gimbal) > 0.1 || Math.abs(sticks.yaw) > 0.1 || Math.abs(sticks.zoom) > 0.1 || (Math.abs(glide.tilt - drone.gimbal) + Math.abs(glide.off) < 0.2 && (!glide.zoom || Math.abs(glide.zoom / drone.zoom - 1) < 0.02))) glide = null;
       }
       if (slewing) drone.slew(dt, sticks, under(t), SLEW[drone.mode]); else drone.step(dt, sticks, env);
       if (flew && drone.crashed) breakUp(drone.crashed.speed);
@@ -615,6 +690,11 @@ function frame(t) {
   wreck.eye = camera.position;
   if (course) course.group.visible = course.on && !heat.on; // rings in the air have no temperature
   if (scope) scope.group.visible = scopeOn && !heat.on;
+  shine(dt);
+  if (play === 'rescue' && !busy && search.run) {
+    if (!search.moved && Object.values(sticks).some((v) => Math.abs(v) > 0.15)) search.moved = true;
+    search.tick(dt, t, { drone, above: env.ground === null ? 100 : drone.pos.y - env.ground, camera, sight: cam.view === 2 ? 0 : heat.on ? 75 * drone.zoom : lampOn ? 26 : 0, lamp: glow, waits: !$('lost').hidden, sharp: 2 * Math.tan(camera.fov * RAD / 2) / size.y });
+  }
   if (climate.falling || flakes.mesh.visible) flakes.tick(dt, climate.falling, camera.position, drone.vel);
   timer.begin();
   if (!busy) {
@@ -676,7 +756,7 @@ document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { ac
 document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => { actions[b.dataset.act](); b.blur(); }; });
 addEventListener('resize', () => { resize(); finish.forget(); });
 canvas.addEventListener('webglcontextlost', () => curtain('THE PICTURE STOPPED', 'The graphics driver restarted. Reload the page.'));
-coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); $('theme').blur(); });
+coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); search?.colors(css); $('theme').blur(); });
 
 (async () => {
   curtain('DRONE SIM');
@@ -690,7 +770,8 @@ coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); $(
       if (done && of > 1) { say(`FINISHED IN ${lap(t)}${record ? ', YOUR BEST' : ''}`, 'good', 8); if (record) areas.changed(); } else say(`RING ${ring}`, 'good', 1.2);
     });
     course.colors(css);
-    wreck = new Wreck({ world, light, renderer, terrain: new Terrain(renderer, scene, noShadow, VERTEX), ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
+    const terrain = new Terrain(renderer, scene, noShadow, VERTEX);
+    wreck = new Wreck({ world, light, renderer, terrain, ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
       boom: (at, reach) => {
         const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
         ears.boom(d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
@@ -702,6 +783,19 @@ coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); $(
       crash: (speed) => { if (!drone.crashed && !drone.landed && speed > CRASH) { if (drone.kind.tough) { jolt = Math.max(jolt, Math.min(0.7, speed / 50)); input.rumble(90, Math.min(1, speed / 25), 0.5); } else breakUp(speed); } },
       hit: (hard, made, at) => { const d = at.distanceTo(camera.position); ears.hit(hard, made, d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold); if (hard > 0.3 && d < 120) input.rumble(60 + 220 * hard, hard * (1 - d / 120), 0.6 * hard * (1 - d / 120)); },
     } });
+    search = new Search({ world, light, terrain, fly: rescue, units: () => hud.u, told: {
+      wrong: () => { input.rumble(260, 0.7, 0.2); },
+      found: (at) => { // the lamp on her, and a moment later who is next
+        lens(false);
+        lampOn = true;
+        cam.view = 0;
+        face(at, Math.max(1, Math.min(4, 0.34 * at.distanceTo(drone.pos) / search.run.lost.is.size)));
+        input.rumble(420, 0.5, 0.9);
+        setTimeout(() => { if (play === 'rescue' && search.run && search.run.state !== 'search' && $('lost').hidden) { panel('lost', true); search.offer(); } }, 7000);
+      },
+      empty: () => { if (!drone.landed && !drone.crashed) drone.auto = 'land'; setTimeout(() => { if (play === 'rescue' && search.run?.state === 'empty') { panel('lost', true); search.offer(); } }, 6000); },
+    } });
+    search.colors(css);
     wreck.warm(scene, camera, finish);
     finish.warm(wreck.smoke, camera);
     wreck.colors(css);
@@ -719,4 +813,4 @@ coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); $(
     setTimeout(() => wreck.prime(scene, camera, finish), 1500);
   } catch (err) { curtain('DRONE SIM', err.message); }
 })();
-window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas, ARMS, pace, timer, finish, heat, flakes });
+window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas, ARMS, rescue, search0: () => search, lens, pace, timer, finish, heat, flakes });

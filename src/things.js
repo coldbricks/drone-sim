@@ -135,8 +135,8 @@ export class Sky {
           float a=degrees(2.*asin(min(1.,length(n-airSun)*.5)));
           if(heatOn>.5){gl_FragColor=vec4(warmth.x-.5-vault*pow(max(n.y,0.),.5)+smoothstep(.32,.22,a)*90.+9.*exp(-a*1.3),0.,0.,1.);return;} // straight up one looks into space, toward the horizon through ever more air
           vec3 glow=mix(sunLight,vec3(dot(sunLight,vec3(.3,.6,.1))),.55); // light that went through a little less air than the sun itself
-          c+=(sunLight*smoothstep(.29,.25,a)*40.+glow*(.5*exp(-a*1.5)+.022*exp(-a*.3)))*smoothstep(-.012,.004,n.y);
-          if(airNight>0.){vec3 g=n*260.,i=floor(g);float s=h(i),r=length(fract(g)-.5);c+=airNight*step(.9965,s)*smoothstep(.32,.05,r)*smoothstep(.02,.3,n.y)*vec3(.8,.88,1.)*fract(s*913.);}
+          c+=(sunLight*smoothstep(.29,.25,a)*40.+glow*(.5*exp(-a*1.5)+.022*exp(-a*.3)))*smoothstep(-.012,.004,n.y)*(1.-airClouds);
+          if(airNight>0.){vec3 g=n*260.,i=floor(g);float s=h(i),r=length(fract(g)-.5);c+=(1.-airClouds)*airNight*step(.9965,s)*smoothstep(.32,.05,r)*smoothstep(.02,.3,n.y)*vec3(.8,.88,1.)*fract(s*913.);}
           c=develop(c);
           float e=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5; // a trace of grain, so the smooth sky shows no steps
           gl_FragColor=vec4(c,1.);
@@ -159,6 +159,6 @@ export class Sky {
     sun.intensity = scene.environmentIntensity = expose;
     scene.environment = air.reflections.texture;
     scene.fog.color.setRGB(...air.horizon);
-    scene.fog.density = 0.00004;
+    scene.fog.density = Math.max(0.00004, 0.8 * air.murk);
   }
 }

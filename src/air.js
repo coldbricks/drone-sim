@@ -117,17 +117,18 @@ const SKY = /* glsl */`
 
 /** For any shader: the color of the sky in a direction, and air in front of what is far away. */
 export const AIR_PARS = /* glsl */`
-  uniform sampler2D airSky; uniform vec3 airSun, airLoss, airGain, airNightTop, airNightLow; uniform float airNight;
+  uniform sampler2D airSky; uniform vec3 airSun, airLoss, airGain, airNightTop, airNightLow, airCloud; uniform float airNight, airClouds, airMurk; // airCloud: the color of the clouds, airClouds: how much of the sky they cover, airMurk: how much of what is behind it one meter of falling snow hides
   vec3 airColor(vec3 d) {
     float e = asin(clamp(d.y, 0., 1.)) / 1.5707963, c = dot(normalize(d.xz + 1e-5), normalize(airSun.xz + 1e-6)), a = acos(clamp(c, -1., 1.)) / 3.14159265;
     vec3 day = texture2D(airSky, vec2(a, max(sqrt(e), .5 / ${H}.))).rgb * airGain;
     float m = max(day.r, max(day.g, day.b)) + 1e-5; // near a low sun the haze shines so brightly that it would be one white spot: held back, so the glow keeps its shape
     day *= (m < .6 ? m : .6 + .5 * (1. - exp((.6 - m) / 1.5))) / m;
-    return day + airNight * mix(airNightLow, airNightTop, 1. - pow(1. - max(d.y, 0.), 3.5));
+    return mix(day + airNight * mix(airNightLow, airNightTop, 1. - pow(1. - max(d.y, 0.), 3.5)), airCloud * (.88 + .24 * max(d.y, 0.)), airClouds);
   }
   vec3 airBetween(vec3 color, vec3 way) { // way: from the eye to the thing, in meters
     float far = length(way); vec3 T = exp(-airLoss * far), d = way / max(far, 1e-3);
-    return color * T + airColor(vec3(d.x, max(d.y, 0.) + .015, d.z)) * (1. - T);
+    color = color * T + airColor(vec3(d.x, max(d.y, 0.) + .015, d.z)) * (1. - T);
+    return airMurk > 0. ? mix(airCloud * .9, color, exp(-airMurk * far)) : color;
   }
 `;
 export const SH = /* glsl */`
@@ -136,7 +137,7 @@ export const SH = /* glsl */`
   }`;
 
 const nine = () => Array.from({ length: 9 }, () => new Vector3());
-const v3 = (a) => new Vector3(...a);
+const v3 = (a) => new Vector3(...a), _g = new Vector3();
 
 export class Air {
   sun = { ...PHOTO };
@@ -144,6 +145,7 @@ export class Air {
   uniforms = {
     raw: { value: 0 }, // 1 while the picture is still to be developed, see finish.js
     airSky: { value: null }, airSun: { value: direction(PHOTO) }, airGain: { value: new Vector3(1, 1, 1) }, airLoss: { value: new Vector3(5.802, 13.558, 33.1).addScalar(8.396 * HAZE).multiplyScalar(1e-6) },
+    airCloud: { value: new Vector3() }, airClouds: { value: 0 }, airMurk: { value: 0 },
     airNight: { value: 0 }, airNightTop: { value: v3([0.0009, 0.0018, 0.0048]) }, airNightLow: { value: v3([0.0091, 0.0160, 0.0423]) },
     sunLight: { value: new Vector3() }, skyLight: { value: nine() }, photoSun: { value: direction(PHOTO) }, photoSunLight: { value: new Vector3() }, photoSkyLight: { value: nine() },
   };
@@ -217,6 +219,10 @@ export class Air {
     return [1.474, 1.8504, 1.91198].map((v, c) => v * Math.exp(-sum[c]) * up * up * (3 - 2 * up));
   }
 
+  moon = 1; // how much light there is at night: less under snow clouds
+  clouds = 0; // how much of the sky they cover, 0 to 1
+  murk = 0; // and how much of what is behind it one meter of falling snow hides
+
   /** Moves the sun. Eyes get used to less light, and so does the picture: exposure says by how much. */
   set(sun, { mirror = true } = {}) {
     this.sun = { ...sun };
@@ -229,16 +235,26 @@ export class Air {
     u.airSky.value = this.tables.sky.texture;
     direction(sun, u.airSun.value);
     u.airGain.value.fromArray(this.scale).multiplyScalar(open * (1 - night));
-    u.airNight.value = night;
+    u.airNight.value = night * this.moon;
     u.sunLight.value.copy(m.sun).multiplyScalar(open * (1 - night));
     u.skyLight.value.forEach((v, i) => v.copy(m.sky[i]).multiplyScalar(open * (1 - night)));
     // moonlight: blue, soft, a little more from above
-    u.skyLight.value[0].add(v3([0.052, 0.071, 0.170]).multiplyScalar(night * Math.PI * 0.75));
-    u.skyLight.value[1].add(v3([0.052, 0.071, 0.170]).multiplyScalar(night * Math.PI * 0.35));
+    u.skyLight.value[0].add(v3([0.052, 0.071, 0.170]).multiplyScalar(night * this.moon * Math.PI * 0.75));
+    u.skyLight.value[1].add(v3([0.052, 0.071, 0.170]).multiplyScalar(night * this.moon * Math.PI * 0.35));
+    // under clouds there is no sun, and the light comes from everywhere
+    const k = u.airClouds.value = this.clouds, flat = 0.8 * (g(u.skyLight.value[0].toArray()) + 0.32 * g(u.sunLight.value.toArray()) * Math.max(0, u.airSun.value.y)), gray = [0.96, 0.99, 1.05];
+    u.airMurk.value = this.murk;
+    if (k) {
+      u.sunLight.value.multiplyScalar(1 - 0.96 * k);
+      u.skyLight.value.forEach((v, i) => { if (i > 1) v.multiplyScalar(1 - 0.85 * k); });
+      u.skyLight.value[0].lerp(_g.set(...gray).multiplyScalar(flat * 0.82), k);
+      u.skyLight.value[1].lerp(_g.set(...gray).multiplyScalar(flat * 0.2), k);
+      u.airCloud.value.set(...gray).multiplyScalar(flat * 0.3);
+    }
     // the color far away, for things that only know fog
     const low = [0, 0, 0];
     for (let i = 0; i < W; i += 8) for (let c = 0; c < 3; c++) low[c] += Math.min(0.9, this.pixels[4 * i + c] * u.airGain.value.getComponent(c)) * 8 / W;
-    this.horizon = low.map((v, c) => Math.min(1, v + night * u.airNightLow.value.getComponent(c)));
+    this.horizon = low.map((v, c) => { const clear = Math.min(1, v + night * this.moon * u.airNightLow.value.getComponent(c)); return clear + (0.9 * u.airCloud.value.getComponent(c) - clear) * k; });
     const ground = this.mirror.children[0].material.uniforms.lawn.value;
     ground.set(...m.flat.map((f, c) => f * open * (1 - night) * GRASS[c] / Math.PI + night * 0.01));
     if (mirror) { const old = this.reflections; this.reflections = this.pmrem.fromScene(this.mirror, 0, 0.1, 100); old?.dispose(); }

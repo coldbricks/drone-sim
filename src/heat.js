@@ -77,7 +77,7 @@ export class Heat {
   /** air: degrees. sun: how strong it is, 0 to 1 (1: a clear summer noon). clear: 1 a clear sky, 0 all clouds. snow: 0 to 1, how much of it lies there. thick: how much falls. */
   weather({ air, sun = 0, clear = 1, snow = 0, thick = 0 }) {
     this.air = air;
-    this.u.warmth.value.set(air, 27 * sun, (1.2 + 5 * (1 - Math.min(1, sun * 2))) * (0.25 + 0.75 * clear), air < 12 ? Math.min(3.2, (20 - air) * 0.11) : 0.4);
+    this.u.warmth.value.set(air, 27 * sun, (1.2 + 3.2 * (1 - Math.min(1, sun * 2))) * (0.25 + 0.75 * clear), air < 12 ? Math.min(3.2, (20 - air) * 0.11) : 0.4);
     this.u.vault.value = 5 + 42 * clear; // a clear sky is very cold, clouds are nearly as warm as the air
     this.u.outside.value.set(21 - air, 1 / 4200 + thick / 900, snow > 0.5 ? 0 : 7 * (1 - Math.min(1, sun * 1.4)), snow);
   }
@@ -104,7 +104,8 @@ export class Heat {
         best = px[o + 1]; at = { x: (i * nx + px[o + 3] % nx + 0.5) / chip.x, y: 1 - (j * ny + Math.floor(px[o + 3] / nx) + 0.5) / chip.y, t: best }; }
     }
     all.sort((a, b) => a - b);
-    const part = (k) => all[Math.max(0, Math.min(all.length - 1, Math.round(k * (all.length - 1))))], lo = Math.max(part(0.02), (this.air ?? 10) - 11), hi = Math.max(lo + 1, part(0.985)), // the sky is so cold that it would leave nothing for the rest: it may be black
+    const part = (k) => all[Math.max(0, Math.min(all.length - 1, Math.round(k * (all.length - 1))))], lo = Math.max(part(0.02), (this.air ?? 10) - 11), hi = Math.max(lo + 8, part(0.985)), // and where all is as cold, it stays dark
+      // the sky is so cold that it would leave nothing for the rest: it may be black
       mid = 4 * (Math.floor(used[1] / 2) * w + Math.floor(used[0] / 2));
     // something small and hot stands out against what is around it, but does not turn everything else black
     const room = Math.max(4, hi - lo, Math.min(16, (best - lo) * 0.42));

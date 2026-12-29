@@ -100,6 +100,24 @@ export class Ears {
     to(m.air.gain, work ? hum.air * (hum.jet ? work * work : full * full) * 2 * near : 0, 0.09);
   }
 
+  /** The shutter button: it opens and closes. */
+  shutter() {
+    const c = this.ctx;
+    if (!this.on || c?.state !== 'running') return;
+    for (const [at, high, loud] of [[0, 3600, 0.34], [0.075, 2400, 0.24]]) {
+      const n = c.createBufferSource(), band = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + at;
+      n.buffer = this.noise;
+      band.type = 'bandpass';
+      band.frequency.value = high;
+      band.Q.value = 1.4;
+      g.gain.setValueAtTime(loud, t);
+      g.gain.exponentialRampToValueAtTime(1e-4, t + 0.035);
+      n.connect(band).connect(g).connect(this.all);
+      n.start(t, Math.random());
+      n.stop(t + 0.04);
+    }
+  }
+
   /** An explosion. */
   boom(far, slow = 1) {
     const c = this.ctx;

@@ -11,6 +11,7 @@ export class Hangar {
   now = null; // the file of the one that flies, or null for one of the fleet
   kind = FLEET[0]; // how it flies
   #run = 0;
+  #lent = null; // which one flew before, while another one is only borrowed
 
   /** work: hands a job to a worker, as World.work does. picked(kind, quiet): another one flies now. speed(m/s): how that is written. */
   constructor({ body, light, work, picked, speed }) {
@@ -44,8 +45,19 @@ export class Hangar {
     return true;
   }
 
+  /** Another one of the fleet for a while, for a job that needs it. Nothing is saved, and with null the old one comes back, unless something else was picked in the meantime. */
+  async lend(kind) {
+    if (!kind && !this.#lent) return;
+    const { file, kind: old } = kind ? {} : this.#lent;
+    this.#lent = kind ? this.#lent ?? { file: this.now, kind: this.kind } : null;
+    await this.#wear(this.list.find((x) => x.file === file) ?? null, kind ?? old);
+    this.picked(this.kind, true);
+    this.draw();
+  }
+
   /** item: one's own, or null. kind: one of the fleet. */
   async fly(item, kind) {
+    this.#lent = null;
     try {
       if (item) say(`Loading ${nameOf(item.file)}`, '', 0);
       if (!(await this.#wear(item, kind))) return say(`No propellers found in ${nameOf(item.file)}`, 'warn', 8);

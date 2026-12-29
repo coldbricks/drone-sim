@@ -15,6 +15,8 @@ const WIDER = 1.18; // how much wider it looks than the picture is
 const SOON = 0.8; // seconds: what a fast drone will see then is loaded now
 const _v = new Vector3(), _m = new Matrix4(), _s = new Sphere(), _q = new Quaternion(), _up = new Vector3(0, 1, 0);
 
+const FAILED = -1; // what the library calls a tile that did not come
+
 export class World extends Touch {
   geo = new Group(); // things that belong to a place on Earth: rings, models, the Albany map
   origin = { lat: 0, lon: 0, h: 0 };
@@ -23,6 +25,7 @@ export class World extends Touch {
   fast = 0; // how fast the drone is, m/s: the faster, the coarser what is loaded, or it would come when the drone is gone
   beat = 8; // milliseconds from one picture to the next: how long everything here may take depends on that
   #jobs = new Map();
+  #tries = new WeakMap(); // tile -> how often it was asked for in vain
   #job = 0;
   #tick = 0;
   #next = 0;
@@ -73,7 +76,19 @@ export class World extends Touch {
     this.hurry(true);
     tiles.addEventListener('load-model', ({ scene: s, tile }) => { s.traverse((m) => { if (m.isMesh) this.#take(m); }); this.batch.expect(tile); });
     tiles.addEventListener('dispose-model', ({ scene: s }) => s.traverse((m) => this.solids.delete(m)));
-    tiles.addEventListener('load-error', (e) => { this.error = e; });
+    // A tile that did not come is asked for again, a few times and ever more patiently, or there would be a hole for good. Not the root of the map: asking for that counts as a map load.
+    tiles.addEventListener('load-error', ({ tile, error }) => {
+      this.error = error;
+      const n = tile && (this.#tries.get(tile) ?? 0);
+      if (!tile || n > 7) return;
+      this.#tries.set(tile, n + 1);
+      setTimeout(() => {
+        if (tile.internal.loadingState !== FAILED) return;
+        tiles.lruCache.remove(tile);
+        tiles.stats.failed--;
+        this.#changed = true;
+      }, 700 * 1.8 ** n);
+    });
     tiles.addEventListener('needs-update', () => { this.#changed = true; });
     // One Google session lasts three hours. A new one is asked for only then: the library's own way would ask again on every
     // failed tile, and each of those counts as a load.
