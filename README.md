@@ -15,7 +15,7 @@
 
 <img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
-<sub>Filmed in the sim, picture by picture. 420 MPH through the Golden Gate, 220 under the Eiffel Tower, 1,500 across Monument Valley, engines off over the Grand Canyon,<br>a 100 ton ball, a meteor, and BELLA, who was lost.</sub>
+<sub>Filmed in the sim, picture by picture. 420 MPH through the Golden Gate, 220 under the Eiffel Tower, 1,500 across Monument Valley, engines off over the Grand Canyon, a 100 ton ball, a meteor, and BELLA, who was lost.</sub>
 
 </div>
 
