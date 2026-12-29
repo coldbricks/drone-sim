@@ -1,77 +1,88 @@
 // Light on Google's 3D world. Its pictures were taken on a sunny day, so sun, shade and blue haze are baked into them. For every spot this
 // works out how much light it had back then (where the sun stood, what stood in its way, which way the surface faces), takes that light out,
 // and puts in the light of the time that is shown. Shadows come from the real shapes of buildings and trees, for both suns.
-import { BufferAttribute, BufferGeometry, DataTexture, DepthTexture, DoubleSide, FloatType, LessEqualCompare, LinearFilter, Matrix4, Mesh, HalfFloatType, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, ShaderChunk, ShaderMaterial, Vector3, Vector4, WebGLRenderTarget } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, DepthTexture, DoubleSide, FloatType, LessEqualCompare, LinearFilter, Matrix4, Mesh, HalfFloatType, LinearMipmapLinearFilter, NearestFilter, OrthographicCamera, PerspectiveCamera, RedFormat, ShaderChunk, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { AIR_PARS, SH, direction } from './air.js';
+import { CORNER } from './corners.js';
+import { DEVELOP } from './develop.js';
 import { GAP } from './gap.js';
+import { WARM, heatUniforms } from './heat.js';
+import { SNOW, snowUniforms } from './snow.js';
 
 const WHITE = [0.94, 1.03, 0.95]; // Google's cameras see a little too much red and blue there
 const VEIL = [0.0072, 0.0148, 0.0375]; // the blue haze between the airplane and the ground, as it lies over the pictures around Albany
-const TOP = 512, SIZE = 2048, HALF = [45, 180, 800, 4000], WAIT = [90, 160, 400, 900]; // four maps of the shadows, fine near the drone, coarse far away
-const TEXEL = HALF.map((h) => 2 * h / SIZE), UP = 3500;
+const TOP = 1024, HALF = [64, 240, 1000, 5000], WAIT = [90, 160, 400, 900], UP = 3500; // four maps of the shadows, fine near the drone, coarse far away
 const _v = new Vector3(), _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _m = new Matrix4();
 
 export const VERTEX = /* glsl */`
   #include <common>
-  #include <batching_pars_vertex>
   attribute vec4 facing; // which way it faces, and how crumpled it is
   varying vec2 at; varying vec3 way; varying vec4 face;
   #ifdef STACK
-  flat varying float layer;
+  flat varying float layer; // which one of the stack, or -1
+  #endif
+  #ifdef FADE
+  flat varying float fade; uniform highp sampler2D fades;
+  #endif
+  #ifdef USE_BATCHING
+  ${CORNER}
   #endif
   void main() {
-    at = uv;
+    vec3 p; vec4 f; int id = -1;
     #ifdef USE_BATCHING
-      float id = getIndirectIndex(gl_DrawID); mat4 m = getBatchingMatrix(id);
-      #ifdef STACK
-      layer = id;
-      #endif
+      id = corner(p, at, f);
     #else
+      mat4 m = modelMatrix;
       #ifdef USE_INSTANCING
-      mat4 m = instanceMatrix;
-      #else
-      mat4 m = mat4(1.);
+      m = m * instanceMatrix;
       #endif
-      #ifdef STACK
-      layer = -1.; // not in the stack
-      #endif
+      p = (m * vec4(position, 1.)).xyz; at = uv; f = vec4(mat3(m) * facing.xyz, facing.w);
     #endif
-    vec4 p = m * vec4(position, 1.);
-    way = (modelMatrix * p).xyz - cameraPosition;
-    face = vec4(mat3(modelMatrix) * (mat3(m) * facing.xyz), max(0., facing.w));
-    gl_Position = projectionMatrix * modelViewMatrix * p;
+    #ifdef STACK
+    layer = float(id);
+    #endif
+    #ifdef FADE
+    fade = id < 0 ? 1. : texelFetch(fades, ivec2(id, 0), 0).r;
+    #endif
+    way = p - cameraPosition;
+    face = vec4(f.xyz, max(0., f.w));
+    gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * way, 1.); // from the eye on, so nothing trembles close up
     #ifdef CAST
-    if (facing.w < -.5) gl_Position = vec4(2., 2., 2., 1.); // Google makes ribbons out of cables: no shadow from those
+    if (f.w < -.5) gl_Position = vec4(2., 2., 2., 1.); // Google makes ribbons out of cables: no shadow from those
     #endif
   }`;
 
-/** How the picture is developed: bright things run softly into white instead of being cut off. */
-export const DEVELOP = /* glsl */`
-  uniform float raw; // 1: not yet, that happens at the end, in finish.js
-  vec3 develop(vec3 c) {
-    if (raw > .5) return c;
-    float m = max(max(c.r, c.g), max(c.b, 1e-5)), s = m < .7 ? m : .7 + .3 * (1. - exp(-(m - .7) / .3));
-    return mix(c * s / m, vec3(s), smoothstep(1., 6., m) * .7);
-  }`;
+export { DEVELOP };
 
+/** 1: the sun reaches this spot, or how much of what lies around it, in meters. Every map is softly taken over by the next, coarser one, by how far a spot is from
+ *  the eye and not by where a map happens to end, so there is no edge that moves along with the drone. */
 export const OPEN = /* glsl */`
-  const float TEXEL[4] = float[4](${TEXEL.map((t) => t.toFixed(4)).join(', ')});
-  float open(sampler2DShadow m, mat4 box[4], vec3 p, vec3 n, float slope, float around) { // 1: the sun reaches this spot, or how much of what lies around it, in meters
+  const float HALVES[4] = float[4](${HALF.map((h) => h.toFixed(1)).join(', ')});
+  uniform float shadeSize; uniform vec3 shadeEye; // how many pixels a map has along a side, and where one looks from
+  float tap(sampler2DShadow m, mat4 box, int i, vec3 p, vec3 n, float slope, float around) {
+    float t = 2. * HALVES[i] / shadeSize, s = 0., wide = max(1.4, around / t) / shadeSize; vec3 q = (box * vec4(p + n * t * (1. + 1.5 * slope), 1.)).xyz; vec2 o = vec2(i & 1, i >> 1), e = vec2(1. / shadeSize);
+    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) s += float((2 - abs(x)) * (2 - abs(y))) * texture(m, vec3((clamp(q.xy + vec2(x, y) * wide, e, 1. - e) + o) * .5, q.z));
+    return s / 16.;
+  }
+  float open(sampler2DShadow m, mat4 box[4], vec3 p, vec3 n, float slope, float around) {
+    float far = distance(p, shadeEye), got = 0., left = 1.;
     for (int i = around > 0. ? 1 : 0; i < 4; i++) {
-      float t = TEXEL[i];
-      vec3 q = (box[i] * vec4(p + n * t * (1. + 1.5 * slope), 1.)).xyz, e = abs(q - .5);
-      if (max(e.x, e.y) > .49) continue;
-      vec2 o = vec2(i & 1, i >> 1); float s = 0., wide = max(1.4, around / t) / ${SIZE}.;
-      for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) s += float((2 - abs(x)) * (2 - abs(y))) * texture(m, vec3((q.xy + vec2(x, y) * wide + o) * .5, q.z));
-      return s / 16.;
+      if (left <= .002) break; // on Windows only a loop that can end early makes the lookup work without derivatives
+      float w = 1. - smoothstep(.5, .66, far / HALVES[i]);
+      if (w > 0.) { got += left * w * tap(m, box[i], i, p, n, slope, around); left *= 1. - w; }
     }
-    return 1.;
+    return got + left;
   }`;
 
 /** The light of a fire or an explosion: where it is and how big, and how bright. */
 export const FLASH = /* glsl */`
   uniform vec4 flash; uniform vec3 flashLight;
   vec3 flashed(vec3 p, vec3 n) { if (flashLight.r <= 0.) return vec3(0.); vec3 d = flash.xyz - p; float l = dot(d, d); return flashLight * max(0., .12 + .88 * dot(n, d) / sqrt(l + .01)) * flash.w * flash.w / (l + flash.w * flash.w); }`;
+
+/** The drone's own lamp, a round cone of light: where it is, which way it shines, how bright, and the cosines of where it ends and where it is full. */
+export const LAMP = /* glsl */`
+  uniform vec4 lampAt; uniform vec3 lampWay, lampLight; // lampAt.w: the cosine of half its width
+  vec3 lit0(vec3 p, vec3 n) { if (lampLight.r <= 0.) return vec3(0.); vec3 d = lampAt.xyz - p; float l = dot(d, d) + .5; d /= sqrt(l); float in0 = smoothstep(lampAt.w, mix(lampAt.w, 1., .35), dot(-d, lampWay)); return lampLight * in0 * max(0., .06 + .94 * dot(n, d)) * 900. / (l + 60.); }`;
 
 /** What is built and smashed has a shadow map of its own, new for every picture. Google's pictures know nothing of these things, so their shade is kept apart.
  *  A second map from straight above says how high things stand: next to them and under them less of the sky is seen. */
@@ -83,7 +94,7 @@ export const BLOCKS = /* glsl */`
     vec3 q = (blockBox * vec4(p + n * blockOn * (1.2 + 1.5 * slope), 1.)).xyz, e = abs(q - .5);
     if (max(e.x, max(e.y, e.z)) > .495) return 1.;
     float s = 0.;
-    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x > 1) break; s += float((2 - abs(x)) * (2 - abs(y))) * texture(blockDepth, vec3(q.xy + vec2(x, y) * 1.3 / ${SIZE}., q.z)); } // never breaks: on Windows a loop that could is what makes the lookup work without derivatives
+    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x > 1) break; s += float((2 - abs(x)) * (2 - abs(y))) * texture(blockDepth, vec3(q.xy + vec2(x, y) * 1.3 / shadeSize, q.z)); } // never breaks: on Windows a loop that could is what makes the lookup work without derivatives
     return s / 16.;
   }
   float roomy(vec3 p, vec3 n) { // how much of the sky a spot sees past all that
@@ -112,6 +123,9 @@ const FRAGMENT = /* glsl */`
   #define PIC(uv) texture(map, uv)
   #define SOFT(uv, b) texture(map, uv, b)
   #endif
+  #ifdef FADE
+  flat varying float fade;
+  #endif
   uniform vec3 veil, photoSun, photoSunLight, sunLight, photoSkyLight[9], skyLight[9];
   uniform mat4 sunBox[4], photoBox[4]; uniform sampler2DShadow sunDepth, photoDepth;
   uniform vec3 white; uniform float shadows, lift, expose; uniform vec4 drone;
@@ -121,10 +135,17 @@ const FRAGMENT = /* glsl */`
   ${OPEN}
   ${BLOCKS}
   ${FLASH}
+  ${LAMP}
   ${GAP}
+  ${WARM}
+  ${SNOW}
   vec3 clean(vec3 c) { vec3 v = veil * (1. - smoothstep(.25, .9, dot(c, LUMA))), d = c - v; return .5 * (d + sqrt(d * d + .18 * v * v)) * mix(white, vec3(1.), smoothstep(.55, .95, max(c.r, max(c.g, c.b)))); }
 
   void main() {
+    #ifdef FADE
+    // a finer tile takes the place of a coarse one, or the other way around: grain by grain, and every pixel always has one of the two
+    if (fade != 1.) { float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); if (fade < 1. ? n >= fade : n < fade - 1.) discard; }
+    #endif
     if (opened(cameraPosition + way)) discard;
     // between the picture's own pixels: a curve through them instead of straight lines, so close things stay smooth and crisp
     vec2 px = at * 512., dx = dFdx(px), dy = dFdy(px); float near = 1. - smoothstep(.5, 1., max(dot(dx, dx), dot(dy, dy)));
@@ -137,9 +158,10 @@ const FRAGMENT = /* glsl */`
     }
     // the blue haze between the airplane and the ground
     c = clean(c);
-    vec3 n = normalize(face.xyz), p = cameraPosition + way;
+    // at the rim of a triangle the card goes on past its corners: what was between 0 and 1 there can be anything here, and one broken pixel would glow
+    float wild = clamp(face.w, 0., 1.); vec3 n = dot(face.xyz, face.xyz) > 1e-4 ? normalize(face.xyz) : vec3(0., 1., 0.), p = cameraPosition + way;
     if (dot(n, way) > 0. && !gl_FrontFacing) n = -n;
-    float tree = face.w, leaf = smoothstep(.36, .44, c.g / (c.r + c.g + c.b + 1e-4)), wrap = .45 * max(tree, .6 * leaf);
+    float tree = wild, leaf = smoothstep(.36, .44, c.g / (c.r + c.g + c.b + 1e-4)), wrap = .45 * max(tree, .6 * leaf);
     // grass does not grow on walls: what is steep, smooth and green is a cable, which Google turns into a ribbon with the lawn behind it on it
     n = normalize(mix(n, vec3(0., 1., 0.), leaf * smoothstep(.9, .7, n.y) * smoothstep(.6, .35, tree)));
     // the light it had: was the sun on it? Its shape says so, and so does its color: shade is dark, and blue from the sky
@@ -164,23 +186,29 @@ const FRAGMENT = /* glsl */`
     // nothing sends back more light than its kind can: a tree 7 of 100, a lawn 10, strong colors 25, white paint 80
     float top = max(b.r, max(b.g, b.b)), strong = smoothstep(.35, .65, 1. - min(b.r, min(b.g, b.b)) / (top + 1e-5));
     float most = mix(mix(.26, .080, strong), .032, leaf * smoothstep(.09, .06, dot(b, LUMA)));
-    most = mix(most, .022, max(.9 * tree, face.w * smoothstep(.9, .7, cool) * smoothstep(1.5, 1.25, red))); pale = dot(c, LUMA);
+    most = mix(most, .022, max(.9 * tree, wild * smoothstep(.9, .7, cool) * smoothstep(1.5, 1.25, red))); pale = dot(c, LUMA);
     c *= pale < most ? 1. : (most + most * .6 * (1. - exp(-(pale - most) / (most * .6)))) / pale;
     // the light it gets now
     float turned = dot(n, airSun), get = max(0., (turned + wrap) / (1. + wrap)), clear = 0.;
-    if (get > 0. && sunLight.g > 0.) clear = shadows > 0. ? open(sunDepth, sunBox, p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1)), 1.6 * step(.5, face.w)) : 1.; // leaves let light through: soft shade in a tree
-    clear = mix(smoothstep(.15, .85, clear), clear, step(.5, face.w)); // the sun is small, so the edge of a shadow is sharper than its map
+    if (get > 0. && sunLight.g > 0.) clear = shadows > 0. ? open(sunDepth, sunBox, p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1)), 1.6 * step(.5, wild)) : 1.; // leaves let light through: soft shade in a tree
+    clear = mix(smoothstep(.15, .85, clear), clear, step(.5, wild)); // the sun is small, so the edge of a shadow is sharper than its map
     if (drone.w > 0. && clear > 0.) { vec3 q = drone.xyz - p; float along = dot(q, airSun); clear *= along > 0. ? smoothstep(.06 + along * .003, .2 + along * .006, length(q - airSun * along)) : 1.; } // the drone's own shadow
     float same = smoothstep(.9994, .99996, dot(photoSun, airSun)); // under the sun of the pictures their own shadows stay as they are
     #ifdef GAP
     same *= 1. - smoothstep(.55, .95, clear - free); // what threw this shadow is gone, so the sun gets here now
     #endif
     float built = sunLight.g > 0. ? blocks(p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1))) : 1.;
+    float sunny = mix(get * clear, hit * lit, same) * built, free0 = roomy(p, n), white0 = snowed(p, n, tree, wild);
+    if (heatOn > .5) {
+      float dark0 = clamp(1. - dot(c, LUMA) / .24, 0., 1.), warm0 = warm(sunny, dark0, max(tree, leaf), n.y, free0 * (1. - .5 * tree));
+      gl_FragColor = vec4(hidden(mix(warm0, warmth.x - 1.2 - .45 * warmth.z * free0 + 1.1 * snowGrain(p * 1.3), white0), length(way)), 0., 0., 1.); return;
+    }
+    if (white0 > 0.) { c = mix(c, SNOWY * (.86 + .28 * snowGrain(p * 2.1)), white0); sunny = mix(sunny, get * clear * built, white0); }
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
-    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * roomy(p, n) + sunLight * mix(get * clear, hit * lit, same) * built + flashed(p, n); // a camera set for daylight, with the light that bounces between houses
+    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose;
     c = airBetween(c, way);
-    gl_FragColor = vec4(develop(c), 1.);
+    gl_FragColor = vec4(develop(min(max(c, vec3(0.)), vec3(24.))), 1.);
     #include <colorspace_fragment>
   }`;
 
@@ -190,11 +218,12 @@ const CASTER = `varying vec3 way;
 
 /** The shadow map of what is built: one square around it. */
 class BlockShade {
-  constructor(renderer, u, caster) {
-    const depth = new DepthTexture(SIZE, SIZE, FloatType);
+  constructor(renderer, u, caster, size) {
+    const depth = new DepthTexture(size, size, FloatType);
     depth.compareFunction = LessEqualCompare;
     depth.minFilter = depth.magFilter = LinearFilter;
-    this.target = new WebGLRenderTarget(SIZE, SIZE, { depthTexture: depth, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+    this.size = size;
+    this.target = new WebGLRenderTarget(size, size, { depthTexture: depth, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
     renderer.initRenderTarget(this.target);
     this.renderer = renderer;
     this.on = u.blockOn = { value: 0 };
@@ -244,7 +273,7 @@ class BlockShade {
     this.#heights(stage, mid, half, base);
     this.renderer.setRenderTarget(before);
     if (dir.y < 0.02) { this.on.value = 0; return; } // the sun is down
-    const { cam, renderer } = this, t = 2 * half / SIZE;
+    const { cam, renderer } = this, t = 2 * half / this.size;
     _z.copy(dir);
     _x.set(0, 1, 0).cross(_z);
     if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0);
@@ -270,13 +299,14 @@ class BlockShade {
 
 /** The shadow maps of one sun: four squares around the drone in one picture. */
 class Shade {
-  constructor(renderer, name, u) {
+  constructor(renderer, name, u, size) {
+    this.size = size;
     this.box = HALF.map(() => new Matrix4());
     u[name + 'Box'] = { value: this.box };
-    const depth = new DepthTexture(2 * SIZE, 2 * SIZE, FloatType);
+    const depth = new DepthTexture(2 * size, 2 * size, FloatType);
     depth.compareFunction = LessEqualCompare;
     depth.minFilter = depth.magFilter = LinearFilter;
-    this.target = new WebGLRenderTarget(2 * SIZE, 2 * SIZE, { depthTexture: depth, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+    this.target = new WebGLRenderTarget(2 * size, 2 * size, { depthTexture: depth, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
     this.target.scissorTest = true;
     renderer.initRenderTarget(this.target);
     u[name + 'Depth'] = { value: this.depth = depth };
@@ -298,7 +328,7 @@ class Shade {
   }
 
   draw(i, eye, version, now, renderer, scene) {
-    const h = HALF[i], t = TEXEL[i], { cam, target, dir } = this, m = this.maps[i];
+    const { cam, target, dir, size } = this, h = HALF[i], t = 2 * h / size, m = this.maps[i];
     _z.copy(dir);
     _x.set(0, 1, 0).cross(_z);
     if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0);
@@ -313,9 +343,9 @@ class Shade {
     cam.near = -UP - h;
     cam.far = 1500 + 2 * h;
     cam.updateProjectionMatrix();
-    const cx = (i & 1) * SIZE, cy = (i >> 1) * SIZE;
-    target.viewport.set(cx, cy, SIZE, SIZE);
-    target.scissor.set(cx, cy, SIZE, SIZE);
+    const cx = (i & 1) * size, cy = (i >> 1) * size;
+    target.viewport.set(cx, cy, size, size);
+    target.scissor.set(cx, cy, size, size);
     renderer.setRenderTarget(target);
     renderer.clear();
     renderer.render(scene, cam);
@@ -331,41 +361,50 @@ export class Light {
   on = true;
   drawn = 0;
 
-  constructor(renderer, air) {
+  /** size: how many pixels every shadow map has along a side. */
+  constructor(renderer, air, size = 2048) {
     this.renderer = renderer;
     this.air = air;
-    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() } };
-    this.sun = new Shade(renderer, 'sun', u);
-    this.photo = new Shade(renderer, 'photo', u);
+    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() } };
+    this.sun = new Shade(renderer, 'sun', u, size);
+    this.photo = new Shade(renderer, 'photo', u, size);
     this.caster = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, vertexShader: VERTEX, fragmentShader: CASTER, uniforms: {}, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2 });
     this.caster.colorWrite = false;
     this.holes = this.caster.clone(); // for a shell with holes in it
     this.holes.defines = { CAST: 1, GAP: 1 };
-    this.blocks = new BlockShade(renderer, u, this.caster);
+    this.blocks = new BlockShade(renderer, u, this.caster, size);
     this.map = { value: null };
-    this.stack = this.#material(this.map, { STACK: 1 }); // the last one: it takes everything the others put into the uniforms
+    u.fades = { value: null }; // see onedraw.js
+    // the last ones: they take everything the others put into the uniforms. A shader that may leave out spots costs twice as much, because the card cannot skip what is hidden
+    // behind something else anymore. So only the few tiles that need it are drawn with the second one (onedraw.js): those that just change, and those with holes in them.
+    this.stack = this.#material(this.map, { STACK: 1 });
+    this.stackSoft = this.#material(this.map, { STACK: 1, FADE: 1 });
   }
 
   /** From now on there may be holes in Google's buildings (gap.js). */
   useGap(gap) {
     Object.assign(this.uniforms, gap.uniforms);
     this.holes.uniforms = { ...gap.uniforms };
-    this.stackHoles = this.#material(this.map, { STACK: 1, GAP: 1 });
+    Object.assign(this.stackSoft.uniforms, gap.uniforms); // the same material as before: the tiles hold on to it
+    this.stackSoft.defines.GAP = 1;
+    this.stackSoft.needsUpdate = true;
+    this.gap = gap;
   }
 
-  /** Are there any? Without them the plain material is faster. mesh: the one with all the tiles. */
-  setHoles(on, mesh) { if (mesh) mesh.material = on ? this.stackHoles : this.stack; if (this.gapped === on) return; this.gapped = on; for (const m of this.sun.maps) m.seen = -1; }
+  /** Are there any? */
+  setHoles(on) { if (this.gapped === on) return; this.gapped = on; for (const m of this.sun.maps) m.seen = -1; }
 
   /** New holes: what throws shadows changed. */
   opened() { this.holed = (this.holed ?? 0) + 1; }
 
   /** Has the graphics card translate the light and the shadows of single tiles now, for this very scene. In flight that would stop the picture for a moment. */
-  warm(scene) {
+  warm(scene, target) {
     const g = new BufferGeometry(), dot = new DataTexture(new Uint8Array(4), 1, 1);
     g.setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('uv', new BufferAttribute(new Float32Array(6), 2));
     g.setAttribute('facing', new BufferAttribute(new Int8Array(12), 4, true));
     const { renderer } = this, eye = new PerspectiveCamera();
+    renderer.setRenderTarget(target);
     renderer.compile(new Mesh(g, this.kept = this.single(dot)), eye, scene);
     renderer.setRenderTarget(this.sun.target);
     renderer.compile(new Mesh(g, this.caster), eye, scene);
@@ -376,16 +415,18 @@ export class Light {
   dress(material) {
     if (material.userData.dressed || !material.isMeshStandardMaterial) return;
     material.userData.dressed = true;
-    const { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight } = this.uniforms;
+    const { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, heatOn, warmth, outside, airSun, snow } = this.uniforms, own = material.userData.warm ??= { value: 0 };
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { sunBox, sunDepth, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight });
+      Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, heatOn, warmth, outside, airSun, snow, own });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose; float ownShut = 1., ownLit = 1.; // what a surface knows about its own corners\n${OPEN}\n${BLOCKS}\n${FLASH}\n${SH}`)
-        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\ndirectLight.color *= open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit;'))
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${SH}\n${WARM}\n${SNOW}`)
+        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nownSun = open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit; directLight.color *= ownSun; ownSun *= max(0., dot(outward, airSun));'))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
           { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing) * ownShut;
-            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + flashed(inWorld, facing) * expose * ownShut;
-            radiance = mix(radiance, vec3(dot(radiance, luma)), .7 * material.roughness) * free; }`);
+            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + (flashed(inWorld, facing) + lit0(inWorld, facing)) * expose * ownShut;
+            radiance = mix(radiance, vec3(dot(radiance, luma)), .7 * material.roughness) * free; }`)
+        .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+          if (heatOn > .5) { vec3 facing1 = inverseTransformDirection(normal, viewMatrix); gl_FragColor = vec4(hidden(warm(ownSun, clamp(1. - dot(diffuseColor.rgb, vec3(.3333)) / .8, 0., 1.), .35, facing1.y, 1.) + own + ownWarm * outside.x * .75, length(vViewPosition)), 0., 0., gl_FragColor.a); }`);
     };
     material.needsUpdate = true;
   }
@@ -423,7 +464,7 @@ export class Light {
   #material(map, defines = {}) { return new ShaderMaterial({ side: DoubleSide, defines, uniforms: { ...this.uniforms, map }, vertexShader: VERTEX, fragmentShader: FRAGMENT }); }
 
   /** A tile that is drawn on its own, because the stack is full. */
-  single(texture) { return this.#material({ value: texture }, this.stackHoles ? { GAP: 1 } : {}); }
+  single(texture) { return this.#material({ value: texture }, this.gap ? { GAP: 1 } : {}); }
 
   /** The sun in Google's pictures of this place. */
   setPhoto(sun) { this.air.setPhoto(sun); this.photo.point(direction(sun)); this.uniforms.veil.value.fromArray(sun.veil ?? VEIL); this.uniforms.white.value.fromArray(sun.white ?? WHITE); this.uniforms.expose.value = sun.expose ?? 1; }
@@ -439,6 +480,7 @@ export class Light {
     if (!this.on) return;
     const { renderer } = this, now = performance.now();
     const u = this.uniforms, dir = u.airSun.value, same = !this.gapped && dir.distanceToSquared(this.photo.dir) < 1e-8, jobs = [], seen = (s) => this.version + (s === this.sun ? (this.holed ?? 0) * 1e6 : 0);
+    u.shadeEye.value.copy(eye);
     this.sun.point(dir);
     // the sun of the pictures itself: one set of maps does for both
     u.sunBox.value = same ? this.photo.box : this.sun.box;

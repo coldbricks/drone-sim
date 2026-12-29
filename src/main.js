@@ -7,11 +7,14 @@ import { Course } from './course.js';
 import { CRASH, Drone, MODES, forward } from './drone.js';
 import { Ears } from './ears.js';
 import { Finish } from './finish.js';
+import { Heat, PALETTES, airAt, degrees } from './heat.js';
 import { Hangar } from './hangar.js';
 import { Hud, far, lap, say } from './hud.js';
 import { Input } from './input.js';
 import { Light, VERTEX } from './light.js';
 import { Look, VIEWS } from './look.js';
+import { Pace, Timer } from './pace.js';
+import { Flakes } from './snow.js';
 import { Terrain } from './terrain.js';
 import { Models, Scope, Sky } from './things.js';
 import { World } from './world.js';
@@ -19,16 +22,21 @@ import { ARMS, Wreck, nameOf } from './wreck.js';
 
 const $ = (id) => document.getElementById(id), RAD = Math.PI / 180;
 const WIDE = 0.6966; // half the width of the picture at 1 m: 82.1 degrees corner to corner on a 4:3 chip, the Mini 4 Pro's 24 mm lens
+const cardOf = (r) => { const gl = r.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'); return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''; };
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // meters over the ground: from there on it loses parts, and that much higher it comes apart
 const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0, -1, 0); // how fast slewing goes, and how high up one can send it
 
 const canvas = $('view');
-const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); // the scene is drawn into a picture of its own, see finish.js
+const card = cardOf(renderer), strong = /RTX (50[789]|40[89]|A[56]000|[56]000)/.test(card) || /RX (79|90)[05-9]0/.test(card) || /M[2-9] (Max|Ultra)/.test(card); // what has room for finer shadows and more of the city
+const pace = new Pace(), timer = new Timer(renderer.getContext());
 const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 0.15, 45000), size = new Vector2();
-const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air), sky = new Sky(scene, air), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light);
+const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air, strong ? 4096 : 2048), sky = new Sky(scene, air), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light), heat = new Heat(light), flakes = new Flakes(scene, light);
 scene.add(body);
-light.warm(scene);
+resize();
+finish.fit();
+light.warm(scene, finish.full);
 
 let world, course, models, scope, wreck, hangar, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
@@ -401,6 +409,7 @@ async function go(a) {
     if (play !== 'wreck') say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. X is for wrecking. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves${input.source === 'DJI RC 2' ? '' : ', A is for wrecking'}`, '', 6);
   } catch (err) { if (late()) return; curtain(a.name, err.message); }
   world.hurry(false);
+  pace.anew();
   busy = false;
   areas.draw();
   if (play === 'wreck') begin();
@@ -477,10 +486,19 @@ after.port1.onmessage = () => world?.update(camera, size, area?.ground === undef
 
 setInterval(() => { if (shown === 'now' && !busy) sim.setLight('now', { quiet: true, live: true }); }, 60000); // the real sun moves on
 
+/** Who made what is in the picture, those with the most first. A name that is new is there at once, but the others keep their places for a while: they changed all the time in flight. */
+let named = [], namedAt = -1e9;
+function credits(t) {
+  const now = (world?.tiles.getAttributions() ?? []).flatMap((a) => a.value.split('; ')).filter(Boolean);
+  if (now.length && (t - namedAt > 10000 || now.some((x) => !named.includes(x)))) { named = now; namedAt = t; }
+  return named.join('; ');
+}
+
+const shotReady = () => timer.end();
 let frames = 0, since = performance.now();
 function frame(t) {
   requestAnimationFrame(frame);
-  if (wreck?.on && t - last < wreck.rest - 1.5) return; // the physics needs the graphics card, too
+  if (!pace.due(t)) return;
   const dt = Math.min(0.05, (t - last) / 1000 || 0.004);
   last = t;
   const sticks = input.read(dt);
@@ -532,13 +550,17 @@ function frame(t) {
   pointing();
   wreck.hold = input.squeeze;
   wreck.eye = camera.position;
+  timer.begin();
   if (!busy) {
     if (t < shaking) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
     ears.roar(wreck.loud, wreck.built.length ? wreck.middle(wreck.built.at(-1), 0.2).distanceTo(camera.position) : 60, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
     wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
   }
-  const zone = busy ? null : wreck?.zone;
-  if (zone || (!busy && wreck.smoke.on)) finish.draw(scene, camera, wreck.smoke, zone); else renderer.render(scene, camera);
+  if (world) { world.beat = pace.every * (pace.refresh || 8); world.batch.fade(); }
+  if (wreck) wreck.smoke.still = pace.hz < 100;
+  heat.tick(dt);
+  finish.draw(scene, camera, busy ? null : wreck?.smoke, busy ? null : wreck?.zone, { heat: heat.on ? heat : null, ready: shotReady });
+  if (!busy) pace.spent(timer.last, t, Boolean(wreck?.behind));
   after.port2.postMessage(0);
 
   if (!busy) {
@@ -567,7 +589,7 @@ function frame(t) {
     if ($('source').textContent !== input.source) {
       $('source').textContent = input.source;
     }
-    $('credit').textContent = `Google Maps · ${world?.tiles.getAttributions().map((a) => a.value).join('; ') ?? ''}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: © OpenStreetMap contributors, FEMA, USGS, NYS ITS' : ''}`;
+    $('credit').textContent = `Google Maps · ${credits(t)}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: © OpenStreetMap contributors, FEMA, USGS, NYS ITS' : ''}`;
     rcState();
   }
 }
@@ -583,18 +605,16 @@ function rcState() { const s = RC[input.rc2.state]; if ($('rcsay').textContent !
 $('rc').onclick = () => input.rc2.pick();
 document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { actions[b.dataset.mode](); b.blur(); }; });
 document.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => { actions[b.dataset.act](); b.blur(); }; });
-addEventListener('resize', resize);
+addEventListener('resize', () => { resize(); finish.forget(); });
 canvas.addEventListener('webglcontextlost', () => curtain('THE PICTURE STOPPED', 'The graphics driver restarted. Reload the page.'));
 coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); $('theme').blur(); });
-resize();
 
 (async () => {
   curtain('DRONE SIM');
   try {
     const s = await api('session', { method: 'POST' });
-    const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
-    $('gpu').textContent = `${/RTX \d+|Intel|AMD|SwiftShader/i.exec(gpu)?.[0] ?? 'GPU'} · MAP LOAD ${s.used} OF ${s.cap} FREE ONES THIS MONTH`;
-    sim.gpu = gpu;
+    $('gpu').textContent = `${/RTX \d+|Intel|AMD|SwiftShader/i.exec(card)?.[0] ?? 'GPU'} · MAP LOAD ${s.used} OF ${s.cap} FREE ONES THIS MONTH`;
+    sim.gpu = card;
     world = new World({ key: s.key, scene, renderer, light, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
     course = new Course(world, ({ ring, of, t, done, record }) => {
       input.rumble(done ? 260 : 70, done ? 0.7 : 0.25, 0.6);
@@ -631,4 +651,4 @@ resize();
     setTimeout(() => wreck.prime(scene, camera, finish), 1500);
   } catch (err) { curtain('DRONE SIM', err.message); }
 })();
-window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas, ARMS });
+window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas, ARMS, pace, timer, finish, heat, flakes });

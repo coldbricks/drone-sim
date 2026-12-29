@@ -1,24 +1,22 @@
-// The slow jobs, away from the picture: which way Google's surfaces face, search trees for collisions, moving the Albany map onto
+// The slow jobs, away from the picture: getting Google's tiles and unpacking them, search trees for collisions, moving the Albany map onto
 // Google's ground, reading the sun off the shadows, and finding the parts of a drone in its skin.
 import { BufferAttribute, BufferGeometry } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { takeApart } from './design.js';
-import { normals } from './normals.js';
+import { finish, tile } from './glb.js';
 import { bend } from './scope-math.js';
 import { sunFit } from './sunfit.js';
 
 const jobs = {
-  /** The same mesh with a direction for every corner. */
-  face({ position, uv, index, up, deep }) {
-    const { from, normal, index: ix } = normals(position, index, { up, deep }), n = from.length, p = new Float32Array(n * 3), t = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) { const f = from[i]; p[3 * i] = position[3 * f]; p[3 * i + 1] = position[3 * f + 1]; p[3 * i + 2] = position[3 * f + 2]; t[2 * i] = uv[2 * f]; t[2 * i + 1] = uv[2 * f + 1]; }
-    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < 3 * n; i++) { const v = p[i], k = i % 3; if (v < low[k]) low[k] = v; if (v > high[k]) high[k] = v; }
-    const [x, y, z] = low.map((v, k) => (v + high[k]) / 2);
-    let far = 0;
-    for (let i = 0; i < n; i++) far = Math.max(far, (p[3 * i] - x) ** 2 + (p[3 * i + 1] - y) ** 2 + (p[3 * i + 2] - z) ** 2);
-    return { position: p, uv: t, normal, index: n < 65536 ? Uint16Array.from(ix) : ix, ball: [x, y, z, Math.sqrt(far)] };
+  /** One of Google's tiles, from its address to what the graphics card needs. When it is packed in another way its bytes come back as they are. */
+  async tile({ url, turn, deep, signal }) {
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw new Error(`Google answered ${r.status}`);
+    const buffer = await r.arrayBuffer(), t = await tile(buffer, { turn, deep }, (bytes, type) => createImageBitmap(new Blob([bytes], { type }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+    return t ? { ...t, give: t.parts.flatMap((p) => [p.position.buffer, p.index.buffer, p.packed.corners.buffer, p.photo]) } : { buffer, give: [buffer] };
   },
+  /** The same for a mesh that another loader has read. */
+  face({ position, uv, index, up, deep }) { const r = finish(position, uv, index, { up, deep }); return { ...r, give: [r.packed.corners.buffer] }; },
   design({ position, index, eye }) { const d = takeApart(position, index, { eye }); return { design: d, give: d?.parts.map((p) => p.index.buffer) }; },
   sun({ height, color, n, cell }) { return { sun: sunFit(height, color, n, cell) }; },
   tree({ position, index, bend: how, tree }) {
@@ -32,12 +30,17 @@ const jobs = {
   },
 };
 
-self.onmessage = ({ data }) => {
-  const { id, job = 'tree' } = data;
+const running = new Map(); // what can still be called off
+
+self.onmessage = async ({ data }) => {
+  const { id, job = 'tree', stop } = data;
+  if (stop) { running.get(stop)?.abort(); return; }
   try {
-    const { give = [], ...out } = jobs[job](data);
-    self.postMessage({ id, ...out }, [...new Set([...give, ...Object.values(out).map((v) => v?.buffer)].filter((b) => b instanceof ArrayBuffer))]);
+    let signal;
+    if (job === 'tile') { const c = new AbortController(); running.set(id, c); ({ signal } = c); }
+    const { give = [], ...out } = await jobs[job]({ ...data, signal });
+    self.postMessage({ id, ...out }, [...new Set([...give, ...Object.values(out).map((v) => v?.buffer)].filter((b) => b instanceof ArrayBuffer || b instanceof ImageBitmap))]);
   } catch (err) {
-    self.postMessage({ id, error: String(err?.stack ?? err) });
-  }
+    self.postMessage({ id, error: String(err?.message ?? err) });
+  } finally { running.delete(id); }
 };

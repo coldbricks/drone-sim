@@ -1,13 +1,15 @@
-// The last steps of a picture while something is being smashed: corners and gaps between rubble get less light from the sky (M. McGuire, "Scalable
-// Ambient Obscurance", 2012), dust and fire are laid over it, what is brighter than white glows a little, and then it is developed. While nothing
-// is built the scene goes straight to the screen instead.
-import { DepthTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, NearestFilter, NoBlending, RedFormat, ShaderMaterial, UnsignedIntType, Vector2, Vector3, Vector4, WebGLRenderTarget } from 'three';
+// The last steps of every picture. The scene is drawn in light as it is, with a depth that is exact at any distance (turned around, as floating numbers), so nothing far
+// away flickers through what stands in front of it. Then corners and gaps between rubble get less light from the sky (M. McGuire, "Scalable Ambient Obscurance", 2012),
+// dust and fire are laid over it, what is brighter than white glows a little, a very fast drone draws streaks, and it is developed. The heat camera has steps of its own:
+// what it gets is not light but how warm everything is.
+import { DepthTexture, FloatType, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, NearestFilter, NoBlending, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { DEVELOP } from './light.js';
+import { DEVELOP } from './develop.js';
+import { PALETTE } from './heat.js';
 
 const DEPTH = /* glsl */`
-  varying vec2 spot; uniform sampler2D depth; uniform vec2 lens, small; // near and far; how many pixels the small pictures have
-  float away(vec2 at) { float d = textureLod(depth, at, 0.).r; return lens.x * lens.y / (lens.y - d * (lens.y - lens.x)); }`;
+  varying vec2 spot; uniform sampler2D depth; uniform vec2 lens, ndc, small; // the two numbers of the lens that matter, how depths are written; how many pixels the small pictures have
+  float away(vec2 at) { return lens.y / (textureLod(depth, at, 0.).r * ndc.x + ndc.y + lens.x); }`;
 
 const SHADE = /* glsl */`${DEPTH}
   uniform vec2 open, px; uniform vec4 zone; // how wide the picture is at one meter, one pixel; where it matters: a ball, as the camera sees it
@@ -37,18 +39,25 @@ const SOFTEN = /* glsl */`${DEPTH}
 /** What is brighter than white. */
 const GLOW = /* glsl */`
   varying vec2 spot; uniform sampler2D pic, smoke; uniform vec2 px; uniform float smoking;
-  void main() { vec3 c = vec3(0.); for (int i = 0; i < 4; i++) c += min(texture2D(pic, spot + (vec2(i & 1, i >> 1) * 2. - 1.) * px).rgb, vec3(9.)) * .25; if (smoking > 0.) { vec4 s = texture2D(smoke, spot); c = c * s.a + min(s.rgb, vec3(14.)); }
+  void main() { vec3 c = vec3(0.); for (int i = 0; i < 4; i++) c += min(max(texture2D(pic, spot + (vec2(i & 1, i >> 1) * 2. - 1.) * px).rgb, vec3(0.)), vec3(9.)) * .25; if (smoking > 0.) { vec4 s = texture2D(smoke, spot); c = c * s.a + min(s.rgb, vec3(14.)); }
     float m = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * max(0., m - 1.1) / max(m, 1e-4), 1.); }`;
 
-const LAST = /* glsl */`${DEPTH} ${DEVELOP}
-  uniform sampler2D pic, smoke, shade, glow; uniform float smoking, shading; uniform vec2 dots;
-  vec4 up(sampler2D t, float z) { // from a small picture to the big one, not across edges
+/** From a small picture to the big one, not across edges. */
+const UP = /* glsl */`
+  vec4 up(sampler2D t, float z) {
     vec2 p = spot * small - .5, i = floor(p), f = p - i; vec4 sum = vec4(0.); float all = 0.;
     for (int k = 0; k < 4; k++) { vec2 o = vec2(k & 1, k >> 1), at = (i + o + .5) / small, g = mix(1. - f, f, o); float w = (g.x * g.y + .002) / (.01 + abs(away(at) - z) / z); sum += textureLod(t, at, 0.) * w; all += w; }
     return sum / all;
-  }
+  }`;
+
+const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP}
+  uniform sampler2D pic, smoke, shade, glow; uniform float smoking, shading, streaks, own; uniform vec2 dots; uniform mat4 before; // before: from a spot in this picture to where it was in the one before
   void main() {
-    vec3 c = texelFetch(pic, ivec2(gl_FragCoord.xy), 0).rgb; float z = away(spot);
+    vec3 c = max(texelFetch(pic, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.)); float z = away(spot);
+    if (streaks > 0. && z > own) { // at high speed everything draws a streak, but for the drone itself
+      vec4 was = before * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * ndc.x + ndc.y, 1.); vec2 go = (spot - (was.xy / was.w * .5 + .5)) * streaks; float l = length(go); if (l > .06) go *= .06 / l;
+      if (l > 5e-4) { vec3 sum = c; float all = 1., n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); for (int i = 0; i < 12; i++) { vec2 at = spot + go * ((float(i) + n) / 12. - .5); if (away(at) < own) continue; sum += textureLod(pic, at, 0.).rgb; all++; } c = sum / all; }
+    }
     if (shading > 0.) { float a = up(shade, z).r; c *= mix(1., a, mix(.95, .55, smoothstep(.15, .9, dot(c, vec3(.2126, .7152, .0722))))); }
     if (smoking > 0.) { vec4 s = up(smoke, z); c = c * s.a + s.rgb; }
     vec3 g = vec3(0.); for (int l = 0; l < 6; l++) { vec2 o = exp2(float(l)) * .5 / dots; g += (textureLod(glow, spot + o, float(l)).rgb + textureLod(glow, spot - o, float(l)).rgb + textureLod(glow, spot + vec2(o.x, -o.y), float(l)).rgb + textureLod(glow, spot + vec2(-o.x, o.y), float(l)).rgb) * .25 * (l < 2 ? .10 : .055); }
@@ -57,22 +66,68 @@ const LAST = /* glsl */`${DEPTH} ${DEVELOP}
     gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
   }`;
 
-const _v = new Vector3();
+// ------------------------------------------------ the heat camera
+
+/** What reaches its chip: every one of its pixels sees the mean of what lies in it, through dust and falling snow, which it sees through better than an eye does. */
+const CHIP = /* glsl */`
+  varying vec2 spot; uniform sampler2D pic, smoke; uniform vec2 px, chip; uniform float smoking;
+  void main() {
+    float t = 0.; vec2 d = .25 / chip; for (int y = -1; y < 3; y++) for (int x = -1; x < 3; x++) t += min(texture2D(pic, spot + (vec2(x, y) - .5) * d).r, 900.);
+    t /= 16.; if (smoking > 0.) { vec4 s = texture2D(smoke, spot); t = t * s.a + s.r; } gl_FragColor = vec4(t);
+  }`;
+
+/** The picture in 64 by 36 fields: mean, hottest, coldest, and where in the field the hottest spot is. */
+const FIELDS = /* glsl */`
+  uniform sampler2D cold; uniform vec2 chip;
+  void main() {
+    ivec2 n = ivec2(ceil(chip / vec2(64., 36.))), o = ivec2(gl_FragCoord.xy) * n, end = ivec2(chip) - 1; float sum = 0., hi = -1e4, lo = 1e4, at = 0.;
+    for (int y = 0; y < n.y; y++) for (int x = 0; x < n.x; x++) { float t = texelFetch(cold, min(o + ivec2(x, y), end), 0).r; sum += t; lo = min(lo, t); if (t > hi) { hi = t; at = float(y * n.x + x); } }
+    gl_FragColor = vec4(sum / float(n.x * n.y), hi, lo, at);
+  }`;
+
+const HEAT = /* glsl */`
+  varying vec2 spot; uniform sampler2D cold; uniform vec2 chip, span; uniform float palette, tick, hotFrom; // span: what is shown black and what white, in degrees
+  ${PALETTE}
+  float soft(vec2 at) { // between its pixels a curve instead of straight lines
+    vec2 p = at * chip - .5, i = floor(p) + .5, f = p - floor(p), w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2, a = (i - 1.) / chip, b = (i + w2 / w12) / chip, d = (i + 2.) / chip;
+    float s = textureLod(cold, vec2(b.x, a.y), 0.).r * w12.x * w0.y + textureLod(cold, vec2(a.x, b.y), 0.).r * w0.x * w12.y + textureLod(cold, b, 0.).r * w12.x * w12.y + textureLod(cold, vec2(d.x, b.y), 0.).r * w3.x * w12.y + textureLod(cold, vec2(b.x, d.y), 0.).r * w12.x * w3.y;
+    return s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
+  }
+  float dice(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+  void main() {
+    float t = soft(spot), mean = 0.; vec2 e = 1. / chip;
+    for (int k = 0; k < 8; k++) { float a = .7853982 * float(k); mean += textureLod(cold, spot + vec2(cos(a), sin(a)) * e * (k % 2 == 0 ? 2. : 4.), 0.).r; } mean *= .125;
+    float wide = max(span.y - span.x, 2.), v = (t - span.x) / wide + clamp((t - mean) / wide, -.25, .25) * .55; // fine detail is lifted, like its electronics do it
+    vec2 cell = floor(spot * chip); v += (dice(cell + floor(tick * 60.) * vec2(17.3, 9.1)) + dice(cell * 1.7 + floor(tick * 60.) * vec2(5.7, 31.9)) - 1.) * .055 / wide + (dice(vec2(cell.x, 7.)) - .5) * .05 / wide; // it hears itself a little: 0.05 degrees
+    float edge = length((spot - .5) * vec2(1.05, .9)); v = clamp(v, 0., 1.) * (1. - .16 * smoothstep(.38, .72, edge));
+    gl_FragColor = vec4(paint(v, t - hotFrom), 1.);
+  }`;
+
+const _v = new Vector3(), _m = new Matrix4();
 
 export class Finish {
+  #was = new Matrix4();
+  #seen = false;
+
   constructor(renderer, light) {
     this.renderer = renderer;
-    this.raw = light.uniforms.raw;
-    const u = this.u = { pic: { value: null }, depth: { value: null }, smoke: { value: null }, shade: { value: null }, glow: { value: null }, raw: { value: 0 }, lens: { value: new Vector2() }, small: { value: new Vector2() }, open: { value: new Vector2() }, px: { value: new Vector2() }, dots: { value: new Vector2() }, zone: { value: new Vector4() }, smoking: { value: 0 }, shading: { value: 0 } };
-    this.quads = Object.fromEntries(Object.entries({ SHADE, SOFTEN, GLOW, LAST }).map(([k, fragmentShader]) => [k, new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader, depthTest: false, depthWrite: false, blending: NoBlending }))]));
+    this.light = light;
+    const { raw, ndc } = light.uniforms, exact = Boolean(renderer.extensions.has('EXT_clip_control'));
+    this.raw = raw;
+    this.exact = exact;
+    ndc.value.set(exact ? 1 : 2, exact ? 0 : -1);
+    const u = this.u = { pic: { value: null }, depth: { value: null }, smoke: { value: null }, shade: { value: null }, glow: { value: null }, raw: { value: 0 }, ndc, lens: { value: new Vector2() }, small: { value: new Vector2() }, open: { value: new Vector2() }, px: { value: new Vector2() }, dots: { value: new Vector2() }, zone: { value: new Vector4() }, smoking: { value: 0 }, shading: { value: 0 },
+      streaks: { value: 0 }, own: { value: 0 }, before: { value: new Matrix4() }, cold: { value: null }, chip: { value: new Vector2(1280, 720) }, span: { value: new Vector2(0, 30) }, palette: { value: 0 }, tick: { value: 0 }, hotFrom: { value: 20 } };
+    this.quads = Object.fromEntries(Object.entries({ SHADE, SOFTEN, GLOW, LAST, CHIP, FIELDS, HEAT }).map(([k, fragmentShader]) => [k, new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader, depthTest: false, depthWrite: false, blending: NoBlending }))]));
+    this.fields = new WebGLRenderTarget(64, 36, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });
   }
 
   /** The pictures it needs on the way, as big as the screen or half of it. */
   fit() {
     const { renderer, u } = this, size = renderer.getDrawingBufferSize(new Vector2());
     if (this.full?.width === size.x && this.full.height === size.y) return;
-    for (const t of [this.full, this.half, this.soft, this.dim, this.dim2, this.bright]) { t?.depthTexture?.dispose(); t?.dispose(); }
-    const make = (k, more) => new WebGLRenderTarget(Math.ceil(size.x / k), Math.ceil(size.y / k), { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false, ...more }), depth = new DepthTexture(size.x, size.y, UnsignedIntType);
+    for (const t of [this.full, this.half, this.soft, this.dim, this.dim2, this.bright, this.cold]) { t?.depthTexture?.dispose(); t?.dispose(); }
+    const make = (k, more) => new WebGLRenderTarget(Math.ceil(size.x / k), Math.ceil(size.y / k), { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false, ...more }), depth = new DepthTexture(size.x, size.y, FloatType);
     depth.minFilter = depth.magFilter = NearestFilter;
     this.full = make(1, { samples: 4, depthBuffer: true, depthTexture: depth });
     this.half = make(2);
@@ -80,6 +135,9 @@ export class Finish {
     this.dim = make(2, { format: RedFormat });
     this.dim2 = make(2, { format: RedFormat });
     this.bright = make(4, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+    const wide = Math.min(1280, size.x), high = Math.max(1, Math.round(wide * size.y / size.x));
+    this.cold = new WebGLRenderTarget(wide, high, { type: HalfFloatType, format: RedFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
+    u.chip.value.set(wide, high);
     u.small.value.set(this.half.width, this.half.height);
     u.dots.value.set(this.bright.width, this.bright.height);
     u.px.value.set(1 / size.x, 1 / size.y);
@@ -92,27 +150,61 @@ export class Finish {
   warm(smoke, camera) {
     const was = this.renderer.getRenderTarget();
     this.fit();
+    this.u.cold.value = this.cold.texture;
     this.#to(this.dim, 'SHADE', this.full);
     this.#to(this.dim2, 'SOFTEN', this.dim);
     smoke.draw(this.half, camera, this.full.depthTexture);
     this.#to(this.bright, 'GLOW', this.full);
+    this.#to(this.cold, 'CHIP', this.full);
+    this.#to(this.fields, 'FIELDS', this.cold);
+    this.#to(null, 'HEAT', this.cold);
     this.#to(null, 'LAST', this.full);
     this.renderer.setRenderTarget(was);
   }
 
-  /** smoke: what is in the air. zone: { at, r }, where things are close together, in the scene, or null. */
-  draw(scene, camera, smoke, zone) {
-    const { renderer, u } = this;
-    this.fit();
+  /** The scene itself, in light as it is. */
+  #scene(scene, camera) {
+    const { renderer, exact } = this, { depth } = renderer.state.buffers;
+    if (exact && !camera.reversedDepth) { camera._reversedDepth = true; camera.updateProjectionMatrix(); }
     this.raw.value = 1;
     renderer.setRenderTarget(this.full);
+    if (exact) depth.setReversed(true); // only here: the maps of the shadows are as ever
     renderer.render(scene, camera);
+    if (exact) depth.setReversed(false);
     this.raw.value = 0;
-    u.lens.value.set(camera.near, camera.far);
-    const e = camera.projectionMatrixInverse.elements;
+  }
+
+  /** smoke: what is in the air. zone: { at, r }, where things are close together, in the scene, or null. ready: is called right before it goes to the screen. streaks: how long the streaks are, in pictures like this one, own: how far away the drone itself reaches. */
+  draw(scene, camera, smoke, zone, { streaks = 0, own = 0, heat = null, ready = null } = {}) {
+    const { renderer, u } = this;
+    this.fit();
+    this.#scene(scene, camera);
+    const p = camera.projectionMatrix.elements, e = camera.projectionMatrixInverse.elements;
+    u.lens.value.set(p[10], p[14]);
     u.open.value.set(e[0], e[5]);
     u.smoking.value = smoke?.on ? 1 : 0;
+    if (heat) {
+      if (smoke?.on) { smoke.draw(this.half, camera, this.full.depthTexture); u.smoke.value = this.half.texture; }
+      u.cold.value = null;
+      this.#to(this.cold, 'CHIP', this.full);
+      u.cold.value = this.cold.texture;
+      if (heat.ask()) { this.#to(this.fields, 'FIELDS', this.cold); heat.hear(renderer, this.fields, u.chip.value); }
+      u.span.value.copy(heat.span);
+      u.palette.value = heat.palette;
+      u.hotFrom.value = heat.hotFrom;
+      u.tick.value = performance.now() / 1000 % 1000;
+      ready?.();
+      this.#to(null, 'HEAT', this.cold);
+      this.#seen = false;
+      return;
+    }
     u.shading.value = zone ? 1 : 0;
+    u.streaks.value = this.#seen ? streaks : 0;
+    u.own.value = own;
+    _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (streaks && this.#seen) u.before.value.copy(_m).invert().premultiply(this.#was);
+    this.#was.copy(_m);
+    this.#seen = true;
     if (zone) {
       u.zone.value.set(..._v.copy(zone.at).applyMatrix4(camera.matrixWorldInverse).toArray(), zone.r);
       this.#to(this.dim, 'SHADE', this.full);
@@ -126,6 +218,10 @@ export class Finish {
     }
     this.#to(this.bright, 'GLOW', this.full);
     u.glow.value = this.bright.texture;
+    ready?.();
     this.#to(null, 'LAST', this.full);
   }
+
+  /** The middle of the scene moved: what was before does not count. */
+  forget() { this.#seen = false; }
 }

@@ -55,6 +55,15 @@ export class Gap {
   /** The frame lies somewhere else in the scene now. */
   moved(frame) { this.#inverse.copy(frame).invert(); const s = this.uniforms.gapSize.value; this.uniforms.gapBox.value.makeScale(1 / s.x, 1 / s.y, 1 / s.z).multiply(_m.makeTranslation(-this.from.x, -this.from.y, -this.from.z)).multiply(this.#inverse); }
 
+  /** A ball around everything that is open, in the scene, or null. */
+  ball(out) {
+    if (!this.used) return null;
+    const a = this.#least, b = this.#most, c = this.cell;
+    out.center.set((a.x + b.x + 1) / 2 * c.x, (a.y + b.y + 1) / 2 * c.y, (a.z + b.z + 1) / 2 * c.z).add(this.from).applyMatrix4(_m.copy(this.#inverse).invert());
+    out.radius = Math.hypot((b.x - a.x + 2) * c.x, (b.y - a.y + 2) * c.y, (b.z - a.z + 2) * c.z) / 2 + 1;
+    return out;
+  }
+
   /** Does it reach there? */
   holds(x, z, room = 0) { return this.on && Math.abs(x - this.from.x - NX / 2) < NX / 2 - room && Math.abs(z - this.from.z - NZ / 2) < NZ / 2 - room; }
 

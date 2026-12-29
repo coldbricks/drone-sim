@@ -130,8 +130,8 @@ export class Wreck {
   #since0 = 0; // the first run of this round
   #offset = 0;
   aimed = null; // the real house one looks at: { home, part, name }
-  rest = 0; // milliseconds the picture should leave between two frames, so the physics gets its share of the graphics card
-  #watch = { from: 0, asked: 0, newest: 0, calm: 0, wait: 1500 };
+  behind = false; // the physics does not keep up: then there are fewer pictures (pace.js), so it gets its share of the graphics card
+  #watch = { from: 0, asked: 0, newest: 0 };
 
   /** told: crash(speed) when the drone ran into something, hit(strength, material, place) for the ears. */
   constructor({ world, light, renderer, terrain, told, ask }) {
@@ -222,9 +222,7 @@ export class Wreck {
     w.asked += dt;
     if (now - w.from < 350) return;
     const got = this.#newest - w.newest, k = w.asked > 0.02 && this.moving && got > 0 ? got / w.asked : 1;
-    if (!this.moving) this.rest = 0;
-    else if (k < 0.92) { if (this.rest === 0 && now - w.calm < 4000) w.wait = Math.min(12000, w.wait * 2); this.rest = Math.min(16, this.rest ? this.rest + 4 : 8); w.calm = now; } // it was too early to go back
-    else if (k > 0.97 && this.rest && now - w.calm > w.wait) { this.rest = this.rest > 8 ? this.rest - 4 : 0; w.calm = now; }
+    this.behind = this.moving && k < 0.93;
     this.speed = k;
     Object.assign(w, { from: now, asked: 0, newest: this.#newest });
   }
@@ -326,7 +324,7 @@ export class Wreck {
       any = true;
       if (!b.seen) { b.seen = true; this.blocks.add(first, n); const lot = this.#lots.get(b.home.id); if (lot) { lot.dirt.visible = true; if (lot.edge) lot.edge.visible = true; } this.#neighbors(); }
     }
-    if (any && this.gap.flush()) { this.light.setHoles(true, this.world.batch?.batchedMesh); this.light.opened(); }
+    if (any && this.gap.flush()) { this.light.setHoles(true); this.light.opened(); }
     this.#falling(pose);
   }
 
@@ -1080,7 +1078,7 @@ export class Wreck {
     this.worker.postMessage({ do: 'clear', run: ++this.#run });
     this.#since0 = this.#run;
     for (const { dirt, edge } of this.#lots.values()) for (const m of [dirt, edge]) if (m) { this.things.remove(m); m.geometry.dispose(); }
-    if (this.#lots.size) { this.gap.clear(); this.light.setHoles(false, this.world.batch?.batchedMesh); }
+    if (this.#lots.size) { this.gap.clear(); this.light.setHoles(false); }
     this.#lots.clear();
     this.#ruins.clear();
     this.gap.on = false;
@@ -1248,30 +1246,37 @@ export class Wreck {
     ghost.uniforms.t.value = performance.now() / 1000;
   }
 
-  /** The shadows of all this, around the building that is closest. */
+  /** One ball around what is built: the closest one, and then as many of the others as fit into it. With only the closest one in it, the shadows of the others came and went. */
+  #near(eye, most = 170) {
+    const all = this.built.map((b) => { const at = this.#out(_v.fromArray(b.at)).clone(); return { at, r: b.size, tall: b.tall, far: at.distanceTo(eye) - b.size }; }).sort((a, b) => a.far - b.far);
+    if (!all.length) return null;
+    const [{ at, r, tall }] = all, ball = { at, r, tall, base: at.y };
+    for (const b of all.slice(1)) {
+      const d = Math.hypot(b.at.x - ball.at.x, b.at.z - ball.at.z), wide = Math.max(ball.r, (d + ball.r + b.r) / 2);
+      if (wide > most) continue;
+      if (d + b.r > ball.r) { const k = (wide - ball.r) / d; ball.at.x += (b.at.x - ball.at.x) * k; ball.at.z += (b.at.z - ball.at.z) * k; ball.r = wide; }
+      ball.tall = Math.max(ball.tall, b.at.y + b.tall - ball.at.y);
+      ball.base = Math.min(ball.base, b.at.y);
+    }
+    return ball;
+  }
+
+  /** The shadows of all this. */
   #shadows(drone, sun) {
     if (!this.built.length && !this.balls.count) { this.#shaded = ''; this.light.blocks.draw(null, _v, 0, sun); return; }
     this.shade.matrix.copy(this.group.matrixWorld);
-    const eye = drone.pos;
-    let mid = null, half = 30, best = Infinity, base = eye.y - 60;
-    for (const b of this.built) {
-      const c = this.#out(_v.fromArray(b.at)).clone(), d = c.distanceTo(eye);
-      if (d < best) { best = d; mid = c; base = c.y; half = Math.max(30, b.size + 20, b.tall * 0.55 + 20); mid.y += b.tall * 0.35; }
-    }
-    mid ??= eye;
+    const ball = this.#near(drone.pos), mid = ball?.at ?? drone.pos, half = ball ? Math.max(30, ball.r + 20, ball.tall * 0.55 + 20) : 30, base = ball?.base ?? mid.y - 60;
+    if (ball) mid.y += ball.tall * 0.35;
     const calm = !this.moving && this.clock >= this.#t1 && performance.now() > this.#rising && !this.balls.count, key = calm ? [mid.x.toFixed(2), mid.y.toFixed(2), mid.z.toFixed(2), half, sun.x, sun.y, sun.z, this.built.length, this.#run].join() : '';
     if (calm && key === this.#shaded) return; // nothing moved: the old ones still fit
     this.#shaded = key;
     this.light.blocks.draw(this.stage, mid, half, sun, base);
   }
 
-  /** Where rubble lies close together, for the last steps of the picture: the building that is closest. */
+  /** Where rubble lies close together, for the last steps of the picture. */
   get zone() {
-    if (!this.on || !this.built.length) return null;
-    const eye = this.eye;
-    let best = null, far = Infinity;
-    for (const b of this.built) { const at = this.#out(_v.fromArray(b.at)).clone(), d = eye ? at.distanceTo(eye) - b.size : 0; if (d < far) { far = d; best = { at, r: b.size + Math.max(14, 0.75 * b.tall) }; } }
-    return best;
+    const ball = this.on && this.built.length ? this.#near(this.eye ?? _v.set(0, 0, 0)) : null;
+    return ball && { at: ball.at, r: ball.r + Math.max(14, 0.75 * ball.tall) };
   }
 
   /** The see-through one in the color of the theme. */
@@ -1285,9 +1290,9 @@ export class Wreck {
       things.add(bare);
       await go(scene, finish.full); // the same things as ever, but with the last steps of the picture after it
       things.remove(bare);
-      const mesh = this.world.batch?.batchedMesh, had = mesh?.material;
+      const mesh = this.world.batch?.mesh, had = mesh?.material;
       if (!mesh) { this.primed = null; return; }
-      mesh.material = light.stackHoles;
+      mesh.material = [light.stack, light.stackSoft];
       const tiles = go(mesh, finish.full);
       mesh.material = light.holes;
       const shade = go(mesh, light.blocks.target);

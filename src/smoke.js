@@ -85,13 +85,13 @@ const PASSES = {
 
 /** What a look through the box sees: color, and how much of what lies behind is left. Half as fine as the picture. */
 const MARCH = /* glsl */`
-  varying vec2 spot; uniform sampler2D depth, wind, older, dust, shine; uniform highp sampler3D chances; uniform mat4 fromEye, toBox; uniform vec3 eye, sunWay, sunLight, skyLight[9], flashLight, flashAt; uniform vec4 flash; uniform float between, clock, expose, lift, jitter, dense;
+  varying vec2 spot; uniform sampler2D depth, wind, older, dust, shine; uniform highp sampler3D chances; uniform mat4 fromEye, toBox; uniform vec3 eye, sunWay, sunLight, skyLight[9], flashLight, flashAt; uniform vec4 flash, warmth; uniform vec2 ndc; uniform float heatOn, between, clock, expose, lift, jitter, dense;
   float grain(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r; }
   /** Round billows with creases between them, and smaller ones on those: a cloud like a cauliflower. 0 in a crease, 1 on top. */
   const mat3 TWIST = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64); // every size turned another way, so no grid shows
   float billow(vec3 p) { float a = grain(p); p = TWIST * p * 2.1 + 17.; float b = grain(p); p = TWIST * p * 2.2 + 5.; float c = grain(p); p = TWIST * p * 2.3 + 29.; return min(1., dot(abs(vec4(a, b, c, grain(p)) - .5), vec4(2.2, 1.4, .85, .5))); }
   void main() {
-    vec4 e = fromEye * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * 2. - 1., 1.); vec3 far = (toBox * vec4(e.xyz / e.w, 1.)).xyz, from = (toBox * vec4(eye, 1.)).xyz, way = far - from; float len = length(way); way /= len;
+    vec4 e = fromEye * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * ndc.x + ndc.y, 1.); vec3 far = (toBox * vec4(e.xyz / e.w, 1.)).xyz, from = (toBox * vec4(eye, 1.)).xyz, way = far - from; float len = length(way); way /= len;
     vec3 a = (corner - from) / way, b = (corner + N * cell - from) / way, lo = min(a, b), hi = max(a, b); float t0 = max(max(lo.x, max(lo.y, lo.z)), .05), t1 = min(min(hi.x, min(hi.y, hi.z)), len);
     gl_FragColor = vec4(0., 0., 0., 1.); if (t1 <= t0) return;
     float s = max(.62 * min(cell.x, cell.y), (t1 - t0) / 88.), dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter), t = t0 + s * dice, left = 1., c = dot(way, sunWay), fine = .13 / max(cell.x, .3), wide = 5. * max(cell.x, cell.y); vec3 size = N * cell;
@@ -116,6 +116,7 @@ const MARCH = /* glsl */`
   }`;
 
 export class Smoke {
+  still = false; // its grain stands still. With many pictures a second it may change with every one: then the eye takes the mean
   live = 0; // until when (in seconds of the smashing) there may be something in the air
   on = false;
   #owed = 0;
@@ -137,7 +138,7 @@ export class Smoke {
     this.matrix = new Matrix4();
     const lit = light.uniforms, u = this.u = { cell: { value: new Vector3(1, 1, 1) }, corner: { value: new Vector3() }, floorMap: { value: this.heights }, wind: { value: null }, dust: { value: null }, older: { value: null }, moved: { value: null }, spin: { value: null }, push: { value: null }, more: { value: null }, shine: { value: this.shine.texture },
       dt: { value: STEP }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
-    for (const k of ['sunBox', 'sunDepth', 'blockBox', 'blockDepth', 'blockOn', 'blockTop', 'blockPlan', 'sunLight', 'skyLight', 'expose', 'lift', 'flash', 'flashLight']) u[k] = lit[k];
+    for (const k of ['sunBox', 'sunDepth', 'shadeSize', 'shadeEye', 'ndc', 'heatOn', 'warmth', 'blockBox', 'blockDepth', 'blockOn', 'blockTop', 'blockPlan', 'sunLight', 'skyLight', 'expose', 'lift', 'flash', 'flashLight']) u[k] = lit[k];
     const quad = (code) => new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `${CELLS}\n${code}`, depthTest: false, depthWrite: false, blending: NoBlending }));
     this.passes = Object.fromEntries(Object.entries(PASSES).map(([k, code]) => [k, quad(code)]));
     this.march = quad(MARCH);
@@ -274,7 +275,7 @@ export class Smoke {
     u.wind.value = this.wind[0].texture;
     u.eye.value.setFromMatrixPosition(camera.matrixWorld);
     u.fromEye.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
-    u.jitter.value = (this.#frame = (this.#frame + 1) % 64) * 0.61803399 % 1;
+    u.jitter.value = this.still ? 0 : (this.#frame = (this.#frame + 1) % 64) * 0.61803399 % 1;
     renderer.setRenderTarget(target);
     this.march.render(renderer);
   }

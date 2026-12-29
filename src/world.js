@@ -1,14 +1,17 @@
 // Google's 3D world around the drone: which part is loaded, where up is, and what can be bumped into.
 import { Group, Matrix4, PerspectiveCamera, Quaternion, Ray, Raycaster, Sphere, Vector3 } from 'three';
 import { CAMERA_FRAME, TilesRenderer } from '3d-tiles-renderer';
-import { GLTFExtensionsPlugin, GoogleCloudAuthPlugin, LoadRegionPlugin, RayRegion, SphereRegion } from '3d-tiles-renderer/plugins';
+import { GoogleCloudAuthPlugin, LoadRegionPlugin, RayRegion, SphereRegion } from '3d-tiles-renderer/plugins';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshBVH } from 'three-mesh-bvh';
-import { OneDraw } from './onedraw.js';
+import { Around } from './around.js';
+import { Fetcher } from './fetcher.js';
+import { OneDraw, ROOM } from './onedraw.js';
 import { AHEAD, Touch } from './touch.js';
 
 const RAD = Math.PI / 180, GB = 2 ** 30;
-const WIDER = 1.18;
+const WIDER = 1.18; // how much wider it looks than the picture is
 const _v = new Vector3(), _m = new Matrix4(), _s = new Sphere(), _q = new Quaternion(), _up = new Vector3(0, 1, 0);
 
 export class World extends Touch {
@@ -16,6 +19,7 @@ export class World extends Touch {
   origin = { lat: 0, lon: 0, h: 0 };
   solids = new Map(); // mesh -> what is needed to bump into it
   calm = 0; // updates in a row with nothing left to load
+  beat = 8; // milliseconds from one picture to the next: how long everything here may take depends on that
   #jobs = new Map();
   #job = 0;
   #tick = 0;
@@ -29,14 +33,15 @@ export class World extends Touch {
     const tiles = this.tiles = new TilesRenderer();
     const google = new GoogleCloudAuthPlugin({ apiToken: key, useRecommendedSettings: false });
     tiles.registerPlugin(google);
-    tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: new DRACOLoader().setDecoderPath('draco/').setWorkerLimit(10) }));
     this.light = light;
-    this.workers = Array.from({ length: 5 }, () => {
+    this.workers = Array.from({ length: Math.max(4, Math.min(10, (navigator.hardwareConcurrency ?? 8) >> 1)) }, () => {
       const w = new Worker('bvh-worker.js', { type: 'module' });
       w.busy = 0;
       w.onmessage = ({ data }) => { w.busy--; const f = this.#jobs.get(data.id); this.#jobs.delete(data.id); data.error ? f.no(new Error(data.error)) : f.ok(data); };
       return w;
     });
+    let other = null;
+    tiles.registerPlugin(new Fetcher(google.auth, (m, give, signal) => this.work(m, give, signal), () => (other ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('draco/').setWorkerLimit(4)))));
     tiles.registerPlugin(this.batch = new OneDraw(renderer, light, (g, up, deep) => {
       const position = Float32Array.from(plain(g.attributes.position)), uv = g.attributes.uv ? Float32Array.from(plain(g.attributes.uv, 2)) : new Float32Array(position.length / 3 * 2), index = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: position.length / 3 }, (_, i) => i);
       return this.work({ job: 'face', position, uv, index, up, deep }, [position.buffer, uv.buffer, index.buffer]);
@@ -47,9 +52,11 @@ export class World extends Touch {
     this.below = new SphereRegion({ errorTarget: 4 });
     this.regions.addRegion(this.bubble);
     this.regions.addRegion(this.below);
+    this.around1 = new Around(tiles, this.regions);
     // What stands behind the camera can throw a shadow into the picture, so it is kept, too, less fine. The lower the sun, the farther it reaches.
     this.casters = [[120, 8], [450, 40]].map(([radius, errorTarget]) => { const r = new SphereRegion({ errorTarget }); r.reach = radius; this.regions.addRegion(r); return r; });
-    tiles.errorTarget = 28; // looks the same as 14 at 2560 x 1600 and costs a third
+    tiles.errorTarget = this.coarse = 28; // looks the same as 14 at 2560 x 1600 and costs a third
+    this.finest = 18; // how fine it may get where there is room, see #balance
     tiles.errorFalloff = 16;
     tiles.errorFalloffDensity = 2.5e-4;
     const cache = tiles.lruCache, clean = cache.scheduleUnload.bind(cache);
@@ -61,7 +68,7 @@ export class World extends Touch {
     cache.scheduleUnload = () => { const now = performance.now(); if (now > due || cache.isFull()) { due = now + 3000; clean(); } };
     tiles.downloadQueue.maxJobsPerOrigin = 40;
     this.hurry(true);
-    tiles.addEventListener('load-model', ({ scene: s }) => s.traverse((m) => { if (m.isMesh) this.#take(m); }));
+    tiles.addEventListener('load-model', ({ scene: s, tile }) => { s.traverse((m) => { if (m.isMesh) this.#take(m); }); this.batch.expect(tile); });
     tiles.addEventListener('dispose-model', ({ scene: s }) => s.traverse((m) => this.solids.delete(m)));
     tiles.addEventListener('load-error', (e) => { this.error = e; });
     tiles.addEventListener('needs-update', () => { this.#changed = true; });
@@ -72,10 +79,11 @@ export class World extends Touch {
     scene.add(tiles.group, this.geo);
   }
 
-  work(message, transfer = []) {
-    const w = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a));
+  work(message, transfer = [], signal = null) {
+    const w = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a)), id = ++this.#job;
     w.busy++;
-    return new Promise((ok, no) => { this.#jobs.set(++this.#job, { ok, no }); w.postMessage({ ...message, id: this.#job }, transfer); });
+    signal?.addEventListener('abort', () => { if (this.#jobs.has(id)) w.postMessage({ stop: id }); }, { once: true });
+    return new Promise((ok, no) => { this.#jobs.set(id, { ok, no }); w.postMessage({ ...message, id }, transfer); });
   }
 
   // ------------------------------------------------ places
@@ -90,8 +98,7 @@ export class World extends Touch {
     this.geo.matrixWorldNeedsUpdate = true;
     this.geo.updateMatrixWorld(true);
     this.origin = { lat, lon, h };
-    // The one big draw call remembers where its tiles stood in the picture and only works that out anew when a tile arrives.
-    if (this.batch.batchedMesh) this.batch.batchedMesh._forceUpdate = true;
+    this.batch.moved();
     old.invert().premultiply(group.matrixWorld);
     this.light.moved(old);
     // Its tiles are not children of the group, so they do not move along by themselves.
@@ -127,6 +134,8 @@ export class World extends Touch {
     if (drone && this.#tick++ % 6 === 0) this.#lookAround(drone);
     // Sorting out which tiles are needed takes a few milliseconds, so it runs 20 times a second and only when something moved.
     // It looks through a slightly wider lens than the picture and a little ahead in a turn, so a fast turn never shows an edge.
+    if (!this.hurried) this.batch.serve(camera, 0.11 * this.beat);
+    if (this.around1.busy) return this.#look(now);
     if (now < this.#next || (!this.#changed && this.#seen.equals(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)))) return;
     this.#next = now + 50;
     this.#changed = false;
@@ -152,13 +161,27 @@ export class World extends Touch {
       const sun = this.light.air.uniforms.airSun.value, flat = Math.hypot(sun.x, sun.z) || 1, low = sun.y > 0 ? Math.min(1, Math.max(0.35, flat / sun.y / 3.5)) : 0.35;
       for (const { sphere, reach } of this.casters) (sphere.radius = reach * low) && sphere.center.set(drone.pos.x + sun.x / flat * sphere.radius * 0.7, this.floor ?? drone.pos.y, drone.pos.z + sun.z / flat * sphere.radius * 0.7).applyMatrix4(inv);
     }
-    tiles.update();
+    this.#look(now);
+  }
+
+  /** One slice of the look around, behind the curtain all of it. */
+  #look(now) {
+    if (!this.around1.go(this.hurried ? Infinity : Math.max(0.8, Math.min(3.5, 0.22 * this.beat)))) return;
+    this.batch.round(now);
     this.batch.tidy();
-    this.calm = tiles.root && this.loading === 0 ? this.calm + 1 : 0;
+    this.#balance();
+    this.calm = this.tiles.root && this.loading === 0 ? this.calm + 1 : 0;
+  }
+
+  /** As fine as there is room for. All tiles have to fit into the one big draw call: what does not is drawn on its own, slower and less calm. */
+  #balance() {
+    const { tiles, batch } = this, used = batch.used, was = tiles.errorTarget;
+    if (used > 0.84 * ROOM) tiles.errorTarget = Math.min(90, was * (used > 0.93 * ROOM ? 1.12 : 1.04)); else if (used < 0.66 * ROOM && this.calm > 3 && was > this.finest) tiles.errorTarget = Math.max(this.finest, was * 0.97);
+    if (tiles.errorTarget !== was) this.#changed = true;
   }
 
   /** Behind the loading screen everything is unpacked at once, in flight a few tiles at a time, so no picture is late. */
-  hurry(on) { this.tiles.parseQueue.maxJobs = on ? 40 : 6; }
+  hurry(on) { this.hurried = on; this.tiles.parseQueue.maxJobs = on ? 40 : 6; this.batch.soft = !on; }
 
   get loading() { const s = this.tiles.stats; return s.queued + s.downloading + s.parsing; }
 
@@ -239,7 +262,7 @@ export class World extends Touch {
   // ------------------------------------------------ solid things
 
   #take(mesh) {
-    mesh.geometry.computeBoundingSphere();
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
     this.solids.set(mesh, { mesh, sees: true, tile: mesh.userData.tile, tree: null, inverse: null });
   }
 
