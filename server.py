@@ -50,9 +50,11 @@ class Refused(Exception):
 # ---------------------------------------------------------------- Google key and the count
 
 def key_file():
-    """The file that DRONE_SIM_KEY names, the one the page writes when a key is pasted into it, or the one of a neighbor that has it already."""
-    named = os.environ.get("DRONE_SIM_KEY")
-    return next((p for p in ([Path(named)] if named else [DATA / "key.txt", HERE.parent / "siteshot" / "key.txt"]) if p.is_file()), None)
+    """The file that DRONE_SIM_KEY names, or the one the page writes when a key is pasted into it. Whoever keeps the key somewhere else says where in data/key.path, one line."""
+    named, points = os.environ.get("DRONE_SIM_KEY"), DATA / "key.path"
+    if not named and not (DATA / "key.txt").is_file() and points.is_file():
+        named = points.read_text(encoding="utf-8-sig").strip()
+    return next((p for p in [Path(named) if named else DATA / "key.txt"] if p.is_file()), None)
 
 
 def read_key():
@@ -581,17 +583,25 @@ class Page(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def allowed(self):
-        """Other websites open in the same browser must not get the key: right address, and asked by our own page."""
-        if self.headers.get("Host") not in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+        """Other websites open in the same browser must not get the key, and must not change anything here either: right address, and whatever is more than looking at a file has to come from our own page.
+        No other page can send that header along without asking first, and nobody answers that question."""
+        here = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+        if self.headers.get("Host") not in here or self.headers.get("Origin") not in (None, *(f"http://{h}" for h in here)):
             return False
-        return not self.path.startswith("/api/") or self.headers.get("X-Drone-Sim") == "1"
+        return self.headers.get("X-Drone-Sim") == "1" or (self.command in ("GET", "HEAD") and not self.where().startswith("/api/"))
+
+    def where(self):
+        """The path that is asked for, in plain letters. There is only this one way to read it, or /%61pi/ gets past the guard."""
+        return urllib.parse.unquote(urllib.parse.urlparse(self.path).path)
 
     def answer(self):
-        size = int(self.headers.get("Content-Length") or 0)
+        size = 0
         try:
+            size = int(self.headers.get("Content-Length") or 0)
             if not self.allowed():
                 raise Refused(403, "Not for this page")
-            if size > 600_000_000:
+            if not 0 <= size <= 600_000_000:
+                size = 1  # nobody reads the rest
                 raise Refused(413, "Too big")
             body = self.rfile.read(size) if size else b""
             size = 0
@@ -611,7 +621,7 @@ class Page(BaseHTTPRequestHandler):
 
     def route(self, body):
         url = urllib.parse.urlparse(self.path)
-        path, ask = urllib.parse.unquote(url.path), {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        path, ask = self.where(), {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         match self.command, path:
             case "GET", "/api/ping":
                 return ({"app": "drone-sim"},)

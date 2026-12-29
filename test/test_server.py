@@ -57,7 +57,6 @@ class Server(unittest.TestCase):
             sys.path.insert(0, str(HERE))
             import server
             was, server.DATA, named = server.DATA, Path(tmp) / "data", os.environ.pop("DRONE_SIM_KEY", None)
-            here, server.HERE = server.HERE, Path(tmp) / "app"  # so it does not find the one next door
             try:
                 with self.assertRaises(server.Refused) as no:
                     server.session()
@@ -67,10 +66,37 @@ class Server(unittest.TestCase):
                         server.put_key({"key": bad})
                 server.put_key({"key": " " + "x" * 39 + "\n"})
                 self.assertEqual(server.session()["key"], "x" * 39)
+                (server.DATA / "key.txt").unlink()  # or it lies somewhere else, and one line says where
+                (Path(tmp) / "mine.txt").write_text("y" * 39)
+                (server.DATA / "key.path").write_text(f"{Path(tmp) / 'mine.txt'}\n")
+                self.assertEqual(server.session()["key"], "y" * 39)
             finally:
-                server.DATA, server.HERE = was, here
+                server.DATA = was
                 if named:
                     os.environ["DRONE_SIM_KEY"] = named
+
+    def test_another_website_gets_nowhere_however_it_writes_the_path(self):
+        self.data.mkdir(exist_ok=True)
+        use, month, plain = self.data / "usage.json", time.strftime("%Y-%m"), {"Content-Type": "text/plain"}
+        use.write_text(json.dumps({month: 5}))
+        def raw(method, path, headers, body=b"{}"):
+            c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+            try:
+                c.request(method, path, body, headers)
+                return c.getresponse().status
+            finally:
+                c.close()
+        for path in ("/api/session", "/%61pi/session", "/%61%70%69/session", "/a%70i/key", "/%61pi/areas", "/%61pi/models?name=x.glb"):
+            self.assertEqual(raw("POST", path, plain), 403, path)
+        self.assertEqual(raw("POST", "/", plain), 403)
+        self.assertEqual(raw("GET", "/%61pi/areas", {}), 403)
+        for origin in ("https://example.com", "null", f"http://127.0.0.1:{PORT + 1}"):
+            self.assertEqual(raw("POST", "/api/session", {"X-Drone-Sim": "1", "Origin": origin}), 403, origin)
+        self.assertEqual(json.loads(use.read_text())[month], 5)
+        self.assertEqual(raw("POST", "/api/session", {"X-Drone-Sim": "1", "Origin": f"http://127.0.0.1:{PORT}"}), 200)
+        for size in ("-1", "9999999999", "many"):
+            self.assertIn(raw("POST", "/api/areas", {"X-Drone-Sim": "1", "Content-Length": size}, None), (400, 413), size)
+        use.write_text("{}")
 
     def test_it_stops_before_google_would_send_a_bill(self):
         self.data.mkdir(exist_ok=True)

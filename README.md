@@ -290,7 +290,7 @@ smaller shadow maps.
 | Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
 | Real sounds | Everything one hears is made from tones and noise on the spot. If you have better ones, put them into `web/sounds`: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
 | Your own furniture | `node tools/goods.mjs sofa.glb sofa` cuts a model along the boxes the physics knows it by (`THINGS` in `src/house.js`) and puts it into `web/goods` |
-| Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY` |
+| Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY`. Or one line in `data/key.path` that says where your key lies |
 
 | In `src` | |
 |---|---|
