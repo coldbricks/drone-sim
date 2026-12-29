@@ -20,6 +20,7 @@ import { above, foot, gain, outward, patch, photo, surfaces } from './yard.js';
 export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
+const burns = (reach) => (reach > 15 ? 1.6 * reach : reach); // what comes from the sky burns wider than it breaks
 export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36 } }, { name: 'EARTHQUAKE', quake: true }];
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
@@ -379,7 +380,7 @@ export class Wreck {
   #bang({ p: [x, y, z], reach, out }) {
     const at = this.#t1, { dust } = this, r = () => (Math.random() - 0.5) * 2, floor = this.#floor(x, z, y);
     if (this.smoke.holds(x, y, z)) {
-      const { smoke } = this, S = reach > 15 ? 2.1 * reach : reach, low = y - floor < 0.5 * S; // what comes from the sky burns wider than it breaks
+      const { smoke } = this, S = burns(reach), low = y - floor < 0.5 * S;
       smoke.add([x, y, z], 0.17 * S, { heat: 2.2, soot: 0.8, swell: 48 });
       for (let k = 0; k < 20; k++) { const a = 2 * Math.PI * (k + Math.random()) / 20, up = low ? 0.95 * Math.random() : 1.8 * Math.random() - 0.8, flat = Math.sqrt(1 - up * up), s = S * (0.5 + 1.1 * Math.random() ** 2), f = 0.15 * S, w = [flat * Math.cos(a), up, flat * Math.sin(a)]; smoke.add([x + f * w[0], y + f * w[1], z + f * w[2]], (0.05 + 0.07 * Math.random()) * S, { heat: 0.9 + 0.9 * Math.random(), soot: 1.1, v: [s * w[0], s * (w[1] + 0.2), s * w[2]] }); }
       if (low) for (let k = 0; k < 26; k++) { const a = 2 * Math.PI * (k + Math.random()) / 26, s = S * (0.8 + 0.8 * Math.random()), f = (0.2 + 0.2 * Math.random()) * S; smoke.add([x + f * Math.cos(a), floor + 0.12 * S, z + f * Math.sin(a)], (0.1 + 0.05 * Math.random()) * S, { dust: 0.2, tone: 0.2, v: [s * Math.cos(a), 0.1 * s, s * Math.sin(a)] }); }
@@ -446,8 +447,8 @@ export class Wreck {
 
   /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. */
   #air(p, boom = 0) {
-    const { smoke } = this, S = boom > 15 ? 2.1 * boom : boom, wide = S && 12 + S, tall = S && 12 + 1.7 * S;
-    if (smoke.holds(p.x, p.y, p.z) && (smoke.on || smoke.box.high >= 0.8 * tall)) return;
+    const { smoke } = this, S = burns(boom), wide = S && 10 + 1.6 * S, tall = S && 12 + 1.8 * S;
+    if (smoke.holds(p.x, p.y, p.z) && (smoke.on || (smoke.box.high >= 0.8 * tall && smoke.box.half >= 0.8 * wide))) return;
     let near = null, best = 30;
     for (const b of this.built) { const d = Math.hypot(p.x - b.at[0], p.z - b.at[2]) - b.size; if (d < best) { best = d; near = b; } }
     const land = (x, z) => this.#floor(x, z, near ? near.at[1] : p.y);

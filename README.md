@@ -1,17 +1,116 @@
-# Drone Sim
+<div align="center">
 
-Fly a drone through Google's 3D world, anywhere on Earth, in areas you make yourself. It flies like a DJI Mini 4 Pro and takes an
-Xbox controller, a keyboard or the DJI RC 2. It runs only on this computer.
+<img src="web/icon.png" width="96" alt="">
+
+# DRONE SIM
+
+**Fly a drone through Google's real 3D world. Then break it.**
+
+[![tests](https://github.com/coldbricks/drone-sim/actions/workflows/test.yml/badge.svg)](https://github.com/coldbricks/drone-sim/actions/workflows/test.yml)
+![WebGPU physics](https://img.shields.io/badge/physics-WebGPU-6cc6e8)
+![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
+[![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
+
+[Start](#start) · [Drones](#six-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
+
+<img src="docs/flight.avif" width="100%" alt="A rocket drone flies under the Eiffel Tower at 220 MPH, a jet crosses Monument Valley at 1,500 MPH, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
+
+<sub>Recorded live in the sim. 220 MPH under the Eiffel Tower, 1,500 MPH through Monument Valley, a 100 ton ball, a meteor, and BELLA, who was lost.</sub>
+
+</div>
+
+Any place on Earth that Google has in 3D, with the sun where it really is at that time of day. Six drones, from one that flies like a DJI Mini 4 Pro to a jet that
+bursts windows. Real buildings that come apart stud by stud. And five lost animals to find in the dark with a heat camera.
+
+It runs in Chrome or Edge, from a small server on your own computer. Nothing to sign up for except your own Google key.
 
 ## Start
 
-Double-click **Drone Sim** in this folder, or open <http://127.0.0.1:8107/> while it is running.
+```
+git clone https://github.com/coldbricks/drone-sim
+cd drone-sim
+npm start
+```
 
-On a new computer, once: `npm ci --ignore-scripts`, `node build.js`, then `pythonw server.py --open`. It needs Node, Python 3.10 or newer and a
-Google key for the Map Tiles API in `..\siteshot\key.txt` (or in the file that `DRONE_SIM_KEY` names). The key is never part of this repository.
-The Albany map comes from `..\osm_power\out`; without it only that one button has nothing to show.
+It needs [Node](https://nodejs.org) 22 or newer, [Python](https://www.python.org/downloads/) 3.10 or newer, Chrome or Edge, and a graphics card that can handle a current game. Built and
+flown on Windows 11, the tests run on Linux, too.
 
-## Fly
+The first time it asks for a Google key, and says how to get one: a project in the [Google Cloud console](https://console.cloud.google.com/projectcreate) with billing,
+the [Map Tiles API](https://console.cloud.google.com/apis/library/tile.googleapis.com) switched on, and an [API key](https://console.cloud.google.com/apis/credentials) limited to it.
+The key stays on your computer.
+
+**What it costs:** nothing, for normal use. Google counts one request per opened page, good for three hours of flying. The first 1,000 a month are free, and this program
+counts along and stops at 900. If your billing address is in the European Economic Area, Google has left [part of this data](https://developers.google.com/maps/documentation/tile/3d-tiles) out
+since July 2025, and the world can stay empty.
+
+**Prettier rubble:** `python tools/skins.py` fetches photographed brick, wood, concrete and so on, once, about 290 MB, all public domain. It needs `pip install pillow numpy`.
+Without them everything that breaks has plain colors.
+
+## Six drones
+
+<img src="docs/fleet.jpg" width="100%" alt="The six drones in the evening sky">
+
+| | Top speed | |
+|---|---|---|
+| **MINI 4 PRO** | 36 MPH | Flies like the real one, and stops for obstacles like it |
+| **THERMAL** | 47 MPH | Sees heat in six color palettes, and has a lamp |
+| **RACER** | 150 MPH | Throws itself into every turn |
+| **BULLET** | 220 MPH | A rocket with propellers |
+| **MACH 2** | 1,500 MPH | Breaks the sound barrier, and windows |
+| **TANK** | 90 MPH | Goes in one side of a house and out the other |
+
+Or fly your own: drop a `.glb` file on the page. It can be one single skin, the program finds the propellers, motors and arms by their shape. So they turn, and in a
+crash it comes apart into its own pieces.
+
+Over 4,000 feet the drone starts to shake, and a little higher it falls apart. There is a button that starts you at 3,500.
+
+## Animal rescue
+
+<img src="docs/rescue.jpg" width="100%" alt="The same moment through both cameras: deer and a husky as heat on the left, the husky and a fox in the light of the lamp on the right">
+
+Somebody is lost on a dark field, and you have the heat camera and 30 minutes of battery. BELLA the husky, OLLIE the golden retriever, MAPLE the calf, PEPPER the cat and
+DUKE the old horse are out there in five real places, some of them in falling snow.
+
+Everything warm shows up. Deer, foxes, rabbits and raccoons do, too, so look closely before you press the shutter: the wrong one costs a minute. Fly too close and they
+run. Six minutes is GOLD.
+
+The temperatures are worked out, not painted on: asphalt keeps the day's sun, grass cools under a clear sky, a coat of fur keeps the warmth in, and a nose does not.
+
+## Wreck
+
+<img src="docs/house.avif" width="100%" alt="A real house grows out of laser points: first the points, then the wooden frame, boards, siding and roof, and then a 36 ton steel ball goes through it">
+
+<sub>One real house. Laser points from a public scan, colored by a public aerial photo, then the frame, boards, siding and roof the sim builds from them. Then 36 tons of steel.</sub>
+
+Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a bomb, a meteor, an earthquake. Or build one of 23 things and smash that, from a
+castle to a skyscraper with 15,000 blocks.
+
+Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is our own building, put up behind Google's picture the moment you
+aim at it, from public sources:
+
+- **Outline** from OpenStreetMap and FEMA
+- **Height, shape of the roof, chimney, and how the yard lies** from laser scans by the U.S. Geological Survey
+- **Color of every bit of the roof, solar panels included, lawn and driveway** from aerial photos by New York State and the Department of Agriculture
+- **What nobody can see from outside** is what is usual for a building like that: studs, trusses, boards, insulation, drywall, shingles, furniture
+
+The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
+usual roofs. Trees do not break, but a ball goes through the leaves.
+
+## Controls
+
+<img src="docs/controller.svg" width="100%" alt="What every button of the controller does">
+
+Laid out like DJI's own: left stick up, down and turn, right stick move, and the triggers tilt the camera. Built and flown with an **Xbox Elite Wireless Controller Series 2**,
+over Bluetooth and by cable. Any controller that Chrome knows as a standard gamepad should do. Press a button once, or Chrome does not tell the page about it.
+
+No controller? The keyboard and mouse do everything, and **K** shows all keys.
+
+<details>
+<summary><b>All buttons and keys</b></summary>
+
+<br>
+
+**Flying**
 
 | | Xbox | Keyboard, mouse |
 |---|---|---|
@@ -23,40 +122,37 @@ The Albany map comes from `..\osm_power\out`; without it only that one button ha
 | Cine, normal, sport | LB, RB | 1 2 3 |
 | View: camera, behind, pilot | X | V |
 | Come home | Y | H |
-| Land here | Click left stick | L |
-| Back to the start | View button | R |
-| Start at 3,500 feet | Hold the View button | 4 |
-| Wreck | A or B | X |
-| Camera settings | Hold the right stick in | I |
-| Slew | Hold the left stick in | Y |
-| Rings on or off |  | O |
+| Another drone | Hold Y | 5 |
+| Heat colors, then the normal camera | D-pad left | 6, 9 |
+| Lamp, snow | | 8, 7 |
+| Rings on or off | | O |
 | Ring here, undo ring, with the rings on | A, D-pad left | G, Backspace |
 | Next light: as photographed, morning, evening, night | D-pad right | N |
-| Earlier, later in the day |  | , . |
+| Earlier, later in the day | | , . |
+| Camera settings | Hold right stick in | I |
+| Slew: put the drone anywhere, type an altitude | Hold left stick in | Y |
+| Land here | Click left stick | L |
+| Back to the start | View button | R |
+| Start at 3,500 feet | Hold View button | 4 |
 | Areas | Menu button, then D-pad and A | Tab |
+| Animal rescue | Hold Menu button | 0 |
+| Wreck | A or B | X |
 | Close, or cancel coming home | B | Esc |
-| MPH, knots or metric |  | U |
-| Full screen |  | F |
+| MPH, knots or metric | | U |
+| Full screen | | F |
 
-Chrome shows a controller to a page only after a button on it was pressed. CINE and NORMAL stop for obstacles, SPORT does not, like the real one.
+**Animal rescue**
 
-Over 4,000 feet above the ground the drone shakes and loses parts, and 100 feet higher it comes apart. At the real climbing speed that is four
-minutes up, or half a minute from START AT 3500. It also comes apart in a hard crash. AREAS, COMES APART OVER 4,000 FT switches both off.
+| | Xbox | Keyboard |
+|---|---|---|
+| Shutter: is that the one? | RB or A | Space |
+| Heat camera, or the normal one with the lamp | X | 9 |
+| Other heat colors | D-pad left | 6 |
+| Lamp | D-pad right | 8 |
+| Faster, and back | LB | 3, 2 |
+| The list, and the end of the search | B | 0 |
 
-**Slew**, like in a flight simulator: the drone hangs still, and the sticks put it anywhere, through walls, too, the faster the higher it is (LB, RB: slower, faster).
-Type an altitude in feet over the ground and press Enter, up to 30,000, or use the D-pad: 100 feet a step up and down, 1,000 left and right. B, or Y on the keyboard,
-and it flies again. Where you put it that way it stays in one piece, however high that is.
-
-**Camera settings**: the view, how far behind the drone it hangs or how much it zooms, how fast it turns, and which way up is. The D-pad picks a line and changes it
-while you keep flying. It is all still there the next time.
-
-## Wreck
-
-Smash the real buildings, or build something and smash that. In the United States the buildings on the map break: put the cross on one and throw. Elsewhere
-the same works wherever OpenStreetMap knows the houses. Where there are none, a house to smash is there as soon as you go in.
-
-The controller works like the drone's own here, too, with the shutter button to throw. Whoever likes it more like in a game (left stick moves, right stick looks, RT
-throws) finds the switch in CONTROLS.
+**Wreck**
 
 | | Xbox | Keyboard, mouse |
 |---|---|---|
@@ -67,132 +163,115 @@ throws) finds the switch in CONTROLS.
 | Zoom | D-pad up, down | + − |
 | Throw it at the cross, or cut the ball on the cable loose | RB | Click, space |
 | Slow motion | Hold LB | T |
-| What to throw: a steel ball of 2, 12, 36 or 100 tons, a bomb, a meteor, an earthquake | D-pad left, right | M |
-| Build something: once to see it where it would stand, again to put it there | A | B, or click |
+| What to throw | D-pad left, right | M |
+| Build something: once to see it, again to put it there | A | B, or click |
 | What to build, while it is see-through | D-pad left, right | Wheel, [ ] |
 | Everything back up | X | Backspace |
 | Faster | Click left stick | 3, 2 |
 | View: camera, behind, pilot | Y | V |
+| Another drone | Hold Y | 5 |
 | Camera settings, slew | Hold right stick in, hold left stick in | I, Y |
 | Out, or never mind | B | X, Esc |
-| Sound, clear everything |  | J, Z |
+| Sound, clear everything | | J, Z |
 
-There are 23 things to smash, from a house, a control tower and a castle to a Ferris wheel that rolls away and a skyscraper made of 15,000 blocks, and a ball on a
-cable that hangs under the drone. The pumps of the gas station blow up. If the ground is not level where you look, it goes to the closest level spot. You
-can also fly right into it. After such a crash A (or R) puts you back a few seconds before it.
+Whoever likes it more like in a game (left stick moves, right stick looks, RT throws) finds the switch in CONTROLS.
 
-It runs on the graphics card, through WebGPU, so it needs Chrome or Edge. Brick, concrete, wood, steel, glass and stone each break in their own way: joints give
-a little and then tear, glass shatters, and what is hit hard enough goes to pieces. Up to 32,000 blocks at a time. What stands still costs nothing.
+CINE and NORMAL stop for obstacles, SPORT does not, like the real one.
 
-The physics is real, only three things are not: the drone hits like something thousands of times heavier, it carries balls of any weight, and the buildings are
-weaker than real ones, or they would not fall. What you build or break is as before when you change the area or close the page.
+</details>
 
-### Real buildings
+<details>
+<summary><b>Make your own areas</b></summary>
 
-Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is a building of our own, put up behind Google's picture the
-moment you aim at one, from public sources: the outline (OpenStreetMap, FEMA), how high it is, the shape of the roof and the chimney (laser scans by the U.S.
-Geological Survey), and the color of every bit of the roof, solar panels included (aerial photos by New York State, elsewhere the Department of Agriculture's).
-Everything one cannot see from outside is what is usual for a building of that kind: houses are framed stud by stud with siding, wood chip boards, insulation and
-drywall, trusses and shingles, and furniture inside; larger ones have columns, floors of concrete, facades and stairs. Then Google's picture is left out where
-ours broke. Of a low house all of it goes, of a tall one only the holes.
-The yard around it is ours, too: the laser knows how the ground lies there, and the aerial photo where the lawn is and where the driveway.
+<br>
 
-The first time you come to a new square kilometer, the scan (about 50 MB) and the photo load in the background, some 20 seconds. Until then a house gets a usual roof.
-What came out of them is kept in `data\buildings`, and so is the photo. The questions always go out for the whole square, never for the spot you look at.
-
-The walls look the way they are usual, because no public source knows their colors. Trees do not break, but a ball goes through the leaves.
-
-## Your own drones
-
-AREAS, DRONE, LOAD YOUR OWN .GLB takes a file, from Tripo or Blender for example. Dropping it on the page works, too. It can be one single skin: the
-program finds the propellers, motors and arms by their shape. So the propellers turn, and in a crash it comes apart into its own pieces. TURN, BIGGER and
-SMALLER set how it flies. A file without propellers goes into the area as a model instead.
-
-The file stays in `data\models`, and which drone flies in `data\drones.json`.
-
-## Your own areas
-
-1. AREAS, type an address, a place, `lat, lon` or paste a Google Maps link, GO. You start 100 feet over it.
+1. AREAS, type an address, a place, `lat, lon` or paste a Google Maps link, GO.
 2. SAVE THIS AREA. From then on every change is kept.
-3. RING HERE puts a ring where the drone is, facing the way it faces. Two or more rings are a race against your best time.
+3. RING HERE puts a ring where the drone is. Two or more rings are a race against your best time.
 4. START HERE makes this spot and this view the start.
-5. ADD 3D MODEL puts a `.glb` file on the ground in the middle of the picture. It is solid, so you can hit it. Dropping the file on the page works, too.
-6. MY ALBANY MAP turns on the map from `..\osm_power` (power lines, towers, airport lights, airplanes), best at NIGHT.
-7. LIGHT sets the time of day, for every area by itself.
+5. ADD 3D MODEL puts a `.glb` file on the ground. It is solid, so you can hit it.
+6. LIGHT sets the time of day, for every area by itself.
 
-They are kept in `data\areas.json`. Deleted ones stay in there under `deleted`.
+They are kept in `data/areas.json`. Google has real 3D (buildings, trees, bridges) for cities and many suburbs. In the country it has the shape of the land with a photo on it.
 
-## Light
+</details>
 
-Google's pictures were taken on a sunny early afternoon, with sun, shade and blue haze baked in. The first time you open an area, the program looks at
-it from straight above and works out from the shadows where the sun stood. From then on it knows for every spot how much light it had, takes that
-out and puts in the light of the time you choose:
+<details>
+<summary><b>With a DJI RC 2</b></summary>
 
-- **AS PHOTOGRAPHED** keeps Google's sun and shadows, without the haze and with real colors.
-- **The slider** is the time of day, on the day of the pictures. Sun, sky and shadows are where they really are at that time and place.
-- **NOW** is the real sun right now. In winter that is a low sun over summer trees, because the pictures are from summer.
-- **NIGHT** is moonlight.
+<br>
 
-Shadows fall from the real shapes of buildings and trees. Clouds, wet streets and lit windows are not in there.
-
-## Where it looks good
-
-Google has real 3D (buildings, trees, bridges) for cities and many suburbs. In the country it has the shape of the land with a photo on it:
-the Great Sacandaga Lake is flat trees and flat roofs. Google decides that, no setting changes it.
-
-## What it costs
-
-Nothing. Google bills one *root tileset request* per opened page, good for three hours. The first 1,000 a month are free. `server.py` counts
-them in `data\usage.json` and stops at 900. The count is this program's own: `..\siteshot` uses the same key and is not in it.
-
-## RC 2
-
-The controller talks over USB with a data cable, but Windows has no driver for that part of it. Once, with the RC 2 plugged in and switched on:
+There is a driver for the RC 2 in here, but **it has never been tried on a real one**, only against a recording of one (`test/rc2_recording.log`). It talks over USB, and Windows
+has no driver for that part of the controller. Once, with the RC 2 plugged in and switched on:
 
 1. Device Manager, the RC 2's **BULK Interface** (hardware ID starts with `USB\VID_2CA3`), Update driver, Browse my computer, Let me pick.
 2. *Universal Serial Bus devices*, **WinUsb Device**. It is part of Windows, nothing is downloaded.
 3. Chrome also needs a `DeviceInterfaceGUIDs` value in that device's registry key (`Device Parameters`). WinUsb Device does not write one.
 
-Then AREAS, CONNECT. To undo it: Uninstall device in Device Manager.
+Then AREAS, CONNECT. To undo it: Uninstall device in Device Manager. Only the stick question is ever sent. The six sticks and dials come back, the buttons do not.
 
-Only the stick question is ever sent, the same 14 bytes the Linux joystick driver uses. The six sticks and dials come back, the buttons do not.
-**It has never been tried on a real RC 2 here**, only against a recording of one (`test\rc2_recording.log`).
+</details>
 
-## Change it
+## How it works
+
+No game engine. A page in [three.js](https://threejs.org), a small Python server that keeps the key and the public data, and own code for the rest.
+
+- **The world.** Google's tiles are streamed, unpacked in the background, and drawn with one call. Finer tiles replace coarser ones dot by dot, and nothing goes before what
+  replaces it is complete. A thousand made-up flights in the tests look for a gap.
+- **The light.** Google's pictures have the sun of the day they were taken baked in. The sim looks at a place from straight above, works out from the shadows where that sun stood,
+  takes its light out, and puts in the light of the time you choose, with sky, haze and real shadows.
+- **The physics.** Up to 32,000 blocks on the graphics card, in WebGPU, beside the picture. Joints give a little and then tear, glass shatters, wood splinters. It follows
+  [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). Three things are not real: the drone hits like something thousands of times heavier,
+  it carries balls of any weight, and the buildings are weaker than real ones, or they would not fall.
+- **The dust and fire.** Air in a box of a million cells. It flows, swirls and rises where it is hot, and the sun shines into it.
+- **The houses.** Framed like real ones, wall by wall. The roof is found in the laser points: ridges, slopes, dormers, chimneys.
+- **The animals.** Grown from a few round shapes, with 18 layers of fur, bones that move, and eyes that shine in the lamp.
+
+On the laptop it was built on (RTX 5090, 3840 × 2160 at 240 Hz) a picture takes the graphics card 2 to 6 milliseconds, so it draws 120 to 240 of them a second, evenly spaced. A
+meteor in three houses, 23,000 pieces, costs single pictures 20 to 40 milliseconds. It has not been measured on other computers yet. Slower ones get coarser tiles and smaller shadow maps.
+
+<details>
+<summary><b>Change it</b></summary>
+
+<br>
 
 | | |
 |---|---|
-| Build | `node build.js` (`--dev` keeps it readable) |
-| Test | `node --test "test/*.test.js"` and `python -m unittest discover test`. The physics needs a graphics card: `python test/smash_in_chrome.py`, with Playwright |
-| Surfaces | `python tools/skins.py`, once: 200 MB of photographed brick, concrete, wood and so on into `web\skins`. Without them everything has plain colors |
-| Colors | `..\coldbricks_style\skins\drone_sim.css`, then `python apply.py drone_sim` over there |
+| Build | `npm run build` (`node build.js --dev` keeps it readable) |
+| Test | `npm test` and `python -m unittest discover -s test -p "test_*.py"`. The physics needs a graphics card: `python test/smash_in_chrome.py`, with Playwright |
+| Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
+| Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY` |
 
-`src\drone.js` flight model, `touch.js` ground, sensors and bumps, `world.js` Google's tiles, `onedraw.js` draws them in one go, `input.js` sticks, `look.js` camera settings,
-`rc2.js` DJI controller, `course.js` rings, `body.js` the drone and its parts, `things.js` Albany map, models, sky dome, `areas.js` the window, `main.js` the rest.
+| In `src` | |
+|---|---|
+| Flying | `drone.js` flight model, `fleet.js` the six drones, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `body.js` the drone and its parts, `design.js` finds the parts of your own |
+| World | `world.js` Google's tiles, `around.js` which ones are needed, `swaps.js` how they change, `onedraw.js` draws them in one go, `pace.js` an even pace |
+| Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
+| Heat | `heat.js` temperatures and palettes |
+| Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
+| Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `skins.js`, `smoke.js`, `dust.js`, `ears.js` what one hears |
+| Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 
-Wreck: `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where blocks hold together, `smash.wgsl.js` the physics on the graphics card, `smash.js` feeds
-it, `settle.js` lets a building find its rest, `wreck-worker.js` runs it beside the picture, `wreck.js` what one sees of it, `blocks.js` draws the blocks, `skins.js` and
-`finish.js` their surfaces, `smoke.js` and `dust.js` dust, fire and splinters, `terrain.js` how high the ground is, `ears.js` what one hears.
+Speeds, tilt, camera range and sensor ranges of the MINI 4 PRO are DJI's. How hard it accelerates and turns is set by feel, DJI does not publish it.
 
-Real buildings: `town.js` what stands around the drone, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof in them, `real.js` plans the
-building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture.
-
-Own drones: `design.js` finds the parts, `hangar.js` the list in AREAS.
-
-Light: `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads sun, haze and colors off the pictures, `normals.js` which way surfaces face,
-`light.js` shadows and the light on the tiles.
-
-Speeds, tilt, camera range and sensor ranges are DJI's. How hard it accelerates and turns is set by feel, DJI does not publish it.
+</details>
 
 ## Whose work is in here
 
-3D world: Google Photorealistic 3D Tiles, shown live and never stored. [three.js](https://threejs.org) and three-mesh-bvh (MIT),
-[3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) by NASA-AMMOS (Apache 2.0), Draco by Google (Apache 2.0). Physics: own code, after
-C. Giles, E. Diaz and C. Yuksel, [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/) (SIGGRAPH 2025). The RC 2's
-language and the recording: [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT).
-Sky: after S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020). Sun: NOAA's formulas.
-Surfaces: photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). Real buildings: outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright)
-contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial photos by the New York State ITS Geospatial Services and
-the Department of Agriculture (NAIP). The scans are read with [laz-perf](https://github.com/hobuinc/laz-perf) by Hobu (Apache 2.0).
-Place search: OpenStreetMap's Nominatim. Sea level: NOAA GEOID18. FAA style lettering: Flightdeck Oceanic, made from Terminus (OFL 1.1).
-The license texts that have to travel along are in `licenses`.
+**World:** Google Photorealistic 3D Tiles, shown live and never stored. **Libraries:** [three.js](https://threejs.org) and [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) (MIT),
+[3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) by NASA-AMMOS (Apache 2.0, `around.js` follows its rules), Draco by Google and
+[laz-perf](https://github.com/hobuinc/laz-perf) by Hobu (Apache 2.0). **Physics:** own code after C. Giles, E. Diaz and C. Yuksel, *Augmented Vertex Block Descent* (SIGGRAPH 2025).
+**Sky:** after S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020). **Smoke:** after J. Stam, R. Fedkiw and A. Selle. **Sun:** NOAA's formulas.
+
+**Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
+photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
+**Surfaces:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). **The RC 2's language and the recording:**
+[dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
+License texts that have to travel along are in [`licenses`](licenses).
+
+## License
+
+[MIT](LICENSE) for everything of ours. Google's world is not ours and not in here: you see it through your own key, under
+[Google's terms](https://cloud.google.com/maps-platform/terms). Clip at the top: for promotional purposes only, map data as credited in the picture.
+
+Not affiliated with DJI, Google or Microsoft. Mini 4 Pro and RC 2 are DJI's, Xbox is Microsoft's. And please do not fly a real drone like this.

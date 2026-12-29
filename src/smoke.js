@@ -121,6 +121,8 @@ export class Smoke {
   live = 0; // until when (in seconds of the smashing) there may be something in the air
   on = false;
   #owed = 0;
+  #pushed = 0; // how much room the small puffs of this step took, and how much dust they brought: thousands at once would blow up a balloon
+  #dusted = 0;
   #n = 0;
   #frame = 0;
 
@@ -175,7 +177,7 @@ export class Smoke {
     renderer.clear();
     renderer.setClearColor(0, 1);
     renderer.setRenderTarget(was);
-    this.#n = 0;
+    this.#n = this.#pushed = this.#dusted = 0;
     this.live = this.#owed = 0;
     this.on = false;
   }
@@ -204,6 +206,8 @@ export class Smoke {
   /** Blows something in: a soft ball of radius r at x, y, z. v: how much faster the air gets there, swell: how fast it spreads, dust and soot: how thick, heat: how hot, tone: 0 gray, 1 brick red. */
   add([x, y, z], r, { v = null, swell = 0, dust = 0, soot = 0, heat = 0, tone = 0 }) {
     if (!this.holds(x, y, z)) return false;
+    if (swell && swell < 20 && (this.#pushed += swell * r ** 3) > 500) swell = 0;
+    if (dust && !soot && !heat && (this.#dusted += dust * r ** 3) > 160 && Math.random() > 0.1) return true;
     const { cell: { value: c }, corner: { value: o } } = this.u, a = this.balls.geometry.attributes, least = 0.9 * Math.max(c.x, c.y);
     if (r < least) { const k = (r / least) ** 2; r = least; dust *= k; soot *= k; heat *= k ** 0.5; } // a small puff in a coarse box is a thin one
     const X = (x - o.x) / c.x, Y = (y - o.y) / c.y, Z = (z - o.z) / c.z, k = r * 1.5 / c.y;
@@ -228,6 +232,7 @@ export class Smoke {
       for (const [m, t] of [[this.gusts, wind[0]], [this.loads, dust[1]]]) { this.balls.material = m; renderer.setRenderTarget(t); renderer.render(this.balls, this.camera); }
       this.#n = 0;
     }
+    this.#pushed = this.#dusted = 0;
     u.wind.value = wind[0].texture;
     u.dust.value = dust[1].texture;
     this.#to(this.spin, 'curl');

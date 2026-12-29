@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-label="What the buttons of the controller do"><style>text{font-family:ui-sans-serif,system-ui,"Segoe UI",Helvetica,Arial,sans-serif}.k{font-weight:700;font-size:19px;fill:#f4f8fc}.d{font-size:16px;fill:#cfdae6}.h{font-size:15px;fill:#8fa3b8}.b{font-weight:700;font-size:15px;fill:#cfdae6;text-anchor:middle;dominant-baseline:central}</style>
+<rect width="1200" height="640" rx="20" fill="#0a0f17"/>
+<path d="M446 208C486 188 528 198 552 206L648 206C672 198 714 188 754 208C806 234 846 352 856 438C864 506 826 532 792 506C760 480 742 432 710 416L490 416C458 432 440 480 408 506C374 532 336 506 344 438C354 352 394 234 446 208Z" fill="#131c29" stroke="#4a6078" stroke-width="2.5"/>
+<rect x="432" y="118" width="86" height="40" rx="13" fill="#131c29" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="475" y="139">LT</text>
+<rect x="682" y="118" width="86" height="40" rx="13" fill="#131c29" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="725" y="139">RT</text>
+<rect x="422" y="164" width="106" height="24" rx="11" fill="#131c29" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="475" y="177">LB</text>
+<rect x="672" y="164" width="106" height="24" rx="11" fill="#131c29" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="725" y="177">RB</text>
+<circle cx="458" cy="280" r="38" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/><circle cx="458" cy="280" r="25" fill="#131c29" stroke="#6cc6e8" stroke-width="3"/>
+<circle cx="664" cy="364" r="38" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/><circle cx="664" cy="364" r="25" fill="#131c29" stroke="#6cc6e8" stroke-width="3"/>
+<path d="M524 330h24v22h22v24h-22v22h-24v-22h-22v-24h22z" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="742" cy="314" r="16" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="742" y="315">A</text>
+<circle cx="776" cy="280" r="16" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="776" y="281">B</text>
+<circle cx="708" cy="280" r="16" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="708" y="281">X</text>
+<circle cx="742" cy="246" r="16" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/><text class="b" x="742" y="247">Y</text>
+<circle cx="566" cy="268" r="11" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/>
+<circle cx="634" cy="268" r="11" fill="#0a0f17" stroke="#4a6078" stroke-width="2.5"/>
+<path d="M561 264h7v5h-7zM565 267h7v5h-7z" fill="none" stroke="#8fa3b8" stroke-width="1.5"/><path d="M629 264h10M629 268h10M629 272h10" stroke="#8fa3b8" stroke-width="1.6"/>
+<text class="k" x="316" y="62" text-anchor="end">LEFT TRIGGER</text><text class="d" x="316" y="84" text-anchor="end">camera down</text>
+<path d="M328 56H400L446 124" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="446" cy="124" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="316" y="126" text-anchor="end">LEFT SHOULDER</text><text class="d" x="316" y="148" text-anchor="end">slower</text><text class="h" x="316" y="168" text-anchor="end">WRECK: hold for slow motion</text>
+<path d="M328 120H372L424 176" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="424" cy="176" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="316" y="212" text-anchor="end">VIEW</text><text class="d" x="316" y="234" text-anchor="end">back to the start</text><text class="h" x="316" y="254" text-anchor="end">hold: start at 3,500 feet</text>
+<path d="M328 206H506L556 262" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="556" cy="262" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="316" y="298" text-anchor="end">LEFT STICK</text><text class="d" x="316" y="320" text-anchor="end">up, down, turn</text><text class="h" x="316" y="340" text-anchor="end">click: land &#183; hold: slew</text>
+<path d="M328 292H380L422 288" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="422" cy="288" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="316" y="384" text-anchor="end">D-PAD UP, DOWN</text><text class="d" x="316" y="406" text-anchor="end">zoom</text>
+<path d="M328 378H480L524 338" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="524" cy="338" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="316" y="450" text-anchor="end">D-PAD LEFT, RIGHT</text><text class="d" x="316" y="472" text-anchor="end">heat colors, time of day</text><text class="h" x="316" y="492" text-anchor="end">WRECK: what to throw</text>
+<path d="M328 444H440L504 368" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="504" cy="368" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="884" y="62" text-anchor="start">RIGHT TRIGGER</text><text class="d" x="884" y="84" text-anchor="start">camera up</text>
+<path d="M872 56H800L754 124" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="754" cy="124" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="884" y="126" text-anchor="start">RIGHT SHOULDER</text><text class="d" x="884" y="148" text-anchor="start">faster</text><text class="h" x="884" y="168" text-anchor="start">WRECK: throw &#183; RESCUE: shutter</text>
+<path d="M872 120H828L776 176" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="776" cy="176" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="884" y="212" text-anchor="start">MENU</text><text class="d" x="884" y="234" text-anchor="start">areas</text><text class="h" x="884" y="254" text-anchor="start">hold: animal rescue</text>
+<path d="M872 206H694L644 262" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="644" cy="262" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="884" y="286" text-anchor="start">Y</text><text class="d" x="884" y="308" text-anchor="start">come home</text><text class="h" x="884" y="328" text-anchor="start">hold: pick a drone</text>
+<path d="M872 280H810L758 246" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="758" cy="246" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="884" y="372" text-anchor="start">X</text><text class="d" x="884" y="394" text-anchor="start">camera, behind, pilot</text><text class="h" x="884" y="414" text-anchor="start">WRECK: everything back up</text>
+<path d="M872 366H800L742 347L708 296" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="708" cy="296" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="884" y="458" text-anchor="start">A, B</text><text class="d" x="884" y="480" text-anchor="start">in and out of WRECK</text><text class="h" x="884" y="500" text-anchor="start">A builds, B is back everywhere</text>
+<path d="M872 452H790L752 328" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="752" cy="328" r="3.5" fill="#6cc6e8"/>
+<text class="k" x="884" y="544" text-anchor="start">RIGHT STICK</text><text class="d" x="884" y="566" text-anchor="start">forward, back, sideways</text><text class="h" x="884" y="586" text-anchor="start">click: camera level &#183; hold: camera settings</text>
+<path d="M872 538H726L680 398" fill="none" stroke="#3d5268" stroke-width="1.8"/><circle cx="680" cy="398" r="3.5" fill="#6cc6e8"/>
+</svg>

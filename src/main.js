@@ -526,7 +526,7 @@ async function go(a) {
     }
     light.setPhoto(sim.photo);
     sim.setLight(shown, { quiet: true });
-    await Promise.all([sim.toggleScope(a.layers.includes('scope'), true), models.set(a.models).then((gone) => { if (gone.length) say(`Not found: ${gone.join(', ')}`, 'warn', 8); })]);
+    await Promise.all([sim.toggleScope(a.layers.includes('scope') && !$('scope').parentElement.hidden, true), models.set(a.models).then((gone) => { if (gone.length) say(`Not found: ${gone.join(', ')}`, 'warn', 8); })]);
     if (late()) return;
     await a.ready?.(late);
     if (late()) return;
