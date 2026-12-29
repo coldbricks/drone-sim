@@ -19,7 +19,7 @@ CAP = 900  # of Google's 1,000 free loads a month; the rest is left for whatever
 AGENT = "map-lookup/1.0 (personal use)"
 ROOTS = {"/scope/": HERE.parent / "osm_power" / "out", "/models/": DATA / "models", "/": HERE / "web"}
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".glb": "model/gltf-binary",
-        ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".css": "text/css"}
+        ".png": "image/png", ".jpg": "image/jpeg", ".avif": "image/avif", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".css": "text/css"}
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' blob: data:; font-src data:; connect-src 'self' blob: data: https://tile.googleapis.com; frame-ancestors 'none'")
 LOCK = threading.Lock()
@@ -550,6 +550,18 @@ def buildings(lat, lon, reach=180):
     return {"buildings": list(out.values()), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 
+def page_file(path):
+    """The file of the page behind a path, if there is one and it is meant to be seen. A surface that tools/skins.py did not make yet is the small one the program comes with."""
+    for prefix, root in ROOTS.items():
+        if path.startswith(prefix):
+            for name in (path[len(prefix):] or "index.html", re.sub(r"^/skins/(\w+)\.jpg$", r"surfaces/\1.avif", path).lstrip("/")):
+                file = (root / name).resolve()
+                if root.resolve() in file.parents and file.is_file() and file.suffix.lower() in MIME:
+                    return file
+            return None
+
+
+
 # ---------------------------------------------------------------- the server
 
 class Page(BaseHTTPRequestHandler):
@@ -634,12 +646,8 @@ class Page(BaseHTTPRequestHandler):
             case "POST", "/api/scan":
                 return (put_scan(json.loads(body)),)
             case ("GET" | "HEAD"), _ if not path.startswith("/api/"):
-                for prefix, root in ROOTS.items():
-                    if path.startswith(prefix):
-                        file = (root / (path[len(prefix):] or "index.html")).resolve()
-                        if root.resolve() in file.parents and file.is_file() and file.suffix.lower() in MIME:
-                            return file.read_bytes(), MIME[file.suffix.lower()], "no-cache"
-                        break
+                if file := page_file(path):
+                    return file.read_bytes(), MIME[file.suffix.lower()], "no-cache"
         raise Refused(404, "Not here")
 
 
@@ -652,18 +660,19 @@ def running():
 
 
 def show():
-    """Chrome in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it."""
+    """Chrome, or else Edge, in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it."""
     url = f"http://127.0.0.1:{PORT}/"
     if sys.platform != "win32":
         return webbrowser.open(url)
     import winreg
-    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-        try:
-            exe = winreg.QueryValue(hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe")
-            subprocess.Popen([exe, f"--app={url}", "--start-maximized"])
-            return
-        except OSError:
-            pass
+    for name in ("chrome.exe", "msedge.exe"):
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                exe = winreg.QueryValue(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{name}")
+                subprocess.Popen([exe, f"--app={url}", "--start-maximized"])
+                return
+            except OSError:
+                pass
     webbrowser.open(url)
 
 

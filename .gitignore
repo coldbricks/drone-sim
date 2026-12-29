@@ -13,5 +13,5 @@ web/scan-worker.js
 web/laz-perf.wasm
 web/draco/
 
-# made by "python tools/skins.py": 200 MB of photographed surfaces
+# made by "python tools/skins.py": 200 MB of sharp surfaces. The small ones in web/surfaces come along
 web/skins/

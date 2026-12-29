@@ -1,6 +1,7 @@
-"""Makes web/skins and src/skins.json: the photographed surfaces of what can be smashed.
+"""Makes web/skins and src/skins.json: the photographed surfaces of what can be smashed, sharp from close up.
 
   python tools/skins.py [folder]     fetches what is missing into the folder (about 290 MB for all), then packs it. What is made already stays.
+  python tools/skins.py --small      makes web/surfaces out of them: half as sharp and much smaller. They come with the program, for whoever does not have web/skins.
 
 Everything is public domain (CC0), from polyhaven.com and ambientcg.com. Each surface becomes three pictures: _c its color, _n which way it leans
 (red, green) and how rough it is (blue), _h how high it is (red) and how much light gets into its corners (green).
@@ -69,7 +70,18 @@ def pack(name, folder):
     return {"name": name, "w": w, "h": h, "relief": relief, "mean": [round(float(x), 4) for x in linear.reshape(-1, 3).mean(0)], "rough": round(float(rough.mean()), 3)}
 
 
+def small(file):
+    out = HERE / "web" / "surfaces" / f"{file.stem}.avif"
+    Image.open(file).convert("RGB").resize((SIZE // 2, SIZE // 2), Image.LANCZOS).save(out, quality=52 if file.stem.endswith("_c") else 42, subsampling="4:2:0" if file.stem.endswith("_c") else "4:4:4", speed=3)
+    return out.stat().st_size
+
+
 if __name__ == "__main__":
+    if "--small" in sys.argv:
+        (HERE / "web" / "surfaces").mkdir(exist_ok=True)
+        with cf.ThreadPoolExecutor(8) as p:
+            sizes = list(p.map(small, [OUT / f"{n}{end}.jpg" for n in SKINS for end in ("_c", "_n", "_h")]))
+        sys.exit(print(len(sizes), "pictures,", round(sum(sizes) / 1e6, 1), "MB in", HERE / "web" / "surfaces"))
     raw = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "data" / "skins_raw"
     OUT.mkdir(parents=True, exist_ok=True)
     file = HERE / "src" / "skins.json"

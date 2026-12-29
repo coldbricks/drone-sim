@@ -43,8 +43,8 @@ The key stays on your computer.
 counts along and stops at 900. If your billing address is in the European Economic Area, Google has left [part of this data](https://developers.google.com/maps/documentation/tile/3d-tiles) out
 since July 2025, and the world can stay empty.
 
-**Prettier rubble:** `python tools/skins.py` fetches photographed brick, wood, concrete and so on, once, about 290 MB, all public domain. It needs `pip install pillow numpy`.
-Without them everything that breaks has plain colors.
+**Sharper rubble:** what breaks wears photographed brick, wood, concrete and so on. A small set is in here. `python tools/skins.py` gets the same surfaces twice as sharp, once,
+about 290 MB, all public domain (it needs `pip install pillow numpy`).
 
 ## Six drones
 

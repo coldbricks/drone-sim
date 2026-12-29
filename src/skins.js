@@ -1,11 +1,11 @@
-// Photographed surfaces: brick, concrete, wood, roofing and so on (tools/skins.py makes them). They lie on the graphics card as two stacks of
+// Photographed surfaces: brick, concrete, wood, roofing and so on. A small set comes with the program, tools/skins.py makes sharper ones. They lie on the graphics card as two stacks of
 // pictures: color with height, and which way it leans with how rough it is and how much light gets into its corners. The height makes joints and
 // boards really deep: a look goes on until it meets the surface, and the sun throws small shadows in there.
 import { LinearFilter, LinearMipmapLinearFilter, NoBlending, NoColorSpace, RepeatWrapping, SRGBColorSpace, ShaderMaterial, Texture, WebGLArrayRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import LIST from './skins.json';
 
-const SIZE = 2048, LEVELS = Math.log2(SIZE) + 1, n = (x) => (Number.isInteger(x) ? `${x}.` : `${x}`);
+const n = (x) => (Number.isInteger(x) ? `${x}.` : `${x}`);
 /** name -> its place in the stacks. */
 export const PIC = Object.fromEntries(LIST.map((s, i) => [s.name, i]));
 
@@ -20,7 +20,7 @@ export const PHOTO = /* glsl */`
     vec4 s = SKIN[k]; vec2 at = uv / s.xy; dx /= s.xy; dy /= s.xy; float px = max(length(dx) * s.x, length(dy) * s.x), relief = s.z * deep, lit = 1.;
     float close = smoothstep(relief * .9, relief * .25, px) * smoothstep(.02, .10, eye.z);
     if (close > 0. && relief > .0015) {
-      float lod = max(0., log2(px / s.x * ${SIZE}.)), count = mix(30., 9., eye.z), h = 1., part = 1. / count; vec2 go = -eye.xy / max(eye.z, .12) * relief / s.xy * part * close;
+      float lod = max(0., log2(px / s.x * float(textureSize(skinA, 0).x))), count = mix(30., 9., eye.z), h = 1., part = 1. / count; vec2 go = -eye.xy / max(eye.z, .12) * relief / s.xy * part * close;
       float now = textureLod(skinA, vec3(at, k), lod).a, was = now;
       for (int i = 0; i < 30; i++) { if (now >= h) break; h -= part; at += go; was = now; now = textureLod(skinA, vec3(at, k), lod).a; }
       float a = now - h, b = h + part - was; at -= go * clamp(a / max(a + b, 1e-4), 0., 1.);
@@ -39,11 +39,13 @@ export const PHOTO = /* glsl */`
 export class Skins {
   uniforms = { skinA: { value: null }, skinB: { value: null }, skinsOn: { value: 0 } };
 
-  constructor(renderer) {
-    this.renderer = renderer;
-    const stack = (colorSpace) => {
-      const t = new WebGLArrayRenderTarget(SIZE, SIZE, LIST.length, { depthBuffer: false });
-      Object.assign(t.texture, { colorSpace, wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: false, anisotropy: 16, mipmaps: Array.from({ length: LEVELS }, () => ({})) });
+  /** most: how many pixels wide they may be. At 2048 they take 1.2 GB of the graphics card's memory, at 1024 a quarter of that. */
+  constructor(renderer, most = 2048) { Object.assign(this, { renderer, most }); }
+
+  #stack(size) {
+    const { renderer } = this, stack = (colorSpace) => {
+      const t = new WebGLArrayRenderTarget(size, size, LIST.length, { depthBuffer: false });
+      Object.assign(t.texture, { colorSpace, wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: false, anisotropy: 16, mipmaps: Array.from({ length: Math.log2(size) + 1 }, () => ({})) });
       renderer.initRenderTarget(t);
       return t;
     };
@@ -61,7 +63,7 @@ export class Skins {
           void main() { vec4 h = texture2D(high, at); if (second) { gl_FragColor = vec4(texture2D(lean, at).rgb, h.g); return; } vec3 c = texture2D(color, at).rgb; gl_FragColor = vec4(mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)), h.r); }` }));
       const picture = async (name) => {
         const r = await fetch(`${from}${name}.jpg`);
-        if (!r.ok) throw new Error(`The surface ${name} is missing. "python tools/skins.py" makes it.`);
+        if (!r.ok) throw new Error(`The surface ${name} is missing`);
         const t = new Texture(await createImageBitmap(await r.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
         Object.assign(t, { flipY: false, generateMipmaps: false, minFilter: LinearFilter, needsUpdate: true });
         return t;
@@ -72,6 +74,7 @@ export class Skins {
         await (line = line.then(async () => {
           await new Promise(requestAnimationFrame);
           const { renderer } = this, was = renderer.getRenderTarget();
+          if (!this.stacks) this.#stack(Math.min(this.most, three[0].image.width));
           [u.color.value, u.lean.value, u.high.value] = three;
           this.stacks.forEach((s, k) => { u.second.value = k === 1; renderer.setRenderTarget(s, i); copy.render(renderer); });
           renderer.setRenderTarget(was);

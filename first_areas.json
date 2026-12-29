@@ -1,8 +1,8 @@
 {
  "areas": [
-  {"id": "eiffel-tower", "name": "Eiffel Tower", "start": {"lat": 48.86225, "lon": 2.28812, "h": 130.6, "heading": 133, "gimbal": -3}, "rings": [], "models": [], "layers": [], "light": 1100},
-  {"id": "monument-valley", "name": "Monument Valley", "start": {"lat": 36.962, "lon": -110.0893, "h": 1643.1, "heading": 356, "gimbal": -4}, "rings": [], "models": [], "layers": [], "light": 1084},
-  {"id": "golden-gate-bridge", "name": "Golden Gate Bridge", "start": {"lat": 37.8268, "lon": -122.4793, "h": 136.3, "heading": 180, "gimbal": 2}, "rings": [], "models": [], "layers": [], "light": 960},
+  {"id": "eiffel-tower", "name": "Eiffel Tower", "start": {"lat": 48.86225, "lon": 2.28812, "h": 130.6, "heading": 133, "gimbal": -3}, "rings": [], "models": [], "layers": [], "light": 940},
+  {"id": "monument-valley", "name": "Monument Valley", "start": {"lat": 36.962, "lon": -110.0893, "h": 1643.1, "heading": 356, "gimbal": -4}, "rings": [], "models": [], "layers": [], "light": 1130},
+  {"id": "golden-gate-bridge", "name": "Golden Gate Bridge", "start": {"lat": 37.8268, "lon": -122.4793, "h": 136.3, "heading": 180, "gimbal": 2}, "rings": [], "models": [], "layers": [], "light": 1120},
   {"id": "grand-canyon", "name": "Grand Canyon", "start": {"lat": 36.089, "lon": -112.095, "h": 1437.1, "heading": 300, "gimbal": -8}, "rings": [], "models": [], "layers": [], "light": 1065},
   {"id": "chicago-river", "name": "Chicago River", "start": {"lat": 41.8887, "lon": -87.619, "h": 181.8, "heading": 256, "gimbal": -5}, "rings": [], "models": [], "layers": [], "light": "photo"},
   {"id": "empire-state-plaza", "name": "Empire State Plaza", "start": {"lat": 42.6487, "lon": -73.7613, "h": 90, "heading": 32, "gimbal": -4}, "rings": [], "models": [], "layers": [], "light": "photo"},

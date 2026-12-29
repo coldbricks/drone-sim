@@ -8,5 +8,5 @@ if (!existsSync(`${here}/node_modules/three`)) { console.log('Getting the librar
 if (Math.max(...readdirSync(`${here}/src`).map((f) => age(`${here}/src/${f}`))) > age(`${here}/web/app.js`)) run(`"${process.execPath}" build.js`);
 const python = (windows ? ['python', 'py'] : ['python3', 'python']).find((p) => spawnSync(p, ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))']).status === 0);
 if (!python) { console.error('It needs Python 3.10 or newer: https://www.python.org/downloads/'); process.exit(1); }
-console.log('Drone Sim is at http://127.0.0.1:8107/ (Chrome or Edge). Ctrl+C stops it.');
+console.log(`Drone Sim is at http://127.0.0.1:${process.env.DRONE_SIM_PORT ?? 8107}/ (Chrome or Edge). Ctrl+C stops it.`);
 spawn(python, ['server.py', '--open'], { cwd: here, stdio: 'inherit' }).on('exit', (code) => process.exit(code ?? 0));

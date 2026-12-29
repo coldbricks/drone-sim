@@ -783,7 +783,7 @@ coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); se
     });
     course.colors(css);
     const terrain = new Terrain(renderer, scene, noShadow, VERTEX);
-    wreck = new Wreck({ world, light, renderer, terrain, ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
+    wreck = new Wreck({ world, light, renderer, terrain, fine: strong, ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
       boom: (at, reach) => {
         const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
         ears.boom(d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);

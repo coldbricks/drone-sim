@@ -90,6 +90,23 @@ class Server(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertNotIn(KEY.encode(), page)
 
+    def test_surfaces_are_the_sharp_ones_or_the_small_ones(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys.path.insert(0, str(HERE))
+            import server
+            was, server.ROOTS, web = server.ROOTS, {"/": Path(tmp)}, Path(tmp).resolve()
+            try:
+                for name in ("surfaces/brick_c.avif", "surfaces/rock_c.avif", "skins/rock_c.jpg"):
+                    (web / name).parent.mkdir(exist_ok=True)
+                    (web / name).write_bytes(b"x")
+                self.assertEqual(server.page_file("/skins/brick_c.jpg"), web / "surfaces" / "brick_c.avif")
+                self.assertEqual(server.page_file("/skins/rock_c.jpg"), web / "skins" / "rock_c.jpg")
+                self.assertIsNone(server.page_file("/skins/nothing.jpg"))
+                self.assertIsNone(server.page_file("/skins/../../brick_c.txt"))
+            finally:
+                server.ROOTS = was
+        self.assertEqual(ask("GET", "/skins/brick_c.jpg")[0], 200)
+
     def test_an_area_keeps_its_light(self):
         seen = {"azimuth": 211, "height": 52, "veil": [.0081, .0164, .0414], "white": [.98, 1.02, .87], "expose": 1.39}
         for given, kept in (("photo", "photo"), ("now", "now"), ("night", "night"), (490, 490), (1440, 1440), (0, 0), ("noon", "photo"), (-5, "photo"), (True, "photo"), (None, "photo"), ([1], "photo")):

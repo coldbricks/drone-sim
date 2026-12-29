@@ -141,7 +141,7 @@ export class Wreck {
   #watch = { from: 0, asked: 0, newest: 0 };
 
   /** told: crash(speed) when the drone ran into something, hit(strength, material, place) for the ears. */
-  constructor({ world, light, renderer, terrain, told, ask }) {
+  constructor({ world, light, renderer, terrain, told, ask, fine = true }) { // fine: is there room for sharp surfaces on the graphics card?
     Object.assign(this, { world, light, renderer, terrain, told });
     const cube = chances();
     this.gap = world.gap = new Gap(renderer, cube);
@@ -153,7 +153,7 @@ export class Wreck {
     world.geo.add(group);
     const things = this.things = new Group();
     this.gray = new Color(0x8d9299);
-    this.skins = new Skins(renderer);
+    this.skins = new Skins(renderer, fine ? 2048 : 1024);
     this.blocks = new Blocks(light, this.skins, cube, this.gap.uniforms);
     this.balls = new InstancedMesh(new SphereGeometry(1, 48, 28), steel, BALLS + 2);
     this.balls.instanceMatrix.setUsage(DynamicDrawUsage);
