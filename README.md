@@ -100,6 +100,9 @@ aim at it, from public sources:
   bookcase with real books. Sofas lose their cushions one by one and show their foam, dressers their drawers, fridges their doors
 - **The trees** from the same laser points: where each one stands, how high it is, how wide, which kind. From close by Google's look like melted wax, so around the house real ones grow in their
   place, up to 96 of them, with scanned leaves in the color the tree has in Google's picture. Branches tear off, trunks snap, and a felled maple lies down on the roof
+- **The street around it.** Up close Google's houses look like photos that melted. So as soon as you look at one, the ones next to it become ours, too, up to 24 of them: sharp walls, roofs and
+  windows, in the color the walls have in Google's picture. The garage is where the aerial photo shows the end of the driveway, the front door looks to the street, and where the ground is lower there
+  are steps. On a slope the cellar sits half in the ground, like it does out there. Behind the windows is nothing but darkness, until something hits the house: then all of it is there
 
 <img src="docs/home.avif" width="100%" alt="A furnished living room without walls, and what is left of it after a steel ball">
 
@@ -333,6 +336,7 @@ smaller shadow maps.
 | Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
 | Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
+| The street | `street.js` the houses around the one that breaks, `front.js` what one sees of them from outside, `hues.js` the color of their walls, `doors.js` driveways, garages, front doors and steps |
 | Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
 
 Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, camera range and sensor ranges of the MINI 4 PRO. How hard they accelerate and turn is set by feel, DJI does not publish it.

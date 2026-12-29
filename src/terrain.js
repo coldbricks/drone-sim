@@ -81,7 +81,7 @@ export class Terrain {
 
   /** From straight above, into a target, with one material for everything. */
   #shoot(target, material, frame, [x, y, z], half) {
-    const { renderer, scene } = this, cam = this.#cam;
+    const cam = this.#cam;
     cam.left = cam.bottom = -half;
     cam.right = cam.top = half;
     cam.near = 1;
@@ -90,7 +90,11 @@ export class Terrain {
     cam.matrixWorld.multiplyMatrices(frame, this.#m.set(1, 0, 0, x, 0, 0, 1, y + UP, 0, -1, 0, z, 0, 0, 0, 1)); // looks down, north is up
     cam.matrix.copy(cam.matrixWorld);
     cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-    const hide = this.hide(), was = hide.map((o) => o.visible), before = renderer.getRenderTarget(), over = scene.overrideMaterial;
+    this.#draw(target, material, cam);
+  }
+
+  #draw(target, material, cam) {
+    const { renderer, scene } = this, hide = this.hide(), was = hide.map((o) => o.visible), before = renderer.getRenderTarget(), over = scene.overrideMaterial;
     hide.forEach((o) => { o.visible = false; });
     scene.overrideMaterial = material;
     renderer.setRenderTarget(target);
@@ -112,6 +116,9 @@ export class Terrain {
     map?.dispose();
     return target;
   }
+
+  /** What the things there are like without any light, through some camera. For the graphics card only. */
+  plain(target, cam, light) { this.#draw(target, light.bare({ level: new Vector4(), only: 2, size: 1 }), cam); }
 
   /** How to get from a spot of the scene to its height in a frame. */
   #level({ elements: e }, out) { return out.set(e[4], e[5], e[6], -(e[4] * e[12] + e[5] * e[13] + e[6] * e[14])); }

@@ -62,7 +62,11 @@ export function framed(k, [xa, za], [xb, zb], y, h, { holes = [], siding, inside
     }
   } else layer(0, WALLBOARD, h / 2, 1.2, drywall(inside));
   if (inside !== null) layer(deep + W, WALLBOARD, h / 2, 1.2, drywall(inside));
-  for (const g of holes) if (g.pane) pane(k, at, along, g, siding ? deep + W + WALLBOARD : 2 * WALLBOARD + W, g.frame ?? 0xb9b7ae); else if (g.door) k.one(at(g.at + g.w / 2, g.y + g.h / 2, deep * 0.6 + 0.03), [g.w - 0.03, g.h - 0.03, 0.045], { q: k.turnTo(along), ...paint(g.door, wood, { nail: [6e4, 6e4], tie: true }) });
+  for (const g of holes) if (g.pane) pane(k, at, along, g, siding ? deep + W + WALLBOARD : 2 * WALLBOARD + W, g.frame ?? 0xb9b7ae); else if (g.door) for (let r = 0, n = g.rows ?? 1, high = (g.h - 0.03) / n; r < n; r++) {
+    const y = g.y + 0.015 + high * (r + 0.5), light = r % 2 && n > 1 ? 0.9 : 1, tint = [16, 8, 0].reduce((s, k) => s | Math.round(((g.door >> k) & 255) * light) << k, 0);
+    k.one(at(g.at + g.w / 2, y, deep * 0.6 + 0.03), [g.w - 0.03, high - (n > 1 ? 0.014 : 0), 0.045], { q: k.turnTo(along), ...paint(tint, wood, { nail: [6e4, 6e4], tie: true }) }); // the one of a garage is made of rows that roll up
+    if (n > 1 && r === n - 1 && g.lights) for (let i = 0, m = Math.round(g.w / 1.2), w = g.w / m; i < m; i++) k.one(at(g.at + (i + 0.5) * w, y, deep * 0.6 - 0.002), [w - 0.32, high - 0.2, 0.012], { q: k.turnTo(along), m: glass }); // with a few panes in the uppermost one
+  }
 }
 
 /** A window: a frame of four boards, a cross bar, and the glass. */

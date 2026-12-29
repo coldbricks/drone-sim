@@ -8,6 +8,9 @@ import { Fire } from './fire.js';
 import { SOUND } from './fleet.js';
 import { Gap } from './gap.js';
 import { MOST as TREES, REACH, RIM, bed, floor, footprints, holes, lined, plant } from './grove.js';
+import { approach, lies, ramped, steps } from './doors.js';
+import { Hues } from './hues.js';
+import { Street } from './street.js';
 import { HEAVY, LEAF, MADE, SKIN } from './kit.js';
 import { PLANS } from './plans.js';
 import { PHOTO, Skins } from './skins.js';
@@ -31,6 +34,7 @@ const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math
 const HOMES = 8, FADE = 0.45; // so many real houses stand open at once, and how long Google's trees take to go, in seconds
 const ASKS = 3, BITE = 2; // so many questions are on the way to the physics at once, and so many steps are in one at most
 const WAVE = 38; // how fast the picture of a low house goes, in m/s
+const ROW = 62; // meters: so far around the one that gets smashed ours take the place of Google's houses
 const MUTE = Object.fromEntries(['hit', 'boom', 'quake', 'falls', 'crash'].map((k) => [k, () => {}]));
 const BALLS = 20, LARGEST = 16000, STEEL = 7800, SPEED = 34, SLOW = 0.14, HALF = 128, CABLE = 7;
 const _in2 = new Vector3(), _v = new Vector3(), _w = new Vector3(), _q = new Quaternion(), _inv2 = new Quaternion(), _c = new Color(), _m = new Matrix4(), _inv = new Matrix4(), _up = new Vector3(0, 1, 0);
@@ -145,6 +149,9 @@ export class Wreck {
   meadow = { meadow: { value: null }, meadowBox: { value: new Vector4() } }; // Google's ground from above, without its light: what lies under our trees and around our houses has its color from there
   #planting = null; // trees that are on their way
   #eye = new Vector3(); // where the drone is
+  #fronts = new Map(); // id of a house -> { home, top, size, tall, columns, fade, on }: ours in place of Google's, only to look at, see street.js
+  #rowing = null; // some more of them are on their way
+  #row = { home: null, done: true, at: 0 }; // around which house, are all of them there, and when it last looked
   #tried = new Map(); // houses around which there is nothing to plant, or it is done: id -> the list of trees they were compared with
   #groves = 0; // counts them
   #seen2 = null; // the picture from above that the trees have their colors from
@@ -176,6 +183,9 @@ export class Wreck {
     this.gray = new Color(0x8d9299);
     this.skins = new Skins(renderer, fine ? 2048 : 1024);
     this.blocks = new Blocks(light, this.skins, cube, this.gap.uniforms);
+    this.street = new Street(light, this.skins, cube, this.gap.uniforms);
+    this.hues = new Hues(renderer);
+    for (const b of [this.blocks, this.street.blocks]) b.uniforms.hues.value = this.hues.texture;
     this.balls = new InstancedMesh(new SphereGeometry(1, 48, 28), steel, BALLS + 2);
     this.balls.instanceMatrix.setUsage(DynamicDrawUsage);
     for (let i = 0; i < BALLS + 2; i++) this.balls.setColorAt(i, this.gray);
@@ -189,7 +199,7 @@ export class Wreck {
     this.smoke.over = (target, veil, camera, finish) => this.fire.draw(target, veil, camera, this.group.matrixWorld, this.smoke.on ? this.smoke.box : null, finish);
     this.rope = new Mesh(new CylinderGeometry(0.02, 0.02, 1, 6), rope);
     this.rope.visible = this.rope.frustumCulled = false;
-    things.add(...this.blocks.meshes, this.balls, this.rope, this.bits);
+    things.add(...this.blocks.meshes, ...this.street.blocks.meshes, this.balls, this.rope, this.bits);
     this.ghost = new Ghost();
     group.add(things, this.dust, this.ghost);
     // the same things once more, for their shadows only
@@ -199,7 +209,7 @@ export class Wreck {
     const round = this.round = new InstancedMesh(this.balls.geometry, light.caster, 1);
     round.instanceMatrix = this.balls.instanceMatrix;
     round.frustumCulled = false;
-    this.shade.add(...this.blocks.shades, round, this.bits.shade);
+    this.shade.add(...this.blocks.shades, ...this.street.blocks.shades, round, this.bits.shade);
     this.blocks.goods.load(things, this.shade, async (n) => (await this.#ask({ do: 'tree', n }, this.cook)).tree);
     this.bits.shade.userData = { shade: this.bits.shade.material };
     this.stage.add(this.shade);
@@ -232,7 +242,7 @@ export class Wreck {
             for (int l = 0; l < 9 && left > .03; l++) { vec4 t = textureLod(meadow, uv, float(l)); float a = left * smoothstep(.02, .7, t.a); if (a > 0.) sum += vec4(t.rgb / t.a, 1.) * a; left -= a; }
             return left < .5 ? vec4(sum.rgb / sum.a, 1.) : vec4(0.);
           }`)
-        .replace('#include <color_fragment>', `bool wall0 = abs(up0.y) < .5; vec3 along0 = wall0 ? normalize(cross(vec3(0., 1., 0.), up0)) : vec3(1., 0., 0.); vec2 on0 = wall0 ? vec2(dot(spot, along0), spot.y) : spot.xz * .7; int k0 = what > .6 ? P_OLDBRICK : wall0 ? P_ROCK : P_RUBBLE;
+        .replace('#include <color_fragment>', `bool wall0 = abs(up0.y) < .5; vec3 along0 = wall0 ? normalize(cross(vec3(0., 1., 0.), up0)) : vec3(1., 0., 0.); vec2 on0 = wall0 ? vec2(dot(spot, along0), spot.y) : spot.xz * .7; int k0 = what > .6 ? P_OLDBRICK : what > .35 ? P_CONCRETE : wall0 ? P_ROCK : P_RUBBLE;
           Skin s0 = photo(k0, on0, dFdx(on0), dFdy(on0), vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); diffuseColor.rgb = k0 == P_RUBBLE ? dye(s0.color, P_RUBBLE, vec3(.155, .125, .092), .85) : k0 == P_ROCK ? dye(s0.color, P_ROCK, vec3(.17, .15, .125), .7) : s0.color * .8; ownShut = s0.shut; vec2 lean0 = s0.lean.xy;
           vec2 at1 = spot.xz, dx1 = dFdx(at1), dy1 = dFdy(at1); vec3 yard1 = yard0; vec2 cover1 = cover0;
           if (meadowBox.w > .5 && what < .1) { vec4 l0 = lawn(at1); if (l0.a > 0.) { yard1 = l0.rgb; cover1.y = smoothstep(1.02, 1.2, l0.g / max(l0.r, l0.b)); } }
@@ -266,8 +276,9 @@ export class Wreck {
   /** Is nothing there but trees? Then the physics may look at another place, and they stay behind: Google's come back. */
   #idle() {
     if (this.own.length) return false;
-    if (!this.built.length) return true;
+    if (!this.built.length && !this.#fronts.size) return true;
     for (const b of [...this.built]) this.#drop(b);
+    this.#unfront();
     this.gap.clear();
     this.light.setHoles(false);
     this.light.opened();
@@ -296,7 +307,7 @@ export class Wreck {
     if (!PLANS[kind] && !real) return Promise.resolve(null);
     if (!this.#cooking.has(kind)) {
       if (!real) this.#ask({ do: 'sketch', kind }, this.cook).then((d) => this.#sketched.set(kind, d.look), () => {});
-      this.#cooking.set(kind, this.#ask({ do: 'cook', kind, real }, this.cook).then(({ cooked }) => { this.cooked.set(kind, cooked); return cooked; }));
+      this.#cooking.set(kind, (real?.plan ? this.#way(real.plan).then(() => this.#ask({ do: 'cook', kind, real }, this.cook)) : this.#ask({ do: 'cook', kind, real }, this.cook)).then(({ cooked }) => { this.cooked.set(kind, cooked); return cooked; }));
     }
     if (real) {
       this.#kept = [...this.#kept.filter((k) => k !== kind), kind];
@@ -304,6 +315,14 @@ export class Wreck {
       if (old.length) { this.#kept = this.#kept.filter((k) => !old.includes(k)); for (const k of old) { this.#cooking.delete(k); this.cooked.delete(k); } this.worker.postMessage({ do: 'forget', kinds: old }); }
     }
     return this.#cooking.get(kind);
+  }
+
+  /** Which side of a house looks to the street, and where its garage is (doors.js). Its plan knows that before anything is built of it, and it never changes after that. If the photo takes too long it goes without. */
+  async #way(plan) {
+    const home = plan.land && this.town.homes.get(plan.id);
+    if (!home || home.plan !== plan || plan.way !== undefined) return;
+    const next = this.town.near(home.x, home.z, home.r + 21).map((o) => o.home).filter((o) => o !== home), [x0, z0] = home.corner;
+    plan.way = await (home.way ??= Promise.race([approach(home, plan, (x, z) => next.some((o) => Math.hypot(x0 + x - o.x, z0 + z - o.z) < o.r && within(o.out, x0 + x, z0 + z))).catch(() => null), new Promise((ok) => { setTimeout(ok, 1500, null); })]));
   }
 
   /** What was prepared of these houses is out of date. */
@@ -370,13 +389,12 @@ export class Wreck {
         const e = 7 * i, x = opens[e], z = opens[e + 2];
         this.gap.open(x0 + x * c + z * s, y0 + opens[e + 1], z0 - x * s + z * c, opens[e + 3], opens[e + 4], opens[e + 5], c, s, [0, 110, 150, 190, 255][level]);
       }
-      const next = () => b.next ??= this.town.near(b.home.x, b.home.z, b.home.r + 4).map((o) => o.home).filter((o) => o !== b.home); // only those can stand in the way, not the whole town
-      const all = () => this.gap.columns(b.home.out, 3.4, y0 + 0.3, (x, z) => next().some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.4 && (within(o.out, x, z) || beside(o.out, x, z) <= 0.4)), (x, z, d) => this.#earth(x, z, d, y0, b.home) + 0.4, (x, z) => this.town.part(b.home, x, z) === b.part);
+      const all = () => this.#shell(b.home, y0, b.part);
       if (from) b.wave = { ...this.gap.spread(all(), ...from), done: 0, t: this.#t1 };
       if (b.wave && b.wave.done < b.wave.far.length) {
         const w = b.wave, r = 2.5 + WAVE * (this.#t1 - w.t), was = w.done;
         while (w.done < w.far.length && w.far[w.done] < r) w.done++;
-        this.gap.column(w.list.slice(4 * was, 4 * w.done), y0 + 0.3, y0 + b.tall + 14);
+        this.gap.column(w.list.slice(4 * was, 4 * w.done), y0 - 4, y0 + b.tall + 14);
         if (!this.film?.quiet) for (let k = was; k < w.done; k += 9) { const [x, z] = this.gap.spot(w.list, k); this.#puff(x, y0 + 0.4 + b.tall * Math.random(), z, 0.9 + 0.8 * Math.random(), { dust: 0.2, tone: 0.2, swell: 3 }, 0.6); } // the blow shakes the dust out of it
         some = true;
       }
@@ -384,10 +402,30 @@ export class Wreck {
       if (b.last && b.last.y > y0 + 0.3) { const y = b.last.y; b.last.y -= steps * Math.max(0.5, b.tall / 60); this.gap.column(b.last.columns, b.last.y, y); some = true; }
       if (!some) continue;
       any = true;
-      if (!b.seen) { b.seen = true; this.blocks.add(first, n); const lot = this.#lots.get(b.home.id); if (lot) { lot.dirt.visible = true; if (lot.edge) lot.edge.visible = true; } if (!this.film) this.#later ||= performance.now() + 70; }
+      if (!b.seen) { b.seen = true; this.blocks.add(first, n); const lot = this.#lots.get(b.home.id); if (lot) { this.#shown(lot, true); this.#dig(lot, true); } if (!this.film) this.#later ||= performance.now() + 70; }
     }
     if (any && this.gap.flush()) { this.light.setHoles(true); this.light.opened(); }
     if (!this.film) { this.#felled(pose); this.#falling(pose); }
+  }
+
+  /** The columns of Google's picture that go with a house, or with one part of a large one: up to the walls next door, and down to the ground. */
+  #shell(home, y0, part) {
+    const next = this.town.near(home.x, home.z, home.r + 4).map((o) => o.home).filter((o) => o !== home); // only those can stand in the way, not the whole town
+    return this.gap.columns(home.out, 3.4, y0 + 0.3, (x, z) => next.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.4 && (within(o.out, x, z) || beside(o.out, x, z) <= 0.4)), (x, z, d) => this.#sill(x, z, d, y0, home), (x, z) => this.town.part(home, x, z) === part, (x, z, d) => { const y = this.#earth(x, z, d, y0, home, false), up = this.#stands(x, z) - y; return up > 0.45 && up < 4.5 ? y - 0.35 : null; });
+  }
+
+  /** Google's walls stand a bit off the line, and their feet would stay as a skirt around the house. So right at the wall its ground goes, too, down to ours (#dirt), and farther out everything that stands on it. */
+  #sill(x, z, d, top, home) {
+    const y = this.#earth(x, z, d, top, home, false), is = home.ramps?.length ? ramped(home.ramps, x, z, y) : y;
+    return d < 1.7 ? Math.min(is, top) - 1.2 : Math.abs(is - y) > 0.03 ? Math.min(is, y) - 0.35 : this.town.rise(home, x, z) === null ? Math.max(top + 0.3, y + 0.4) : y + 0.4;
+  }
+
+  /** The highest that Google's picture has on a square meter. */
+  #stands(x, z) {
+    const { raw, x: x0, z: z0, half } = this.land, n = SIZES.grid, cell = 2 * half / n;
+    let most = -Infinity;
+    for (let v = -0.4; v < 0.5; v += cell) for (let u = -0.4; u < 0.5; u += cell) { const i = Math.floor((x + u - x0 + half) / cell), j = Math.floor((z + v - z0 + half) / cell), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : raw[(n - 1 - j) * n + i]; if (h > 0 && h > most) most = h; }
+    return most - 5000;
   }
 
   /** How many pieces burn. */
@@ -613,7 +651,7 @@ export class Wreck {
     this.#reading = this.#measure(c).then(async (land) => {
       if (run !== this.#run) return;
       this.land = land;
-      for (const lot of [...this.#lots.values()]) { await this.#level(lot); if (run !== this.#run) return; }
+      for (const lot of [...this.#lots.values()]) if (lot.level) { await this.#level(lot); if (run !== this.#run) return; }
       for (const b of this.built) if (b.trees) this.#sink(b);
       this.#tellGround();
     }, () => {}).finally(() => { this.#reading = null; });
@@ -640,7 +678,7 @@ export class Wreck {
         if (i % 32 === 0) { const r = rest(); if (r) await r; }
         if (done[o]) continue;
         if (house[(j >> 1) * M + (i >> 1)]) { done[o] = 1; continue; }
-        const u = x0 - half + (i + 0.5) * cell - a, v = z0 - half + (j + 0.5) * cell - b, bare = low + lies(u, v) + 5000;
+        const u = x0 - half + (i + 0.5) * cell - a, v = z0 - half + (j + 0.5) * cell - b, bare = low + (home.sink ?? 0) + lies(u, v) + 5000;
         under[o] = bare; // for the trees: under a dense one nobody saw it, but it goes on there
         if (!lies.seen(u, v)) continue;
         done[o] = 1;
@@ -664,11 +702,11 @@ export class Wreck {
     return low < Infinity ? low - 5000 : null;
   }
 
-  /** How high the bare ground is d meters outside the wall of a house whose floor lies at top. The laser scan knows it. Without one: what stands there may be a part of the house the lists do not know, or a tree, so it does not rise faster than a slope would, and right at the wall it is level: nothing may stick in it. */
-  #earth(x, z, d, top, home) {
+  /** How high the bare ground is d meters outside the wall of a house whose floor lies at top. The laser scan knows it. Without one: what stands there may be a part of the house the lists do not know, or a tree, so it does not rise faster than a slope would, and right at the wall it is level: nothing may stick in it. open: as it is once the house breaks, else the ground goes right up to its walls. */
+  #earth(x, z, d, top, home, open = true) {
     const up = this.town.rise(home, x, z);
     if (up === null) return Math.min(this.#lowest(x, z, 1.7 + 0.3 * d) ?? top, top + 0.45 * Math.max(0, d - 0.9));
-    return Math.min(this.#lowest(x, z, 0.6) ?? Infinity, top + up * Math.min(1, d / 1.5));
+    return Math.min(this.#lowest(x, z, 0.6) ?? Infinity, top + up * (open ? Math.min(1, d / 1.5) : 1));
   }
 
   /** The houses right next to one that are still whole. */
@@ -677,7 +715,7 @@ export class Wreck {
   /** Inside an open house only its own floor counts, not Google's roof, and around it not what Google's walls stand off the line. */
   async #level({ home, top }) {
     if (!this.land) return;
-    const { out } = home, others = this.#next2(home), { px, x, z, half } = this.land, n = SIZES.grid, cell = 2 * half / n, rim = 3.2, col = (u) => Math.max(0, Math.min(n - 1, Math.floor((u - x + half) / cell))), row = (v) => col(v - z + x), Z = out.map((p) => p[1]);
+    const { out, built = [] } = home, others = this.#next2(home), { px, x, z, half } = this.land, n = SIZES.grid, cell = 2 * half / n, rim = 3.2, col = (u) => Math.max(0, Math.min(n - 1, Math.floor((u - x + half) / cell))), row = (v) => col(v - z + x), Z = out.map((p) => p[1]);
     for (const [q, [a, b]] of out.entries()) { // along every wall
       const r = rest();
       if (r) await r;
@@ -685,7 +723,9 @@ export class Wreck {
       for (let j = row(Math.min(b, d) - rim); j <= row(Math.max(b, d) + rim); j++) for (let i = col(Math.min(a, c) - rim); i <= col(Math.max(a, c) + rim); i++) {
         const o = (n - 1 - j) * n + i, u = x - half + (i + 0.5) * cell - a, v = z - half + (j + 0.5) * cell - b, t = Math.max(0, Math.min(1, (u * (c - a) + v * (d - b)) / l));
         const far = Math.hypot(u - t * (c - a), v - t * (d - b));
-        if (px[o] > top + 5000.02 && far < rim && !others.some((h) => within(h.out, a + u, b + v))) px[o] = Math.min(px[o], this.#earth(a + u, b + v, far, top, home) + 5000);
+        if (far >= rim || px[o] <= 0 || others.some((h) => within(h.out, a + u, b + v))) continue;
+        const h = this.#earth(a + u, b + v, far, top, home), is = built.length ? ramped(built, a + u, b + v, h) : h;
+        if (Math.abs(is - h) > 0.02) px[o] = is + 5000; else if (px[o] > top + 5000.02) px[o] = Math.min(px[o], h + 5000);
       }
     }
     for (let j = row(Math.min(...Z)); j <= row(Math.max(...Z)); j++) { // and inside
@@ -759,17 +799,22 @@ export class Wreck {
   /** Has real trees planted around a house, in place of Google's waxy ones, before anything flies: so nothing changes at the moment of the hit. at: a spot of the scene there. */
   #forest(home, at) {
     const { town } = this, tried = this.#tried.get(home.id);
+    if (this.#row.home !== home && !this.#still) this.#row = { home, done: false, at: 0 }; // and the houses around it
     if (this.#still || this.#planting || !this.blocks.goods.ready || !town.trees.length || tried === town.trees || this.built.some((b) => b.trees && Math.hypot(b.at[0] - home.x, b.at[2] - home.z) < 15)) return;
     this.#planting = this.#plant(home, this.#in(at).clone()).then((done) => { if (done) this.#tried.set(home.id, town.trees); }).catch((err) => { console.warn('No trees:', err.message); }).finally(() => { this.#planting = null; });
+  }
+
+  /** Has the ground measured that far around a spot, unless that is known. Only as long as nothing is broken there. */
+  async #reach(at, reach, turn, gone) {
+    if (this.land && this.#known(at, reach + 6) && this.land.homes === this.town.homes) return true; // else it was measured before anybody knew what stands there
+    const ready = await turn(async () => { const here = this.land && this.#known(at, reach + 6) ? { ...this.#arena } : null; if (!here && !this.#idle()) return Boolean(this.land) && this.#known(at, 20); await this.#load(at); if (gone()) return false; await this.#survey(here ?? at.clone(), true); return Boolean(this.land); });
+    return Boolean(ready) && !gone();
   }
 
   /** The work for that. The long parts of it run beside everything else, only what changes the place waits in the line. True when it is done, or there is nothing to do. */
   async #plant(home, at) {
     const { gap, town, things } = this, run = this.#run, reach = this.fine ? REACH : 0.75 * REACH, most = this.fine ? TREES : TREES / 2, gone = () => !this.on || !this.#runs(run) || this.film, turn = (work) => { const p = this.#line = this.#line.then(() => (gone() ? null : work())).catch((err) => { console.warn('No trees:', err.message); return null; }); return p; };
-    if (!this.land || !this.#known(at, reach + 6) || this.land.homes !== town.homes) { // or it was measured before anybody knew what stands there
-      const ready = await turn(async () => { const here = this.land && this.#known(at, reach + 6) ? { ...this.#arena } : null; if (!here && !this.#idle()) return Boolean(this.land) && this.#known(at, 20); await this.#load(at); if (gone()) return false; await this.#survey(here ?? at.clone(), true); return Boolean(this.land); });
-      if (!ready || gone()) return false;
-    }
+    if (!(await this.#reach(at, reach, turn, gone))) return false;
     town.put(home);
     const { land } = this, n = SIZES.grid, pick = (px) => (x, z) => { const i = Math.floor((x - land.x + land.half) / (2 * land.half) * n), j = Math.floor((z - land.z + land.half) / (2 * land.half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : px[(n - 1 - j) * n + i]; return h > 0 ? h - 5000 : null; };
     const near = town.near(home.x, home.z, reach + 14).map((o) => o.home);
@@ -796,6 +841,7 @@ export class Wreck {
       if (no || gone() || !this.built.includes(item)) { if (this.built.includes(item)) { this.built = this.built.filter((b) => b !== item); item.unpin(); } return Boolean(no); }
       this.#colored();
       this.#sink(item);
+      this.#firm();
       this.#tellGround();
       return true;
     });
@@ -828,7 +874,10 @@ export class Wreck {
   }
 
   /** It goes grain by grain, and ours have been standing in it all the time. */
-  #dissolve(dt) { for (const b of this.built) if (b.trees && b.first !== undefined && b.fade < 1) { b.fade = Math.min(1, b.fade + dt / FADE); this.#unwax(b, Math.round(255 * b.fade)); } }
+  #dissolve(dt) {
+    for (const b of this.built) if (b.trees && b.first !== undefined && b.fade < 1) { b.fade = Math.min(1, b.fade + dt / FADE); this.#unwax(b, Math.round(255 * b.fade)); }
+    for (const f of this.#fronts.values()) if (f.fade < 1) { f.fade = Math.min(1, f.fade + dt / FADE); this.#open2(f, Math.round(255 * f.fade)); if (this.gap.flush()) { this.light.setHoles(true); if (f.fade === 1) this.light.opened(); } }
+  }
 
   /** Which trees came down, and on what: the house one of them falls on has to stand there before it arrives. */
   #felled(pose) {
@@ -1146,22 +1195,19 @@ export class Wreck {
     const run = this.#run, gone = () => !this.on || !this.#runs(run); // cleared away in the meantime
     if (!this.#lots.has(home.id)) await this.#align(home);
     if (gone()) return null;
-    const { gap } = this, top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? to.y;
+    if (!this.#lots.has(home.id)) home.sink = shape.sink ?? 0;
+    const { gap } = this, top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? to.y - home.sink;
     this.#hollow(top, cooked.tall);
     this.#colored();
     const size = Math.min(60, home.r), item = { kind: name, home, part, at: [home.x, top, home.z], low: top - 1, turn: shape.turn, size, tall: cooked.tall, shape, atOnce: shape.floors < 5, opens: cooked.opens, gone: new Uint8Array(cooked.n), lost: 0, last: null, unpin: this.world.pin(this.#out(new Vector3(home.x, top, home.z)), size + 8) };
-    if (!this.#lots.has(home.id)) {
-      const dirt = await this.#dirt(home, top), lot = { home, top, dirt };
-      if (gone()) { this.things.remove(dirt); dirt.geometry.dispose(); item.unpin(); return null; }
-      this.#lots.set(home.id, lot);
-      this.#garden(lot).catch((err) => console.warn('No yard:', err.message));
-      const others = this.#next2(home);
-      gap.keep(home.out, top + 0.3, 4.2, (x, z, d) => (d > 0.6 && others.some((o) => within(o.out, x, z)) ? Infinity : this.#earth(x, z, d, top, home) + 0.4));
+    this.#paint(home, shape, top);
+    const lot = this.#lots.get(home.id) ?? await this.#ground(home, top, gone, shape);
+    if (!lot || gone()) { item.unpin(); return null; }
+    if (!lot.level) { // from now on things fall on what is in the house, not on Google's roof
+      lot.level = true;
       await this.#level(lot);
       if (gone()) { item.unpin(); return null; }
       this.#tellGround();
-      for (const o of [...this.#lots.values()]) if (o === lot || Math.hypot(o.home.x - home.x, o.home.z - home.z) < o.home.r + home.r + 3) await this.#edges(o);
-      if (gone()) { item.unpin(); return null; }
     }
     const real = this.built.filter((b) => b.home);
     if (real.length >= HOMES) { if (!room) { item.unpin(); this.#full.set(name, performance.now() + 2500); return null; } this.#drop(real[0]); }
@@ -1172,6 +1218,140 @@ export class Wreck {
     this.built = this.built.filter((b) => b !== item);
     this.#full.set(name, performance.now() + 2500);
     return null;
+  }
+
+  /** What lies around a house whose picture goes: the bare ground in the colors it has there, closed at the edges. Null when all was cleared away in the meantime. */
+  async #ground(home, top, gone, shape) {
+    this.#doorway(home, top, shape);
+    const dirt = await this.#dirt(home, top), had = this.#lots.get(home.id), lot = { home, top, dirt, edge: null, steps: null, open: false, level: false };
+    if (had || gone()) { this.things.remove(dirt); dirt.geometry.dispose(); return gone() ? null : had; }
+    this.#lots.set(home.id, lot);
+    if (home.stairs?.length) { lot.steps = this.#steps(home); this.things.add(lot.steps); }
+    this.#garden(lot).catch((err) => console.warn('No yard:', err.message));
+    this.#opens(lot);
+    for (const o of [...this.#lots.values()]) if (o === lot || Math.hypot(o.home.x - home.x, o.home.z - home.z) < o.home.r + home.r + 3) await this.#edges(o);
+    return gone() ? null : lot;
+  }
+
+  /** The driveway goes up or down to the garage, and steps lead up to the front door: where they are in the frame. ramps: what the ground does, built: the same with the steps, stairs: the steps. */
+  #doorway(home, top, shape) {
+    const { entry, garage } = shape.doors ?? {}, c = Math.cos(shape.turn), n = Math.sin(shape.turn), at = (u, v) => [home.x + u * c + v * n, home.z + v * c - u * n], way = ([u, v]) => [u * c + v * n, v * c - u * n];
+    const ramp = (d, more) => { const [x, z] = at(d.x, d.z); return { x, z, out: way(d.out), half: d.wide / 2, high: top + d.high - 0.03, ...more }; };
+    home.ramps = garage ? [ramp(garage, { half: garage.wide / 2 + 0.3, flat: 0.5, long: 4.6, soft: 0.9 })] : [];
+    const low = entry && shape.land ? lies(shape.land)(entry.x + entry.out[0] * 1.2, entry.z + entry.out[1] * 1.2) : 0, list = entry ? steps(entry, low) : [];
+    home.stairs = list.map((s) => { const [x, z] = at(s.x, s.z); return { ...s, x, z, turn: Math.atan2(-way(entry.out)[1], way(entry.out)[0]), low: top + low, high: top + s.high }; });
+    home.built = [...home.ramps, ...(list.length ? [ramp(entry, { half: 0.85, flat: list[0].deep, long: list.reduce((s, q) => s + q.deep, 0) + 0.15, soft: 0.05 })] : [])];
+  }
+
+  /** The steps in front of a door: boxes of concrete that nothing breaks. */
+  #steps({ stairs }) {
+    const at = [], kind = [], g = new BufferGeometry();
+    for (const { x, z, wide, deep, low, high, turn } of stairs) {
+      const c = Math.cos(turn), s = Math.sin(turn), p = (a, y, b) => [x + a * c + b * s, y, z - a * s + b * c], X = deep / 2, Z = wide / 2, y0 = low - 0.5, side = (a, b, d, e) => { for (const q of [a, b, d, a, d, e]) { at.push(...q); kind.push(0.42); } }; // a: away from the house
+      side(p(-X, high, -Z), p(-X, high, Z), p(X, high, Z), p(X, high, -Z));
+      side(p(X, y0, -Z), p(X, high, -Z), p(X, high, Z), p(X, y0, Z));
+      side(p(-X, y0, Z), p(X, y0, Z), p(X, high, Z), p(-X, high, Z));
+      side(p(X, y0, -Z), p(-X, y0, -Z), p(-X, high, -Z), p(X, high, -Z));
+    }
+    for (const [name, k, list] of [['position', 3, at], ['kind', 1, kind], ['yard', 3, null], ['cover', 2, null]]) g.setAttribute(name, new BufferAttribute(new Float32Array(list ?? at.length / 3 * k), k));
+    g.computeVertexNormals();
+    const m = new Mesh(g, this.soil);
+    m.visible = false;
+    m.receiveShadow = true;
+    return m;
+  }
+
+  /** The ground of a house is in the picture, or not. */
+  #shown(lot, on) { for (const m of [lot.dirt, lot.edge, lot.steps]) if (m) m.visible = on; }
+
+  /** Nobody needs it anymore. */
+  #unlot(id) { const lot = this.#lots.get(id); if (!lot) return; for (const m of [lot.dirt, lot.edge, lot.steps]) if (m) { this.things.remove(m); m.geometry.dispose(); } this.#lots.delete(id); }
+
+  /** As long as a house stands the ground goes up to its walls. Once it breaks, it is as deep there as the floor, like it is for what falls. */
+  #dig(lot, open) {
+    const h = lot?.dirt.userData.high;
+    if (!h || lot.open === open) return;
+    lot.open = open;
+    const { position } = lot.dirt.geometry.attributes, y = h[open ? 1 : 0];
+    for (let i = 0; i < y.length; i++) position.array[3 * i + 1] = y[i];
+    position.needsUpdate = true;
+  }
+
+  /** From what height on Google's picture may go there. */
+  #opens({ home, top }) {
+    const others = this.#next2(home);
+    this.gap.keep(home.out, top + 0.3, 4.2, (x, z, d) => (d > 0.6 && others.some((o) => within(o.out, x, z)) ? Infinity : this.#sill(x, z, d, top, home)));
+  }
+
+  /** The color of its walls, from Google's picture. It has to be whole there for that. */
+  #paint(home, { poly, turn, floors, H }, top) {
+    const X = poly.map((p) => p[0]), Z = poly.map((p) => p[1]);
+    return this.hues.take(home.id, this.group.matrixWorld, { x: home.x, y: top, z: home.z, turn, lo: [Math.min(...X), Math.min(...Z)], hi: [Math.max(...X), Math.max(...Z)], high: floors * H }, (target, cam) => this.terrain.plain(target, cam, this.light));
+  }
+
+  // ------------------------------------------------ the street around it
+
+  /** Ours take the place of Google's all around the house one aims at, the closest first, one after the other and beside everything else. Only plain houses the laser has measured, and none that stand wall to wall: there Google's are better than what we know. */
+  async #line2(center) {
+    const run = this.#run, { town } = this, gone = () => !this.on || !this.#runs(run) || this.film || this.#still || this.#row.home !== center, most = this.fine ? SITES : 8;
+    await this.#planting;
+    if (gone() || !(await this.#reach(new Vector3(town.put(center).x, this.#arena?.y ?? this.#in(this.#eye, _w).y, center.z), 20, (work) => (this.#line = this.#line.then(() => (gone() ? null : work())).catch(() => null)), gone))) return false;
+    for (const { home } of town.near(center.x, center.z, this.fine ? ROW : 0.6 * ROW)) {
+      for (let i = 0; i < 15 && this.moving && !gone(); i++) await new Promise((ok) => { setTimeout(ok, 100); }); // whatever falls comes first
+      if (gone()) return false;
+      const plan = this.#fronts.size < most && !this.#fronts.has(home.id) && home.b.scan && town.plan(home);
+      if (!plan || (plan.kind !== 'house' && plan.kind !== 'shed') || plan.parts.length > 1 || plan.floors > 4 || !this.#known(home, home.r + 5) || town.near(home.x, home.z, home.r + 2).some((o) => o.home !== home && home.out.some(([x, z]) => beside(o.home.out, x, z) < 0.6))) continue;
+      await this.#way(plan);
+      const cooked = await this.#ask({ do: 'front', real: { plan, part: 0 } }, this.cook);
+      if (gone()) return false;
+      await (this.#line = this.#line.then(() => (gone() ? null : this.#face(home, cooked, gone))).catch((err) => { console.warn('No front:', err.message); }));
+    }
+    return !gone();
+  }
+
+  /** Puts one of them there. */
+  async #face(home, { look, shape, tall }, gone) {
+    if (!this.land || this.built.some((b) => b.home === home && b.seen)) return;
+    this.town.put(home);
+    if (!this.#lots.has(home.id)) await this.#align(home);
+    if (!this.#lots.has(home.id)) home.sink = shape.sink ?? 0;
+    const top = this.#lots.get(home.id)?.top ?? this.#around(home);
+    if (top === null || gone()) return;
+    this.#hollow(top, tall);
+    const paint = this.#paint(home, shape, top), lot = this.#lots.get(home.id) ?? await this.#ground(home, top, gone, shape);
+    if (!lot || gone() || !this.street.put(home.id, look, [home.x, top, home.z], shape.turn, paint)) return;
+    this.#shown(lot, true);
+    this.#fronts.set(home.id, { home, top, size: Math.min(60, home.r), tall, at: [home.x, top, home.z], columns: this.#shell(home, top, 0), fade: 0, on: true });
+    this.#firm();
+    this.#shaded = '';
+  }
+
+  /** Google's picture goes there, as far as most says. */
+  #open2(f, most = 255) { this.gap.column(f.columns, f.top - 4, f.top + f.tall + 14, most); }
+
+  /** What of the holes in Google's picture is filled with something of ours: nothing flies through there. */
+  #firm() { this.gap.firm([...this.#fronts.values()].filter((f) => f.on).map((f) => f.columns), this.built.flatMap((b) => (b.trees ? [b.columns] : []))); }
+
+  /** One of them goes when the whole house behind it breaks, and comes back when that is whole again. */
+  #fronted() {
+    let any = false;
+    for (const [id, f] of this.#fronts) {
+      const mine = this.built.filter((b) => b.home?.id === id), on = !mine.some((b) => b.seen) && (mine.length > 0 || !this.#ruins.has(`${id}/0`));
+      if (on === f.on) continue;
+      any = true;
+      f.on = on;
+      this.street.show(id, on);
+      this.#dig(this.#lots.get(id), !on);
+    }
+    if (any) { this.#firm(); this.#shaded = ''; }
+  }
+
+  /** Google's are back. */
+  #unfront() {
+    for (const id of this.#fronts.keys()) this.#unlot(id);
+    this.#fronts.clear();
+    this.street.clear();
+    this.#row = { home: null, done: true, at: 0 };
   }
 
   /** Has a house stand where Google's stands (see town.js). */
@@ -1189,11 +1369,16 @@ export class Wreck {
   async #dirt(home, top) {
     const { out } = home, others = this.#next2(home), FINE = 5;
     const X = out.map((p) => p[0]), Z = out.map((p) => p[1]), lines = (lo, hi) => { const v = []; for (let d = 14; d > FINE + 1; d -= 2.2) v.push(lo - d); for (let w = hi - lo + 2 * FINE, n = Math.ceil(w / Math.max(0.42, w / 130)), i = 0; i <= n; i++) v.push(lo - FINE + i * w / n); for (let d = FINE + 2.2; d < 15; d += 2.2) v.push(hi + d); return v; }; // fine around the house, coarse farther out
-    const xs = lines(Math.min(...X), Math.max(...X)), zs = lines(Math.min(...Z), Math.max(...Z)), nx = xs.length, at = new Float32Array(3 * nx * zs.length), index = [];
+    const xs = lines(Math.min(...X), Math.max(...X)), zs = lines(Math.min(...Z), Math.max(...Z)), nx = xs.length, at = new Float32Array(3 * nx * zs.length), index = [], shape = this.town.plan(home), deep = shape.land ? new Float32Array(nx * zs.length) : null, ramps = home.ramps ?? []; // deep: how high it is once the house is open
     for (const [j, z] of zs.entries()) for (const [i, x] of xs.entries()) {
       if (i % 24 === 0) { const r = rest(); if (r) await r; }
       const is = within(out, x, z), d = is ? 0 : beside(out, x, z), h = is ? top : this.#earth(x, z, d, top, home), house = !is && h > top + 0.4 && others.some((o) => within(o.out, x, z));
-      at.set([x, is || house ? top - 0.03 + 0.05 * (Math.random() - 0.7) : h - 0.1 - 0.02 * d, z], 3 * (j * nx + i));
+      const low = ramped(ramps, x, z, is || house ? top - 0.03 + 0.05 * (Math.random() - 0.7) : h) - (is || house ? 0 : 0.1 + 0.02 * d);
+      at.set([x, low, z], 3 * (j * nx + i));
+      if (!deep) continue;
+      deep[j * nx + i] = low;
+      if (house || d > 1.6 || (is && beside(out, x, z) > 0.6)) continue;
+      at[3 * (j * nx + i) + 1] = ramped(ramps, x, z, this.#earth(x, z, d, top, home, false)) - 0.06 - 0.03 * d; // and as long as it stands: right up to its walls
     }
     for (let j = 1; j < zs.length; j++) for (let i = 1; i < nx; i++) { const a = (j - 1) * nx + i - 1, b = a + 1, c = a + nx, d = c + 1; index.push(a, c, b, b, c, d); }
     const g = new BufferGeometry();
@@ -1204,6 +1389,7 @@ export class Wreck {
     { const r = rest(); if (r) await r; }
     g.computeVertexNormals();
     const m = new Mesh(g, this.soil);
+    if (deep) m.userData.high = [Float32Array.from({ length: deep.length }, (_, i) => at[3 * i + 1]), deep];
     m.visible = false;
     m.receiveShadow = true;
     this.things.add(m);
@@ -1242,7 +1428,7 @@ export class Wreck {
         if (r) await r;
         const s = (k + 0.5) / m * l, p = (far) => [a + u * s - v * far, b + v * s + u * far], next = this.town.near(...p(0.9), 0.35).find((o) => o.home !== home)?.home; // out of the wall is [-v, u]
         let to = top, what = 0;
-        if (next) { if (this.#lots.has(next.id)) continue; const shape = this.town.plan(next); to = Math.min(high(...p(1)), high(...p(1.8)), top + (shape.tall || 0) - (shape.rise || 0) + 1) - 0.25; what = 1; } else { const l = [1.2, 2.2, 3.5, 5, 7, 10].map((far) => high(...p(far))).sort((g, h) => g - h); to = Math.min(top + 2.6, l[4] - l[1] < 1.5 ? l[0] : Math.min(l[0], top + 1)) - 0.12; const up = this.town.rise(home, ...p(1.6)); if (up !== null) to = Math.min(to, top + up); } // trees are rough, ground is not, and nobody builds right under a cliff
+        if (next) { if (this.#lots.has(next.id)) continue; const shape = this.town.plan(next); to = Math.min(high(...p(1)), high(...p(1.8)), top + (shape.tall || 0) - (shape.rise || 0) + 1) - 0.25; what = 1; } else { const l = [1.2, 2.2, 3.5, 5, 7, 10].map((far) => high(...p(far))).sort((g, h) => g - h); to = Math.min(top + 2.6 + (home.sink ?? 0), l[4] - l[1] < 1.5 ? l[0] : Math.min(l[0], top + 1 + (home.sink ?? 0))) - 0.12; const up = this.town.rise(home, ...p(1.6)); if (up !== null) to = Math.min(to, top + up); } // trees are rough, ground is not, and nobody builds right under a cliff
         if (to < top + 0.7) continue;
         const o = at.length / 3, e = 0.03, [s0, s1] = [k / m * l, (k + 1) / m * l], x0 = a + u * s0 - v * e, z0 = b + v * s0 + u * e, x1 = a + u * s1 - v * e, z1 = b + v * s1 + u * e;
         at.push(x0, top - 0.4, z0, x1, top - 0.4, z1, x1, to, z1, x0, to, z0);
@@ -1390,6 +1576,7 @@ export class Wreck {
       B[p + 4] = qw * u + qy * w; B[p + 5] = qw * v + qy * t; B[p + 6] = qw * w - qy * u; B[p + 7] = qw * t - qy * v; // turned around the upright axis
     }
     blocks.uniforms.veiled.value[item.slot] = item.home ? 1 : 0;
+    blocks.uniforms.paints.value[item.slot] = item.home ? this.hues.of(item.home.id) : -1;
     blocks.uniforms.sites.value[item.slot].set(...at, a);
     blocks.look.needsUpdate = true;
     if (item.trees) {
@@ -1555,24 +1742,33 @@ export class Wreck {
   /** Everything that was built stands again, the rest is swept away. */
   async again() {
     this.thrown = 0;
-    this.#sweep();
+    this.marks = []; // no dust on what is new
+    this.#sweep(true);
     const run = this.#run;
     for (const b of this.built) { if (b.home) b.unpin(); b.slot = undefined; for (const t of b.trees ?? []) t.down = t.leans = undefined; }
     this.built = this.built.filter((b) => !b.home); // Google's buildings are whole again
     this.town.rest();
     await this.#survey(this.#arena && { ...this.#arena }, true);
     for (const b of [...this.built]) { if (run !== this.#run) return; await this.#raise(b); if (b.trees && run === this.#run) { this.#hollow(b.at[1], b.tall); this.#unwax(b); } }
+    if (run === this.#run) this.#firm();
   }
 
-  #sweep() {
+  /** Nothing is broken anymore, and nothing stands there. street: but the houses around it, those that are only looked at, stay. */
+  #sweep(street = false) {
     this.leave();
+    if (!street) this.#unfront();
     this.worker.postMessage({ do: 'clear', run: ++this.#run });
     this.#since0 = this.#run;
-    for (const { dirt, edge } of this.#lots.values()) for (const m of [dirt, edge]) if (m) { this.things.remove(m); m.geometry.dispose(); }
-    if (this.gap.on) { this.gap.clear(); this.light.setHoles(false); this.light.opened(); }
-    this.#lots.clear();
+    for (const id of [...this.#lots.keys()]) if (!this.#fronts.has(id)) this.#unlot(id);
+    if (this.gap.on) { this.gap.clear(); if (!this.#fronts.size) { this.light.setHoles(false); this.light.opened(); } }
     this.#ruins.clear();
     this.gap.on = false;
+    if (this.#fronts.size) { // nobody should see Google's come back for a moment
+      for (const [id, f] of this.#fronts) { const lot = this.#lots.get(id); lot.level = false; this.#dig(lot, false); this.#hollow(f.top, f.tall); this.#opens(lot); f.on = true; f.fade = 1; this.street.show(id, true); this.#open2(f); }
+      this.#firm();
+      if (this.gap.flush()) this.light.setHoles(true);
+      this.light.opened();
+    }
     this.#next = null;
     this.#later = 0;
     this.blocks.uniforms.veiled.value.fill(0);
@@ -1614,6 +1810,7 @@ export class Wreck {
     this.wave = null;
     this.bits.clear();
     this.#tried.clear();
+    this.hues.clear();
   }
 
   // ------------------------------------------------ the drone in pieces
@@ -1689,13 +1886,13 @@ export class Wreck {
     if (this.film) return true;
     if (!this.taped) return false;
     this.#still = true;
-    for (const t0 = performance.now(); this.#still && (this.#waking.size || this.#building || this.#moving || this.#planting) && performance.now() - t0 < 8000;) await new Promise(requestAnimationFrame); // what is being put up right now has to stand first
+    for (const t0 = performance.now(); this.#still && (this.#waking.size || this.#building || this.#moving || this.#planting || this.#rowing) && performance.now() - t0 < 8000;) await new Promise(requestAnimationFrame); // what is being put up right now has to stand first
     this.#still = false;
     if (this.film) return true;
-    if (this.#waking.size || this.#building || this.#moving || this.#planting || !this.taped) return false;
+    if (this.#waking.size || this.#building || this.#moving || this.#planting || this.#rowing || !this.taped) return false;
     const { blocks, gap, tape } = this, u = blocks.uniforms, L = blocks.look.image.data;
     const live = { built: this.built, marks: this.marks, wave: this.wave, all: this.all, down: this.down, moving: this.moving, core: this.core, fires: this.#fires, flashes: this.#flashes, blown: this.#blown, single: this.#single, before: this.#before, balls: this.#balls, parts: this.#parts, t0: this.#t0, t1: this.#t1, count: this.#count, fell: this.#fell, hung: this.#hung,
-      base: this.#base.slice(), older: this.older.slice(), newer: this.newer.slice(), looks: L.slice(), sites: u.sites.value.map((v) => v.clone()), births: u.births.value.map((v) => v.clone()), veiled: [...u.veiled.value], lots: [...this.#lots.values()].map((l) => [l, l.dirt.visible, l.edge?.visible]), holes: gap.copy(), box: this.smoke.box && { ...this.smoke.box } };
+      base: this.#base.slice(), older: this.older.slice(), newer: this.newer.slice(), looks: L.slice(), sites: u.sites.value.map((v) => v.clone()), births: u.births.value.map((v) => v.clone()), veiled: [...u.veiled.value], paints: [...u.paints.value], lots: [...this.#lots.values()].map((l) => [l, l.dirt.visible, l.edge?.visible]), holes: gap.copy(), box: this.smoke.box && { ...this.smoke.box } };
     this.film = { live, pose: new Float32Array(tape.start.length), k: -1, note: 0, next: Infinity, fresh: true, quiet: false, want: tape.from, hook: null };
     this.#balls = tape.balls;
     this.#parts = tape.parts;
@@ -1730,7 +1927,8 @@ export class Wreck {
     live.sites.forEach((v, i) => u.sites.value[i].copy(v));
     live.births.forEach((v, i) => u.births.value[i].copy(v));
     live.veiled.forEach((v, i) => { u.veiled.value[i] = v; });
-    for (const [lot, dirt, edge] of live.lots) { lot.dirt.visible = dirt; if (lot.edge) lot.edge.visible = edge ?? dirt; }
+    live.paints.forEach((v, i) => { u.paints.value[i] = v; });
+    for (const [lot, on] of live.lots) this.#shown(lot, on);
     const open = gap.fill(live.holes);
     light.setHoles(open);
     light.opened();
@@ -1781,7 +1979,9 @@ export class Wreck {
     this.#single = new Map();
     this.#before = new Map();
     this.loud = this.#hung = this.down = 0;
-    for (const { dirt, edge } of this.#lots.values()) for (const m of [dirt, edge]) if (m) m.visible = false;
+    for (const [id, lot] of this.#lots) this.#shown(lot, this.#fronts.has(id));
+    for (const f of this.#fronts.values()) this.#open2(f);
+    if (this.#fronts.size && gap.flush()) light.setHoles(true);
     blocks.clear();
     film.pose.set(tape.start);
     for (let i = 0; i < PADS; i++) B.set(hide, 8 * (PAD0 + i));
@@ -1814,6 +2014,7 @@ export class Wreck {
       u.sites.value[slot].fromArray(c.site);
       u.births.value[slot].set(-99, 0);
       u.veiled.value[slot] = item.home ? 1 : 0;
+      u.paints.value[slot] = item.home ? this.hues.of(item.home.id) : -1;
       if (pad) { L.set(pad.looks, 16 * (PAD0 + slot)); B.set(pad.base, 8 * (PAD0 + slot)); blocks.add(first, n); } else if (item.trees) { blocks.add(first, n); this.#unwax(b); }
       return b;
     });
@@ -1898,6 +2099,13 @@ export class Wreck {
     const k = this.#t1 > this.#t0 ? Math.max(0, Math.min(1, (this.clock - this.#t0) / (this.#t1 - this.#t0))) : 1, u = blocks.uniforms;
     u.between.value = k;
     u.clock.value = now / 1000;
+    this.street.tick(u.eyeAt.value, now / 1000);
+    this.#fronted();
+    if (this.on && !film && !this.#rowing && !this.#still && !this.#row.done && now > this.#row.at) { // some more of the street
+      const { home } = this.#row;
+      this.#row.at = now + 1200;
+      this.#rowing = this.#line2(home).then((all) => { if (all && this.#row.home === home) this.#row.done = true; }).catch((err) => { console.warn('No street:', err.message); }).finally(() => { this.#rowing = null; });
+    }
     this.dust.material.uniforms.clock.value = this.bits.clock.value = this.clock;
     this.bits.rest(this.clock);
     this.fire.tick(this.clock);
@@ -1972,11 +2180,11 @@ export class Wreck {
 
   /** The shadows of all this. */
   #shadows(drone, sun) {
-    if (!this.built.length && !this.balls.count) { this.#shaded = ''; this.light.blocks.draw(null, _v, 0, sun); return; }
+    if (!this.built.length && !this.balls.count && !this.#fronts.size) { this.#shaded = ''; this.light.blocks.draw(null, _v, 0, sun); return; }
     this.shade.matrix.copy(this.group.matrixWorld);
-    const ball = this.#near(drone.pos), mid = ball?.at ?? drone.pos, half = ball ? Math.max(30, ball.r + 20, ball.tall * 0.55 + 20) : 30, base = ball?.base ?? mid.y - 60;
+    const ball = this.#near(drone.pos, [...this.built, ...this.#fronts.values()]), mid = ball?.at ?? drone.pos, half = ball ? Math.max(30, ball.r + 20, ball.tall * 0.55 + 20) : 30, base = ball?.base ?? mid.y - 60;
     if (ball) mid.y += ball.tall * 0.35;
-    const calm = !this.moving && this.clock >= this.#t1 && performance.now() > this.#rising && !this.balls.count, key = calm ? [mid.x.toFixed(2), mid.y.toFixed(2), mid.z.toFixed(2), half, sun.x, sun.y, sun.z, this.built.reduce((n, b) => n + (b.n ?? 0), 0), this.#run].join() : '';
+    const calm = !this.moving && this.clock >= this.#t1 && performance.now() > this.#rising && !this.balls.count, key = calm ? [mid.x.toFixed(2), mid.y.toFixed(2), mid.z.toFixed(2), half, sun.x, sun.y, sun.z, this.built.reduce((n, b) => n + (b.n ?? 0), 0), this.street.pieces, this.#run].join() : '';
     if (calm && key === this.#shaded) return; // nothing moved: the old ones still fit
     this.#shaded = key;
     this.light.blocks.draw(this.stage, mid, half, sun, base);

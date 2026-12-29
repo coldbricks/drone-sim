@@ -1,5 +1,6 @@
 // What really stands around here: outlines of houses from public lists (server.py asks OpenStreetMap and FEMA, a square kilometer at a time), in the
 // measure of the smashing. For every house it knows how it would be built (real.js), so the wrecking ball can open it.
+import { land } from './doors.js';
 import { beside, survey, within } from './real.js';
 import { rest } from './slices.js';
 import { ground } from './yard.js';
@@ -44,7 +45,12 @@ export class Town {
   #home(b) { const [lon, lat] = b.ring[0]; return { id: b.id, lat, lon, b, frame: -1 }; }
 
   /** How it is built, worked out when it is needed for the first time: where it stands and about how high it is. Its roof is only looked at closely when it gets built (measured() in real.js). */
-  plan(h) { const flat = (ring) => ring.map(([lon, lat]) => [(lon - h.lon) * east(h.lat), -(lat - h.lat) * north]); return h.plan ??= survey(h.b, flat(h.b.ring), h.b.parts?.map((p) => ({ ...p, ring: flat(p.ring) }))) ?? 0; }
+  plan(h) {
+    if (h.plan !== undefined) return h.plan;
+    const flat = (ring) => ring.map(([lon, lat]) => [(lon - h.lon) * east(h.lat), -(lat - h.lat) * north]), s = h.plan = survey(h.b, flat(h.b.ring), h.b.parts?.map((p) => ({ ...p, ring: flat(p.ring) }))) ?? 0, g = s && (s.kind === 'house' || s.kind === 'shed') && this.lies(h);
+    if (g) s.land = land(s, g); // so its doors and windows know where the ground is
+    return s;
+  }
 
   /** The frame everything is counted in changed: place(lat, lon) gives x and z in it. */
   settle(place) { this.place = place; this.#frame++; }
@@ -81,8 +87,8 @@ export class Town {
     this.put(home);
   }
 
-  /** How much higher the bare ground is at a spot than at the foot of a house, by the laser scan. Null without one. */
-  rise(h, x, z) { const g = this.lies(h); return g ? g(x - h.corner[0], z - h.corner[1]) : null; }
+  /** How much higher the bare ground is at a spot than at the foot of a house, by the laser scan. Null without one. sink: so much deeper than the lowest ground around it does it stand, see partsOf() in real.js. */
+  rise(h, x, z) { const g = this.lies(h); return g ? g(x - h.corner[0], z - h.corner[1]) + (h.sink ?? 0) : null; }
 
   /** The ground around it by the laser scan, see yard.js, or 0. */
   lies(h) { return h.lies ??= ground(h.b.scan?.g) ?? 0; }

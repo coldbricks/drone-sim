@@ -1,7 +1,8 @@
 // Gets buildings ready: plans them, glues them together and lets them find their rest (settle.js), on a stage of its own that nobody sees. That takes a third of a second for a house. The physics
 // (wreck-worker.js) must not wait for it while something is falling, so it is done here, and what is finished goes over there as plain numbers that only have to be put into place.
+import { outside } from './front.js';
 import { TREES, grow, packed } from './grow.js';
-import { MADE, PIECES, form, grove } from './kit.js';
+import { MADE, PIECES, SKIN, WALL, form, grove } from './kit.js';
 import { PLANS } from './plans.js';
 import { measured, openings, raise } from './real.js';
 import { settle } from './settle.js';
@@ -13,10 +14,12 @@ let line = Promise.resolve(); // one building at a time
 const hurry = new Set(); // what somebody waits for
 const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
 
-/** What the picture needs to know of the blocks: four times four numbers each, see blocks.js. at: where they stand. */
-function looks(blocks, at) {
+const DRESSED = new Set([SKIN.siding, SKIN.brick, SKIN.stucco]), plain = (shape) => shape?.kind === 'house' || shape?.kind === 'shed';
+
+/** What the picture needs to know of the blocks: four times four numbers each, see blocks.js. at: where they stand. house: its walls get the color they have in Google's picture. */
+function looks(blocks, at, house = false) {
   const look = new Float32Array(blocks.length * 16);
-  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0) + 1024 * (b.style ?? 0), b.tint ?? 0, b.style >= PIECES ? b.dye : b.innerTint ?? b.tint ?? 0], 16 * i));
+  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6) + (house && b.lay === 2 && DRESSED.has(b.skin) ? WALL : 0), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0) + 1024 * (b.style ?? 0), b.tint ?? 0, b.style >= PIECES ? b.dye : b.innerTint ?? b.tint ?? 0], 16 * i));
   return look;
 }
 
@@ -47,7 +50,7 @@ async function cook(kind, real = null) {
   if (stage.lost) throw new Error(stage.lost);
   hurry.delete(kind);
   there.postMessage({ kind, made: ++made, pack, box, crowns, from: blocks.from, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
-  return { kind, made, n, look: looks(blocks, at), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from };
+  return { kind, made, n, look: looks(blocks, at, plain(shape)), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from };
 }
 
 const jobs = {
@@ -55,6 +58,12 @@ const jobs = {
   port({ port }) { there = port; port.onmessage = ({ data }) => { busy = performance.now() + data.busy; if (data.full) full = busy; }; },
   tree({ n }) { return { tree: packed(grow(TREES[n])) }; },
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },
+  /** Only the outside of a house, for the ones nobody has touched yet. It does not have to find its rest: nothing ever moves it. */
+  async front({ real }) {
+    const job = line.then(() => { const shape = measured(real.plan), { blocks } = outside(raise(shape, real.part)); return { look: looks(blocks, null, plain(shape)), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)), shape }; });
+    line = job.catch(() => {});
+    return job;
+  },
   async cook({ kind, real }) { await begin; const job = line.then(() => cook(kind, real)); line = job.catch(() => {}); return { cooked: await job }; },
 };
 

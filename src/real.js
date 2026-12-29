@@ -1,6 +1,7 @@
 // Real buildings: the lists on the server know the outline of a house, how high it is and what it is for. From that this builds everything one cannot see
 // from outside: floors, columns, stairs, rooms, and walls in the way such houses are built. Google's picture stays in front of it until something
 // breaks. Nothing in here comes from Google: only the outlines (OpenStreetMap, FEMA's USA Structures) and what is usual for a building of that kind.
+import { doors, dug, lies, spot } from './doors.js';
 import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
 import { Kit, MADE, SKIN, kit } from './kit.js';
 import { joined, level, over, paints, roofs, spots, strips } from './roof.js';
@@ -137,6 +138,7 @@ function cutLine(p, a, b, box) {
 // ------------------------------------------------ what the lists say, and what is usual
 
 const chance = (text) => { let h = 2166136261; for (const c of String(text)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+const WALLS = 0.151, GATES = [0xc9c6bb, 0xb9b7ae, 0xa9a394, 0xcfcdc6, 0x8d8a82, 0x6d5a48]; // how thick an outer wall is, and garage doors
 const STOREY = { house: 2.75, flats: 3.05, office: 3.9, school: 4, shop: 4.6, church: 9, works: 7.5, shed: 2.7, parking: 3.1 };
 
 /** A building in its own measure. ring: its outline in the frame of the smashing, [x, z] in meters. Gives where it stands, how it is turned, and what the parts of it need to be built. */
@@ -181,24 +183,45 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
 
 /** The same building with the roofs the laser saw. This takes some milliseconds, so it is only done for a house that is about to be opened. */
 export function measured({ seen, ...s }) {
-  const w = seen && wingsOf(s.poly, seen, s.kind);
-  return w ? { ...s, ...w } : s;
+  const gate = s.kind === 'house' && s.land && s.way?.drive ? lies(s.land)(s.way.drive.x + 0.8 * s.way.drive.out[0], s.way.drive.z + 0.8 * s.way.drive.out[1]) : null, w = seen && wingsOf(s.poly, seen, s.kind, gate), all = w ? { ...s, ...w } : s;
+  if (all.sink) all.land = { ...all.land, v: all.land.v.map((h) => h + all.sink) };
+  return s.kind === 'house' || s.kind === 'shed' ? { ...all, doors: doors(all, storeyWalls(all)) } : all;
 }
 
-/** The boxes a house is made of, each with the storeys and the roof the laser saw there. */
-function wingsOf(p, seen, kind) {
+/** Nobody has measured it: a roof as is usual. */
+function usual(p, floors, rise) {
+  const boxes = rectangles(p, 7, 1.2, 0.6);
+  if (!boxes.length) boxes.push([Math.min(...p.map((a) => a[0])), Math.min(...p.map((a) => a[1])), Math.max(...p.map((a) => a[0])), Math.max(...p.map((a) => a[1]))]);
+  return boxes.map((box, n) => { const w = box[2] - box[0], d = box[3] - box[1]; return { box, floors, kind: 'gable', way: w >= d ? 0 : 1, rise: Math.min(rise, 0.36 * Math.min(w, d)) - 0.05 * n }; });
+}
+
+/** The outlines of every storey of a house, and its outer walls. */
+const storeyPlans = (p, rooms) => Array.from({ length: Math.max(...rooms.map((w) => w.floors)) }, (_, f) => (!f || rooms.every((w) => w.floors > f) ? [p] : outlines(rooms.filter((w) => w.floors > f).map((w) => w.box))));
+const storeyWalls = ({ poly: p, floors, rise, wings, rooms }) => storeyPlans(p, rooms ?? wings ?? usual(p, floors, rise)).map((all) => all.flatMap((q) => sides(q, WALLS)));
+
+/** The boxes a house is made of, each with the storeys and the roof the laser saw there. gate: how high the driveway is at its end, if there is one. */
+function wingsOf(p, seen, kind, gate = null) {
   const mid = level(seen), clear = seen.filter(([, , h]) => h < mid + 4.5), plain = joined(clear, roofs(clear, p, (x, z) => within(p, x, z), kind === 'shed' ? 3 : 8)), more = strips(clear, plain);
-  const [a, b] = [plain, more.length > plain.length || more.some((w, i) => w.box.some((v, k) => v !== plain[i].box[k])) ? joined(clear, more) : null].map((list) => list && partsOf(p, seen, kind, list, mid, clear));
+  const [a, b] = [plain, more.length > plain.length || more.some((w, i) => w.box.some((v, k) => v !== plain[i].box[k])) ? joined(clear, more) : null].map((list) => list && partsOf(p, seen, kind, list, mid, clear, gate));
   const { off, ...best } = (b && b.off + 0.012 * (b.wings.length - a.wings.length) < a.off ? b : a) ?? {}; // the one that is closer to what the laser saw
   return best.wings ? best : null;
 }
 
 /** A house out of its roofs: how many floors are under each, where they meet, where a chimney stands. off: how far that is from what the laser saw. */
-function partsOf(p, seen, kind, roofs, mid, clear) {
-  const list = roofs.map((w) => ({ ...w, a: (w.box[2] - w.box[0]) * (w.box[3] - w.box[1]) }));
+function partsOf(p, seen, kind, roofs, mid, clear, gate = null) {
+  const list = roofs.map((w) => ({ ...w, ...(w.roof ? { roof: { ...w.roof } } : {}), a: (w.box[2] - w.box[0]) * (w.box[3] - w.box[1]) }));
   if (!list.some((w) => w.roof?.eave > 1.7)) { if (mid < 2.2) return null; for (const w of list) w.roof = { kind: 'flat', way: 0, eave: mid, rise: 0, off: 1 }; } // only a few spots: black roofs swallow the light of the laser, and they are flat
   const main = list.filter((w) => w.roof?.eave > 1.7).sort((x, y) => y.a - x.a)[0];
-  const e = main.roof.eave + 0.03, floors = kind === 'shed' ? 1 : Math.max(1, Math.min(3, Math.round((e - 0.5) / 2.85))), base = Math.max(0.25, Math.min(1.3, e - floors * Math.max(2.5, Math.min(3.05, (e - 0.45) / floors)))), H = Math.max(kind === 'shed' ? 2.1 : 2.35, Math.min(3.5, (e - base) / floors)); // what is left over goes under it: many stand on a cellar that looks out of the ground
+  let e = main.roof.eave + 0.03, floors = kind === 'shed' ? 1 : Math.max(1, Math.min(3, Math.round((e - 0.5) / 2.85))), base = Math.max(0.25, Math.min(1.3, e - floors * Math.max(2.5, Math.min(3.05, (e - 0.45) / floors)))), H = Math.max(kind === 'shed' ? 2.1 : 2.35, Math.min(3.5, (e - base) / floors)), sink = 0; // what is left over goes under it: many stand on a cellar that looks out of the ground
+  if (gate !== null && gate > -0.3 && e - gate > 2.5) { // the floor behind the garage door is as high as the driveway. Is that far over the lowest ground, then there is a storey under it, half in the slope: the house stands as much deeper as that needs
+    const cellar = gate > 0.95 ? 1 : 0, up = Math.max(1, Math.min(3 - cellar, Math.round((e - gate - 0.1) / 2.85))), h = Math.max(2.35, Math.min(3.5, (e - gate - 0.1) / up));
+    sink = cellar ? Math.max(0, 0.15 + h - gate) : 0;
+    base = cellar ? Math.max(0.25, gate + 0.1 - h) : Math.max(0.12, gate + 0.1);
+    floors = up + cellar;
+    H = h;
+    e += sink;
+    if (sink) { for (const w of list) if (w.roof) w.roof.eave += sink; const deeper = (l) => l.map(([x, z, h]) => [x, z, h + sink]); seen = deeper(seen); clear = deeper(clear); }
+  }
   for (const w of list) {
     const r = w.roof ?? list.filter((o) => o.roof).sort((x, y) => Math.hypot(x.box[0] + x.box[2] - w.box[0] - w.box[2], x.box[1] + x.box[3] - w.box[1] - w.box[3]) - Math.hypot(y.box[0] + y.box[2] - w.box[0] - w.box[2], y.box[1] + y.box[3] - w.box[1] - w.box[3]))[0].roof;
     Object.assign(w, { floors: kind === 'shed' ? 1 : Math.max(1, Math.min(floors + 1, Math.round((r.eave + 0.03 - base) / H))), kind: w.roof ? r.kind : 'flat', way: w.roof ? r.way : 0, rise: 0 });
@@ -232,7 +255,7 @@ function partsOf(p, seen, kind, roofs, mid, clear) {
     }
   }
   const wide = [0, 1].map((k) => Math.max(...p.map((a) => a[k])) - Math.min(...p.map((a) => a[k]))), miss = clear.map(([x, z, h]) => { const o = at(x, z); return o ? Math.min(1.5, Math.abs(h - top(o, x, z))) : null; }).filter((v) => v !== null);
-  return { off: miss.reduce((a, v) => a + v, 0) / (miss.length || 1), row: floors > 1 && Math.min(...wide) < 8.6 && ['flat', 'lean'].includes(main.kind), wings: list.map(({ roof, a, low, ...w }) => w), rooms: list.flatMap((w) => rectangles(p, 5, 1.2, 0.5, w.box).map((box) => ({ box, floors: w.floors }))), stacks: stacks.sort((x, y) => y.up - x.up).slice(0, 2), floors: main.floors, base, H, rise: main.rise, tall: Math.max(...list.map((w) => base + w.floors * H + w.rise + 0.4)) };
+  return { off: miss.reduce((a, v) => a + v, 0) / (miss.length || 1), sink, row: floors > 1 && Math.min(...wide) < 8.6 && ['flat', 'lean'].includes(main.kind), wings: list.map(({ roof, a, low, ...w }) => w), rooms: list.flatMap((w) => rectangles(p, 5, 1.2, 0.5, w.box).map((box) => ({ box, floors: w.floors }))), stacks: stacks.sort((x, y) => y.up - x.up).slice(0, 2), floors: main.floors, base, H, rise: main.rise, tall: Math.max(...list.map((w) => base + w.floors * H + w.rise + 0.4)) };
 }
 
 /** The outlines of some upright boxes together, inside to the right of the way like everywhere. */
@@ -424,16 +447,12 @@ function solar({ up: N, list }, blue) {
   return out.length > 3 ? out : [];
 }
 
-function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wings, rooms, stacks = [], row }) {
-  const roll = dice(seed), pick = (l) => l[Math.floor(roll() * l.length)], deck = 0.28, inner = H - deck, S = 0.151, bricks = /brick/i.test(made) || roll() < (row ? 0.65 : 0.16), shed = kind === 'shed'; // narrow ones with a flat roof stand in rows in the old parts of a town
+function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wings, rooms, stacks = [], row, land, way, doors: at0, sink = 0 }) {
+  const roll = dice(seed), pick = (l) => l[Math.floor(roll() * l.length)], deck = 0.28, inner = H - deck, S = WALLS, bricks = /brick/i.test(made) || roll() < (row ? 0.65 : 0.16), shed = kind === 'shed'; // narrow ones with a flat roof stand in rows in the old parts of a town
   const side = { tint: pick(SIDINGS), trim: 0xb9b7ae, ...(bricks ? { m: brick, skin: SKIN.brick, row: 0.2, long: 0.9, nail: [4e4, 9e4], tint: 0 } : {}) }, roof = pick(ROOFS), door = 0x4a2f26;
-  if (!wings) { // nobody has measured it: a roof as is usual
-    const boxes = rectangles(p, 7, 1.2, 0.6);
-    if (!boxes.length) boxes.push([Math.min(...p.map((a) => a[0])), Math.min(...p.map((a) => a[1])), Math.max(...p.map((a) => a[0])), Math.max(...p.map((a) => a[1]))]);
-    wings = boxes.map((box, n) => { const w = box[2] - box[0], d = box[3] - box[1]; return { box, floors, kind: 'gable', way: w >= d ? 0 : 1, rise: Math.min(rise, 0.36 * Math.min(w, d)) - 0.05 * n }; });
-  }
+  wings ??= usual(p, floors, rise);
   rooms ??= wings;
-  const most = Math.max(...rooms.map((w) => w.floors)), plans = Array.from({ length: most }, (_, f) => (!f || rooms.every((w) => w.floors > f) ? [p] : outlines(rooms.filter((w) => w.floors > f).map((w) => w.box)))); // the walls of every storey
+  const plans = storeyPlans(p, rooms), { entry, garage } = at0 ?? doors({ base, H, land, way, kind }, plans.map((all) => all.flatMap((q) => sides(q, S)))), lie = land ? lies(land) : null, gate = GATES[seed % GATES.length]; // the walls of every storey, and where one gets in
   for (const [x, z, w, d] of tiles(p, 1.7)) k.one([x, base / 2, z], [w, base, d], { m: concrete, skin: SKIN.formed, firm: 1.5 });
   if (!bricks) plans.forEach((all, f) => all.forEach((q) => q.forEach((b, i) => { // boards on the outer corners
     const a = q[(i + q.length - 1) % q.length], c = q[(i + 1) % q.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = Math.hypot(c[0] - b[0], c[1] - b[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], v = [(c[0] - b[0]) / m, (c[1] - b[1]) / m];
@@ -443,12 +462,21 @@ function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wing
     k.one([b[0] - u[0] * 0.05 - u[1] * 0.012, y, b[1] - u[1] * 0.05 + u[0] * 0.012], [0.1, h, 0.024], { q: k.turnTo([u[0], 0, u[1]]), ...o });
   })));
   plans.forEach((all, f) => {
-    const y = base + f * H, walls = all.flatMap((q) => sides(q, S)), long = walls.reduce((a, b) => (b.l > a.l ? b : a));
-    for (const w of walls) {
-      const holes = [], win = (at, ww, up = 0.8, h = 1.35, pane = 1) => holes.push({ at, w: ww, y: up, h: Math.min(h, inner - up - 0.2), pane, frame: 0xb9b7ae });
+    const y = base + f * H, walls = all.flatMap((q) => sides(q, S)), long = walls.reduce((a, b) => (b.l > a.l ? b : a)), cellar = !f && sink > 0.3; // that one is half in the ground: poured concrete where the slope is, and nobody lives in there
+    for (const [i, w] of walls.entries()) {
+      if (cellar && [0.1, 0.3, 0.5, 0.7, 0.9].every((t) => lie(...spot(w, t * w.l, 0.5)) > y + 0.5 * inner)) {
+        const n = Math.max(1, Math.round(w.l / 1.6)), u = [(w.b[0] - w.a[0]) / w.l, 0, (w.b[1] - w.a[1]) / w.l];
+        for (let j = 0; j < n; j++) { const [x, z] = spot(w, (j + 0.5) * w.l / n, -S / 2); k.one([x, y + inner / 2, z], [w.l / n - 0.002, inner - 0.002, S], { q: k.turnTo(u), m: concrete, skin: SKIN.formed, firm: 1.5 }); }
+        continue;
+      }
+      const holes = [], here = (d) => d && d.f === f && d.w === i, win = (at, ww, up = 0.8, h = 1.35, pane = 1) => {
+        const top = Math.min(up + h, inner - 0.2), low = lie ? Math.max(up, dug(lie, w, at, ww, y) + 0.18) : up; // where the ground stands high at the wall it is only a low one, right under the ceiling
+        if (top - low > 0.38) holes.push({ at, w: ww, y: low, h: top - low, pane, up: top - low < 0.75 ? 1 : 2, frame: 0xb9b7ae });
+      };
       if (shed) { if (w === long && w.l > 3) holes.push({ at: w.l / 2 - Math.min(2.4, w.l - 1) / 2, w: Math.min(2.4, w.l - 1), y: 0, h: Math.min(2.05, inner - 0.15), door: 0xa9a79c }); } else {
-        if (w === long && !f && w.l > 4) holes.push({ at: w.l * 0.42, w: 0.95, y: 0, h: 2.05, door });
-        for (let n = Math.max(1, Math.floor(w.l / 2.7)), i = 0; i < n; i++) { const at = w.l * (i + 0.5) / n - 0.5, big = !f && roll() < 0.3; if (w.l < 2 || roll() < 0.12 || holes.some((g) => at < g.at + g.w + 0.4 && at + 1.7 > g.at - 0.4)) continue; win(at, big && w.l / n > 2.6 ? 1.6 : 1, big ? 0.6 : 0.85, big ? 1.5 : 1.25, big && w.l / n > 2.6 ? 2 : 1); }
+        if (here(garage)) holes.push({ at: garage.at, w: garage.wide, y: 0, h: Math.min(2.12, inner - 0.2), door: gate, rows: 4, lights: seed % 5 > 1 });
+        if (here(entry)) holes.push({ at: entry.at, w: entry.wide, y: 0, h: Math.min(2.05, inner - 0.2), door });
+        for (let n = Math.max(1, Math.floor(w.l / 2.7)), i = 0; i < n; i++) { const at = w.l * (i + 0.5) / n - 0.5, big = !f && roll() < 0.3; if (w.l < 2 || roll() < 0.12 || holes.some((g) => at < g.at + g.w + 0.3 && at + (big ? 1.7 : 1.1) > g.at - 0.3)) continue; win(at, big && w.l / n > 2.6 ? 1.6 : 1, big ? 0.6 : 0.85, big ? 1.5 : 1.25, big && w.l / n > 2.6 ? 2 : 1); }
         holes.sort((a, b) => a.at - b.at);
       }
       framed(k, w.a, w.b, y, inner, { holes: holes.filter((g) => g.at > 0.2 && g.at + g.w < w.l - 0.2), siding: side, inside: shed ? null : pick([0xa39f92, 0x9aa19a, 0xa3a097]), roll, below: f ? deck : 0, filled: !shed });
@@ -457,10 +485,10 @@ function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wing
       if (up <= f) return;
       const w = x1 - x0 - 2 * S, d = z1 - z0 - 2 * S, a = [x0 + S, z0 + S], inside = pick([0xa39f92, 0x9aa19a, 0xa3a097]), wide = w >= d, m = [(x0 + x1) / 2, (z0 + z1) / 2];
       const wall = (u, v, at) => { const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l > 1.6) framed(k, u, v, y, inner, { holes: [{ at: Math.max(0.3, Math.min(l - 1.3, l * at)), w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 }); };
-      if (Math.min(w, d) > 5) { // the wall in the middle that carries the floor, and one across on both sides of it
+      if (cellar) { if (Math.min(w, d) > 5) wall(wide ? [a[0], m[1] + 0.063] : [m[0] - 0.063, a[1]], wide ? [a[0] + w, m[1] + 0.063] : [m[0] - 0.063, a[1] + d], 0.25); } else if (Math.min(w, d) > 5) { // the wall in the middle that carries the floor, and one across on both sides of it
         if (wide) { wall([a[0], m[1] + 0.063], [a[0] + w, m[1] + 0.063], 0.25); wall([m[0] - 0.4 - w * 0.1, z1 - S], [m[0] - 0.4 - w * 0.1, m[1] + 0.064], 0.3); wall([m[0] + w * 0.12, m[1] - 0.063], [m[0] + w * 0.12, a[1]], 0.3); } else { wall([m[0] - 0.063, a[1]], [m[0] - 0.063, a[1] + d], 0.25); wall([a[0], m[1] + d * 0.1], [m[0] - 0.064, m[1] + d * 0.1], 0.3); wall([m[0] + 0.063, m[1] - d * 0.12], [x1 - S, m[1] - d * 0.12], 0.3); }
       } else if (n && !f) wall(wide ? [m[0], z1 - S] : [a[0], m[1]], wide ? [m[0], a[1]] : [x1 - S, m[1]], 0.3);
-      for (let i = 0, want = Math.min(9, Math.round(w * d / 9)); i < want; i++) { // furniture along the walls
+      for (let i = 0, want = cellar ? 0 : Math.min(9, Math.round(w * d / 9)); i < want; i++) { // furniture along the walls
         const e = roll() < 0.5 ? -1 : 1, across = roll() < 0.5, u = (roll() - 0.5) * 0.7, wall = beside(p, ...(across ? [m[0] + u * w, m[1] + e * (d / 2 + S)] : [m[0] + e * (w / 2 + S), m[1] + u * d])) < 0.4, what = pick(f ? ['bed', 'dresser', 'shelf', 'bed'] : ['sofa', 'table', 'shelf', 'tv', 'chair', wall ? 'kitchen' : 'table', 'fridge']); // a kitchen hangs on a wall
         const off = BACK(what) + 0.004, at = across ? [m[0] + u * w, m[1] + e * (d / 2 - off)] : [m[0] + e * (w / 2 - off), m[1] + u * d], turn = across ? (e < 0 ? 0 : Math.PI) : (e < 0 ? Math.PI / 2 : -Math.PI / 2);
         if (within(p, ...at)) FURNITURE(k, what, [at[0], y + 0.001, at[1]], turn, roll);

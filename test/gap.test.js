@@ -54,3 +54,20 @@ test('the cells around round things: each once, with how far outside of the clos
   }
   assert.ok(cells.some((c) => c.far > 0) && cells.length > 25);
 });
+
+test('a bush at the wall goes as a whole, one farther out stays, and what is ours stops a drone', () => {
+  const g = whole(), bush = (x, z) => (Math.hypot(x - 7, z) < 1.8 || Math.hypot(x - 11, z - 4) < 1.2 ? 0.1 : null), list = g.columns(SQUARE, 3.4, 0.3, () => false, () => 0.8, () => true, bush);
+  g.column(list, -4, 20);
+  assert.ok(at(g, 8.4, 0.6, 0.5) === 255, 'also what reaches farther out than the rim');
+  assert.equal(at(g, 11.4, 0.9, 4.5), 0, 'the other one');
+  assert.equal(at(g, 7.5, 0.4, -4.5), 0, 'the lawn');
+  assert.equal(at(g, 7.5, 5, -4.5), 255);
+  const p = { x: 0.5, y: 5, z: 0.5 };
+  assert.ok(g.at(p));
+  g.firm([list], []);
+  assert.ok(!g.at(p), 'our own house stands there');
+  g.firm([list], [list]);
+  assert.ok(g.at(p), 'but nothing where a tree was');
+  g.clear();
+  assert.ok(!g.used);
+});

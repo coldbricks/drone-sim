@@ -3,7 +3,7 @@
 // building's own measure, so a course of bricks runs across blocks as if they were one wall, until it is torn apart.
 import { BufferAttribute, BufferGeometry, CanvasTexture, Data3DTexture, DataTexture, DoubleSide, DynamicDrawUsage, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshStandardMaterial, NearestFilter, RedFormat, RepeatWrapping, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { Goods } from './goods.js';
-import { LEAF, MADE, PIECES, SIGNS, SKIN } from './kit.js';
+import { LEAF, MADE, PIECES, SIGNS, SKIN, WALL } from './kit.js';
 import { PHOTO } from './skins.js';
 import { SIZES } from './smash.wgsl.js';
 
@@ -136,7 +136,7 @@ const PLACE = /* glsl */`
 
 const PAINT = /* glsl */`
   uniform sampler2D signs; uniform highp sampler3D chances;
-  varying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint; flat varying float vHurt, vWho;
+  varying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho;
   vec3 spinF(vec4 q, vec3 v) { vec3 t = 2. * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
   float dice2(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float grain(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r; }
@@ -205,7 +205,7 @@ export class Blocks {
     this.look = numbers(4);
     this.signs = lettering();
     this.chances = chances;
-    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, veiled: { value: new Array(SITES).fill(0) }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
+    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, paints: { value: new Array(SITES).fill(-1) }, hues: { value: null }, veiled: { value: new Array(SITES).fill(0) }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
     this.painted = { ...u, ...skins.uniforms, signs: { value: this.signs } };
     // boxes that are whole, torn ones from close by, from the middle and from far away, round ones, glass, the concrete under it all, and the steel in what broke
     const who = (n, from = null) => { const a = new InstancedBufferAttribute(from ?? new Float32Array(n), 1); a.setUsage(DynamicDrawUsage); return a; }, some = (shape, list) => { const g = new InstancedBufferGeometry().copy(shape); g.setAttribute('who', list); g.instanceCount = 0; return g; };
@@ -259,8 +259,9 @@ export class Blocks {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.painted);
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint; flat varying float vHurt, vWho;`)
-        .replace('#include <beginnormal_vertex>', 'Placed it = place(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vWho = who;
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho; uniform float paints[${SITES}]; uniform sampler2D hues;`)
+        .replace('#include <beginnormal_vertex>', 'Placed it = place(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vWho = who; vWall = vec4(0.);
+          if ((int(it.rest.w) & ${WALL}) != 0) { float hue0 = paints[slot(it.paint.x)]; if (hue0 >= 0.) vWall = texelFetch(hues, ivec2(int(hue0), 0), 0); } // the color it has in Google's picture, see hues.js
           mat3 seen = mat3(viewMatrix) * mat3(modelMatrix); axisX = seen * spin(it.q, vec3(1., 0., 0.)); axisY = seen * spin(it.q, vec3(0., 1., 0.)); axisZ = seen * spin(it.q, vec3(0., 0., 1.));`).replace('#include <project_vertex>', '#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, it.veil);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PAINT}`)
         .replace('#include <color_fragment>', `
@@ -279,7 +280,7 @@ export class Blocks {
           }
           int made0 = int(vSize.w + .5), side = drum ? 4 : most.x > .5 ? (face.x > 0. ? 0 : 1) : most.y > .5 ? (face.y > 0. ? 2 : 3) : (face.z > 0. ? 4 : 5), bits = int(vRest.w), outer = (bits >> 6) & 7;
           vec3 P = vRest.xyz + spinF(vRestQ, inBlock), N = spinF(vRestQ, way), dPx = dFdx(P), dPy = dFdy(P), rim = max(half0 - abs(inPlain), 0.) + most * 9.;
-          bool whole = flatSide && ((bits >> side) & 1) == 1, first = outer == 6 || side == outer; int both = int(vPaint.y), skin = whole ? (first ? both & 31 : (both >> 5) & 31) : 0; vec3 tint = whole && first ? hex(vPaint.z) : hex(vPaint.w);
+          bool whole = flatSide && ((bits >> side) & 1) == 1, first = outer == 6 || side == outer; int both = int(vPaint.y), skin = whole ? (first ? both & 31 : (both >> 5) & 31) : 0; vec3 tint = whole && first ? vWall.a > .5 ? vWall.rgb : hex(vPaint.z) : hex(vPaint.w);
           // the eye and the sun as the surface sees them
           vec3 eye0 = spinF(vRestQ, look1), sun0 = vec3(0.);
           #if NUM_DIR_LIGHTS > 0

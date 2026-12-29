@@ -29,6 +29,7 @@ export class Gap {
   #most = new Vector3();
   #low = new Float32Array(NX * NZ).fill(Infinity); // for every column: from what height on it may open
   #own = new Uint8Array(NX * NZ); // 1 inside of an outline
+  #firm = new Uint8Array(NX * NZ); // 1 where something of ours stands instead: one sees through, but nothing gets through
 
   constructor(renderer, chances) {
     this.renderer = renderer;
@@ -73,6 +74,7 @@ export class Gap {
     this.on = false;
     this.#low.fill(Infinity);
     this.#own.fill(0);
+    this.#firm.fill(0);
   }
 
   /** Everything is whole again, but what may open there is still known. */
@@ -95,9 +97,9 @@ export class Gap {
 
   #touch(x0, y0, z0, x1, y1, z1) { const d = this.#dirty ??= [NX, NY, NZ, -1, -1, -1]; d[0] = Math.min(d[0], x0); d[1] = Math.min(d[1], y0); d[2] = Math.min(d[2], z0); d[3] = Math.max(d[3], x1); d[4] = Math.max(d[4], y1); d[5] = Math.max(d[5], z1); }
 
-  /** What must stay: inside an outline everything above y may go, and up to `rim` meters around it what is higher than ground(x, z) says. */
+  /** What must stay: inside an outline everything above y may go, and up to `rim` meters around it what is higher than ground(x, z, how far from the wall) says. */
   keep(out, y, rim, ground) {
-    this.#cells(out, rim, (i, k, x, z, far) => { const o = i + NX * k; if (!far) { this.#low[o] = y; this.#own[o] = 1; } else if (!this.#own[o]) this.#low[o] = Math.min(this.#low[o], Math.max(y, ground(x, z, far))); });
+    this.#cells(out, rim, (i, k, x, z, far) => { const o = i + NX * k; if (!far) { this.#low[o] = y; this.#own[o] = 1; } else if (!this.#own[o]) this.#low[o] = Math.min(this.#low[o], ground(x, z, far)); });
   }
 
   #cells(out, rim, f) {
@@ -129,10 +131,16 @@ export class Gap {
     if (any) this.#used(i0, j0, k0, i1, j1, k1);
   }
 
-  /** The columns of cells inside an outline and up to `rim` meters around it, for column(). stays(x, z): spots where nothing may go; ground(x, z): how high the ground is there; only(x, z): the part of it that counts. */
-  columns(out, rim, y, stays, ground, only = () => true) {
-    const list = [];
-    this.#cells(out, rim, (i, k, x, z, far) => { if (!(far > 0.8 && stays(x, z)) && only(x, z)) list.push(i, k, Math.round(255 * Math.min(1, (rim - far) / 1.2)), this.#own[i + NX * k] ? this.#low[i + NX * k] : Math.max(y, ground(x, z, far))); });
+  /** The columns of cells inside an outline and up to `rim` meters around it, for column(). stays(x, z): spots where nothing may go; ground(x, z): how high the ground is there; only(x, z): the part of it that counts. stands(x, z, how far from the wall): from what height
+   *  on something small goes that stands there, a bush or a car, or null: what begins close to the wall goes all the way, or a slice of it would be left. */
+  columns(out, rim, y, stays, ground, only = () => true, stands = null) {
+    const list = [], cells = new Map(), whole = new Map();
+    this.#cells(out, stands ? rim + 3 : rim, (i, k, x, z, far) => { if (!(far > 0.8 && stays(x, z)) && only(x, z)) cells.set(i + NX * k, { i, k, x, z, far }); });
+    if (stands) {
+      const line = [...cells].filter(([, c]) => c.far > 1 && c.far < 2.4).map(([o]) => o);
+      while (line.length) { const o = line.pop(), c = cells.get(o); if (!c || whole.has(o) || c.far <= 1) continue; const low = stands(c.x, c.z, c.far); if (low === null) continue; whole.set(o, low); line.push(o - 1, o + 1, o - NX, o + NX); }
+    }
+    for (const [o, { i, k, x, z, far }] of cells) if (whole.has(o)) list.push(i, k, 255, whole.get(o)); else if (far < rim) list.push(i, k, Math.round(255 * Math.min(1, (rim - far) / 0.35)), this.#own[o] ? this.#low[o] : far ? ground(x, z, far) : y);
     return list;
   }
 
@@ -184,10 +192,13 @@ export class Gap {
     return true;
   }
 
+  /** Columns in which something of ours stands that looks like what is gone, and columns that really are empty. */
+  firm(full, empty) { this.#firm.fill(0); for (const [lists, v] of [[full, 1], [empty, 0]]) for (const l of lists) for (let q = 0; q < l.length; q += 4) this.#firm[l[q] + NX * l[q + 1]] = v; this.version++; }
+
   /** Is the shell gone at a spot of the scene? For what bumps into things. */
   at(p) {
     if (!this.used) return false;
     const q = _v.copy(p).applyMatrix4(this.#inverse).sub(this.from), i = Math.floor(q.x / this.cell.x), j = Math.floor(q.y / this.cell.y), k = Math.floor(q.z / this.cell.z);
-    return i >= 0 && j >= 0 && k >= 0 && i < NX && j < NY && k < NZ && this.#data[i + NX * (j + NY * k)] > 127;
+    return i >= 0 && j >= 0 && k >= 0 && i < NX && j < NY && k < NZ && this.#data[i + NX * (j + NY * k)] > 127 && !this.#firm[i + NX * k];
   }
 }
