@@ -1,4 +1,4 @@
-// Which of Google's tiles are in the picture, and how one takes the place of others: softly, all pieces of a swap at the same time, dot by dot. The library says what should be there (want, leave).
+// Which of Google's tiles are in the picture, and how one takes the place of others: softly, all pieces of a swap at the same time, grain by grain (light.js, and finish.js evens it out). The library says what should be there (want, leave).
 // What is there may only go when everything that takes its place is ready, and nothing begins to change while it is still changing. At a thousand miles an hour the same piece of ground is
 // replaced again and again within a blink, and there must never be a gap through which one sees the sky. test/swaps.test.js flies through made-up worlds and looks for one.
 
@@ -39,6 +39,9 @@ export class Swaps {
     if (f) this.grade(tile, 1);
     if (f?.out) for (const t of f.swap.into) if (this.#fades.get(t)?.swap === f.swap) this.#end(t);
   }
+
+  /** Is anything changing right now? */
+  get changing() { return this.#fades.size > 0; }
 
   /** Is something else still standing where this one belongs? Then it can wait. */
   covered(tile) { return this.#covered.has(tile); }

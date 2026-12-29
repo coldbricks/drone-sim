@@ -717,7 +717,7 @@ function frame(t) {
   if (wreck) wreck.smoke.still = pace.hz < 100;
   heat.tick(dt);
   const rush = drone.vel.length(), streaks = busy || slewing || drone.crashed || rush < 25 ? 0 : Math.min(1, (rush - 25) / 50) * 0.011 / Math.max(dt, 0.002); // what goes by in a hundredth of a second draws a streak
-  finish.draw(scene, camera, busy ? null : wreck?.smoke, busy ? null : wreck?.zone, { heat: heat.on ? heat : null, ready: shotReady, streaks, own: cam.view === 1 ? camera.position.distanceTo(drone.pos) + 3 * drone.kind.r : 0 });
+  finish.draw(scene, camera, busy ? null : wreck?.smoke, busy ? null : wreck?.zone, { heat: heat.on ? heat : null, ready: shotReady, streaks, changing: world?.batch.swaps.changing, own: cam.view === 1 ? camera.position.distanceTo(drone.pos) + 3 * drone.kind.r : 0 });
   ears.motor(drone.kind.hum, !busy && !drone.landed && !drone.crashed && !slewing, Math.min(1, rush / drone.kind.modes.S.h), Math.min(1, drone.acc.length() / drone.gear.accel), cam.view === 2 ? camera.position.distanceTo(drone.pos) : 1, wreck?.slow ? 0.3 : 1 - 0.7 * (wreck?.hold ?? 0));
   if (!busy) pace.spent(timer.last, t, Boolean(wreck?.behind));
   after.port2.postMessage(0);

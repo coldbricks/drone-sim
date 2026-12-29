@@ -51,9 +51,19 @@ const UP = /* glsl */`
   }`;
 
 const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP}
-  uniform sampler2D pic, smoke, shade, glow; uniform float smoking, shading, streaks, own; uniform vec2 dots; uniform mat4 before; // before: from a spot in this picture to where it was in the one before
+  uniform sampler2D pic, smoke, shade, glow; uniform float smoking, shading, streaks, own, changing; uniform vec2 dots, px; uniform mat4 before; // before: from a spot in this picture to where it was in the one before
+  /** Where one tile takes the place of another, the two share the pixels, grain by grain (light.js). Evenly over three by three pixels both are there at once, and it is a soft change. Only what stands behind such a tile shines through it. */
+  vec3 even(vec4 c, float z) {
+    ivec2 at = ivec2(gl_FragCoord.xy), end = textureSize(pic, 0) - 1; float m = clamp(2. - 2. * c.a, 0., 1.), all = 1.; vec3 sum = max(c.rgb, vec3(0.));
+    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+      if (x == 0 && y == 0) continue;
+      ivec2 o = clamp(at + ivec2(x, y), ivec2(0), end); vec4 n = texelFetch(pic, o, 0); float w = clamp(2. - 2. * n.a, 0., 1.); if (max(w, m) <= 0.) continue;
+      float far = away((vec2(o) + .5) * px); w = far < z * .985 ? w : z < far * .985 ? m : max(w, m); sum += max(n.rgb, vec3(0.)) * w; all += w;
+    }
+    return sum / all;
+  }
   void main() {
-    vec3 c = max(texelFetch(pic, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.)); float z = away(spot);
+    vec4 raw0 = texelFetch(pic, ivec2(gl_FragCoord.xy), 0); float z = away(spot); vec3 c = changing > 0. ? even(raw0, z) : max(raw0.rgb, vec3(0.));
     if (streaks > 0. && z > own) { // at high speed everything draws a streak, but for the drone itself
       vec4 was = before * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * ndc.x + ndc.y, 1.); vec2 go = (spot - (was.xy / was.w * .5 + .5)) * streaks; float l = length(go); if (l > .06) go *= .06 / l;
       if (l > 5e-4) { vec3 sum = c; float all = 1., n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); for (int i = 0; i < 12; i++) { vec2 at = spot + go * ((float(i) + n) / 12. - .5); if (away(at) < own) continue; sum += textureLod(pic, at, 0.).rgb; all++; } c = sum / all; }
@@ -117,7 +127,7 @@ export class Finish {
     this.exact = exact;
     ndc.value.set(exact ? 1 : 2, exact ? 0 : -1);
     const u = this.u = { pic: { value: null }, depth: { value: null }, smoke: { value: null }, shade: { value: null }, glow: { value: null }, raw: { value: 0 }, ndc, lens: { value: new Vector2() }, small: { value: new Vector2() }, open: { value: new Vector2() }, px: { value: new Vector2() }, dots: { value: new Vector2() }, zone: { value: new Vector4() }, smoking: { value: 0 }, shading: { value: 0 },
-      streaks: { value: 0 }, own: { value: 0 }, before: { value: new Matrix4() }, cold: { value: null }, chip: { value: new Vector2(1280, 720) }, span: { value: new Vector2(0, 30) }, palette: { value: 0 }, tick: { value: 0 }, hotFrom: { value: 20 } };
+      streaks: { value: 0 }, own: { value: 0 }, changing: { value: 0 }, before: { value: new Matrix4() }, cold: { value: null }, chip: { value: new Vector2(1280, 720) }, span: { value: new Vector2(0, 30) }, palette: { value: 0 }, tick: { value: 0 }, hotFrom: { value: 20 } };
     this.quads = Object.fromEntries(Object.entries({ SHADE, SOFTEN, GLOW, LAST, CHIP, FIELDS, HEAT }).map(([k, fragmentShader]) => [k, new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader, depthTest: false, depthWrite: false, blending: NoBlending }))]));
     this.fields = new WebGLRenderTarget(64, 36, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });
   }
@@ -174,8 +184,8 @@ export class Finish {
     this.raw.value = 0;
   }
 
-  /** smoke: what is in the air. zone: { at, r }, where things are close together, in the scene, or null. ready: is called right before it goes to the screen. streaks: how long the streaks are, in pictures like this one, own: how far away the drone itself reaches. */
-  draw(scene, camera, smoke, zone, { streaks = 0, own = 0, heat = null, ready = null } = {}) {
+  /** smoke: what is in the air. zone: { at, r }, where things are close together, in the scene, or null. ready: is called right before it goes to the screen. streaks: how long the streaks are, in pictures like this one, own: how far away the drone itself reaches. changing: whether tiles are just taking the place of others. */
+  draw(scene, camera, smoke, zone, { streaks = 0, own = 0, heat = null, ready = null, changing = false } = {}) {
     const { renderer, u } = this;
     this.fit();
     this.#scene(scene, camera);
@@ -201,6 +211,7 @@ export class Finish {
     u.shading.value = zone ? 1 : 0;
     u.streaks.value = this.#seen ? streaks : 0;
     u.own.value = own;
+    u.changing.value = changing ? 1 : 0;
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (streaks && this.#seen) u.before.value.copy(_m).invert().premultiply(this.#was);
     this.#was.copy(_m);

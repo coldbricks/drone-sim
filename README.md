@@ -216,7 +216,7 @@ Then AREAS, CONNECT. To undo it: Uninstall device in Device Manager. Only the st
 
 No game engine. A page in [three.js](https://threejs.org), a small Python server that keeps the key and the public data, and own code for the rest.
 
-- **The world.** Google's tiles are streamed, unpacked in the background, and drawn with one call. Finer tiles replace coarser ones dot by dot, and nothing goes before what
+- **The world.** Google's tiles are streamed, unpacked in the background, and drawn with one call. Finer tiles fade in over coarser ones, and nothing goes before what
   replaces it is complete. A thousand made-up flights in the tests look for a gap.
 - **The light.** Google's pictures have the sun of the day they were taken baked in. The sim looks at a place from straight above, works out from the shadows where that sun stood,
   takes its light out, and puts in the light of the time you choose, with sky, haze and real shadows.

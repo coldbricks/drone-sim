@@ -213,7 +213,11 @@ const FRAGMENT = /* glsl */`
     now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose;
     c = airBetween(c, way);
-    gl_FragColor = vec4(develop(min(max(c, vec3(0.)), vec3(24.))), 1.);
+    float grain = 0.;
+    #ifdef FADE
+    if (fade != 1.) { float f = fade < 1. ? fade : fade - 1.; grain = min(1., 8. * f * (1. - f)); } // finish.js evens it out
+    #endif
+    gl_FragColor = vec4(develop(min(max(c, vec3(0.)), vec3(24.))), 1. - .5 * grain);
     #include <colorspace_fragment>
   }`;
 
