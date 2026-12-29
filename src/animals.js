@@ -59,16 +59,22 @@ function parts({ h, l, r, neck, head, muzzle, ear, leg, tail, mane, udder, side 
     joints[bone + 1] = knee;
   }
   for (let i = 0, a = joints[TAIL]; i < 6; i++) { const b = at(a, tail[0] / 6, tail[1] + tail[4] * (i / 5) ** 1.3, -1), thick = (s) => mix(tail[2], tail[3], Math.min(1, 2 * s)) * (s > 0.7 ? mix(1, 0.45, (s - 0.7) / 0.3) : 1); put('tail', TAIL, a, b, thick(i / 6), thick((i + 1) / 6), -0.12); a = b; }
-  return { list: out, joints, eyes: [-1, 1].map((x) => (side ? [x * head[1] * 0.92, s1[1] + 0.3 * head[1], s1[2] - 0.28 * head[1]] : [x * head[1] * 0.45, s1[1] + 0.34 * head[1], s1[2] - 0.8 * head[1]])), /* who hunts looks ahead, who is hunted to the sides */ nose: [0, m1[1] + 0.42 * muzzle[1], m1[2] - 0.72 * muzzle[1]] };
+  return { list: out, joints, skull: s1, eyes: [-1, 1].map((x) => (side ? [x * head[1] * 0.92, s1[1] + 0.3 * head[1], s1[2] - 0.28 * head[1]] : [x * head[1] * 0.45, s1[1] + 0.34 * head[1], s1[2] - 0.8 * head[1]])), /* who hunts looks ahead, who is hunted to the sides */ nose: [0, m1[1] + 0.42 * muzzle[1], m1[2] - 0.72 * muzzle[1]] };
 }
 
 /** The skin around the shapes: a surface through a grid (surface nets: one corner per cell that it passes through). */
 export function grow(kind) {
-  const shape = SHAPES[kind], { h } = shape, { list, joints, eyes, nose } = parts(shape), k = 0.022 * h, cell = Math.max(0.0055, h / 62), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const shape = SHAPES[kind], { h } = shape, { list, joints, eyes, skull, nose } = parts(shape), k = 0.022 * h, cell = Math.max(0.0055, h / 62), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const { a, b, ra, rb } of list) for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], a[c] - ra - 2 * cell, b[c] - rb - 2 * cell); hi[c] = Math.max(hi[c], a[c] + ra + 2 * cell, b[c] + rb + 2 * cell); }
   for (const p of list) { p.ab = [0, 1, 2].map((c) => p.b[c] - p.a[c]); p.ll = p.ab.reduce((s, v) => s + v * v, 0) || 1; }
   const away = (p, x, y, z) => { const u = x - p.a[0], v = y - p.a[1], w = z - p.a[2], t = Math.max(0, Math.min(1, (u * p.ab[0] + v * p.ab[1] + w * p.ab[2]) / p.ll)); return Math.hypot(u - t * p.ab[0], v - t * p.ab[1], w - t * p.ab[2]) - (p.ra + (p.rb - p.ra) * t); };
   const f = (x, y, z) => { let s = 0; for (const p of list) { const d = away(p, x, y, z); if (d < 9 * k) s += Math.exp(-d / k); } return s > 0 ? -k * Math.log(s) : 9 * k; };
+  for (const p of eyes) { // they sit in the skin, not under it
+    const d = p.map((v, c) => v - skull[c]), l = Math.hypot(...d), at = (t) => d.map((v, c) => skull[c] + v / l * t);
+    let a = 0, b = 3 * l;
+    for (let i = 0; i < 24; i++) { const t = (a + b) / 2; if (f(...at(t)) < 0) a = t; else b = t; }
+    at(a - 0.38 * eyeSize(h)).forEach((v, c) => { p[c] = v; });
+  }
   const n = lo.map((v, c) => Math.ceil((hi[c] - v) / cell) + 1), [nx, ny, nz] = n, V = new Float32Array(nx * ny * nz), id = new Int32Array(nx * ny * nz).fill(-1), at = (i, j, l) => i + nx * (j + ny * l), position = [], index = [];
   for (let l = 0; l < nz; l++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) V[at(i, j, l)] = f(lo[0] + i * cell, lo[1] + j * cell, lo[2] + l * cell);
   const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
@@ -123,6 +129,7 @@ export function grow(kind) {
 }
 
 const PARENT = [-1, BODY, NECK, BODY, BODY, 4, BODY, 6, BODY, 8, BODY, 10], PHASE = [0.25, 0.75, 0, 0.5], GALLOP = [0, 0.12, 0.5, 0.62]; // which leg comes when: walking one after the other, running in pairs
+const IN_FRONT = '#include <project_vertex>\n{ float l0 = -mvPosition.z; vec4 q0 = projectionMatrix * vec4(mvPosition.xyz * (1. - (.3 + .008 * l0) * smoothstep(1.5, 5., l0) / max(l0, .1)), 1.); if (l0 > 1.5) gl_Position.z = q0.z / q0.w * gl_Position.w; }';
 const _v = new Vector3(), _q = new Quaternion(), _x = new Vector3(1, 0, 0), _y = new Vector3(0, 1, 0);
 
 /** All animals that are out there. */
@@ -143,7 +150,7 @@ export class Animals extends Group {
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float blood, coat; varying float vBlood, vCoat; varying vec3 vRest0, vOut0; ${fur ? 'attribute float layer; varying float vLayer;' : ''}`)
           .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBlood = blood; vCoat = coat; vRest0 = position; vOut0 = normal; ${fur ? 'vLayer = layer; transformed += coat * (normal * layer + vec3(0., -.5, .65) * layer * layer);' : ''} // hair is combed back and hangs down`)
           // a bit in front of where it is: the ground in the picture is bumpy, and nobody should sink into it
-          .replace('#include <project_vertex>', '#include <project_vertex>\n{ float l0 = -mvPosition.z; vec4 q0 = projectionMatrix * vec4(mvPosition.xyz * (1. - min(.5, (.3 + .008 * l0) / max(l0, .1))), 1.); if (l0 > 2.) gl_Position.z = q0.z / q0.w * gl_Position.w; }');
+          .replace('#include <project_vertex>', IN_FRONT);
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vBlood, vCoat; varying vec3 vRest0, vOut0; uniform float furry; ${fur ? 'varying float vLayer;' : ''} float furDice(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }\nvec3 furDice3(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }\nfloat furGrain(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec2 e = vec2(0., 1.); return mix(mix(mix(furDice(i), furDice(i + e.yxx), f.x), mix(furDice(i + e.xyx), furDice(i + e.yyx), f.x), f.y), mix(mix(furDice(i + e.xxy), furDice(i + e.yxy), f.x), mix(furDice(i + e.xyy), furDice(i + 1.), f.x), f.y), f.z); }`)
           .replace('#include <color_fragment>', `#include <color_fragment>\nownBlood = vBlood; float px0 = length(fwidth(vRest0)); diffuseColor.rgb *= mix(1., .62 + .76 * furGrain(vRest0 * vec3(230., 230., 70.)), smoothstep(.006, .001, px0)) * (.86 + .28 * furGrain(vRest0 * vec3(40., 40., 16.)));
             ${fur ? `{ // hairs stand here and there, thick at the root and thin at the end. From far away they get thicker, or they would glitter
@@ -186,6 +193,9 @@ export class Animals extends Group {
       // in the light of the lamp their eyes shine
       const shine = new MeshStandardMaterial({ vertexColors: true, roughness: 0.06, emissive: new Color(0, 0, 0) });
       this.light.dress(shine);
+      const dressed = shine.onBeforeCompile;
+      shine.onBeforeCompile = (s) => { dressed(s); s.vertexShader = s.vertexShader.replace('#include <project_vertex>', IN_FRONT); };
+      shine.customProgramCacheKey = () => 'eye';
       const looks = eyes.map((p) => { const e = new Mesh(eyeball(eyeSize(shape.h), shape.side ? [Math.sign(p[0]), 0.05, -0.3] : [0.42 * Math.sign(p[0]), 0.05, -0.9], shape.iris), shine); e.position.set(p[0] - joints[HEAD][0], p[1] - joints[HEAD][1], p[2] - joints[HEAD][2]); bones[HEAD].add(e); return e; });
       one.userData = { a, mesh, hairs, under, bones, shape, shine, looks, base: joints[BODY][1], y: null, pitch: 0, phase: Math.random(), lie: a.act === 'lie' ? 1 : 0, graze: 0, seed: Math.random() * 100 };
       this.add(one);

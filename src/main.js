@@ -475,10 +475,10 @@ function homeAgain() {
   hangar.lend(null);
 }
 
-/** Turns the camera to a spot. zoom: that close, too. */
+/** Turns the camera to a spot. zoom: that close, too, and it keeps looking there until a stick moves. */
 function face(p, zoom = null) {
   const x = p.x - drone.pos.x, z = p.z - drone.pos.z, a = Math.atan2(x, -z) - drone.yaw;
-  glide = { zoom, tilt: Math.max(-90, Math.min(60, Math.atan2(p.y - drone.pos.y, Math.hypot(x, z)) / RAD)), off: Math.atan2(Math.sin(a), Math.cos(a)) };
+  glide = { zoom, at: zoom && p, tilt: Math.max(-90, Math.min(60, Math.atan2(p.y - drone.pos.y, Math.hypot(x, z)) / RAD)), off: Math.atan2(Math.sin(a), Math.cos(a)) };
 }
 
 /** Fly somewhere: a saved area, or a new spot { name, spot: { lat, lon } }. */
@@ -660,13 +660,14 @@ function frame(t) {
       wreck.pace = wreck.opening ? 0.04 : Math.min(1, 0.16 + Math.max(0, drone.crashed.t - (drone.crashed.wait ?? 0) - (drone.crashed.high ? 1.6 : 0.9)) * 1.4); // the moment it bursts in slow motion
     } else {
       const flew = !drone.crashed;
+      if (glide?.at) face(glide.at, glide.zoom);
       if (glide) { // the camera turns to what was just built, until a stick says otherwise
         const k = 1 - Math.exp(-dt / 0.22);
         drone.gimbal += (glide.tilt - drone.gimbal) * k;
         drone.yaw += glide.off * k;
         glide.off *= 1 - k;
         if (glide.zoom) drone.zoom *= (glide.zoom / drone.zoom) ** (1 - Math.exp(-dt / 0.6));
-        if (Math.abs(sticks.gimbal) > 0.1 || Math.abs(sticks.yaw) > 0.1 || Math.abs(sticks.zoom) > 0.1 || (Math.abs(glide.tilt - drone.gimbal) + Math.abs(glide.off) < 0.2 && (!glide.zoom || Math.abs(glide.zoom / drone.zoom - 1) < 0.02))) glide = null;
+        if (Math.abs(sticks.gimbal) > 0.1 || Math.abs(sticks.yaw) > 0.1 || Math.abs(sticks.zoom) > 0.1 || (!glide.at && Math.abs(glide.tilt - drone.gimbal) + Math.abs(glide.off) < 0.2)) glide = null;
       }
       if (slewing) drone.slew(dt, sticks, under(t), SLEW[drone.mode]); else drone.step(dt, sticks, env);
       if (flew && drone.crashed) breakUp(drone.crashed.speed);
