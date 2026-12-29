@@ -101,3 +101,31 @@ test('the camera tilts from straight down to 60 up and no further', () => {
   assert.equal(fly(start(), 5, { gimbal: -1 }).gimbal, -90);
   assert.equal(fly(start(), 5, { gimbal: 1 }).gimbal, 60);
 });
+
+test('slewing: it goes where the sticks say, faster the higher it is, through anything, and stands still at once', () => {
+  const slew = (d, seconds, st, floor = 0, pace = 1) => { for (let i = 0; i < seconds * 240; i++) d.slew(1 / 240, { ...REST, ...st }, floor, pace); return d; };
+  const low = slew(start('N', 20), 1, { pitch: 1 }), high = slew(start('N', 1000), 1, { pitch: 1 });
+  assert.ok(low.vel.length() > 20 && high.vel.length() > 20 * low.vel.length() / 2);
+  assert.ok(low.pos.z < -20 && Math.abs(low.pos.y - 20) < 1e-6);
+  slew(low, 1.2, {});
+  assert.equal(low.vel.length(), 0);
+  assert.equal(slew(start('N', 20), 3, { throttle: -1 }).pos.y, 1.5); // not into the ground
+  assert.equal(slew(start('N', 20), 0.1, {}, 60).pos.y, 61.5); // and not into a hill
+  assert.ok(slew(start('N', 20), 1, { yaw: 1 }).yaw > 1);
+  assert.ok(slew(start('N', 20), 1, { gimbal: -1 }).gimbal < -30);
+});
+
+test('slewing to a height that was typed in: there soon, without going too far, and a stick takes over', () => {
+  const d = start('N', 30);
+  d.want = 1066.8;
+  let most = 0;
+  for (let i = 0; i < 4 * 240; i++) { d.slew(1 / 240, REST, 0); most = Math.max(most, d.pos.y); }
+  assert.equal(d.pos.y, 1066.8);
+  assert.ok(most < 1066.81 && d.vel.y === 0);
+  d.want = -50;
+  for (let i = 0; i < 4 * 240; i++) d.slew(1 / 240, REST, 10);
+  assert.equal(d.pos.y, 11.5);
+  d.want = 500;
+  d.slew(1 / 240, { ...REST, throttle: 1 }, 10);
+  assert.equal(d.want, null);
+});

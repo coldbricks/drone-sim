@@ -41,10 +41,17 @@ export class Hud {
     this.hp = metric ? 3 : 1; // and per unit of height
     const line = (n, step, every, px, side) => Array.from({ length: n }, (_, i) => i * step).map((v) => `<path d="M${side} ${-v * px}h${(side ? -1 : 1) * (v % every ? 7 : 13)}"/>` + (v % every ? '' : `<text x="${side ? side - 18 : 18}" y="${-v * px + 5}" text-anchor="${side ? 'end' : 'start'}">${v}</text>`)).join('');
     $('spdTape').innerHTML = line(33, 5, 10, this.sp, 90);
-    const [step, every, low] = metric ? [5, 20, 100] : [20, 100, 400];
-    $('altTape').innerHTML = Array.from({ length: metric ? 341 : 276 }, (_, i) => i * step - low).map((v) => `<path d="M0 ${-v * this.hp}h${v % every ? 7 : 13}"/>` + (v % every ? '' : `<text x="18" y="${-v * this.hp + 5}">${v}</text>`)).join('');
+    this.page = null; // the tape of heights is drawn piece by piece, it can get long
     put('spdUnit', this.u.speed[1]);
     put('altUnit', this.u.height[1]);
+  }
+
+  /** The piece of the tape of heights around this one. */
+  #paper(alt) {
+    const metric = this.name === 'METRIC', [step, every, long] = metric ? [5, 20, 400] : [20, 100, 1200], page = Math.floor(alt / long);
+    if (page === this.page) return;
+    this.page = page;
+    $('altTape').innerHTML = Array.from({ length: 2 * long / step + 1 }, (_, i) => (page - 0.5) * long + i * step).map((v) => `<path d="M0 ${-v * this.hp}h${v % every ? 7 : 13}"/>` + (v % every ? '' : `<text x="18" y="${-v * this.hp + 5}">${v}</text>`)).join('');
   }
 
   /** d: drone, more: { above, home, ring, sticks, found, place } */
@@ -52,6 +59,7 @@ export class Hud {
     const { speed, height } = this.u, v = Math.hypot(d.vel.x, d.vel.z) * speed[0], alt = (d.pos.y - d.home.y) * height[0];
     move('spdTape', `translate(0 ${(150 + v * this.sp).toFixed(1)})`);
     put('spdNow', String(Math.round(v)));
+    this.#paper(alt);
     move('altTape', `translate(0 ${(150 + alt * this.hp).toFixed(1)})`);
     put('altNow', String(Math.round(alt)));
     const ground = above === Infinity ? null : above * height[0], limit = 400 * 0.3048 * height[0];

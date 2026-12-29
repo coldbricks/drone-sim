@@ -11,6 +11,7 @@ import { Hangar } from './hangar.js';
 import { Hud, far, lap, say } from './hud.js';
 import { Input } from './input.js';
 import { Light, VERTEX } from './light.js';
+import { Look, VIEWS } from './look.js';
 import { Terrain } from './terrain.js';
 import { Models, Scope, Sky } from './things.js';
 import { World } from './world.js';
@@ -19,8 +20,8 @@ import { ARMS, Wreck, nameOf } from './wreck.js';
 const $ = (id) => document.getElementById(id), RAD = Math.PI / 180;
 const WIDE = 0.6966; // half the width of the picture at 1 m: 82.1 degrees corner to corner on a 4:3 chip, the Mini 4 Pro's 24 mm lens
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const VIEWS = ['CAMERA', 'BEHIND', 'PILOT'];
 const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // meters over the ground: from there on it loses parts, and that much higher it comes apart
+const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0, -1, 0); // how fast slewing goes, and how high up one can send it
 
 const canvas = $('view');
 const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -29,11 +30,14 @@ const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new
 scene.add(body);
 light.warm(scene);
 
-let world, course, models, scope, wreck, hangar, view = 0, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
+let world, course, models, scope, wreck, hangar, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
-let kept = 0, going = 0, play = localStorage.getItem('drone_play') ?? 'free';
+let kept = 0, kept2 = 0, going = 0, play = localStorage.getItem('drone_play') ?? 'free';
 let jolt = 0, shaking = 0; // how much the camera shakes, and until when the ground does
 let breaks = localStorage.getItem('drone_breaks') !== 'off', strain = 0, shed = 0, shook = 0, trail = [], glide = null, fine = 0;
+let slewing = false, below = null, asked = 0; // while slewing: the height of what is below, and when that was looked up
+let turned = 0, thumbs = false; // when the camera window was last used, and whether it was opened from the controller
+const cam = new Look();
 const before = new Vector3(), chase = new Vector3(), look = new Vector3(), aside = new Vector3(), _v = new Vector3(), _ring = new Vector3();
 
 // ------------------------------------------------ what the buttons do
@@ -43,11 +47,16 @@ const mode = (m) => {
   document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m));
   say(`${MODES[m].name}: ${Math.round(MODES[m].h * hud.u.speed[0])} ${hud.u.speed[1]}, ${MODES[m].senses ? 'stops for obstacles' : 'does not stop for obstacles'}`, '', 2.5);
 };
-const panel = (id, on = $(id).hidden) => { for (const p of ['areas', 'keys']) $(p).hidden = p !== id || !on; if (id === 'areas' && on) areas.draw(); };
+const onPad = () => /XBOX|GAMEPAD/.test(input.source);
+const panel = (id, on = $(id).hidden) => { for (const p of ['areas', 'keys', 'look']) $(p).hidden = p !== id || !on; if (id === 'areas' && on) areas.draw(); };
 const actions = {
   C: () => mode('C'), N: () => mode('N'), S: () => mode('S'),
   slower: () => mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]), faster: () => mode({ C: 'N', N: 'S', S: 'S' }[drone.mode]), sprint: () => mode(drone.mode === 'S' ? 'N' : 'S'),
-  view: () => { view = (view + 1) % 3; chase.set(0, 0, 0); say(`${VIEWS[view]} VIEW`, '', 1.5); },
+  view: () => { cam.view = (cam.view + 1) % 3; chase.set(0, 0, 0); say(`VIEW: ${VIEWS[cam.view]}`, '', 1.5); },
+  // the camera window: the D-pad picks a line and changes it, while one flies on
+  camera: () => { panel('look'); if ($('look').hidden) return; cam.row = 1; thumbs = onPad(); turned = performance.now(); learn('camera'); looks(); },
+  camPrev: () => tune(-1), camNext: () => tune(1), camLess: () => tune(0, -1), camMore: () => tune(0, 1),
+  slew: () => slew(), altUp: () => climb(1), altDown: () => climb(-1), altMore: () => climb(10), altLess: () => climb(-10),
   home: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'home' ? null : 'home'; say(drone.auto ? 'Coming home. Move a stick to take over.' : 'You have it', '', 3); },
   land: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'land' ? null : 'land'; say(drone.auto ? 'Landing here. Move a stick to stop.' : 'You have it', '', 3); },
   level: () => { drone.gimbal = drone.gimbal < -45 ? 0 : Math.abs(drone.gimbal) < 2 ? -90 : 0; },
@@ -55,7 +64,7 @@ const actions = {
   high: () => { if (area?.start && area.ground !== undefined) { toStart(area.ground + HIGH); say(`${Math.round(HIGH * hud.u.height[0])} ${hud.u.height[1]}. ${Math.round((TOO_HIGH - HIGH) * hud.u.height[0])} more and it comes apart.`, '', 4); } },
   ring: () => areas.ring(), rings: () => sim.setPlay(play === 'rings' ? 'free' : 'rings'), wreck: () => sim.setPlay(play === 'wreck' ? 'free' : 'wreck'),
   // A goes in, B goes out
-  a: () => { if (play === 'rings') areas.ring(); else if (play === 'wreck') { if (drone.crashed) actions.reset(); else actions.build(); } else sim.setPlay('wreck'); },
+  a: () => { if (play === 'rings') areas.ring(); else if (play === 'wreck') { if (drone.crashed) actions.reset(); else if (wreck.picking || wreck.building) actions.build(); else { wreck.pick(0); tools(); } } else sim.setPlay('wreck'); }, // shows what could be built, the second time it is
   b: () => { if (!$('areas').hidden || !$('keys').hidden || drone.auto) actions.back(); else if (play === 'wreck' && wreck.drop()) return; else sim.setPlay(play === 'free' ? 'wreck' : 'free'); },
   click: () => { if (wreck.picking && !wreck.building) actions.build(); else actions.throw(); }, // the mouse: puts down what is shown, or throws
   undo: () => { if (play === 'wreck') actions.again(); else if (play === 'rings') areas.unring(); },
@@ -70,21 +79,95 @@ const actions = {
     const p = wreck.middle(wreck.built.at(-1)), x = p.x - drone.pos.x, z = p.z - drone.pos.z, tilt = Math.max(-90, Math.min(60, Math.atan2(p.y - drone.pos.y, Math.hypot(x, z)) / RAD)), off = Math.atan2(Math.sin(Math.atan2(x, -z) - drone.yaw), Math.cos(Math.atan2(x, -z) - drone.yaw));
     if (first || Math.abs(tilt - drone.gimbal) > 25 || Math.abs(off) > 0.5) glide = { tilt, off: first || Math.abs(off) > 0.5 ? off : 0 }; // it stands where the ground is level, which is not always where one looked
   },
-  throw: () => { smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.built.length) learn('throw'); },
+  throw: () => { if (slewing) slew(false); smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.built.length) learn('throw'); },
   again: () => { smashing(); if (wreck.down) learn('again'); wreck.again(); }, clear: () => { if (play === 'wreck') wreck.clear(); },
   slow: () => { smashing(); wreck.slow = !wreck.slow; tools(); }, heavier: () => heavier(1), lighter: () => heavier(-1),
   game: () => { input.setGame(true); tools(); }, asdrone: () => { input.setGame(false); tools(); },
   sound: () => { ears.toggle(); tools(); },
   breaks: () => { breaks = !breaks; localStorage.setItem('drone_breaks', breaks ? 'on' : 'off'); tools(); },
-  areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (!$('areas').hidden || !$('keys').hidden) { document.activeElement?.blur(); panel('areas', false); } else drone.auto = null; },
+  areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (['areas', 'keys', 'look'].some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
   prev: () => areas.step(-1), next: () => areas.step(1), pick: () => { const b = areas.picked; if (b) { panel('areas', false); b.click(); } },
   light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => { say(`${hud.nextUnits()} units`, '', 1.5); tools(); },
   full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
 };
-const input = new Input((name) => { if (!busy || ['areas', 'keys', 'back', 'full'].includes(name)) actions[name]?.(); });
+const input = new Input((name) => { if (!busy || ['areas', 'keys', 'camera', 'back', 'full'].includes(name)) actions[name]?.(); });
 input.menu = () => !$('areas').hidden;
 input.smashing = () => play === 'wreck';
+input.picking = () => wreck.picking;
+input.tuning = () => !$('look').hidden;
+input.slewing = () => slewing;
 input.mouse(canvas);
+
+// ------------------------------------------------ the camera window
+
+const length = (m) => `${Math.round(m * hud.u.height[0] * (hud.name === 'METRIC' ? 10 : 1)) / (hud.name === 'METRIC' ? 10 : 1)} ${hud.u.height[1]}`, lines = () => cam.rows(drone, length, play === 'wreck' && input.game);
+function tune(move, by = 0) {
+  const all = lines(), was = cam.view;
+  cam.row = (cam.row + move + all.length) % all.length;
+  if (by && !all[cam.row].off) { all[cam.row].step(by); cam.save(); if (cam.view !== was) chase.set(0, 0, 0); }
+  turned = performance.now();
+  looks();
+}
+let shownLines = '';
+function looks() {
+  const all = lines(), list = $('looks'), key = JSON.stringify([cam.row, all.map((r) => [r.name, r.value, r.off])]);
+  if (key === shownLines) return;
+  shownLines = key;
+  if (list.children.length !== all.length) list.replaceChildren(...all.map((r, i) => {
+    const li = document.createElement('li'), name = document.createElement('span'), less = document.createElement('button'), value = document.createElement(r.one ? 'button' : 'b'), more = document.createElement('button');
+    [less.textContent, more.textContent] = ['◀', '▶'];
+    for (const [b, by, what] of [[less, -1, 'less'], [more, 1, 'more'], ...(r.one ? [[value, 1, '']] : [])]) { b.type = 'button'; if (what) b.setAttribute('aria-label', `${r.name}: ${what}`); b.onclick = () => { cam.row = i; tune(0, by); b.blur(); }; }
+    li.append(name, ...(r.one ? [value] : [less, value, more]));
+    return li;
+  }));
+  all.forEach((r, i) => {
+    const li = list.children[i];
+    li.className = i === cam.row ? 'on' : '';
+    li.firstChild.textContent = r.name;
+    li.querySelector(r.one ? 'button' : 'b').textContent = r.value;
+    li.querySelectorAll('button').forEach((b) => { b.disabled = Boolean(r.off); });
+  });
+}
+
+// ------------------------------------------------ slewing: put it anywhere, at any height
+
+/** The height of what is below, from far up and from inside a hill, too. */
+function under(t = performance.now()) {
+  if (env.ground !== null) below = env.ground;
+  else if (t - asked > 120) { asked = t; below = world.hit(new Vector3(drone.pos.x, drone.pos.y + 3000, drone.pos.z), DOWN, 30000)?.y ?? null; }
+  return below;
+}
+function slew(on = !slewing) {
+  if (on === slewing || (on && (busy || !area))) return;
+  if (on && drone.crashed) actions.reset();
+  slewing = on;
+  $('slew').hidden = !on;
+  $('slewOn').setAttribute('aria-pressed', on);
+  drone.vel.set(0, 0, 0);
+  drone.acc.set(0, 0, 0);
+  drone.want = drone.auto = null;
+  drone.landed = false;
+  below = null;
+  wreck.drop();
+  wreck.cut();
+  fresh(); // where it was put it stays in one piece, however high that is
+  const field = $('altitude');
+  field.value = '';
+  if (on) { field.focus({ preventScroll: true }); say('SLEW: the sticks put it anywhere. Type an altitude and press Enter.', '', 6); } else { field.blur(); say('FLYING', '', 1.5); }
+}
+/** Sends it to a height over what is below, in the units on the screen. */
+function height(n) {
+  const u = hud.u.height[0], ground = under() ?? drone.home.y, high = Math.max(0, Math.min(Math.round(TOP * u), Math.round(n)));
+  drone.want = ground + high / u;
+  $('altitude').value = high;
+  if (document.activeElement === $('altitude')) $('altitude').select();
+}
+/** One step up or down from where it is going, to a round number. */
+function climb(by) {
+  const step = Math.abs(by) * (hud.name === 'METRIC' ? 50 : 100), now = ((drone.want ?? drone.pos.y) - (under() ?? drone.home.y)) * hud.u.height[0];
+  height(by > 0 ? Math.floor(now / step + 0.02) * step + step : Math.ceil(now / step - 0.02) * step - step);
+}
+$('slew').onsubmit = (e) => { e.preventDefault(); const n = parseFloat($('altitude').value.replace(/[^\d.]/g, '')); if (Number.isFinite(n)) height(n); };
 
 /** Switches the smashing on. True if it was on already. */
 const smashing = () => { const was = play === 'wreck'; if (!was) sim.setPlay('wreck', true); return was; };
@@ -93,12 +176,12 @@ const heavier = (by) => { smashing(); wreck.arm = ARMS[(ARMS.indexOf(wreck.arm) 
 // What to press next. Each hint goes away for good once that was done a few times.
 const known = JSON.parse(localStorage.getItem('drone_known') ?? '{}');
 function learn(what) { known[what] = (known[what] ?? 0) + 1; if (known[what] < 9) localStorage.setItem('drone_known', JSON.stringify(known)); }
-const GLYPHS = { a: ['A', 'B'], b: ['B', 'X'], throw: ['RT', 'CLICK'], again: ['X', 'BACKSPACE'], pick: ['◀ ▶', 'WHEEL'], arm: ['▲ ▼', 'M'], hold: ['LT', 'T'], look: ['RIGHT STICK', 'ARROWS'] };
+const GLYPHS = { a: ['A', 'B'], b: ['B', 'X'], throw: ['RB', 'CLICK', 'RT'], again: ['X', 'BACKSPACE'], pick: ['◀ ▶', 'WHEEL'], arm: ['◀ ▶', 'M', '▲ ▼'], hold: ['LB', 'T', 'LT'] }; // on the controller, on the keyboard, and on the controller when it is laid out like in a game
 let tipped = '';
 function tip() {
   let line = [];
   const far = env.ground !== null && drone.pos.y - env.ground > 200;
-  if (play !== 'wreck' || busy || wreck.building) line = [];
+  if (play !== 'wreck' || busy || wreck.building || slewing) line = [];
   else if (drone.crashed) line = ['a', 'next drone'];
   else if (wreck.picking) line = known.build > 4 ? [] : wreck.kind === 'cable' ? ['a', 'hangs it under the drone', 'pick', 'something else'] : wreck.site ? ['a', 'puts it there', 'pick', 'something else', 'b', 'never mind'] : ['', 'NO LEVEL GROUND THERE'];
   else if (wreck.opening) line = ['', wreck.aimed?.home.b.name ? `Getting ${wreck.aimed.home.b.name} ready` : 'Getting that building ready'];
@@ -107,11 +190,20 @@ function tip() {
   else if (!wreck.built.length) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
   else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
   else if (wreck.down > wreck.all * 0.2 && wreck.calm > 1) line = known.again > 3 ? [] : ['again', 'stands it up again', 'pick', 'something else to build', 'hold', 'slow motion'];
-  const pad = /XBOX|GAMEPAD/.test(input.source), key = line.join('|') + pad;
+  const pad = onPad(), key = line.join('|') + pad + input.game;
   if (key === tipped) return;
   tipped = key;
-  $('tip').replaceChildren(...line.map((x, i) => { if (i % 2) return x; const k = document.createElement('kbd'); k.textContent = x && GLYPHS[x][pad ? 0 : 1]; return k; }));
+  $('tip').replaceChildren(...line.map((x, i) => { if (i % 2) return x; const k = document.createElement('kbd'); k.textContent = x && (pad ? (input.game && GLYPHS[x][2]) || GLYPHS[x][0] : GLYPHS[x][1]); return k; }));
   $('tip').hidden = !line.length;
+}
+/** What is written on the little keys: the ones of the keyboard, or of the controller the way it is laid out right now. */
+let caps = '';
+function keycaps() {
+  const pad = onPad(), pick = wreck?.picking, key = [pad, input.game, pick, slewing].join();
+  if (key === caps) return;
+  caps = key;
+  document.body.classList.toggle('pad', pad);
+  document.querySelectorAll('kbd[data-key]').forEach(({ dataset: d }, i, all) => { all[i].textContent = !pad ? d.key : input.game ? d.game ?? d.pad : (pick ? d.pick : undefined) ?? d.pad; });
 }
 /** What the buttons for smashing say. */
 function tools() {
@@ -124,12 +216,16 @@ function tools() {
   $('breaks').setAttribute('aria-pressed', breaks);
   $('asGame').setAttribute('aria-pressed', input.game);
   $('asDrone').setAttribute('aria-pressed', !input.game);
+  $('altFt').textContent = `${hud.u.height[1]} OVER THE GROUND`;
+  document.querySelectorAll('[data-step]').forEach((s) => { const n = Number(s.dataset.step) * (hud.name === 'METRIC' ? 50 : 100); s.textContent = `${n < 0 ? '−' : '+'}${Math.abs(n).toLocaleString('en-US')}`; });
+  $('djiKeys').hidden = input.game;
+  $('gameKeys').hidden = !input.game;
 }
 
 // ------------------------------------------------ areas
 
 const sim = {
-  drone, input, hud,
+  drone, input, hud, cam,
   get course() { return course; }, get wreck() { return wreck; }, ears, body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
@@ -206,6 +302,7 @@ function curtain(title, note = '') { $('curtain').hidden = !title; if (title) { 
 /** Back to where the area starts, or high over it. */
 function toStart(h = area.start.h) {
   const s = area.start;
+  drone.want = null;
   drone.place(world.toWorld(s.lat, s.lon, h), (s.heading ?? 0) * RAD, s.gimbal ?? 0);
   // home is the ground under the start, like the spot a real one takes off from
   drone.home.y = area.ground === undefined ? drone.pos.y : world.toWorld(s.lat, s.lon, area.ground, _v).y;
@@ -260,6 +357,7 @@ function tooHigh(t) {
 /** Fly somewhere: a saved area, or a new spot { name, spot: { lat, lon } }. */
 async function go(a) {
   const run = ++going, late = () => run !== going; // another area was picked while this one was loading
+  slew(false);
   busy = true;
   document.activeElement?.blur();
   area = { ...a };
@@ -321,7 +419,7 @@ function resize() {
 }
 
 function aim(dt) {
-  const zoom = view === 0 && !drone.crashed?.apart ? drone.zoom : 1, t = last / 1000;
+  const { view } = cam, zoom = view === 0 && !drone.crashed?.apart ? drone.zoom : 1, t = last / 1000;
   if (drone.crashed?.apart) { // from outside
     const { t: since, high, from } = drone.crashed, a = from + 0.5 + since * (high ? 0.18 : 0.05), l = high ? 1.7 + Math.min(2.6, since * 0.3) : 5.5;
     aside.lerp(_v.set(-Math.sin(a) * l, (high ? 0.45 : 0.3) * l, Math.cos(a) * l), 1 - Math.exp(-dt / 0.45));
@@ -339,7 +437,9 @@ function aim(dt) {
     if (strain) { const s = strain * 0.03; camera.rotation.x += s * (Math.sin(t * 71) + Math.sin(t * 113 + 1)); camera.rotation.y += s * (Math.sin(t * 83 + 2) + Math.sin(t * 127)); camera.rotation.z += 1.5 * s * (Math.sin(t * 59 + 4) + Math.sin(t * 101)); }
   } else if (view === 1) {
     camera.rotation.set(Math.max(-88, Math.min(35, drone.gimbal)) * RAD, -drone.yaw, 0, 'YXZ'); // it looks where the drone's own camera looks, with the drone below the middle
-    const want = _v.set(0, 0.41, 1.5).applyQuaternion(camera.quaternion).add(drone.pos);
+    const want = _v.set(0, 0.41, 1.5).multiplyScalar(cam.far).applyQuaternion(camera.quaternion);
+    if (cam.far > 1.6 && !slewing) { const l = want.length(), hit = world.cast(drone.pos, _ring.copy(want).divideScalar(l), l + 0.4); if (hit) want.setLength(Math.max(0.8, hit.distance - 0.4)); } // not into a house behind it
+    want.add(drone.pos);
     if (env.ground !== null) want.y = Math.max(want.y, env.ground + 0.3);
     if (chase.lengthSq() === 0) chase.copy(want); else chase.lerp(want, 1 - Math.exp(-dt / 0.09));
     camera.position.copy(chase);
@@ -384,6 +484,9 @@ function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000 || 0.004);
   last = t;
   const sticks = input.read(dt);
+  input.flip = cam.flip;
+  drone.look = cam.pace(drone.zoom);
+  if (cam.pull(sticks.zoom, dt)) { sticks.zoom = 0; clearTimeout(kept2); kept2 = setTimeout(() => cam.save(), 600); }
   if (input.drag.x || input.drag.y) { // the mouse turns the camera like in a game
     const k = camera.fov * RAD / innerHeight * 1.6;
     if (!busy && !drone.crashed) { drone.yaw += input.drag.x * k; drone.gimbal = Math.max(-90, Math.min(60, drone.gimbal - input.drag.y * k / RAD)); glide = null; }
@@ -394,6 +497,8 @@ function frame(t) {
       const e = world.toEarth(drone.pos), m = world.setOrigin(e.lat, e.lon, e.h), { y } = drone.pos;
       for (const p of [drone.pos, drone.home, chase, ...trail.map((x) => x.pos)]) p.applyMatrix4(m);
       fine += drone.pos.y - y;
+      if (drone.want !== null) drone.want += drone.pos.y - y;
+      if (below !== null) below += drone.pos.y - y;
     }
     before.copy(drone.pos);
     env = world.sense(drone);
@@ -411,16 +516,16 @@ function frame(t) {
         glide.off *= 1 - k;
         if (Math.abs(sticks.gimbal) > 0.1 || Math.abs(sticks.yaw) > 0.1 || Math.abs(glide.tilt - drone.gimbal) + Math.abs(glide.off) < 0.2) glide = null;
       }
-      drone.step(dt, sticks, env);
+      if (slewing) drone.slew(dt, sticks, under(t), SLEW[drone.mode]); else drone.step(dt, sticks, env);
       if (flew && drone.crashed) breakUp(drone.crashed.speed);
-      else if (flew && !drone.landed && breaks) tooHigh(t); else strain = 0;
+      else if (flew && !drone.landed && !slewing && breaks) tooHigh(t); else strain = 0;
     }
     if (drone.landed && !was) { input.rumble(120, 0.5, 0.2); say('LANDED. Push up to take off.', 'good', 4); }
-    course.check(before, drone.pos, t);
-    if (!drone.crashed && !(t - trail.at(-1)?.t < 250)) { trail.push({ t, pos: drone.pos.clone(), yaw: drone.yaw, gimbal: drone.gimbal }); if (trail.length > 16) trail.shift(); }
+    if (!slewing) course.check(before, drone.pos, t);
+    if (!drone.crashed && !slewing && !(t - trail.at(-1)?.t < 250)) { trail.push({ t, pos: drone.pos.clone(), yaw: drone.yaw, gimbal: drone.gimbal }); if (trail.length > 16) trail.shift(); }
   }
   aim(dt);
-  body.visible = view > 0 && !drone.crashed?.apart;
+  body.visible = cam.view > 0 && !drone.crashed?.apart;
   body.follow(drone, t / 1000, strain);
   sky.dome.position.copy(camera.position);
   light.uniforms.drone.value.set(drone.pos.x, drone.pos.y, drone.pos.z, busy || drone.crashed?.apart ? 0 : 1);
@@ -430,7 +535,7 @@ function frame(t) {
   if (!busy) {
     if (t < shaking) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
     ears.roar(wreck.loud, wreck.built.length ? wreck.middle(wreck.built.at(-1), 0.2).distanceTo(camera.position) : 60, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold);
-    wreck.tick(dt, drone, !drone.crashed, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
+    wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
   }
   const zone = busy ? null : wreck?.zone;
   if (zone || (!busy && wreck.smoke.on)) finish.draw(scene, camera, wreck.smoke, zone); else renderer.render(scene, camera);
@@ -445,6 +550,13 @@ function frame(t) {
     const part = wreck.on && wreck.all && wreck.down ? wreck.down / wreck.all : 0, fell = part ? `${wreck.down} OF ${wreck.all} DOWN${wreck.thrown ? ` WITH ${wreck.thrown} THROW${wreck.thrown > 1 ? 'S' : ''}` : ''}` : '';
     if ($('fell').textContent !== fell) { $('fell').textContent = fell; $('part').textContent = `${Math.round(part * 100)}%`; $('partBar').style.width = `${(part * 100).toFixed(1)}%`; $('score').hidden = !part; }
     tip();
+    keycaps();
+    if (!$('look').hidden) { if (thumbs && t - turned > 15000) panel('look', false); else looks(); }
+    if (slewing) {
+      const ground = under(t), is = ground === null ? '---' : `${Math.max(0, Math.round((drone.pos.y - ground) * hud.u.height[0])).toLocaleString('en-US')} ${hud.u.height[1]}`;
+      if ($('altIs').textContent !== is) $('altIs').textContent = is;
+      $('altitude').classList.toggle('sent', drone.want !== null && Math.abs(drone.want - drone.pos.y) > 0.5);
+    }
   } else if (!$('curtain').hidden && !$('how').textContent) $('bar').style.width = `${Math.round((world?.tiles.loadProgress ?? 0) * 100)}%`;
 
   frames++;
@@ -454,8 +566,6 @@ function frame(t) {
     since = t;
     if ($('source').textContent !== input.source) {
       $('source').textContent = input.source;
-      const pad = /XBOX|GAMEPAD/.test(input.source);
-      document.querySelectorAll('kbd').forEach((k) => { k.dataset.key ??= k.textContent; k.textContent = pad ? k.dataset.pad ?? '' : k.dataset.key; });
     }
     $('credit').textContent = `Google Maps · ${world?.tiles.getAttributions().map((a) => a.value).join('; ') ?? ''}${wreck?.on && wreck.town.homes.size ? ' · What breaks is our own, not Google\'s: © OpenStreetMap contributors, FEMA, USGS, NYS ITS' : ''}`;
     rcState();
@@ -504,6 +614,7 @@ resize();
       hit: (hard, made, at) => { const d = at.distanceTo(camera.position); ears.hit(hard, made, d, wreck.slow ? 0.14 : 1 - 0.86 * wreck.hold); if (hard > 0.3 && d < 120) input.rumble(60 + 220 * hard, hard * (1 - d / 120), 0.6 * hard * (1 - d / 120)); },
     } });
     wreck.warm(scene, camera);
+    finish.warm(wreck.smoke, camera);
     wreck.colors(css);
     tools();
     sim.setPlay(['rings', 'wreck'].includes(play) ? play : 'free', true);

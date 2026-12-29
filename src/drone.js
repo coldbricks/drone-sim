@@ -15,7 +15,7 @@ export const RANGE = { front: 18, back: 15, left: 12, right: 12, up: 15, down: 1
 export const GIMBAL = { min: -90, max: 60, speed: 100 };
 export const RADIUS = 0.2, LEGS = 0.08; // half its size, and how high the body sits when it has landed
 export const STOP = 2.0, BRAKE = 4.5, CRASH = 2.5, ROOM = 3; // meters left in front of a wall, planned braking, a bump harder than this breaks it, and what is this far beside the path does not matter
-const RTH_HEIGHT = 40;
+const RTH_HEIGHT = 40, CLEAR = 1.5; // while slewing it stays that far over everything
 
 const expo = (x) => 0.65 * x + 0.35 * x * x * x;
 const ease = (dt, tau) => 1 - Math.exp(-dt / tau);
@@ -50,6 +50,8 @@ export class Drone {
   gimbal = 0; // degrees, 0 is level
   gimbalRate = 0;
   zoom = 1;
+  look = 1; // how fast it and its camera turn, against the usual
+  want = null; // while slewing: the height it was sent to, or null
   agile = 1; // how much faster than the real one it turns and tilts its camera, for aiming
   lean = { pitch: 0, roll: 0 };
   home = new Vector3();
@@ -85,12 +87,10 @@ export class Drone {
     const m = MODES[this.mode];
     if (!this.landed) this.time += dt;
 
-    this.gimbalRate += (expo(st.gimbal) * GIMBAL.speed * 0.6 * this.agile - this.gimbalRate) * ease(dt, 0.12);
-    this.gimbal = Math.max(GIMBAL.min, Math.min(GIMBAL.max, this.gimbal + this.gimbalRate * dt));
-    this.zoom = Math.max(1, Math.min(4, this.zoom * Math.exp(st.zoom * 1.1 * dt)));
+    this.#camera(dt, st);
 
     if (this.auto && Math.max(Math.abs(st.throttle), Math.abs(st.pitch), Math.abs(st.roll)) > 0.3) this.auto = null; // the pilot takes over
-    let yawWish = expo(st.yaw) * m.yaw * RAD * this.agile;
+    let yawWish = expo(st.yaw) * m.yaw * RAD * this.agile * this.look;
 
     if (this.landed) {
       if (st.throttle > 0.15) this.landed = false;
@@ -159,6 +159,36 @@ export class Drone {
     // On a slope or between bushes it cannot get all the way down. Then it sits where it is.
     if (_cmd.y > -0.3 || this.pos.distanceTo(this.spot) > 0.06) { this.spot.copy(this.pos); this.still = 0; }
     else if ((this.still += dt) > 1) { this.landed = true; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); }
+  }
+
+  #camera(dt, st) {
+    this.gimbalRate += (expo(st.gimbal) * GIMBAL.speed * 0.6 * this.agile * this.look - this.gimbalRate) * ease(dt, 0.12);
+    this.gimbal = Math.max(GIMBAL.min, Math.min(GIMBAL.max, this.gimbal + this.gimbalRate * dt));
+    this.zoom = Math.max(1, Math.min(4, this.zoom * Math.exp(st.zoom * 1.1 * dt)));
+  }
+
+  /** Slewing, as in a flight simulator: it hangs still wherever it is put, nothing stops or breaks it, and the higher it is the faster it goes.
+   *  floor: the height of what is below, which it stays over, or null. pace: faster or slower than usual. */
+  slew(dt, st, floor, pace = 1) {
+    dt = Math.min(dt, 0.05);
+    const high = floor === null ? 300 : Math.max(0, this.pos.y - floor), most = Math.min(2500, 12 + 1.2 * high) * pace, low = floor === null ? -Infinity : floor + CLEAR;
+    this.#camera(dt, st);
+    this.yawRate += (expo(st.yaw) * 90 * RAD * this.look - this.yawRate) * ease(dt, 0.1);
+    this.yaw = turn(this.yaw + this.yawRate * dt);
+    forward(this.yaw, _f);
+    rightOf(this.yaw, _r);
+    _cmd.set(0, 0, 0).addScaledVector(_f, expo(st.pitch) * most).addScaledVector(_r, expo(st.roll) * most);
+    if (Math.abs(st.throttle) > 0.1) this.want = null;
+    _cmd.y = expo(st.throttle) * Math.min(900, 6 + 0.9 * high) * pace;
+    this.vel.lerp(_cmd, ease(dt, 0.1));
+    if (_cmd.lengthSq() === 0 && this.vel.lengthSq() < 0.01) this.vel.set(0, 0, 0);
+    if (this.want !== null) { this.want = Math.max(this.want, low); const y = this.want + (this.pos.y - this.want) * Math.exp(-dt / 0.3); this.vel.y = Math.abs(y - this.want) < 0.02 ? 0 : (y - this.pos.y) / dt; if (!this.vel.y) this.pos.y = this.want; }
+    this.pos.addScaledVector(this.vel, dt);
+    if (this.pos.y < low) { this.pos.y = low; this.vel.y = 0; }
+    this.acc.set(0, 0, 0);
+    this.lean.pitch = this.lean.roll = this.braking = 0;
+    this.landed = false;
+    this.auto = null;
   }
 
   /** Return to home, or land here. Returns the turn rate it wants. */
