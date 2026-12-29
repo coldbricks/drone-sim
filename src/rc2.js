@@ -89,7 +89,7 @@ export class RC2 {
     if (d) await this.#open(d);
   }
 
-  /** Needs a click: Chrome shows its own list and Dave picks the controller. */
+  /** Needs a click: Chrome shows its own list, and there one picks the controller. */
   async pick() {
     if (!this.usb) { this.state = 'nousb'; return; }
     let d;

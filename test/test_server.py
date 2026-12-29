@@ -51,6 +51,26 @@ class Server(unittest.TestCase):
         status, r = ask("POST", "/api/session")
         self.assertEqual((status, r["key"]), (200, KEY))
 
+    def test_without_a_key_it_asks_for_one_and_keeps_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sys.path.insert(0, str(HERE))
+            import server
+            was, server.DATA, named = server.DATA, Path(tmp) / "data", os.environ.pop("DRONE_SIM_KEY", None)
+            here, server.HERE = server.HERE, Path(tmp) / "app"  # so it does not find the one next door
+            try:
+                with self.assertRaises(server.Refused) as no:
+                    server.session()
+                self.assertEqual((no.exception.status, no.exception.need), (503, "key"))
+                for bad in ("", "short", "with spaces in it, and long enough to be one", None):
+                    with self.assertRaises(server.Refused):
+                        server.put_key({"key": bad})
+                server.put_key({"key": " " + "x" * 39 + "\n"})
+                self.assertEqual(server.session()["key"], "x" * 39)
+            finally:
+                server.DATA, server.HERE = was, here
+                if named:
+                    os.environ["DRONE_SIM_KEY"] = named
+
     def test_it_stops_before_google_would_send_a_bill(self):
         self.data.mkdir(exist_ok=True)
         use, month = self.data / "usage.json", time.strftime("%Y-%m")

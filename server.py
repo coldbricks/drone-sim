@@ -3,7 +3,7 @@
   pythonw server.py --open     start it, or find it running, and open the page in Chrome ("Drone Sim" shortcut does this)
   python  server.py            the same without a window being opened
 
-Google key: read from ..\\siteshot\\key.txt (Dave's own key) every time, never copied and never logged. Google counts one page load
+Google key: read anew every time from the file it is in (see key_file), handed to our own page only, and never logged. Google counts one page load
 as one billable "root tileset request", good for three hours of flying; the first 1,000 a month are free, then $6 per 1,000
 (developers.google.com/maps/billing-and-pricing/pricing, read 2026-12-27). This server counts them and stops at CAP, so it cannot cost money.
 """
@@ -15,8 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("DRONE_SIM_PORT", 8107))
 DATA = Path(os.environ.get("DRONE_SIM_DATA", HERE / "data"))
-KEY = Path(os.environ.get("DRONE_SIM_KEY", HERE.parent / "siteshot" / "key.txt"))
-CAP = 900  # of Google's 1,000 free loads a month; the rest is left for siteshot, which uses the same key
+CAP = 900  # of Google's 1,000 free loads a month; the rest is left for whatever else uses the same key
 AGENT = "map-lookup/1.0 (personal use)"
 ROOTS = {"/scope/": HERE.parent / "osm_power" / "out", "/models/": DATA / "models", "/": HERE / "web"}
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".glb": "model/gltf-binary",
@@ -43,22 +42,35 @@ def save(name, value):
 
 
 class Refused(Exception):
-    def __init__(self, status, text):
+    def __init__(self, status, text, need=None):
         super().__init__(text)
-        self.status = status
+        self.status, self.need = status, need
 
 
 # ---------------------------------------------------------------- Google key and the count
 
+def key_file():
+    """The file that DRONE_SIM_KEY names, the one the page writes when a key is pasted into it, or the one of a neighbor that has it already."""
+    named = os.environ.get("DRONE_SIM_KEY")
+    return next((p for p in ([Path(named)] if named else [DATA / "key.txt", HERE.parent / "siteshot" / "key.txt"]) if p.is_file()), None)
+
+
 def read_key():
-    try:
-        raw = KEY.read_bytes()
-    except FileNotFoundError:
-        raise Refused(503, f"No Google key found at {KEY}")
+    raw = file.read_bytes() if (file := key_file()) else b""
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").strip()
     if not text:
-        raise Refused(503, f"The Google key file is empty: {KEY}")
+        raise Refused(503, "It needs your own Google key to show the real world.", need="key")
     return text
+
+
+def put_key(d):
+    """The first start: a key is pasted into the page. It stays in the data folder, which is no part of the repository."""
+    key = str(d.get("key", "")).strip()
+    if not re.fullmatch(r"[\w-]{30,80}", key):
+        raise Refused(400, "That does not look like a Google key. It is about 39 letters and numbers without spaces.")
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "key.txt").write_text(key, encoding="utf-8")
+    return {"ok": True}
 
 
 def session():
@@ -69,7 +81,7 @@ def session():
             raise Refused(429, f"{CAP} map loads used this month. Stopped here so Google cannot bill you. It starts again on the 1st.")
         use[month] = use.get(month, 0) + 1
         save("usage.json", use)
-        return {"key": key, "used": use[month], "cap": CAP}
+        return {"key": key, "used": use[month], "cap": CAP, "scope": ROOTS["/scope/"].is_dir()}
 
 
 # ---------------------------------------------------------------- areas
@@ -119,7 +131,7 @@ def areas():
 
 
 def load_first():
-    """The areas it comes with. They are only copied once, after that the list is Dave's."""
+    """The areas it comes with. They are only copied once, after that the list belongs to whoever flies here."""
     first = json.loads((HERE / "first_areas.json").read_text(encoding="utf-8"))
     save("areas.json", first)
     return first
@@ -574,7 +586,7 @@ class Page(BaseHTTPRequestHandler):
             self.send(200, *self.route(body))
         except Refused as e:
             self.close_connection = self.close_connection or size > 0
-            self.send(e.status, {"error": str(e)})
+            self.send(e.status, {"error": str(e)} | ({"need": e.need} if e.need else {}))
         except (ConnectionError, TimeoutError) as e:
             if isinstance(e, TimeoutError):
                 self.send(504, {"error": "The search did not answer. Try again."})
@@ -593,6 +605,8 @@ class Page(BaseHTTPRequestHandler):
                 return ({"app": "drone-sim"},)
             case "POST", "/api/session":
                 return (session(),)
+            case "POST", "/api/key":
+                return (put_key(json.loads(body)),)
             case "GET", "/api/areas":
                 with LOCK:
                     return ({"areas": areas()["areas"]},)
@@ -639,8 +653,10 @@ def running():
 
 def show():
     """Chrome in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it."""
-    import winreg
     url = f"http://127.0.0.1:{PORT}/"
+    if sys.platform != "win32":
+        return webbrowser.open(url)
+    import winreg
     for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
         try:
             exe = winreg.QueryValue(hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe")

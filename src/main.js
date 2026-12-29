@@ -382,6 +382,13 @@ function pointing(middle) {
 
 function curtain(title, note = '', story = '') { $('curtain').hidden = !title; if (title) { $('where2').textContent = title; $('how').textContent = note; $('story').textContent = story; } }
 
+/** The very first start: a key is pasted, and our own little server keeps it on this computer. */
+function askKey(why) {
+  curtain('DRONE SIM', '', why);
+  $('keyform').hidden = false;
+  $('keyform').onsubmit = async (e) => { e.preventDefault(); try { await api('key', { method: 'POST', body: { key: $('key').value } }); location.reload(); } catch (no) { $('keysay').textContent = no.message; } };
+}
+
 /** Back to where the area starts, or high over it. */
 function toStart(h = area.start.h) {
   const s = area.start;
@@ -503,7 +510,10 @@ async function go(a) {
     sim.setLight(a.light ?? (a.night ? 'night' : 'photo'), { quiet: true });
     const top = await world.surface(at.lat, at.lon);
     if (late()) return;
-    if (top === null) throw new Error(world.error ? 'Google does not answer. If NordVPN is on, switch it off for Chrome.' : 'Google has no 3D picture there');
+    if (top === null) {
+      const no = String(world.error?.message ?? ''), refused = world.lost && !/fetch|network/i.test(no);
+      throw Object.assign(new Error(refused ? 'Google does not take this key. Is the Map Tiles API switched on, and billing? After switching it on it can take a few minutes.' : no ? 'Google does not answer. A VPN can be the reason.' : 'Google has no 3D picture there'), { need: refused ? 'key' : undefined });
+    }
     area.ground = top;
     // a new spot starts 100 feet over whatever stands there; a saved one where it was saved, but never inside something
     if (!a.start) { area.start = { lat: at.lat, lon: at.lon, h: top + (at.up ?? 30), heading: at.heading ?? 0, gimbal: at.gimbal ?? -12 }; world.setOrigin(at.lat, at.lon, top); } else if (a.start.h < top + 0.3 && a.start.h > top - 30) area.start = { ...a.start, h: top + 0.5 };
@@ -530,7 +540,7 @@ async function go(a) {
     curtain('');
     if (a.hello) say(a.hello, '', 7);
     else if (play !== 'wreck') say(input.source === 'KEYBOARD' ? 'W A S D climb and turn, arrows move. X is for wrecking. K shows all keys.' : `${input.source}: left stick climbs and turns, right stick moves${input.source === 'DJI RC 2' ? '' : ', A is for wrecking'}`, '', 6);
-  } catch (err) { if (late()) return; curtain(a.name, err.message); }
+  } catch (err) { if (late()) return; if (err.need === 'key') askKey(err.message); else curtain(a.name, err.message); }
   world.hurry(false);
   pace.anew();
   busy = false;
@@ -765,6 +775,7 @@ coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); se
     const s = await api('session', { method: 'POST' });
     $('gpu').textContent = `${/RTX \d+|Intel|AMD|SwiftShader/i.exec(card)?.[0] ?? 'GPU'} · MAP LOAD ${s.used} OF ${s.cap} FREE ONES THIS MONTH`;
     sim.gpu = card;
+    $('scope').parentElement.hidden = !s.scope;
     world = new World({ key: s.key, scene, renderer, light, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
     course = new Course(world, ({ ring, of, t, done, record }) => {
       input.rumble(done ? 260 : 70, done ? 0.7 : 0.25, 0.6);
@@ -812,6 +823,8 @@ coldbricksThemes($('theme'), () => { course?.colors(css); wreck?.colors(css); se
     const want = new URLSearchParams(location.search).get('area');
     await Promise.all([drones, go(areas.list.find((a) => a.id === want) ?? areas.list[0])]);
     setTimeout(() => wreck.prime(scene, camera, finish), 1500);
-  } catch (err) { curtain('DRONE SIM', err.message); }
+  } catch (err) {
+    if (err.need === 'key') askKey(err.message); else curtain('DRONE SIM', err.message);
+  }
 })();
 window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas, ARMS, rescue, search0: () => search, lens, pace, timer, finish, heat, flakes });

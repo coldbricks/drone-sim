@@ -1,4 +1,4 @@
-// Everything that is not Google's: the Albany map from osm_power, Dave's own models, and the sky.
+// Everything that is not Google's: one's own map and models, and the sky.
 import { BackSide, BufferAttribute, DirectionalLight, FogExp2, Group, Mesh, ShaderMaterial, SphereGeometry } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshBVH } from 'three-mesh-bvh';
@@ -10,7 +10,7 @@ import grid from './geoid_albany.json';
 const loader = new GLTFLoader();
 const LINEAR = Uint16Array.from({ length: 256 }, (_, i) => { const c = i / 255; return Math.round(65535 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); });
 
-/** Dave's Albany map (osm_power\build_scope.py): towers, trains, traffic, lights, beams, moved onto Google's ground. */
+/** A map of one's own that was made for Google Earth (towers, trains, traffic, lights, beams around Albany), moved onto Google's ground. It is no part of this repository; without its files the button for it is hidden. */
 export class Scope {
   static FILES = ['3D steel', '3D trains', '3D Selkirk Yard', '3D traffic', '3D lights', '3D airplanes and radio beams'];
   static AT = { lat: 42.7492, lon: -73.8019 };
@@ -58,7 +58,7 @@ export class Scope {
   }
 }
 
-/** Dave's own .glb files, standing where he put them. */
+/** One's own .glb files, standing where they were put. */
 export class Models {
   group = new Group();
   list = [];

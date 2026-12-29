@@ -6,7 +6,7 @@ export async function api(path, { method = 'GET', body, raw } = {}) {
   let r;
   try { r = await fetch('api/' + path, { method, headers: { 'X-Drone-Sim': '1' }, body: raw ?? (body && JSON.stringify(body)) }); } catch { throw new Error('The Drone Sim server is not running. Start it with the Drone Sim shortcut.'); }
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(j.error || `Error ${r.status}`), { need: j.need });
   return j;
 }
 

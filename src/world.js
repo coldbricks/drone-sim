@@ -79,6 +79,7 @@ export class World extends Touch {
     // A tile that did not come is asked for again, a few times and ever more patiently, or there would be a hole for good. Not the root of the map: asking for that counts as a map load.
     tiles.addEventListener('load-error', ({ tile, error }) => {
       this.error = error;
+      if (!tile) this.lost = true; // the root itself did not come: there is no map
       const n = tile && (this.#tries.get(tile) ?? 0);
       if (!tile || n > 7) return;
       this.#tries.set(tile, n + 1);
@@ -219,7 +220,7 @@ export class World extends Touch {
     const t0 = performance.now();
     this.calm = 0;
     while (!enough()) {
-      if (performance.now() - t0 > patience) return false;
+      if (this.lost || performance.now() - t0 > patience) return false;
       this.#changed = true; // look again even when nothing moves
       await new Promise(requestAnimationFrame);
     }

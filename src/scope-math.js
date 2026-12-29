@@ -1,4 +1,4 @@
-// The Albany map (osm_power\build_scope.py) was made for Google Earth: meters east, north and up of the airport, on a perfect sphere,
+// The Albany map (see Scope in things.js) was made for Google Earth: meters east, north and up of the airport, on a perfect sphere,
 // heights above sea level. Google's 3D tiles sit on the real WGS84 shape and count heights from there. 10 km out the two differ by up to
 // 27 m, so every point is moved: sphere -> latitude, longitude, height -> WGS84.
 const R = 6371010, A = 6378137, E2 = 0.0066943799901413165, RAD = Math.PI / 180;
