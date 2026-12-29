@@ -261,12 +261,13 @@ export function house(k, { w = 11, d = 8.2, floors = 2, rise = 2.7, siding = 0x8
     const s = SIDE + BOARD + W + WALLBOARD;
     framed(k, [X, Z - s], [X, -Z + s], y0, H, { holes: rows.right, siding: side, inside, roll, below: f ? deck : 0 });
     framed(k, [-X, -Z + s], [-X, Z - s], y0, H, { holes: rows.left, siding: side, inside, roll, below: f ? deck : 0 });
-    for (const x of [-X, X]) for (const z of [-Z, Z]) for (let j = 0; j < 2; j++) k.one([x + Math.sign(x) * 0.012, y0 + (j + 0.5) * H / 2, z + Math.sign(z) * 0.012 * 0], [0.024, H / 2, 0.12], { ...paint(trim), tie: true, nail: [2e4, 4e4], lay: 3, few: 5 }); // corner boards
+    const low = y0 - (f ? deck : 0), long = (y0 + H - low) / 2;
+    for (const x of [-X, X]) for (const z of [-Z, Z]) for (let j = 0; j < 2; j++) k.one([x + Math.sign(x) * 0.012, low + (j + 0.5) * long, z], [0.024, long, 0.12], { ...paint(trim), tie: true, nail: [2e4, 4e4], lay: 3, few: 5 }); // corner boards
     // the walls inside: one that carries the joists, and two across
     framed(k, [-X + i0, 0.35], [X - i0, 0.35], y0, H, { holes: [{ at: 1.6, w: 0.95, y: 0, h: 2.05 }, { at: w - 3.4, w: 0.95, y: 0, h: 2.05 }], inside, roll, gap: 0.55 });
     framed(k, [-0.9, Z - i0], [-0.9, 0.35 + 0.001], y0, H, { holes: [{ at: 1.2, w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 });
     framed(k, [1.6, 0.35 - 0.126], [1.6, -Z + i0], y0, H, { holes: [{ at: 1, w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 });
-    if (f < floors - 1) joists(k, [-X, -Z], [X, Z], y(f + 1), { deep: deck - BOARD - WALLBOARD, roll, hole: { x0: -0.75, x1: 1.45, z0: -Z + 0.6, z1: -0.1 } });
+    if (f < floors - 1) joists(k, [-X + SKINS, -Z + SKINS], [X - SKINS, Z - SKINS], y(f + 1), { deep: deck - BOARD - WALLBOARD, roll, hole: { x0: -0.75, x1: 1.45, z0: -Z + 0.6, z1: -0.1 } });
     const put = (what, x, z, a = 0) => FURNITURE(k, what, [x, y0 + 0.001, z], a, roll), pi = Math.PI;
     if (!f) {
       put('sofa', 3.2, 0.95); put('tv', 3.2, Z - 0.55, pi); put('table', -3.2, 2.1); put('chair', -3.6, 1.3); put('chair', -2.8, 1.3); put('chair', -3.6, 2.9, pi); put('chair', -2.8, 2.9, pi);
@@ -283,7 +284,8 @@ export function house(k, { w = 11, d = 8.2, floors = 2, rise = 2.7, siding = 0x8
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) k.one([-X + i0 + (i + 0.5) * (w - 2 * i0) / nx, top - WALLBOARD / 2, -Z + i0 + (j + 0.5) * (d - 2 * i0) / nz], [(w - 2 * i0) / nx, WALLBOARD, (d - 2 * i0) / nz], { ...drywall(0xa8a59a), tie: true });
   chimney(k, [X + 0.42, -0.9], 0.8, 1, top + rise + 1.1, { roll });
   // the porch
-  k.fill([-1.7, 0, Z + 0.05], [1.7, base, Z + 1.7], [1.13, base, 0.83], { m: concrete, skin: SKIN.formed }).fill([-0.9, 0, Z + 1.7], [0.9, 0.15, Z + 2.05], [0.9, 0.15, 0.35], { m: concrete, skin: SKIN.formed });
+  const step = 1.5 * (w + 0.1) / Math.round((w + 0.1) / 1.3); // as wide as three blocks of the foundation, so that it covers each of them all or not at all
+  k.fill([-step, 0, Z + 0.05], [step, base, Z + 1.7], [step / 1.5, base, 0.83], { m: concrete, skin: SKIN.formed }).fill([-0.9, 0, Z + 1.7], [0.9, 0.15, Z + 2.05], [0.9, 0.15, 0.35], { m: concrete, skin: SKIN.formed });
   for (const x of [-1.5, 1.5]) k.drums([x, Z + 1.5], [[0.09, base], [0.085, base + 1.25], [0.08, base + 2.5]], paint(trim, wood, { firm: 2 }));
   k.board([-1.65, base + 2.59, Z + 1.5], [1.65, base + 2.59, Z + 1.5], [0.14, 0.18], { ...paint(trim, wood, { firm: 3 }), dice: roll });
   for (let i = 0; i < 6; i++) k.board([-1.6 + 0.64 * i, base + 2.73, Z], [-1.6 + 0.64 * i, base + 2.73, Z + 1.75], [T, 0.1], { ...lumber, tie: true });

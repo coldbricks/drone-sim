@@ -53,3 +53,16 @@ test('another screen: it notices how often that one refreshes', () => {
   run(p, { refresh: 1000 / 240, need: () => 3, seconds: 3, from: 3000 });
   assert.ok(Math.abs(p.refresh - 4.167) < 0.05);
 });
+
+test('something was thrown: the pace gets slower at once, before anything falls, and faster again when all lies still', () => {
+  const p = new Pace(), hz = 1000 / 240; let t = 0;
+  const run = (sec, card, load) => { for (const end = t + 1000 * sec; t < end; t += hz) if (p.due(t)) p.spent(card, t, false, load); };
+  run(2, 3.5, 0);
+  assert.equal(p.every, 1);
+  run(0.1, 3.5, 0.4);
+  assert.ok(p.every >= 2, `${p.every}`);
+  run(1.5, 8, 0.48);
+  assert.equal(p.every, 4, 'never fewer than 55 a second');
+  run(12, 3.5, 0);
+  assert.equal(p.every, 1);
+});

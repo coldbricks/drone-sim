@@ -35,24 +35,32 @@ export function kit(light) {
   const piece = (mesh, s, drag, loose = false, inside = false) => { pieces.push({ mesh, s, drag, loose, inside }); return mesh; }; // inside: only seen once it is open
   const shine = (color, geometry, at, turn, on = root) => { const m = put(geometry, new MeshBasicMaterial({ color }), at, turn, on); glows.push(m); return m; };
   const dark = make(0x17191c, 0.42);
-  /** A propeller: n blades of radius r, and the veil they become when they are fast. */
-  const prop = (at, r, { n = 3, wide = 0.2, color = dark, drag = 0.36, tint = 1 } = {}) => {
+  /** A propeller: n blades of radius r, and the veil they become when they are fast. shape(group): builds the blades, when plain ones will not do. */
+  const prop = (at, r, { n = 3, wide = 0.2, color = dark, drag = 0.36, tint = 1, on = root, blades: shape = null } = {}) => {
     const hub = new Group(), blades = new Group(), veil = Array.from({ length: 24 }, (_, i) => { const u = (i + 0.5) / 24; return u < 0.12 ? 0.1 : Math.min(0.5, n * wide * 0.42 * Math.sin(Math.PI * Math.min(1, u * 0.9 + 0.12)) / (2 * Math.PI * u) * 3.4) * tint; });
     blades.name = 'blades';
-    for (let i = 0; i < n; i++) { const arm = new Group(); arm.rotation.y = 2 * Math.PI * i / n; put(new BoxGeometry(r * 0.88, 0.0025, r * wide), color, [r * 0.54, 0, 0], [0.24, 0, 0], arm); blades.add(arm); }
-    put(rod(0.13 * r, 0.012), color, [0, 0, 0], null, blades);
+    if (shape) shape(blades); else {
+      for (let i = 0; i < n; i++) { const arm = new Group(); arm.rotation.y = 2 * Math.PI * i / n; put(new BoxGeometry(r * 0.88, 0.0025, r * wide), color, [r * 0.54, 0, 0], [0.24, 0, 0], arm); blades.add(arm); }
+      put(rod(0.13 * r, 0.012), color, [0, 0, 0], null, blades);
+    }
     const disc = new Mesh(new PlaneGeometry(2 * r, 2 * r), new MeshStandardMaterial({ map: veilOf(veil), transparent: true, depthWrite: false, side: DoubleSide, roughness: 0.5 }));
     light.dress(disc.material);
     disc.rotation.x = -UP;
     disc.renderOrder = 3;
     hub.add(disc);
     hub.position.set(...at);
-    root.add(hub);
+    on.add(hub);
     blades.position.set(...at);
-    root.add(blades);
+    on.add(blades);
     pieces.push({ mesh: blades, s: [2 * r, 0.012, r * wide], drag });
     props.push({ blades, disc });
     return hub;
+  };
+  /** The flame of a jet along +y: how wide it is where it comes out, and how long. */
+  const fire = (r, long = 1) => {
+    const m = new Mesh(new ConeGeometry(r, long, 28, 24, true).translate(0, long / 2, 0), new ShaderMaterial({ uniforms: { t: { value: 0 }, power: { value: 0 }, hot: { value: 0 } }, transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, vertexShader: 'varying vec2 at;varying vec3 n,eye,way;void main(){at=vec2(uv.x,1.-uv.y);vec4 p=modelViewMatrix*vec4(position,1.);n=normalMatrix*vec3(normal.x,0.,normal.z);way=normalMatrix*vec3(0.,1.,0.);eye=-p.xyz;gl_Position=projectionMatrix*p;}', fragmentShader: FLAME }));
+    m.renderOrder = 4;
+    return m;
   };
   /** What the simulator wants to have of it. */
   const done = (more = {}) => ({
@@ -63,7 +71,7 @@ export function kit(light) {
     },
     ...more,
   });
-  return { root, pieces, make, put, soft, rod, piece, shine, prop, done, dark, metal: make(0x5a5f66, 0.32, { metalness: 0.85, warm: 14 }), glass: make(0x05070a, 0.05), light };
+  return { root, pieces, make, put, soft, rod, piece, shine, prop, fire, done, dark, metal: make(0x5a5f66, 0.32, { metalness: 0.85, warm: 14 }), glass: make(0x05070a, 0.05), light };
 }
 
 /** For finding people and animals: three cameras side by side, one of them sees heat. */
@@ -144,11 +152,12 @@ function bullet(light) {
 }
 
 const FLAME = /* glsl */`
-  uniform float t, power, hot; varying vec2 at; float dice(float x) { return fract(sin(x * 91.7) * 4375.5); }
-  void main() {
-    float along = 1. - at.y, wave = .8 + .2 * sin(along * 26. - t * 90.) + .12 * (dice(floor(t * 90.)) - .5), k = pow(1. - along, 1.6) * wave * power, rings = .65 + .5 * pow(.5 + .5 * cos(along * 34.), 3.) * (1. - along);
+  uniform float t, power, hot; varying vec2 at; varying vec3 n, eye, way; float dice(float x) { return fract(sin(x * 91.7) * 4375.5); }
+  void main() { // it shines the more the farther one looks through it: most from right behind
+    vec3 v = normalize(eye), a = normalize(way), side = v - a * dot(v, a); float flat_ = max(length(side), .02), along = 1. - at.y, deep = pow(abs(dot(normalize(n), side / flat_)), 1.7) * min(2.6, 1. / flat_), wave = .8 + .2 * sin(along * 26. - t * 90.) + .12 * (dice(floor(t * 90.)) - .5), k = pow(1. - along, 1.6) * wave * power * deep, rings = .55 + .75 * pow(.5 + .5 * cos(along * 34.), 3.) * (1. - along);
     if (hot > .5) { gl_FragColor = vec4(620. * k, 0., 0., clamp(k * 1.4, 0., 1.)); return; }
-    gl_FragColor = vec4(mix(vec3(9., 3.4, .9), vec3(1.6, 2.6, 9.), smoothstep(.0, .55, 1. - along)) * k * rings, k);
+    vec3 c = mix(vec3(6.5, 2.1, .55), mix(vec3(1.3, 1.5, 5.6), vec3(4.4, 5., 7.), smoothstep(.75, 1., 1. - along) * deep), smoothstep(.0, .5, 1. - along)); // blue where it comes out, orange at its end
+    gl_FragColor = vec4(c * k * rings * 1.5, k);
   }`;
 
 const MIST = /* glsl */`
@@ -158,7 +167,7 @@ const MIST = /* glsl */`
 
 /** A jet of a drone, about four feet long. */
 function mach(light) {
-  const { root, make, put, soft, rod, piece, shine, done, dark, metal, glass } = kit(light), skin = make(0x33373d, 0.36, { metalness: 0.55, warm: 6 }), pale = make(0x8d949c, 0.3, { metalness: 0.5, warm: 6 }), burnt = make(0x6b4a3a, 0.28, { metalness: 0.95, warm: 320 }), red = make(0xb3150e, 0.35), front = [UP, 0, 0];
+  const { root, make, put, soft, rod, piece, shine, fire, done, dark, metal, glass } = kit(light), skin = make(0x33373d, 0.36, { metalness: 0.55, warm: 6 }), pale = make(0x8d949c, 0.3, { metalness: 0.5, warm: 6 }), burnt = make(0x6b4a3a, 0.28, { metalness: 0.95, warm: 320 }), red = make(0xb3150e, 0.35), front = [UP, 0, 0];
   const side = [[0.0001, 0.62], [0.006, 0.6], [0.018, 0.54], [0.033, 0.45], [0.048, 0.33], [0.058, 0.2], [0.063, 0.05], [0.064, -0.15], [0.062, -0.32], [0.055, -0.43]], turned = (from, to) => new LatheGeometry(side.filter(([, y]) => y <= from + 1e-6 && y >= to - 1e-6).reverse().map(([r, y]) => new Vector2(r, y)), 36);
   const hull = piece(put(turned(0.45, -0.43), skin, [0, 0, 0], [-UP, 0, 0]), [0.13, 0.13, 0.88], 0.28);
   const nose = piece(put(turned(0.62, 0.45), pale, [0, 0, 0], [-UP, 0, 0]), [0.07, 0.07, 0.17], 0.3, true);
@@ -189,11 +198,10 @@ function mach(light) {
   piece(put(new BoxGeometry(0.06, 0.004, 0.12), make(0x174a2b, 0.5), [0, 0.01, -0.16]), [0.06, 0.004, 0.12], 0.33, false, true);
   const pipe = piece(put(rod(0.055, 0.07, 0.046, 32), burnt, [0, 0, 0.46], front), [0.11, 0.11, 0.07], 0.29);
   put(new TorusGeometry(0.047, 0.006, 10, 32), metal, [0, 0.036, 0], front, pipe);
-  const u = { t: { value: 0 }, power: { value: 0 }, hot: { value: 0 }, near: { value: 0 } }, fire = new Mesh(new ConeGeometry(0.043, 1, 28, 24, true).translate(0, 0.5, 0), new ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, vertexShader: 'varying vec2 at;void main(){at=vec2(uv.x,1.-uv.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: FLAME }));
-  fire.position.z = 0.49;
-  fire.rotation.x = UP;
-  fire.renderOrder = 4;
-  root.add(fire);
+  const u = { t: { value: 0 }, near: { value: 0 } }, flame = fire(0.043);
+  flame.position.z = 0.49;
+  flame.rotation.x = UP;
+  root.add(flame);
   // right at the speed of sound the air around it turns to mist
   const cone = new Mesh(new LatheGeometry([[0.07, 0.3], [0.2, 0.2], [0.42, 0.09], [0.66, 0.015], [0.86, 0]].map(([r, y]) => new Vector2(r, y)), 64), new ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: DoubleSide, vertexShader: 'varying vec2 at;void main(){at=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: MIST }));
   cone.rotation.x = -UP;
@@ -204,11 +212,12 @@ function mach(light) {
   return done({ root, eye: nose, lamp,
     tick({ t, v, push, full, heat, run }) {
       const k = run ? 0.3 + 0.7 * Math.max(full, push) : 0, near = Math.exp(-(((v - 343) / 24) ** 2));
-      u.t.value = t % 100;
-      u.power.value += (k - u.power.value) * 0.12;
-      u.hot.value = heat ? 1 : 0;
-      fire.scale.set(1, 0.25 + 1.15 * u.power.value * (0.93 + 0.07 * Math.sin(t * 77)), 1);
-      fire.visible = u.power.value > 0.02;
+      const f = flame.material.uniforms;
+      u.t.value = f.t.value = t % 100;
+      f.power.value += (k - f.power.value) * 0.12;
+      f.hot.value = heat ? 1 : 0;
+      flame.scale.set(1, 0.25 + 1.15 * f.power.value * (0.93 + 0.07 * Math.sin(t * 77)), 1);
+      flame.visible = f.power.value > 0.02;
       u.near.value = near;
       cone.visible = near > 0.02 && !heat;
     } });

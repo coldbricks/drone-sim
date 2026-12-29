@@ -127,7 +127,7 @@ export class Search {
     for (const id in text) if ($(id).textContent !== text[id]) $(id).textContent = text[id];
     const part = `${(100 * run.left / BATTERY).toFixed(1)}%`, level = run.left < 180 ? 'low' : '';
     if ($('leftBar').style.width !== part) $('leftBar').style.width = part;
-    if ($('hunt').dataset.level !== level) { $('hunt').dataset.level = level; if (level && run.state === 'search') say('THREE MINUTES OF BATTERY LEFT', 'warn', 5); }
+    if ($('hunt').dataset.level !== level) { $('hunt').dataset.level = level; if (level && run.state === 'search') { say('THREE MINUTES OF BATTERY LEFT', 'warn', 5); this.told.low?.(); } }
   }
 
   #mark(a, kind) {

@@ -69,6 +69,24 @@ test('replaced again before it is done with the first time: never a gap', () => 
   assert.ok([...w.shown.entries()].every(([t, v]) => t.depth === 4 && v === 1) && w.shown.size === 256);
 });
 
+test('the camera is somewhere else all of a sudden: coarse ones stand in, and leave when the fine ones are there', () => {
+  const w = new World(), { root } = w, fine = (t) => (t.children.length ? t.children.flatMap(fine) : [t]);
+  w.look(() => 4, 0, 256);
+  assert.equal(w.shown.size, 0);
+  assert.equal(w.swaps.stand(root.children[0]), false, 'what is not on the graphics card cannot stand in');
+  for (const t of root.children) { w.ready.add(t); assert.equal(w.swaps.stand(t), true); }
+  w.swaps.settle(w.now);
+  assert.equal(w.swaps.stand(root.children[0]), false, 'it is there already');
+  const all = fine(root), r = chance(7);
+  while (all.length) {
+    w.load(all.splice(Math.floor(r() * all.length), 1)[0]);
+    if (all.length % 4 === 0) w.pass(9);
+    for (let c = 0; c < 256; c += 3) assert.equal(w.covered(c), 1, `${all.length} to go, cell ${c}`);
+  }
+  for (let i = 0; i < 6; i++) { w.pass(LONG / 4); for (let c = 0; c < 256; c += 3) assert.equal(w.covered(c), 1); }
+  assert.ok(w.shown.size === 256 && [...w.shown.keys()].every((x) => x.depth === 4), 'only what is wanted is left');
+});
+
 test('a thousand wild flights: what was covered stays covered, and in the end everything is as it should be', () => {
   for (let seed = 1; seed <= (Number(process.env.FLIGHTS) || 1000); seed++) {
     const w = new World(), r = chance(seed), queue = [];
@@ -83,6 +101,10 @@ test('a thousand wild flights: what was covered stays covered, and in the end ev
         for (const t of w.wanted) if (!w.ready.has(t)) queue.push(t);
       }
       for (let n = Math.floor(r() * 6); n > 0 && queue.length; n--) w.load(queue.splice(Math.floor(r() * queue.length), 1)[0]);
+      if (r() < 0.3) for (const t of [...w.ready].filter((x) => x.children.length && !w.wanted.has(x) && r() < 0.2)) { // a coarse one stands in, where nothing is in the picture yet
+        const inside = (x) => x.from >= t.from && x.to <= t.to, above = (x) => x.from <= t.from && x.to >= t.to;
+        if (![...w.swaps.there].some((x) => inside(x) || above(x)) && [...w.wanted].some((x) => inside(x) && x !== t && !w.ready.has(x))) { w.swaps.stand(t); w.swaps.settle(w.now); }
+      }
       if (r() < 0.2) for (const t of w.ready) if (!w.wanted.has(t) && !w.swaps.there.has(t) && r() < 0.3) { w.ready.delete(t); w.swaps.drop(t); } // room is needed
       w.pass(r() * 40);
       const now = new Uint8Array(256), [a, b] = w.view;

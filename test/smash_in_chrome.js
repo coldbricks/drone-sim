@@ -29,8 +29,9 @@ window.alone = async () => {
 
 window.check = async (kind) => {
   const blocks = PLANS[kind].blocks(), { list, bonds, at: stood, colors, steps } = await settle(stage, blocks, PLANS[kind]), n = blocks.length, out = { kind, blocks: n, tall: Math.max(...blocks.map((b) => b.p[1])) };
+  const pack = Smash.pack(list.map((t, i) => ({ ...t, p: [...stood.subarray(8 * i, 8 * i + 3)], q: [...stood.subarray(8 * i + 4, 8 * i + 8)] })), bonds, colors); // the way the worker puts it up
   S.clear();
-  const first = S.add(list.map((t, i) => ({ ...t, p: [...stood.subarray(8 * i, 8 * i + 3)], q: [...stood.subarray(8 * i + 4, 8 * i + 8)] })), bonds, colors); // the way the worker puts it up
+  const first = S.place(pack);
   S.steps(1, { dry: true });
   S.keep(first, n, 0, bonds.length);
   let r = await S.report();
@@ -49,5 +50,13 @@ window.check = async (kind) => {
   S.steps(1);
   r = await S.report();
   out.back = Math.max(...rest.map((v, i) => (i % 8 < 3 ? Math.abs(v - r.pose[8 * first + i]) : 0)));
+  // turned, somewhere else, and twice, as in a street
+  S.clear();
+  const two = [S.place(pack, { at: [-34, 0, 21], turn: 0.7, group: 1 }), S.place(pack, { at: [38, 0, -17], turn: -2.2, group: 2 })];
+  S.steps(1, { dry: true });
+  const was = (await S.report()).pose.slice();
+  let lost = 0;
+  for (let k = 0; k < 3; k++) { S.steps(40); r = await S.report(); lost += r.broken; }
+  Object.assign(out, { street: lost, calm: r.fast, walked: Math.max(...two.map((a) => { let far = 0; for (let i = a; i < a + n; i++) far = Math.max(far, Math.hypot(...[0, 1, 2].map((k) => was[8 * i + k] - r.pose[8 * i + k]))); return far; })) });
   return out;
 };

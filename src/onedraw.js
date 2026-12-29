@@ -6,7 +6,7 @@ import { Swaps } from './swaps.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { HIGH, ROW, Rows, loosen, mark } from './corners.js';
 
-const SIZE = 512, LEVELS = Math.log2(SIZE) + 1;
+const SIZE = 512, LEVELS = Math.log2(SIZE) + 1, RUSH = 24; // when more tiles than that are needed at once, coarse ones stand in for them
 export const ROOM = 1024; // the most Chrome takes in one texture (measured on the 5090: 1 GB per level)
 
 // Most of Google's pictures are 256 wide and get twice as big here. A curve through the pixels instead of straight lines, then a little
@@ -248,19 +248,40 @@ export class OneDraw {
 
   /** Before every picture: puts on the graphics card what this camera sees and is not there yet, then as much as there is time for (ms) of what will soon be in the picture. */
   serve(camera, ms) {
-    const end = performance.now() + ms, { visibleTiles, group } = this.tiles;
+    const many = this.#late.size > RUSH, end = performance.now() + (many ? 2.5 : 1) * ms, { visibleTiles, group } = this.tiles;
+    let left = many ? 9 : 6; // the clock alone does not do: the graphics card gets to most of it later
     if (this.#late.size) {
       _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld), camera.coordinateSystem, camera.reversedDepth);
-      for (const tile of this.#late) { if (this.swaps.covered(tile)) continue; tile.engineData.boundingVolume.getSphere(_s); if (_f.intersectsSphere(_s)) this.#serve(tile); }
-      for (const tile of this.#late) { if (performance.now() > end) break; this.#serve(tile); }
+      const now = () => [...this.#late].filter((tile) => { if (this.swaps.covered(tile)) return false; tile.engineData.boundingVolume.getSphere(_s); return _f.intersectsSphere(_s); });
+      let need = now();
+      if (need.length > RUSH && this.swaps.soft && this.#standIn(need)) need = now();
+      for (const tile of need) { this.#serve(tile); left--; }
+      for (const tile of this.#late) { if (left-- <= 0 || performance.now() > end) break; this.#serve(tile); }
       this.swaps.settle();
     }
     for (const tile of this.#coming) {
-      if (performance.now() > end) return;
+      if (left <= 0 || performance.now() > end) return;
       this.#coming.delete(tile);
       if (!tile.engineData?.scene || !tile.traversal?.used || visibleTiles.has(tile) || this.#slots.has(tile) || this.taken > ROOM - 60) continue;
-      if (this.#put(tile)) this.hidden.add(tile);
+      if (this.#put(tile)) { this.hidden.add(tile); left--; }
     }
+  }
+
+  /** The camera is somewhere else all of a sudden, or tumbles: hundreds of tiles are needed in one picture, and that would make it stand still. So coarse ones stand in for them, each for many, wherever
+   *  nothing is in the picture yet, and the fine ones take their places a few at a time. */
+  #standIn(need) {
+    const { there } = this.swaps, over = new Set(), stand = new Set();
+    for (const t of there) for (let p = t.parent; p && !over.has(p); p = p.parent) over.add(p); // these have something finer in the picture already
+    for (const t of need) {
+      let best = null;
+      for (let p = t.parent, k = 0; p && k < 4 && !over.has(p) && !there.has(p); p = p.parent) if (p.engineData?.scene) { best = p; k++; }
+      if (best) stand.add(best);
+    }
+    for (const t of stand) { let above = false; for (let p = t.parent; p && !above; p = p.parent) above = stand.has(p); if (above) stand.delete(t); }
+    let some = false;
+    for (const t of stand) { if (!this.#slots.has(t)) { if (!this.#put(t)) continue; this.hidden.add(t); } some = this.swaps.stand(t) || some; }
+    if (some) this.swaps.settle();
+    return some;
   }
 
   /** How many slots are in the picture. */

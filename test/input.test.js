@@ -103,3 +103,24 @@ test('where one types the altitude the letters still fly', () => {
   down('KeyY', field('altitude'));
   assert.deepEqual(h.did, ['camera', 'slew']);
 });
+
+test('both sticks in their lower corners for a moment: the engines, once', () => {
+  for (const [lx, rx] of [[0.9, -0.9], [-0.9, 0.9]]) { // inward or outward, as on the real one
+    const h = hold();
+    h.set({ lx, ly: 0.9, rx, ry: 0.9 });
+    h.read(0.4);
+    assert.deepEqual(h.did, [], 'not right away');
+    h.read(1.5);
+    assert.deepEqual(h.did.splice(0), ['engines'], 'once, however long they stay there');
+    h.set({});
+    h.read(0.2);
+    h.set({ lx, ly: 0.9, rx, ry: 0.9 });
+    h.read(1);
+    assert.deepEqual(h.did, ['engines'], 'and on again');
+  }
+  for (const sticks of [{ lx: 0.9, ly: 0.9 }, { ly: 1, ry: 1 }, { lx: 0.9, ly: 0.9, rx: 0.9, ry: 0.9 }, { lx: 0.9, ly: -0.9, rx: -0.9, ry: 0.9 }]) { const h = hold(); h.set(sticks); h.read(2); assert.deepEqual(h.did, [], JSON.stringify(sticks)); }
+  const list = hold({ menu: true });
+  list.set({ lx: 0.9, ly: 0.9, rx: -0.9, ry: 0.9 });
+  list.read(2);
+  assert.ok(!list.did.includes('engines'), 'not while a list is open');
+});

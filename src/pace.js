@@ -67,12 +67,17 @@ export class Pace {
     return true;
   }
 
-  /** What a picture took on the graphics card, in milliseconds (null: not known). busy: the physics does not keep up. It slows down when pictures really come late, and not for one
-   *  hiccup while something loads. It goes faster again when what the card needs would fit. */
-  spent(card, t, busy = false) {
+  /** What a picture took on the graphics card, in milliseconds (null: not known). busy: the physics does not keep up. load: how much of the card the physics needs, 0 to 1. It slows down when
+   *  pictures really come late, and not for one hiccup while something loads. It goes faster again when what the card needs would fit. When something was thrown it does not wait for that: it
+   *  slows down before things begin to fall. */
+  spent(card, t, busy = false, load = 0) {
     if (card !== null) this.#cost.push(card);
+    if (load && this.refresh && this.#cost.length > 5) {
+      const need = Math.min(this.most, Math.ceil(1.25 * share(this.#cost.slice(-12), 0.6) / (this.refresh * Math.max(0.25, 0.95 - load)) - 0.1)); // with dust in the air a picture will take longer
+      if (need > this.every) { this.every = need; this.#seen = this.#late = this.#calm = this.#bad = 0; this.#cost = this.#cost.slice(-LOOK); return; }
+    }
     if (this.#seen < LOOK || !this.refresh) return;
-    const late = this.#late / this.#seen, { every, refresh } = this, room = !this.#cost.length || share(this.#cost, 0.7) < 0.86 * (every - 1) * refresh;
+    const late = this.#late / this.#seen, { every, refresh } = this, room = !this.#cost.length || (load ? 1.25 : 1) * share(this.#cost, 0.7) < 0.86 * (every - 1) * refresh * (1 - load);
     this.#seen = this.#late = 0;
     this.#cost = this.#cost.slice(-LOOK);
     this.#bad = late > 0.16 ? this.#bad + 1 : 0;

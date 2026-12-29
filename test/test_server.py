@@ -50,6 +50,7 @@ class Server(unittest.TestCase):
         self.assertEqual(ask("GET", "/api/session")[0], 404)
         status, r = ask("POST", "/api/session")
         self.assertEqual((status, r["key"]), (200, KEY))
+        self.assertIsInstance(r["sounds"], list)  # the real sounds somebody put into web/sounds, or none
 
     def test_without_a_key_it_asks_for_one_and_keeps_it(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -17,13 +17,12 @@ function numbers(per) {
   return t;
 }
 
-/** Chance numbers in a cube, for grain and stains: looking one up is much cheaper than working it out for every pixel. */
+/** Chance numbers in a cube, four at every spot, for grain and stains: looking one up is much cheaper than working it out for every pixel. */
 export function chances(n = 128) {
-  const a = new Uint8Array(n ** 3);
+  const a = new Uint8Array(4 * n ** 3);
   let s = 0x2f6e2b1;
-  for (let i = 0; i < a.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; a[i] = s >>> 24; }
+  for (let i = 0; i < a.length; i += 4) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; a[i] = s >>> 24; a[i + 1] = s >>> 16; a[i + 2] = s >>> 8; a[i + 3] = s; }
   const t = new Data3DTexture(a, n, n, n);
-  t.format = RedFormat;
   t.minFilter = t.magFilter = LinearFilter;
   t.wrapS = t.wrapT = t.wrapR = RepeatWrapping;
   t.unpackAlignment = 1;

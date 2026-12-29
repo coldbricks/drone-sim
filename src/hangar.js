@@ -24,6 +24,7 @@ export class Hangar {
     const d = await api('drones');
     this.list = d.drones;
     this.kind = kindOf(d.kind);
+    try { await this.body.ready(this.kind.id); } catch (err) { say(`${this.kind.name} did not load: ${err.message}`, 'warn', 8); }
     this.body.wear(this.kind.id);
     if (d.now) try { await this.#wear(this.list.find((x) => x.file === d.now)); } catch (err) { say(`${nameOf(d.now)} did not load: ${err.message}`, 'warn', 8); }
     this.picked(this.kind, true);
@@ -34,9 +35,11 @@ export class Hangar {
 
   /** Puts another drone in the air. item: one of the list, or null for one of the fleet. False when it has no propellers. */
   async #wear(item, kind = kindOf(item?.like)) {
-    const run = ++this.#run, made = item && await this.#open(item);
+    const run = ++this.#run, made = item ? await this.#open(item) : await this.body.ready(kind.id);
     if (run !== this.#run) return true; // another one was picked in the meantime
     if (item && !made) return false;
+    if (made) await this.body.prepare?.(made.root);
+    if (run !== this.#run) return true;
     const old = this.body.made;
     this.body.wear(made ?? kind.id);
     this.now = item?.file ?? null;
@@ -96,7 +99,7 @@ export class Hangar {
   draw() {
     const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
     const row = (name, line, speed, on, onclick) => { const b = make('button', { className: 'fly', onclick: () => { b.blur(); onclick(); } }, make('b', { textContent: name }), make('span', { textContent: speed }), make('small', { textContent: line })); b.setAttribute('aria-pressed', on); return b; };
-    $('fleetList').replaceChildren(...FLEET.map((k) => make('li', {}, row(k.name, k.line, this.speed(k.modes.S.h), !this.now && this.kind === k, () => this.fly(null, k)))));
+    $('fleetList').replaceChildren(...FLEET.map((k) => make('li', {}, row(k.name, k.line, this.speed(k.modes.S.h, k.modes.S.surge), !this.now && this.kind === k, () => this.fly(null, k)))));
     $('drones').replaceChildren(...this.list.map((x) => {
       const on = x.file === this.now, change = (f) => () => { f(); this.fly(x); }, like = kindOf(x.like);
       const pick = make('select', { onchange: () => { x.like = pick.value; pick.blur(); this.fly(x); } }, ...FLEET.map((k) => make('option', { value: k.id, textContent: k.name, selected: k === like })));

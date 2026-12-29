@@ -107,33 +107,72 @@ export class Smash {
     f[o + 13] = t.grip;
   }
 
-  /** Adds many things at once, glued together. bonds: [{ a, b, n: direction from b to a as a sees it, la, lb: four points each, pull, shear: how much a point holds, force: what each point carried when it stood before, five numbers each }], a and b counted within the list, b = -1 is the ground. Returns the number of the first one. */
-  add(list, bonds = [], colors = null) {
-    const { device: { queue }, b } = this, n = list.length, first = this.#gap(0, 2 + this.singles, n), k0 = this.#gap(2, 0, bonds.length);
-    if (first + n > MOST || k0 + bonds.length > BONDS) return -1;
-    this.ranges.push([first, n, k0, bonds.length]);
+  /** Many things, glued together, as plain numbers the graphics card takes as they are: a whole building goes into its place in a few milliseconds, and another worker can make it (cook-worker.js).
+   *  bonds: [{ a, b, n: direction from b to a as a sees it, la, lb: four points each, pull, shear: how much a point holds, force: what each point carried when it stood before, five numbers each }], a and b counted within the list, b = -1 is the ground. */
+  static pack(list, bonds = [], colors = null) {
+    const n = list.length, m = bonds.length, thing = new ArrayBuffer(n * 64), f = new Float32Array(thing), u = new Uint32Array(thing), pose = new Float32Array(n * 8), motion = new Float32Array(n * 8), mark = new Uint32Array(n), big = [];
+    list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (t.ball || Math.max(...t.s) > 5.6) big.push(i); });
+    const glue = new Float32Array(m * 36), hold = new ArrayBuffer(m * 304), hf = new Float32Array(hold), hu = new Uint32Array(hold), next = new Uint32Array(4 * m).fill(NONE), start = new Uint32Array(2 * n).fill(NONE); // see links in smash.wgsl.js
+    bonds.forEach((g, k) => {
+      glue.set([...g.n, 0], 36 * k);
+      g.la.forEach((p, x) => glue.set(p, 36 * k + 4 + 4 * x));
+      g.lb.forEach((p, x) => glue.set(p, 36 * k + 20 + 4 * x));
+      const o = 76 * k, ground = g.b < 0, ma = list[g.a].mass, mb = ground ? 1e9 : list[g.b].mass, unit = ma * mb / (ma + mb) / (STEP * STEP);
+      hu.set([g.a, ground ? NONE : g.b, g.la.length, 1], o);
+      hf.set([...g.n, g.grip ?? 0.7, g.pull, g.shear, unit, 0], o + 4);
+      for (let x = 0; x < g.la.length; x++) { const p = o + 12 + 16 * x, w = g.force; hf[p + 7] = w ? w[5 * x + 3] : unit; hf[p + 11] = w ? w[5 * x + 4] : unit; if (w) hf.set([w[5 * x], w[5 * x + 1], w[5 * x + 2]], p + 8); }
+      next.set([start[2 * g.a], ground ? NONE : g.b], 4 * k);
+      start[2 * g.a] = 2 * k;
+      if (!ground) { next.set([start[2 * g.b], g.a], 4 * k + 2); start[2 * g.b] = 2 * k + 1; }
+    });
+    return { n, m, thing, pose, motion, mark, big, glue, hold, next, start };
+  }
+
+  /** All that belongs to a pack, to hand it to another worker without a copy. */
+  static parts(p) { return [p.thing, p.pose.buffer, p.motion.buffer, p.mark.buffer, p.glue.buffer, p.hold, p.next.buffer, p.start.buffer]; }
+
+  /** Puts a pack among the things, and leaves it as it is. to: { at, turn: around the upright axis, group }. Returns the number of the first thing, or -1 when there is no room. */
+  place(pack, to = null) {
+    const { device: { queue }, b } = this, { n, m } = pack, first = this.#gap(0, 2 + this.singles, n), k0 = this.#gap(2, 0, m);
+    if (first + n > MOST || k0 + m > BONDS) return -1;
+    this.ranges.push([first, n, k0, m]);
     this.last = k0; // where its bonds begin
-    const thing = new ArrayBuffer(n * 64), f = new Float32Array(thing), u = new Uint32Array(thing), pose = new Float32Array(n * 8), motion = new Float32Array(n * 8), mark = new Uint32Array(n);
-    list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (t.ball || Math.max(...t.s) > 5.6) this.#big(first + i); });
+    const thing = pack.thing.slice(0), pose = pack.pose.slice(), f = new Float32Array(thing), u = new Uint32Array(thing), [x0, y0, z0] = to?.at ?? [0, 0, 0], a = to?.turn ?? 0, c = Math.cos(a), s = Math.sin(a), qy = Math.sin(a / 2), qw = Math.cos(a / 2);
+    if (to) for (let i = 0, o = 0, t = 0; i < n; i++, o += 8, t += 16) {
+      const x = pose[o], z = pose[o + 2], q0 = pose[o + 4], q1 = pose[o + 5], q2 = pose[o + 6], q3 = pose[o + 7];
+      pose[o] = x0 + x * c + z * s; pose[o + 1] += y0; pose[o + 2] = z0 - x * s + z * c;
+      pose[o + 4] = qw * q0 + qy * q2; pose[o + 5] = qw * q1 + qy * q3; pose[o + 6] = qw * q2 - qy * q0; pose[o + 7] = qw * q3 - qy * q1;
+      f[t + 8] = pose[o]; f[t + 9] = pose[o + 1]; f[t + 10] = pose[o + 2];
+      u[t + 11] = (u[t + 11] & ~0xff00) | ((to.group ?? 0) << 8);
+    }
+    for (const i of pack.big) this.#big(first + i);
     queue.writeBuffer(b.things, first * 64, thing);
     queue.writeBuffer(b.pose, first * 32, pose);
-    queue.writeBuffer(b.motion, first * 32, motion);
-    queue.writeBuffer(b.marks, (MOST + first) * 4, mark);
+    queue.writeBuffer(b.motion, first * 32, pack.motion);
+    queue.writeBuffer(b.marks, (MOST + first) * 4, pack.mark);
     for (const k of [2, 3]) queue.writeBuffer(b.marks, (k * MOST + first) * 4, new Uint32Array(n));
-    if (bonds.length) {
-      const glue = new Float32Array(bonds.length * 36), hold = new ArrayBuffer(bonds.length * 304), hf = new Float32Array(hold), hu = new Uint32Array(hold), next = new Uint32Array(4 * bonds.length).fill(NONE), start = new Uint32Array(2 * n).fill(NONE); // see links in smash.wgsl.js
-      bonds.forEach((g, k) => {
-        glue.set([...g.n, 0], 36 * k);
-        g.la.forEach((p, x) => glue.set(p, 36 * k + 4 + 4 * x));
-        g.lb.forEach((p, x) => glue.set(p, 36 * k + 20 + 4 * x));
-        const o = 76 * k, a = first + g.a, d = g.b < 0 ? 0 : first + g.b, ma = list[g.a].mass, mb = g.b < 0 ? 1e9 : list[g.b].mass, unit = ma * mb / (ma + mb) / (STEP * STEP);
-        hu.set([a, d, g.la.length, 1], o);
-        hf.set([...g.n, g.grip ?? 0.7, g.pull, g.shear, unit, 0], o + 4);
-        for (let x = 0; x < g.la.length; x++) { const p = o + 12 + 16 * x, f = g.force; hf[p + 7] = f ? f[5 * x + 3] : unit; hf[p + 11] = f ? f[5 * x + 4] : unit; if (f) hf.set([f[5 * x], f[5 * x + 1], f[5 * x + 2]], p + 8); }
-        next.set([start[2 * g.a], d], 4 * k);
-        start[2 * g.a] = 2 * (k0 + k);
-        if (g.b >= 0) { next.set([start[2 * g.b], a], 4 * k + 2); start[2 * g.b] = 2 * (k0 + k) + 1; }
-      });
+    if (m) {
+      const hold = pack.hold.slice(0), hu = new Uint32Array(hold), hf = new Float32Array(hold), next = pack.next.slice(), start = pack.start.slice(), l0 = 2 * k0, P = pack.pose;
+      let glue = pack.glue;
+      if (to) glue = glue.slice();
+      for (let k = 0; k < m; k++) {
+        const o = 76 * k, i = hu[o], ground = hu[o + 1] === NONE;
+        if (to && ground) for (let g = 36 * k + 20, x = 0; x < 4; x++, g += 4) { const lx = glue[g], lz = glue[g + 2]; glue[g] = x0 + lx * c + lz * s; glue[g + 1] += y0; glue[g + 2] = z0 - lx * s + lz * c; } // where it holds on to the ground
+        if (a) { // what its points carry is written along the direction of the bond and across it: that turns along
+          const p = 8 * i, q0 = P[p + 4], q1 = P[p + 5], q2 = P[p + 6], q3 = P[p + 7], nx = hf[o + 4], ny = hf[o + 5], nz = hf[o + 6], tx = 2 * (q1 * nz - q2 * ny), ty = 2 * (q2 * nx - q0 * nz), tz = 2 * (q0 * ny - q1 * nx);
+          const ax = nx + q3 * tx + q1 * tz - q2 * ty, ay = ny + q3 * ty + q2 * tx - q0 * tz, az = nz + q3 * tz + q0 * ty - q1 * tx, bx = ax * c + az * s, bz = az * c - ax * s; // its direction before, and now
+          const g0 = az >= 0 ? 1 : -1, h0 = -1 / (g0 + az), sx = 1 + g0 * ax * ax * h0, sy = g0 * ax * ay * h0, sz = -g0 * ax, ux = ay * sz - az * sy, uy = az * sx - ax * sz, uz = ax * sy - ay * sx; // the same two directions across as in smash.wgsl.js
+          const g1 = bz >= 0 ? 1 : -1, h1 = -1 / (g1 + bz), vx = 1 + g1 * bx * bx * h1, vy = g1 * bx * ay * h1, vz = -g1 * bx, wx = ay * vz - bz * vy, wy = bz * vx - bx * vz, wz = bx * vy - ay * vx;
+          for (let x = 0, r = o + 20; x < hu[o + 2]; x++, r += 16) {
+            const f0 = hf[r], f1 = hf[r + 1], f2 = hf[r + 2], X = ax * f0 + sx * f1 + ux * f2, Y = ay * f0 + sy * f1 + uy * f2, Z = az * f0 + sz * f1 + uz * f2, Q = X * c + Z * s, R = Z * c - X * s;
+            hf[r] = Q * bx + Y * ay + R * bz; hf[r + 1] = Q * vx + Y * vy + R * vz; hf[r + 2] = Q * wx + Y * wy + R * wz;
+          }
+        }
+        hu[o] = first + i;
+        hu[o + 1] = ground ? 0 : first + hu[o + 1];
+        for (let e = 4 * k; e < 4 * k + 4; e += 2) { if (next[e] !== NONE) next[e] += l0; if (e === 4 * k) next[e + 1] = ground ? 0 : first + next[e + 1]; else if (!ground) next[e + 1] += first; }
+      }
+      for (let i = 0; i < 2 * n; i += 2) if (start[i] !== NONE) start[i] += l0;
       queue.writeBuffer(b.glue, k0 * 144, glue);
       queue.writeBuffer(b.holds, k0 * 304, hold);
       queue.writeBuffer(b.links, 2 * k0 * 8, next);
@@ -143,6 +182,9 @@ export class Smash {
     if (n > 1) { this.colors = COLORS; this.contacts = CONTACTS; this.turns = null; } // it has to look again
     return first;
   }
+
+  /** Adds many things at once, see pack. Returns the number of the first, or -1 when there is no room. */
+  add(list, bonds = [], colors = null) { return this.place(Smash.pack(list, bonds, colors)); }
 
   /** The first place where so many fit between those that are taken. k: 0 for things, 2 for bonds. */
   #gap(k, from, n) { for (const r of this.ranges.filter((r) => r[k + 1]).sort((x, y) => x[k] - y[k])) { if (r[k] - from >= n) break; from = Math.max(from, r[k] + r[k + 1]); } return from; }

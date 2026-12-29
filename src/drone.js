@@ -16,6 +16,7 @@ export const GIMBAL = { min: -90, max: 60, speed: 100 };
 const MINI = { modes: MODES, tilt: 35 * RAD, roll: 35 * RAD, bank: 0, wide: 0, r: 0.2 }; // the rest of it is in fleet.js
 export const RADIUS = 0.2, LEGS = 0.08; // half its size, and how high the body sits when it has landed
 export const STOP = 2.0, BRAKE = 4.5, CRASH = 2.5, ROOM = 3; // meters left in front of a wall, planned braking, a bump harder than this breaks it, and what is this far beside the path does not matter
+const SOFT = 4.5; // so fast it may fall on its legs, in m/s: that is from three feet up
 const RTH_HEIGHT = 40, CLEAR = 1.5; // while slewing it stays that far over everything
 
 const expo = (x) => 0.65 * x + 0.35 * x * x * x;
@@ -65,6 +66,11 @@ export class Drone {
   spot = new Vector3(); // where it last moved to, and for how long it has been stuck there on the way down
   still = 0;
   bump = 0; // how hard it last ran into something
+  engines = true;
+  power = 1; // how much of their push is there: they need a moment to stop and to start
+  spin = { pitch: 0, roll: 0, way: 0 }; // how it tumbles while it falls
+  extra = 0; // how much it is over its speed by now, and what a dive or a climb does to it, in m/s
+  swing = 0;
 
   /** What it does in the gear it is in. */
   get gear() { return this.kind.modes[this.mode]; }
@@ -80,6 +86,34 @@ export class Drone {
     this.zoom = 1;
     this.landed = false;
     this.crashed = this.auto = null;
+    this.engines = true;
+    this.power = 1;
+    this.extra = this.swing = 0;
+  }
+
+  /** Engines off, or on again. In the air it falls until they run again. */
+  cut(on = !this.engines) {
+    if (this.crashed || on === this.engines) return;
+    this.engines = on;
+    this.auto = null;
+    if (!on) Object.assign(this.spin, { pitch: 0, roll: 0, way: 6.28 * Math.random() });
+  }
+
+  get falling() { return this.power < 0.97 && !this.landed && !this.crashed; }
+
+  /** So many meters it needs to catch itself, if the engines were started now. */
+  get last() {
+    const v = Math.max(0, -this.vel.y), { lift = 7, tau } = this.gear, soft = lift * tau; // its push grows for a moment, then it brakes as hard as it can, and the last bit softly
+    return 0.42 * v + (v > soft ? v * v / (2 * lift) + soft * tau / 2 : v * tau) + 1.5;
+  }
+
+  /** How fast it may go right now. For most that is one number. One with a surge has no such wall: at full stick it keeps pulling, a dive makes it faster, and a climb costs speed. So does a hard turn, but that comes by itself. */
+  #top(dt, m, st) {
+    if (!m.surge) { this.extra = this.swing = 0; return m.h; }
+    const v = Math.hypot(this.vel.x, this.vel.z), flat = Math.min(1, v / m.h), full = st.pitch > 0.92 && v > 0.92 * m.h, t = this.time, want = -(this.vel.y < 0 ? 1.05 : 0.7) * this.vel.y * flat;
+    this.extra += ((full ? m.surge : 0) - this.extra) * ease(dt, full ? 6 : 1.2);
+    this.swing += (want - this.swing) * ease(dt, want > this.swing ? 1.6 : 0.7);
+    return m.h + this.extra + this.swing + 0.045 * this.extra * (Math.sin(1.3 * t) + Math.sin(2.1 * t + 1) + Math.sin(3.7 * t + 4)); // up there the air is never quite still
   }
 
   /**
@@ -88,18 +122,20 @@ export class Drone {
    * flight path), sweep(from, to, radius) -> {normal, safe} or null.
    */
   step(dt, st, env) {
-    dt = Math.min(dt, 0.05);
+    dt = Math.max(0, Math.min(dt, 0.05));
     if (this.crashed) return this.#fall(dt, env);
     const m = this.gear, { tilt, roll, tough, r } = this.kind;
     if (!this.landed) this.time += dt;
 
     this.#camera(dt, st);
+    this.power += ((this.engines ? 1 : 0) - this.power) * ease(dt, this.engines ? 0.22 : 0.09);
+    if (this.power > 0.985 && this.engines) this.power = 1;
 
     if (this.auto && Math.max(Math.abs(st.throttle), Math.abs(st.pitch), Math.abs(st.roll)) > 0.3) this.auto = null; // the pilot takes over
     let yawWish = expo(st.yaw) * m.yaw * RAD * this.agile * this.look;
 
     if (this.landed) {
-      if (st.throttle > 0.15) this.landed = false;
+      if (st.throttle > 0.15) { this.landed = false; this.engines = true; this.power = 1; }
       else { this.yawRate = 0; this.lean.pitch = this.lean.roll = 0; this.auto = null; return; }
     }
     const above = env.ground === null ? Infinity : this.pos.y - env.ground, room = Math.min(above, env.under ?? Infinity);
@@ -107,7 +143,8 @@ export class Drone {
     rightOf(this.yaw, _r);
     if (this.auto) yawWish = this.#fly(_cmd, room, env, yawWish);
     else {
-      _cmd.set(0, 0, 0).addScaledVector(_f, expo(st.pitch) * m.h).addScaledVector(_r, expo(st.roll) * m.h).clampLength(0, m.h);
+      const h = this.#top(dt, m, st);
+      _cmd.set(0, 0, 0).addScaledVector(_f, expo(st.pitch) * h).addScaledVector(_r, expo(st.roll) * h).clampLength(0, h);
       _cmd.y = expo(st.throttle) * (st.throttle > 0 ? m.up : m.down);
     }
 
@@ -134,22 +171,23 @@ export class Drone {
     const lift = m.lift ?? 7, up = Math.max(-lift, Math.min(lift, _a.y));
     _a.y = 0;
     _a.clampLength(0, limit).setY(up);
-    this.acc.lerp(_a, ease(dt, 0.1));
+    if (this.power < 1) { this.#drop(dt, _a); this.acc.copy(_a); } else this.acc.lerp(_a, ease(dt, 0.1));
     this.vel.addScaledVector(this.acc, dt);
     this.yawRate += (yawWish - this.yawRate) * ease(dt, m.yawTau);
     this.yaw = turn(this.yaw + this.yawRate * dt);
-
+    if (this.power < 1) this.#tumble(dt); else {
     // Leaning: what pushes it plus what holds it against the air. The Mini: 35 degrees at full sport speed.
     const push = (d, most) => Math.max(-most, Math.min(most, Math.atan((this.acc.dot(d) * 0.6 + this.vel.dot(d) * (G * Math.tan(tilt)) / this.kind.modes.S.h) / G)));
     this.lean.pitch = this.kind.nose ? push(_f, tilt) - Math.atan2(this.vel.y, Math.max(40, Math.abs(this.vel.dot(_f)))) : push(_f, tilt); // an airplane points up when it climbs
     this.lean.roll = push(_r, roll);
+    }
 
     _next.copy(this.pos).addScaledVector(this.vel, dt);
-    if (env.ground !== null && _next.y - env.ground <= LEGS && this.vel.y <= 0 && above < 2 && Math.hypot(this.vel.x, this.vel.z) < CRASH) {
+    if (env.ground !== null && _next.y - env.ground <= LEGS && this.vel.y <= 0 && above < 2 && Math.hypot(this.vel.x, this.vel.z) < CRASH && (this.power === 1 || this.vel.y > -SOFT)) {
       _next.y = env.ground + LEGS;
       this.vel.set(0, 0, 0);
       this.acc.set(0, 0, 0);
-      if (_cmd.y < 0) this.landed = true;
+      if (_cmd.y < 0 || !this.engines) { this.landed = true; this.lean.pitch = this.lean.roll = 0; }
       this.pos.copy(_next);
       return;
     }
@@ -168,16 +206,46 @@ export class Drone {
     else if ((this.still += dt) > 1) { this.landed = true; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); }
   }
 
+  /** What pulls it while its engines are off, or not at full power yet. a: what it would do with them. Falls, the way it falls in fleet.js: v: how fast at most, 'dart': nose first,
+   *  'wing': it glides as long as it is fast enough. */
+  #drop(dt, a) {
+    const { v: most = 14, way } = this.kind.falls ?? {}, p = this.power ** 2, v = this.vel.length(), drag = G * v / (most * most);
+    let up = 0;
+    if (way === 'wing') { const k = Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 75) ** 2; up = G * 0.93 * k; }
+    a.multiplyScalar(p).addScaledVector(this.vel, -(1 - p) * drag);
+    a.y += (1 - p) * (up - G);
+  }
+
+  /** It turns over and over, faster the faster it falls. Its engines right it again. */
+  #tumble(dt) {
+    const { spin, lean, power } = this, { v: most = 14, way, turns = 0.55 } = this.kind.falls ?? {}, v = this.vel.length(), p = power ** 2, flat = Math.hypot(this.vel.x, this.vel.z);
+    if (way) { // nose first
+      const down = Math.atan2(-this.vel.y, Math.max(way === 'wing' ? 25 : 1, flat)), to = way === 'wing' ? down : Math.max(0, down); // forward is down
+      lean.pitch += (to * (1 - p) - lean.pitch) * ease(dt, 0.35);
+      lean.roll += (way === 'wing' ? -lean.roll : 0.5 * (1 - p)) * (way === 'wing' ? ease(dt, 0.6) : 4 * dt);
+      lean.roll = turn(lean.roll);
+    } else {
+      const fast = 2 * Math.PI * turns * Math.min(1, v / most) * (1 - p);
+      spin.way += 0.7 * dt;
+      spin.pitch += (fast * Math.cos(spin.way) - spin.pitch) * ease(dt, 0.6);
+      spin.roll += (fast * 0.8 * Math.sin(spin.way) - spin.roll) * ease(dt, 0.6);
+      lean.pitch = turn(lean.pitch + spin.pitch * dt);
+      lean.roll = turn(lean.roll + spin.roll * dt);
+      this.yaw = turn(this.yaw + 0.35 * fast * Math.sin(0.6 * spin.way) * dt);
+    }
+    if (this.engines) { const k = ease(dt, 0.02 + 0.16 / (0.05 + p)); lean.pitch -= lean.pitch * k; lean.roll -= lean.roll * k; spin.pitch -= spin.pitch * k; spin.roll -= spin.roll * k; }
+  }
+
   #camera(dt, st) {
     this.gimbalRate += (expo(st.gimbal) * GIMBAL.speed * 0.6 * this.agile * this.look - this.gimbalRate) * ease(dt, 0.12);
-    this.gimbal = Math.max(GIMBAL.min, Math.min(GIMBAL.max, this.gimbal + this.gimbalRate * dt));
-    this.zoom = Math.max(1, Math.min(4, this.zoom * Math.exp(st.zoom * 1.1 * dt)));
+    this.gimbal = Math.max(GIMBAL.min, Math.min(this.kind.gimbal ?? GIMBAL.max, this.gimbal + this.gimbalRate * dt));
+    this.zoom = Math.max(1, Math.min(this.kind.zoom ?? 4, this.zoom * Math.exp(st.zoom * 1.1 * dt)));
   }
 
   /** Slewing, as in a flight simulator: it hangs still wherever it is put, nothing stops or breaks it, and the higher it is the faster it goes.
    *  floor: the height of what is below, which it stays over, or null. pace: faster or slower than usual. */
   slew(dt, st, floor, pace = 1) {
-    dt = Math.min(dt, 0.05);
+    dt = Math.max(0, Math.min(dt, 0.05));
     const high = floor === null ? 300 : Math.max(0, this.pos.y - floor), most = Math.min(2500, 12 + 1.2 * high) * pace, low = floor === null ? -Infinity : floor + CLEAR;
     this.#camera(dt, st);
     this.yawRate += (expo(st.yaw) * 90 * RAD * this.look - this.yawRate) * ease(dt, 0.1);

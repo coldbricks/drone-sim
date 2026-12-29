@@ -136,6 +136,7 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 .stick rect{fill:var(--recess);stroke:var(--borderHi)}.stick path{stroke:var(--borderHi)}.stick circle{fill:var(--bright)}
 #credit{position:fixed;left:12px;bottom:4px;max-width:calc(100% - 24px);margin:0;padding:0 6px;font-size:11px;color:var(--text);background:color-mix(in srgb,var(--bg) 72%,transparent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+#lenses{bottom:30px;left:min(calc(50% + 548px),calc(100vw - 206px));gap:6px;padding:8px 10px}#lenses button{min-width:46px}.smash #lenses{display:none}@media(max-width:1480px){#lenses{bottom:118px;left:auto;right:12px}}
 #slew{bottom:118px;left:50%;transform:translateX(-50%);gap:10px}.smash #slew{bottom:88px}#slew .group{gap:3px}#slew label{color:var(--muted)}#slew .now b{display:inline-block;min-width:10ch;color:var(--bright);font-variant-numeric:tabular-nums}
 #altitude{width:8ch;padding:3px 8px;font-size:20px;text-align:right;color:var(--bright);user-select:text}#altitude.sent{color:var(--second)}
 #look{width:380px}#looks li{display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid transparent;border-radius:8px}#looks li.on{border-color:var(--info)}
@@ -269,7 +270,7 @@ const coldbricksThemes = (() => {
 
 <header class="window strip" id="top">
  <h1>DRONE SIM</h1><span id="place"></span>
- <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span>
+ <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span><button data-act="engines" id="enginesOn" title="Delete" aria-pressed="true">ENGINES</button>
  <span class="chip ok" id="source">KEYBOARD</span><span class="chip off" id="smooth"></span>
  <span class="group end"><button data-act="high" title="4"><span class="long">START AT </span>3500</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
@@ -323,9 +324,11 @@ const coldbricksThemes = (() => {
  <button type="button" data-act="slew"><kbd data-key="Y" data-pad="B"></kbd>FLY</button>
 </form>
 
+<div class="window strip" id="lenses" hidden><kbd data-key="6" data-pad="◀"></kbd><span class="group" id="lensList"></span></div>
+
 <div class="window strip" id="foot">
  <svg class="stick" viewBox="0 0 72 72" role="img" aria-label="Left stick"><rect x="1" y="1" width="70" height="70"/><path d="M36 6v60M6 36h60"/><g id="stickL"><circle r="6"/></g></svg>
- <dl><div><dt>HOME</dt><dd id="home"></dd></div><div><dt>GROUND</dt><dd id="agl"></dd></div><div><dt>CAMERA</dt><dd id="cam"></dd></div><div><dt>ZOOM</dt><dd id="zoom"></dd></div><div><dt>FLIGHT</dt><dd id="time"></dd></div><div><dt>LIGHT</dt><dd id="lightNow"></dd></div><div class="wide"><dt>POSITION</dt><dd id="pos"></dd></div></dl>
+ <dl><div><dt>HOME</dt><dd id="home"></dd></div><div><dt>GROUND</dt><dd id="agl"></dd></div><div><dt>CAMERA</dt><dd id="cam"></dd></div><div><dt id="zoomOf">ZOOM</dt><dd id="zoom"></dd></div><div><dt>FLIGHT</dt><dd id="time"></dd></div><div><dt>LIGHT</dt><dd id="lightNow"></dd></div><div class="wide"><dt>POSITION</dt><dd id="pos"></dd></div></dl>
  <svg class="stick" viewBox="0 0 72 72" role="img" aria-label="Right stick"><rect x="1" y="1" width="70" height="70"/><path d="M36 6v60M6 36h60"/><g id="stickR"><circle r="6"/></g></svg>
 </div>
 
@@ -386,6 +389,7 @@ const coldbricksThemes = (() => {
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
+ <tr><td>Engines off, and on again</td><td>Hold both sticks down and in</td><td>Delete</td></tr>
  <tr><td>Another drone</td><td>Hold Y</td><td>5</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
@@ -405,6 +409,7 @@ const coldbricksThemes = (() => {
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
+ <tr><td>Engines off, and on again</td><td>Hold both sticks down and in</td><td>Delete</td></tr>
  <tr><td>Another drone</td><td>Hold Y</td><td>5</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
@@ -435,10 +440,12 @@ const coldbricksThemes = (() => {
  <tr><td>Come home</td><td>Y</td><td>H</td></tr>
  <tr><td>Another drone: D-pad picks, A flies it</td><td>Hold Y</td><td>5</td></tr>
  <tr><td>Heat camera: other colors, then the normal camera</td><td>D-pad left</td><td>6</td></tr>
+ <tr><td>MAVIC 3 PRO: its other cameras, 1×, 3×, 7×</td><td>D-pad left</td><td>6</td></tr>
  <tr><td>Lamp, snow</td><td></td><td>8, 7</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
  <tr><td>Land here</td><td>Click left stick</td><td>L</td></tr>
+ <tr><td>Engines off, and on again</td><td>Hold both sticks down and in</td><td>Delete</td></tr>
  <tr><td>Back to the start</td><td>View button</td><td>R</td></tr>
  <tr><td>Start at 3,500 feet</td><td>Hold View button</td><td>4</td></tr>
  <tr><td>Wreck</td><td>A or B</td><td>X</td></tr>

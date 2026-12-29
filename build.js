@@ -5,6 +5,7 @@ const common = { bundle: true, format: 'esm', target: 'chrome120', minify: !proc
 await build({ ...common, entryPoints: ['src/main.js'], outfile: 'web/app.js' });
 await build({ ...common, entryPoints: ['src/bvh-worker.js'], outfile: 'web/bvh-worker.js' });
 await build({ ...common, entryPoints: ['src/wreck-worker.js'], outfile: 'web/wreck-worker.js' });
+await build({ ...common, entryPoints: ['src/cook-worker.js'], outfile: 'web/cook-worker.js' });
 await build({ ...common, entryPoints: ['src/scan-worker.js'], outfile: 'web/scan-worker.js' });
 cpSync('node_modules/laz-perf/lib/worker/laz-perf.wasm', 'web/laz-perf.wasm'); // reads laser scans
 cpSync('node_modules/three/examples/jsm/libs/draco/gltf', 'web/draco', { recursive: true });

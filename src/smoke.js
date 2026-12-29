@@ -6,7 +6,7 @@ import { AddEquation, BufferAttribute, CustomBlending, DataTexture, DynamicDrawU
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { BLOCKS, OPEN } from './light.js';
 
-const NX = 128, NY = 64, NZ = 128, ACROSS = 8, W = NX * ACROSS, H = NZ * NY / ACROSS, STEP = 1 / 60, ROUNDS = 18, SPLATS = 8192;
+const NX = 128, NY = 64, NZ = 128, ACROSS = 8, W = NX * ACROSS, H = NZ * NY / ACROSS, STEP = 1 / 60, ROUNDS = 18, SPLATS = 10240;
 
 const GRID = /* glsl */`
   const vec3 N = vec3(${NX}., ${NY}., ${NZ}.); const vec2 SHEET = vec2(${W}., ${H}.);
@@ -31,13 +31,13 @@ const PASSES = {
       vec3 w = vec3((e.z - f.z) * d.y - (g.y - h.y) * d.z, (g.x - h.x) * d.z - (a.z - b.z) * d.x, (a.y - b.y) * d.x - (e.x - f.x) * d.y); gl_FragColor = vec4(w, length(w));
     }`,
   // the air carries itself along; heat lifts it, dust weighs it down, swirls get back what the coarse cells swallow
-  blow: /* glsl */`uniform sampler2D wind, dust, spin; uniform float dt; uniform vec3 breeze;
+  blow: /* glsl */`uniform sampler2D wind, dust, spin; uniform float dt, wild; uniform vec3 breeze;
     void main() {
       vec3 c = here(); if (solid(c)) { gl_FragColor = vec4(0.); return; }
       vec3 v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; vec4 n = at(wind, c - dt * v / cell), d = one(dust, c), w = one(spin, c);
       vec3 g = vec3(one(spin, c + X).w - one(spin, c - X).w, one(spin, c + Y).w - one(spin, c - Y).w, one(spin, c + Z).w - one(spin, c - Z).w) / cell; float l = length(g);
-      if (l > 1e-4) n.xyz += dt * .42 * min(cell.x, 1.2) * cross(g / l, w.xyz);
-      n.y += dt * (13. * d.z - .55 * min(d.x, 1.5) + 1.1 * min(d.y, 1.)); n.xyz = mix(breeze, n.xyz, exp(-.22 * dt)); n.w *= exp(-7. * dt);
+      if (l > 1e-4) n.xyz += dt * (.42 + 1.3 * wild) * min(cell.x, 1.2) * cross(g / l, w.xyz);
+      n.y += dt * (17. * d.z - 1.05 * min(d.x, 1.5) + 1.6 * min(d.y, 1.)); n.xyz = mix(breeze, n.xyz, exp(-.22 * dt)); n.w *= exp(-7. * dt);
       float fast = length(n.xyz); if (fast > 55.) n.xyz *= 55. / fast; gl_FragColor = n;
     }`,
   // where more flows in than out
@@ -70,7 +70,7 @@ const PASSES = {
       vec3 v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; vec3 b = c - dt * v / cell; vec4 d = one(moved, c) + .5 * (one(dust, c) - at(moved, c + dt * v / cell)), lo = vec4(1e9), hi = vec4(-1e9); vec3 k = floor(b - .5) + .5;
       for (int i = 0; i < 8; i++) { vec4 s = one(dust, k + vec3(i & 1, (i >> 1) & 1, i >> 2)); lo = min(lo, s); hi = max(hi, s); }
       d = clamp(d, lo, hi); vec3 e = min(c, N - c) / vec3(5., 4., 5.); if (c.y < N.y * .5) e.y = 1.; float edge = clamp(min(e.x, min(e.y, e.z)), 0., 1.); // it thins out toward the sides of the box
-      d.xw *= exp(-(.085 + .16 * smoothstep(.12, .0, d.x)) * dt); d.y *= exp(-(.07 + .14 * smoothstep(.10, .0, d.y)) * dt); d.z = max(0., d.z * exp(-1.1 * dt) - .55 * dt * d.z * d.z - .02 * dt); gl_FragColor = max(d, 0.) * mix(.90, 1., edge);
+      d.xw *= exp(-(.11 + .24 * smoothstep(.12, .0, d.x)) * dt); d.y *= exp(-(.07 + .14 * smoothstep(.10, .0, d.y)) * dt); d.z = max(0., d.z * exp(-1.15 * dt) - .55 * dt * d.z * d.z - .03 * dt); gl_FragColor = max(d, 0.) * mix(.90, 1., edge);
     }`,
   // how much sun and how much sky gets to every cell
   shine: /* glsl */`precision highp sampler2DShadow; uniform sampler2D dust; uniform float dense; uniform vec3 sunWay; uniform mat4 toWorld, sunBox[4]; uniform sampler2DShadow sunDepth; ${OPEN} ${BLOCKS}
@@ -85,8 +85,9 @@ const PASSES = {
 
 /** What a look through the box sees: color, and how much of what lies behind is left. Half as fine as the picture. */
 const MARCH = /* glsl */`
-  varying vec2 spot; uniform sampler2D depth, wind, older, dust, shine; uniform highp sampler3D chances; uniform mat4 fromEye, toBox; uniform vec3 eye, sunWay, sunLight, skyLight[9], flashLight, flashAt; uniform vec4 flash, warmth; uniform vec2 ndc; uniform float heatOn, between, clock, expose, lift, jitter, dense;
-  float grain(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r; }
+  varying vec2 spot; uniform sampler2D depth, wind, older, dust, shine; uniform highp sampler3D chances; uniform mat4 fromEye, toBox; uniform vec3 eye, sunWay, sunLight, skyLight[9], flashLight, flashAt; uniform vec4 flash, warmth; uniform vec2 ndc; uniform float heatOn, between, clock, expose, lift, jitter, dense, wild;
+  vec4 grains(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.); } // four at once
+  float grain(vec3 p) { return grains(p).r; }
   /** Round billows with creases between them, and smaller ones on those: a cloud like a cauliflower. 0 in a crease, 1 on top. */
   const mat3 TWIST = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64); // every size turned another way, so no grid shows
   float billow(vec3 p) { float a = grain(p); p = TWIST * p * 2.1 + 17.; float b = grain(p); p = TWIST * p * 2.2 + 5.; float c = grain(p); p = TWIST * p * 2.3 + 29.; return min(1., dot(abs(vec4(a, b, c, grain(p)) - .5), vec4(2.2, 1.4, .85, .5))); }
@@ -94,24 +95,28 @@ const MARCH = /* glsl */`
     vec4 e = fromEye * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * ndc.x + ndc.y, 1.); vec3 far = (toBox * vec4(e.xyz / e.w, 1.)).xyz, from = (toBox * vec4(eye, 1.)).xyz, way = far - from; float len = length(way); way /= len;
     vec3 a = (corner - from) / way, b = (corner + N * cell - from) / way, lo = min(a, b), hi = max(a, b); float t0 = max(max(lo.x, max(lo.y, lo.z)), .05), t1 = min(min(hi.x, min(hi.y, hi.z)), len);
     gl_FragColor = vec4(0., 0., 0., 1.); if (t1 <= t0) return;
-    float s = max(.62 * min(cell.x, cell.y), (t1 - t0) / 88.), dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter), t = t0 + s * dice, left = 1., c = dot(way, sunWay), fine = .13 / max(cell.x, .3), wide = 5. * max(cell.x, cell.y); vec3 size = N * cell;
+    float s = max(.62 * min(cell.x, cell.y), (t1 - t0) / 88.), dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter), t = t0 + s * dice, left = 1., c = dot(way, sunWay), fine = .2 / max(cell.x, .85), wide = 4. * max(cell.x, cell.y); vec3 size = N * cell;
     float forward = .55 + .45 * (1. - .36) / pow(1.36 - 1.2 * c, 1.5), soft = .75 + .25 * c * c; vec3 sum = vec3(0.), sky0 = max(skyLight[0], 0.), sky = mix(sky0, vec3(dot(sky0, vec3(.2126, .7152, .0722))), .75) * lift, sun = sunLight, bias = sunWay * .22; // looking toward the sun it glows
     float ph = fract(clock * .5), ph2 = fract(ph + .5), other = abs(1. - 2. * ph);
-    for (int i = 0; i < 110; i++) {
+    for (int i = 0; i < 110; i++) { // h: how long this step is. Deep inside, where little shows, they are longer
       if (t > t1 || left < .012) break;
-      vec3 p = from + way * t, w0 = p * fine * .55 + vec3(0., -clock * .02, 0.); float g1 = grain(w0 + 60.) - .5, g2 = grain(w0 + 90.) - .5; vec3 q0 = p + vec3(g1, g2 - .5 * g1, g1 - g2) * wide, q = (q0 - corner) / cell; // its outline is as lumpy as the billows on it
+      vec3 p = from + way * t, w0 = p * fine * .55 + vec3(0., -clock * .02, 0.); vec4 g0 = grains(w0 + 60.) - .5, h0 = grains(p * fine * 1.9 + vec3(7., clock * .05, 0.)) - .5; float g1 = g0.x, g2 = g0.y, g3 = h0.x, g4 = h0.y, h = s * (2.3 - 1.3 * left); vec3 q0 = p + vec3(g1, g2 - .5 * g1, g1 - g2) * wide + vec3(g3, g4, g3 - g4) * wide * .5, q = (q0 - corner) / cell; // its outline is as lumpy as the billows on it
       vec4 d = mix(at(older, q), at(dust, q), between); vec3 rim = min(q0 - corner, corner + size - q0) / size; if (p.y - corner.y < size.y * .5) rim.y = 1.; d *= smoothstep(.0, .16, min(rim.x, min(rim.y, rim.z)) + .16 * g2); float all = d.x + d.y;
-      if (all < .004 && d.z < .02) { t += s * 1.6; continue; }
-      if (heatOn > .5) { float hot = clamp(d.z * 1.15 - .1, 0., 2.), k = min(.985, 1. - exp(-(d.x * .22 + d.y * .75) * dense * s) + min(.7, hot) * min(1., s)); sum.r += left * k * (warmth.x + 1. + 330. * hot); left *= 1. - k; t += s; continue; } // what it is made of is hot or not; dust hides little of the warmth behind it
+      if (all < .004 && d.z < .02) { t += h * 1.6; continue; }
+      if (heatOn > .5) { float hot = clamp(d.z * 1.15 - .1, 0., 2.), k = min(.985, 1. - exp(-(d.x * .22 + d.y * .75) * dense * h) + min(.7, hot) * min(1., h)); sum.r += left * k * (warmth.x + 1. + 330. * hot); left *= 1. - k; t += h; continue; } // what it is made of is hot or not; dust hides little of the warmth behind it
       // finer billows than the cells can hold: they drift along with the air, and begin anew before they are drawn out
       vec3 v = at(wind, q).xyz, p1 = (p - v * (ph - .5) * 2.) * fine + 3., p2 = (p - v * (ph2 - .5) * 2.) * fine + 41.; float n1 = billow(p1), n2 = billow(p2), n = mix(n1, n2, other), nl = other < .5 ? billow(p1 + bias) - n1 : billow(p2 + bias) - n2;
-      float body = smoothstep(.0, 1., all * 2.2); d.xyw *= max(0., mix((n - .30) * 2.6, .25 + 1.25 * n, body)); all = d.x + d.y * 1.9;
-      float gone = 1. - exp(-all * 1.55 * dense * s); vec2 l = at(shine, q).rg; l *= clamp(vec2(.36, .55) + vec2(1.05, .75) * n - vec2(1.9, .8) * nl, .12, 1.6); // the side of a billow that faces the sun is brighter
+      float pure = 1. - clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.), body = mix(smoothstep(.0, 1., all * 2.2), smoothstep(.10, 1.9, all * 1.7), pure); d.xyw *= max(0., mix((n - .32) * 2.7, .22 + 1.3 * n, body)); all = d.x + d.y * 1.9; // dust without soot is torn between its billows, too
+      float gone = 1. - exp(-all * 1.55 * dense * h); vec2 l = at(shine, q).rg; l *= clamp(vec2(.36, .55) + vec2(1.05, .75) * n - vec2(1.9, .8) * nl, .12, 1.6); // the side of a billow that faces the sun is brighter
       vec3 tint = mix(mix(vec3(.375, .35, .315), vec3(.39, .275, .21), clamp(d.w / max(d.x, 1e-4), 0., 1.)), vec3(.055, .05, .047), clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.));
-      float pure = 1. - clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.); // dust without soot is bright: light bounces around in it, and off the ground, before it is lost
-      float bent = mix(forward, soft, clamp(1. - l.r, 0., 1.)), fl = distance(p, flashAt); vec3 light = tint * .33 * (sun * (l.r * bent * mix(1., .86, pure) + mix(.13 * pow(max(l.r, 1e-3), .3), .035 + .15 * pow(max(l.r, 1e-3), .2), pure)) + sky * mix(.25 + .75 * l.g, (.58 + .45 * l.g) * (.42 + 1.05 * n), pure) + flashLight * flash.w * flash.w / (fl * fl + flash.w * flash.w) * .8) * expose;
-      float heat = clamp(d.z * (.26 + 1.3 * n) - .14, 0., 2.4); vec3 glow = heat * heat * vec3(6.5, 1.6, .2) + pow(heat, 4.) * vec3(8.5, 4.9, 1.5); // hot in the billows, dark in the creases
-      sum += left * (light * gone + glow * min(s, .8) * 1.1); left *= 1. - min(.985, gone + min(.5, heat * .5) * min(1., s)); t += s;
+      vec3 day = mix(sun, vec3(dot(sun, vec3(.2126, .7152, .0722))) * vec3(1.05, 1., .93), .42 * pure); // dust without soot is bright and pale: light bounces around in it, and off the ground, before it is lost
+      float bent = mix(forward, soft, clamp(1. - l.r, 0., 1.)), fl = distance(p, flashAt); vec3 light = tint * mix(.33, .285, pure) * (day * (l.r * bent * mix(1., .80, pure) + mix(.13 * pow(max(l.r, 1e-3), .3), .02 + .11 * pow(max(l.r, 1e-3), .3), pure)) + sky * mix(.25 + .75 * l.g, (.58 + .45 * l.g) * (.42 + 1.05 * n), pure) + flashLight * flash.w * flash.w / (fl * fl + flash.w * flash.w) * .2) * expose;
+      vec3 glow = vec3(0.); float heat = 0.;
+      if (d.z > .03) { // flames lick upward: big tongues with small ones on them, and right after the blast all of it burns. Hot in the billows, dark in the creases: red, orange, yellow, and only the hottest almost white
+        float hot0, c0 = max(cell.x, .5), lick = grains(p * vec3(.46, .20, .46) / c0 - vec3(0., clock * .9, 0.)).b + .55 * grains(p * vec3(1.25, .5, 1.25) / c0 - vec3(5., clock * 2.4, 2.)).g + .22 * grains(p * vec3(3.1, 1.3, 3.1) / c0 - vec3(1., clock * 5., 7.)).r;
+        heat = clamp(d.z * (1.7 * n - .06) * mix(.30 + 1.05 * smoothstep(.62, 1.12, lick), 1.15, .8 * wild) - .07, 0., 2.2); hot0 = heat * (1. + .014 * flashLight.r); glow = (2.2 + .05 * flashLight.r) * pow(heat, 1.4) * vec3(1., mix(.13, .80, smoothstep(.2, 1.8, hot0)), mix(.006, .42, smoothstep(.9, 2.4, hot0)));
+      }
+      sum += left * (light * gone + glow * min(h, .8) * 1.1); left *= 1. - min(.985, gone + min(.5, heat * .5) * min(1., h)); t += h;
     }
     gl_FragColor = vec4(sum, left);
   }`;
@@ -120,6 +125,7 @@ export class Smoke {
   still = false; // its grain stands still. With many pictures a second it may change with every one: then the eye takes the mean
   live = 0; // until when (in seconds of the smashing) there may be something in the air
   on = false;
+  wild = 0; // right after a blast the air whirls more, 0 to 1
   #owed = 0;
   #pushed = 0; // how much room the small puffs of this step took, and how much dust they brought: thousands at once would blow up a balloon
   #dusted = 0;
@@ -140,12 +146,12 @@ export class Smoke {
     this.heights.needsUpdate = true;
     this.matrix = new Matrix4();
     const lit = light.uniforms, u = this.u = { cell: { value: new Vector3(1, 1, 1) }, corner: { value: new Vector3() }, floorMap: { value: this.heights }, wind: { value: null }, dust: { value: null }, older: { value: null }, moved: { value: null }, spin: { value: null }, push: { value: null }, more: { value: null }, shine: { value: this.shine.texture },
-      dt: { value: STEP }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
+      dt: { value: STEP }, wild: { value: 0 }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
     for (const k of ['sunBox', 'sunDepth', 'shadeSize', 'shadeEye', 'ndc', 'heatOn', 'warmth', 'blockBox', 'blockDepth', 'blockOn', 'blockTop', 'blockPlan', 'sunLight', 'skyLight', 'expose', 'lift', 'flash', 'flashLight']) u[k] = lit[k];
     const quad = (code) => new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `${CELLS}\n${code}`, depthTest: false, depthWrite: false, blending: NoBlending }));
     this.passes = Object.fromEntries(Object.entries(PASSES).map(([k, code]) => [k, quad(code)]));
     this.march = quad(MARCH);
-    // what is blown into it: soft balls, cut into the layers they reach
+    // what is blown into it: balls, ragged and lumpy, cut into the layers they reach
     const g = new InstancedBufferGeometry(), a = (n) => new InstancedBufferAttribute(new Float32Array(SPLATS * n), n).setUsage(DynamicDrawUsage);
     g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -153,12 +159,17 @@ export class Smoke {
     g.instanceCount = 0;
     this.balls = new Mesh(g, null);
     this.balls.frustumCulled = false;
-    const splat = (what) => new ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, transparent: true, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor,
-      vertexShader: /* glsl */`${GRID} attribute vec4 ball, gust, load; attribute float layer; varying vec3 off; varying vec4 give;
-        void main() { vec2 r = ball.w * 1.7 / cell.xz, p = clamp(ball.xz + position.xy * r, vec2(0.), N.xz); off = vec3((p.x - ball.x) * cell.x, (layer + .5 - ball.y) * cell.y, (p.y - ball.z) * cell.z) / ball.w; give = ${what}; gl_Position = vec4(sheet(p, layer) * 2. - 1., 0., 1.); }`,
-      fragmentShader: 'varying vec3 off; varying vec4 give; void main() { gl_FragColor = give * exp(-2. * dot(off, off)); }' });
-    this.gusts = splat('gust');
-    this.loads = splat('load');
+    const splat = (what, how) => new ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, transparent: true, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor,
+      vertexShader: /* glsl */`${GRID} attribute vec4 ball, gust, load; attribute float layer; varying vec3 off, seed; varying vec4 give; varying float stir;
+        void main() {
+          vec2 r = ball.w * 2. / cell.xz, p = clamp(ball.xz + position.xy * r, vec2(0.), N.xz); off = vec3((p.x - ball.x) * cell.x, (layer + .5 - ball.y) * cell.y, (p.y - ball.z) * cell.z) / ball.w; give = ${what};
+          seed = 61. * fract(ball.xyz * vec3(.37, .73, .59)); stir = .5 * length(gust.xyz) + .35 * gust.w * ball.w; gl_Position = vec4(sheet(p, layer) * 2. - 1., 0., 1.);
+        }`,
+      fragmentShader: /* glsl */`uniform highp sampler3D chances; varying vec3 off, seed; varying vec4 give; varying float stir;
+        vec4 grains(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.) - .5; }
+        void main() { vec4 a = grains(off * .9 + seed), b = grains(off * 2.3 + seed.zxy); ${how} }` });
+    this.gusts = splat('gust', 'gl_FragColor = (give + vec4(stir * (a.yzx + b.yzx), 0.)) * exp(-2. * dot(off, off));'); // air never goes just straight
+    this.loads = splat('load', 'vec3 o = off + 1.3 * a.xyz + .7 * b.xyz; gl_FragColor = give * 1.2 * exp(-2.1 * dot(o, o)) * max(0., 1. + 2.2 * a.w + 1.8 * b.w);'); // no puff is round: noise bends it, and makes it lumpy
     this.camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.clear();
   }
@@ -210,7 +221,7 @@ export class Smoke {
     if (dust && !soot && !heat && (this.#dusted += dust * r ** 3) > 160 && Math.random() > 0.1) return true;
     const { cell: { value: c }, corner: { value: o } } = this.u, a = this.balls.geometry.attributes, least = 0.9 * Math.max(c.x, c.y);
     if (r < least) { const k = (r / least) ** 2; r = least; dust *= k; soot *= k; heat *= k ** 0.5; } // a small puff in a coarse box is a thin one
-    const X = (x - o.x) / c.x, Y = (y - o.y) / c.y, Z = (z - o.z) / c.z, k = r * 1.5 / c.y;
+    const X = (x - o.x) / c.x, Y = (y - o.y) / c.y, Z = (z - o.z) / c.z, k = r * 1.8 / c.y;
     for (let l = Math.max(0, Math.floor(Y - k)); l <= Math.min(NY - 1, Math.floor(Y + k)); l++) {
       if (this.#n >= SPLATS) return true;
       const i = this.#n++;
@@ -224,6 +235,7 @@ export class Smoke {
 
   #step() {
     const { renderer, u, wind, dust, push } = this, auto = renderer.autoClear;
+    u.wild.value = this.wild;
     renderer.autoClear = false;
     if (this.#n) {
       const g = this.balls.geometry;

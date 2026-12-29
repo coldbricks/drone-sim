@@ -1,0 +1,10 @@
+mavic.glb, mavic_c.avif, mavic_n.avif
+  "DJI Mavic 3 Pro" https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad
+  by johnnokomis https://sketchfab.com/johnnokomis
+  License: Creative Commons Attribution 4.0 http://creativecommons.org/licenses/by/4.0/
+  Changed for Drone Sim: thinned out from 1,000,000 to 91,000 triangles, sewn together, cut into parts, the light taken out of its colors.
+  The motors, propellers and lenses are new (src/scans.js).
+  DJI and Mavic are trademarks of DJI. This project has nothing to do with DJI.
+
+quadjet.glb, quadjet_c.avif, quadjet_n.avif, quadjet_m.avif, quadjet_g.avif
+  COLDBRICKS 5 PRO, designed by Coldbricks. Same license as the rest of Drone Sim (MIT).

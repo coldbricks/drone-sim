@@ -3,6 +3,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, Group, Matrix
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { LEGS } from './drone.js';
 import { FRAMES, veilOf } from './frames.js';
+import { SCANS, scan } from './scans.js';
 
 const TURNS = 47; // how fast the propellers seem to turn, in radians per second. Really it is ten times that, which nobody could see.
 
@@ -99,10 +100,19 @@ export class Body extends Group {
     this.wear();
   }
 
+  /** Gets one of the fleet that is not built from simple shapes; until then it would look like a Mini. And has the graphics card make ready all of it, also what burns only at full power, or the picture would stand still then. */
+  async ready(id) {
+    if (this.#frames.has(id)) return;
+    const made = SCANS.includes(id) ? await scan(id, this.light) : FRAMES[id]?.(this.light);
+    if (!made) return;
+    await this.prepare?.(made.root);
+    this.#frames.set(id, made);
+  }
+
   /** Another drone: what own() made, or one of the fleet. */
   wear(made = 'mini') {
     this.lean.clear();
-    if (typeof made === 'string') { if (!this.#frames.has(made)) this.#frames.set(made, (FRAMES[made] ?? FRAMES.mini)(this.light)); made = this.#frames.get(made); }
+    if (typeof made === 'string') { const id = this.#frames.has(made) || FRAMES[made] ? made : 'mini'; if (!this.#frames.has(id)) this.#frames.set(id, FRAMES[id](this.light)); made = this.#frames.get(id); }
     this.made = made;
     this.lean.add(this.made.root);
     this.#off.clear();
@@ -112,22 +122,22 @@ export class Body extends Group {
 
   /** strain: 0 to 1, how much it shakes. */
   follow(drone, t, strain = 0) {
-    const { made, lean } = this, c = drone.crashed, dt = Math.max(0, Math.min(0.1, t - this.#t)), run = !drone.landed && !c;
+    const { made, lean } = this, c = drone.crashed, dt = Math.max(0, Math.min(0.1, t - this.#t)), run = !drone.landed && !c && drone.engines !== false, wind = drone.falling ? Math.min(0.17, drone.vel.length() / 120) : 0; // without engines the air turns the propellers a little
     this.#t = t;
     this.position.copy(drone.pos);
     this.rotation.set(0, -drone.yaw, 0);
     if (c && !c.down) lean.rotation.set(c.t * 9, 0, c.t * 7);
     else lean.rotation.set(-drone.lean.pitch, 0, -drone.lean.roll);
     if (strain) { const s = 0.09 * strain; lean.rotation.x += s * (Math.sin(t * 71) + Math.sin(t * 113)); lean.rotation.z += s * (Math.sin(t * 83 + 2) + Math.sin(t * 127)); }
-    made.tilt(drone.gimbal * Math.PI / 180);
-    this.#speed += ((run ? 1 : 0) - this.#speed) * (1 - Math.exp(-dt / (run ? 0.35 : 0.9)));
+    made.tilt(drone.gimbal * Math.PI / 180 + (drone.falling || c ? 0 : drone.lean.pitch)); // it stays level however the drone leans, as long as the drone holds it
+    this.#speed += ((run ? 1 : wind) - this.#speed) * (1 - Math.exp(-dt / (run ? 0.35 : wind ? 0.25 : 0.9)));
     this.#angle += this.#speed * TURNS * dt;
     made.spin(this.#angle, this.#speed);
     for (const x of made.pieces) x.mesh.visible = !this.#off.has(x) && !(made.fast && x.mesh.name === 'blades') && !(x.inside && !this.#off.size);
     made.lamp.visible = t % 1 < 0.5 && !this.heat;
     for (const g of made.glows) if (g !== made.lamp) g.visible = !this.heat; // light is not warm
-    const v = drone.vel.length();
-    made.tick({ t, v, push: Math.min(1, drone.acc.length() / drone.gear.accel), full: Math.min(1, v / drone.kind.modes.S.h), heat: this.heat, run });
+    const v = drone.vel.length(), f = v / drone.kind.modes.S.h, s = Math.sin(drone.yaw), k = Math.cos(drone.yaw), ahead = drone.acc.x * s - drone.acc.z * k + 34 * f * f * Math.sign(drone.vel.x * s - drone.vel.z * k || 1); // what pushes against it grows with its speed
+    made.tick({ t, dt, ahead, up: 9.81 + drone.acc.y, v, push: Math.min(1, drone.acc.length() / drone.gear.accel), full: Math.min(1.25, v / drone.kind.modes.S.h), heat: this.heat, run });
   }
 
   #take(x) {

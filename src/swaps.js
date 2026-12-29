@@ -30,6 +30,15 @@ export class Swaps {
     if (!this.soft) this.settle();
   }
 
+  /** Puts one into the picture that nobody asked for: a coarse one stands in until the finer ones that belong there are ready. */
+  stand(tile) {
+    if (this.there.has(tile) || !this.ready(tile)) return false;
+    this.grade(tile, 1);
+    this.#see(tile, true);
+    if (!this.#wanted.has(tile)) this.#stale.add(tile);
+    return true;
+  }
+
   /** It is gone, from memory or from the graphics card, or it is drawn some other way from now on. What was just taking its place is there at once. */
   drop(tile) {
     const f = this.#fades.get(tile);

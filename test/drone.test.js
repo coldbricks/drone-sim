@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { Drone, MODES } from '../src/drone.js';
+import { FLEET, kindOf } from '../src/fleet.js';
 
 const REST = { throttle: 0, yaw: 0, pitch: 0, roll: 0, gimbal: 0, zoom: 0 };
 const open = { ground: 0, near: [], sweep: () => null };
@@ -128,4 +129,56 @@ test('slewing to a height that was typed in: there soon, without going too far, 
   d.want = 500;
   d.slew(1 / 240, { ...REST, throttle: 1 }, 10);
   assert.equal(d.want, null);
+});
+
+// ------------------------------------------------ engines off
+
+const floor = { ground: 0, near: [], sweep: (a, b, r) => (b.y - r < 0 ? { normal: new Vector3(0, 1, 0), safe: new Vector3(b.x, r, b.z) } : null) };
+const of = (kind, y = 3000, mode = kind.first) => { const d = start(mode, y); d.kind = kind; return d; };
+
+test('engines off: each one falls the way its shape would', () => {
+  const fall = (id, seconds, st = {}) => { const d = of(kindOf(id)); d.cut(); return fly(d, seconds, st); };
+  assert.ok(Math.abs(mph(-fall('mini', 12).vel.y) - 26) < 2, `${mph(-fall('mini', 12).vel.y)} mph`);
+  assert.ok(-fall('bullet', 25).vel.y > 80, 'a dart');
+  assert.ok(-fall('racer', 12).vel.y > 24);
+  assert.ok(fall('mini', 3, { throttle: 1, pitch: 1 }).pos.y < 2980, 'the sticks do nothing');
+  const d = of(kindOf('mini'));
+  d.cut();
+  let turned = 0, was = 0;
+  for (let i = 0; i < 6 * 240; i++) { was = d.lean.pitch; d.step(1 / 240, REST, open); turned += Math.abs(Math.atan2(Math.sin(d.lean.pitch - was), Math.cos(d.lean.pitch - was))); }
+  assert.ok(turned > Math.PI, `it tumbles: ${turned}`);
+});
+
+test('a jet with wings glides on until it is too slow', () => {
+  const k = kindOf('mach'), d = fly(of(k), 6, { pitch: 1 }), y = d.pos.y;
+  d.cut();
+  fly(d, 4, {});
+  const sank = y - d.pos.y;
+  assert.ok(sank < 40, `it sank ${sank} m in four seconds, a stone falls 78`);
+  assert.ok(fly(d, 60, {}).vel.y < -20, 'and in the end it comes down');
+});
+
+test('engines on again on the way down: it rights itself and catches itself within the height it says it needs', () => {
+  for (const kind of FLEET) {
+    const d = of(kind);
+    d.cut();
+    fly(d, 7, {});
+    const need = d.last, y = d.pos.y;
+    d.cut();
+    let low = y;
+    for (let i = 0; i < 12 * 240; i++) { d.step(1 / 240, REST, open); low = Math.min(low, d.pos.y); }
+    assert.ok(Math.abs(d.vel.y) < 0.3, `${kind.id} stands still again: ${d.vel.y}`);
+    assert.ok(Math.abs(d.lean.pitch) + Math.abs(d.lean.roll) < 0.1, `${kind.id} is upright`);
+    assert.ok(y - low < need * 1.02 && y - low > need * 0.5, `${kind.id} fell ${(y - low).toFixed(0)} m more, it said ${need.toFixed(0)}`);
+  }
+});
+
+test('engines off close to the ground: from three feet it lands on its legs, from thirty it breaks, and the TANK does not', () => {
+  const drop = (id, y) => { const d = of(kindOf(id), y); d.cut(); return fly(d, 8, {}, floor); };
+  assert.ok(drop('mini', 0.9).landed);
+  assert.ok(drop('mini', 9).crashed);
+  assert.ok(!drop('tank', 60).crashed);
+  const d = drop('mini', 0.9);
+  fly(d, 1, { throttle: 1 }, floor);
+  assert.ok(d.engines && !d.landed && d.pos.y > 1, 'the left stick up starts them again');
 });

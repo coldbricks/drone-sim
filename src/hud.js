@@ -109,6 +109,8 @@ export class Hud {
     put('home', far(home.dist, this.u));
     put('agl', above === Infinity ? '---' : `${Math.round(above * height[0])} ${height[1]}`);
     put('cam', `${d.gimbal > 0 ? '+' : ''}${Math.round(d.gimbal)}°`);
+    const lens = d.kind.lenses?.findLast(([x]) => d.zoom >= x - 0.01);
+    put('zoomOf', lens ? `ZOOM ${lens[1].split(' ', 2).join(' ')}` : 'ZOOM');
     put('zoom', `${d.zoom.toFixed(1)}×`);
     put('time', clock(d.time));
     put('lightNow', light);

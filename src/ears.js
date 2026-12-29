@@ -16,9 +16,27 @@ const KIND = {
   [MADE.plaster]: { noise: [520, 0.5, 0.12, 0.8], tone: [130, 80, 0.09, 0.5] },
 };
 
+// Calm tones for what a pilot should know, as in a cockpit: small soft bells, and all their notes belong to one chord, G minor with a seventh. [Hz, when, how loud]
+const [G3, B3, F4, G4, B4, C5, D5, F5, G5] = [196, 233.08, 349.23, 392, 466.16, 523.25, 587.33, 698.46, 783.99];
+const BELL = [[1, 1, 1.25], [2, 0.2, 0.55], [3.01, 0.06, 0.22]]; // its tones: how many times as high, how loud, how long it rings (s)
+export const CHIMES = {
+  on: [[G4, 0, 0.8], [D5, 0.15, 0.9]], // the engines run
+  off: [[D5, 0, 0.8], [G4, 0.17, 0.8]],
+  now: [[F5, 0, 1], [B4, 0.14, 0.9], [F5, 0.28, 1]], // it has to be done now
+  careful: [[B4, 0, 0.9], [F4, 0.22, 0.9]],
+  there: [[C5, 0, 0.6], [G5, 0.13, 0.55]], // where it was sent to
+  ring: [[G5, 0, 0.45]],
+  good: [[G4, 0, 0.7], [B4, 0.12, 0.7], [D5, 0.24, 0.8], [G5, 0.4, 0.9]], // found, finished
+  no: [[B3, 0, 0.9], [G3, 0.19, 0.9]],
+  near: [[G4, 0, 0.5]], // an obstacle, more often the closer it is
+};
+
 export class Ears {
   on = localStorage.getItem('drone_sound') !== 'off';
   #ends = []; // when each voice is done
+  #tapes = {}; // real sounds, see files()
+  #names = [];
+  #rung = {}; // when each of them was last played
   #last = 0;
 
   constructor() { for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => this.wake(), true); }
@@ -26,7 +44,7 @@ export class Ears {
   /** Called by a key or a click: from then on it can be heard. */
   wake() {
     if (!this.on) return;
-    this.ctx ??= this.#make();
+    if (!this.ctx) { this.ctx = this.#make(); this.#load(); }
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   }
 
@@ -44,6 +62,17 @@ export class Ears {
     out.ratio.value = 7;
     all.gain.value = 0.55;
     all.connect(out).connect(c.destination);
+    // the bells ring in a small room
+    const bells = this.bells = c.createGain(), dull = c.createBiquadFilter(), late = c.createDelay(0.3), again = c.createGain(), far = c.createGain();
+    bells.gain.value = 0.2;
+    dull.type = 'lowpass';
+    dull.frequency.value = 2400;
+    late.delayTime.value = 0.093;
+    again.gain.value = 0.36;
+    far.gain.value = 0.3;
+    bells.connect(dull).connect(all);
+    dull.connect(late).connect(again).connect(late);
+    late.connect(far).connect(all);
     // the rumble of everything that comes down at once
     const n = c.createBufferSource(), low = c.createBiquadFilter(), mid = c.createBiquadFilter(), lg = c.createGain(), mg = c.createGain(), roar = this.roaring = c.createGain();
     n.buffer = noise;
@@ -63,9 +92,64 @@ export class Ears {
     return c;
   }
 
+  /** Real sounds that lie in web/sounds, if somebody put some there: they come on top of what is made here, or take its place. names: without .mp3. */
+  files(names) { this.#names = names; if (this.ctx) this.#load(); }
+  async #load() { for (const name of this.#names.splice(0)) try { this.#tapes[name] = await this.ctx.decodeAudioData(await (await fetch(`sounds/${name}.mp3`)).arrayBuffer()); } catch (err) { console.warn(`${name}.mp3 cannot be played`, err); } }
+
+  /** Plays one of them if it is there, and says whether it does. rest: so many seconds it is not played again. after: later than now, from: where it begins, long: when it fades out, swell: in how many seconds it grows, all in seconds. */
+  #tape(name, { loud = 1, far = 0, slow = 1, rest = 0, after = 0, from = 0, long = 0, swell = 0 } = {}) {
+    const c = this.ctx, b = this.#tapes[name];
+    if (!b || !this.on || c?.state !== 'running') return false;
+    if (c.currentTime < (this.#rung[name] ?? -1) + rest) return true;
+    this.#rung[name] = c.currentTime;
+    const s = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + after + far / SOUND, v = loud * Math.min(1, 45 / (far + 20));
+    s.buffer = b;
+    s.playbackRate.value = (0.45 + 0.55 * slow) * (0.95 + 0.1 * Math.random());
+    low.type = 'lowpass';
+    low.frequency.value = 400 + 15000 * Math.min(1, 50 / (far + 25)) * slow; // air swallows the high tones first
+    g.gain.setValueAtTime(swell ? 0.02 * v : v, t);
+    if (swell) g.gain.exponentialRampToValueAtTime(v, t + swell);
+    s.connect(low).connect(g).connect(this.all);
+    s.start(t, from);
+    if (long) { g.gain.setTargetAtTime(0, t + long, 0.07); s.stop(t + long + 0.5); }
+    return true;
+  }
+
+  /** An animal that is glad to be found. */
+  voice(name, far) { this.#tape(name, { loud: 0.9, far: 0.5 * far, after: 0.9 }); }
+
+  /** The meteor on its way: so many seconds until it hits. */
+  falls(seconds) { this.#tape('meteor', { loud: 1.1, swell: seconds, long: seconds, from: 1 }); }
+
+  /** What burns, n pieces of it. */
+  fire(n, far) {
+    const c = this.ctx, v = this.on && n ? 0.7 * Math.min(1, 0.25 + n / 16) * Math.min(1, 16 / (far + 8)) : 0;
+    if (c?.state !== 'running' || (!this.burning && (!v || !this.#tapes.fire))) return;
+    if (!this.burning) { const s = c.createBufferSource(); this.burning = c.createGain(); this.burning.gain.value = 0; s.buffer = this.#tapes.fire; s.loop = true; s.connect(this.burning).connect(this.all); s.start(); }
+    if (Math.abs(v - (this.burnt ?? 0)) > 0.01 || (!v && this.burnt)) { this.burnt = v; this.burning.gain.setTargetAtTime(v, c.currentTime, 0.3); }
+  }
+
+  /** One of the calm tones. */
+  chime(name) {
+    const c = this.ctx;
+    if (!this.on || c?.state !== 'running') return;
+    const t0 = c.currentTime + 0.01;
+    for (const [hz, at, loud] of CHIMES[name]) for (const [times, part, long] of BELL) {
+      const o = c.createOscillator(), g = c.createGain(), t = t0 + at, ring = name === 'near' ? 0.3 * long : long;
+      o.frequency.value = hz * times;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(loud * part, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(1e-4, t + ring);
+      o.connect(g).connect(this.bells);
+      o.start(t);
+      o.stop(t + ring + 0.02);
+    }
+  }
+
   /** How loud the rumble is, 0 to 1. slow: 1, or less in slow motion. */
   roar(level, far, slow = 1) {
     if (this.ctx?.state !== 'running') return;
+    if (level > 0.42) this.#tape('collapse', { loud: 1.1, far, slow, rest: 6 }); else if (level > 0.05 && level < 0.25) this.#tape('beam', { loud: 0.5, far, slow, rest: 8, from: 1.5 * Math.random(), long: 2.4 }); // wood groans before it gives way
     const v = this.on ? Math.min(1, level) * Math.min(1, 40 / (far + 15)) : 0;
     if (Math.abs(v - (this.was ?? 0)) < 0.004 && v) return;
     this.was = v;
@@ -92,12 +176,33 @@ export class Ears {
     const m = this.motors, now = c.currentTime;
     if (now - m.t < 0.03) return;
     m.t = now;
-    const work = on && this.on ? Math.min(1, 0.25 + 0.55 * full + 0.45 * push) : 0, hz = (hum.from + (hum.to - hum.from) * work) * (0.35 + 0.65 * slow), near = Math.min(1, 6 / (far + 5)), to = (p, v, s = 0.06) => p.setTargetAtTime(v, now, s);
+    const work = on && this.on ? Math.min(1 + 0.6 * Math.max(0, full - 1), 0.25 + 0.55 * full + 0.45 * push) : 0, hz = (hum.from + (hum.to - hum.from) * work) * (0.35 + 0.65 * slow), near = Math.min(1, 6 / (far + 5)), to = (p, v, s = 0.06) => p.setTargetAtTime(v, now, s);
     for (const { o, times } of m.all) to(o.frequency, hz * times);
     to(m.dull.frequency, hz * (hum.jet ? 3 : 5 + 4 * work) * (0.4 + 0.6 * near));
     to(m.tone.gain, work ? hum.tone * (0.5 + 0.5 * work) * near : 0, 0.09);
     to(m.band.frequency, (hum.jet ? 170 + 900 * work : 700 + 1500 * full) * (0.4 + 0.6 * slow));
     to(m.air.gain, work ? hum.air * (hum.jet ? work * work : full * full) * 2 * near : 0, 0.09);
+  }
+
+  /** The rush of air around a drone that falls, 0 to 1. */
+  wind(full) {
+    const c = this.ctx;
+    if (c?.state !== 'running' || (!full && !this.rush)) return;
+    if (!this.rush) {
+      const n = c.createBufferSource(), band = c.createBiquadFilter(), g = c.createGain();
+      n.buffer = this.noise;
+      n.loop = true;
+      band.type = 'bandpass';
+      band.Q.value = 0.8;
+      g.gain.value = 0;
+      n.connect(band).connect(g).connect(this.all);
+      n.start();
+      this.rush = { band, g };
+    }
+    if (full === this.rush.was) return;
+    this.rush.was = full;
+    this.rush.band.frequency.setTargetAtTime(260 + 1500 * full, c.currentTime, 0.1);
+    this.rush.g.gain.setTargetAtTime(this.on ? 0.34 * full * full : 0, c.currentTime, 0.12);
   }
 
   /** The shutter button: it opens and closes. */
@@ -119,10 +224,11 @@ export class Ears {
   }
 
   /** An explosion. */
-  boom(far, slow = 1) {
+  boom(far, slow = 1, real = true) {
     const c = this.ctx;
     if (!this.on || c?.state !== 'running') return;
-    const t = c.currentTime + far / SOUND, loud = Math.min(1, 60 / (far + 25)), long = 2.4 / (0.4 + 0.6 * slow);
+    const t = c.currentTime + far / SOUND, loud = Math.min(1, 60 / (far + 25)), long = 2.4 / (0.4 + 0.6 * slow), tape = real && this.#tape('blast', { loud: 1.6, far, slow, rest: 0.4 });
+    if (tape) this.#tape('debris', { loud: 0.6, far, slow, rest: 6, after: 1.1 / (0.3 + 0.7 * slow) }); // what flew up comes down again
     const n = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), o = c.createOscillator(), og = c.createGain();
     n.buffer = this.noise;
     n.loop = true;
@@ -130,7 +236,7 @@ export class Ears {
     low.frequency.setValueAtTime(2600 * Math.min(1, 80 / (far + 30)) + 200, t);
     low.frequency.exponentialRampToValueAtTime(70, t + long);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(1.7 * loud, t + 0.004);
+    g.gain.linearRampToValueAtTime((tape ? 0.8 : 1.7) * loud, t + 0.004);
     g.gain.exponentialRampToValueAtTime(1e-4, t + long);
     o.frequency.setValueAtTime(74 * (0.5 + 0.5 * slow), t);
     o.frequency.exponentialRampToValueAtTime(24, t + 0.7);
@@ -149,6 +255,7 @@ export class Ears {
   hit(hard, made, far, slow = 1) {
     const c = this.ctx, loud = Math.min(1, hard * hard * 1.6) * Math.min(1, 14 / (far + 6));
     if (!this.on || c?.state !== 'running' || loud < 0.004) return;
+    if (made === MADE.glass && hard > 0.4) this.#tape('window', { loud: 0.8 * hard, far, slow, rest: 0.35 });
     const now = c.currentTime, t = now + far / SOUND + Math.random() * 0.006;
     this.#ends = this.#ends.filter((e) => e > now);
     if (this.#ends.length >= VOICES || (now - this.#last < 0.004 && loud < 0.1)) return;

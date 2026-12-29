@@ -19,7 +19,7 @@ CAP = 900  # of Google's 1,000 free loads a month; the rest is left for whatever
 AGENT = "map-lookup/1.0 (personal use)"
 ROOTS = {"/scope/": HERE.parent / "osm_power" / "out", "/models/": DATA / "models", "/": HERE / "web"}
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".glb": "model/gltf-binary",
-        ".png": "image/png", ".jpg": "image/jpeg", ".avif": "image/avif", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".css": "text/css"}
+        ".png": "image/png", ".jpg": "image/jpeg", ".avif": "image/avif", ".ico": "image/x-icon", ".svg": "image/svg+xml", ".css": "text/css", ".mp3": "audio/mpeg"}
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
        "img-src 'self' blob: data:; font-src data:; connect-src 'self' blob: data: https://tile.googleapis.com; frame-ancestors 'none'")
 LOCK = threading.Lock()
@@ -81,7 +81,7 @@ def session():
             raise Refused(429, f"{CAP} map loads used this month. Stopped here so Google cannot bill you. It starts again on the 1st.")
         use[month] = use.get(month, 0) + 1
         save("usage.json", use)
-        return {"key": key, "used": use[month], "cap": CAP, "scope": ROOTS["/scope/"].is_dir()}
+        return {"key": key, "used": use[month], "cap": CAP, "scope": ROOTS["/scope/"].is_dir(), "sounds": sorted(f.stem for f in (ROOTS["/"] / "sounds").glob("*.mp3"))}
 
 
 # ---------------------------------------------------------------- areas

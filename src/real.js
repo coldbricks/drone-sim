@@ -360,7 +360,7 @@ export function fit(all, least = 0.012) {
 
 // ------------------------------------------------ houses of wood
 
-const SIDINGS = [0xb9b7ae, 0xb7b1a0, 0xb4b3ac, 0xb9b7ae, 0xb5ad97, 0x8d979b, 0xa9a79c, 0x9a8f78, 0x6f7f74, 0x77848f, 0x8b7d6b, 0x9fa58f], ROOFS = [0x3a3c40, 0x4a3f36, 0x35383a, 0x4c4a47];
+const SIDINGS = [0xb9b7ae, 0xb7b1a0, 0xb4b3ac, 0xb9b7ae, 0xb5ad97, 0xa3abad, 0xa9a79c, 0xaba089, 0x9ba596, 0x9aa5ad, 0xa79b88, 0x9fa58f], ROOFS = [0x3a3c40, 0x4a3f36, 0x35383a, 0x4c4a47];
 
 /** A spot of an outline, or close outside of it, moved in until it is d away from the line. */
 function inward(p, x, z, d) {
