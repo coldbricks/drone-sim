@@ -1,6 +1,6 @@
 // How high everything stands around a spot: one number for every so many centimeters, seen from straight above. The graphics card takes that
 // picture and hands it over when it is ready, so nothing has to wait for it. With it one finds level ground, and what is smashed falls on it.
-import { DoubleSide, FloatType, Matrix4, NearestFilter, OrthographicCamera, RedFormat, ShaderMaterial, Vector4, WebGLRenderTarget } from 'three';
+import { DataTexture, DoubleSide, FloatType, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, NearestFilter, OrthographicCamera, RGBAFormat, RedFormat, ShaderMaterial, Vector4, WebGLRenderTarget } from 'three';
 
 export const NONE = -1e6; // nothing there
 const UP = 600, STEEP = 2.6; // meters from the lowest to the highest spot under a building that its concrete still levels
@@ -79,10 +79,9 @@ export class Terrain {
       fragmentShader: 'uniform vec4 level; varying vec3 way; void main() { gl_FragColor = vec4(dot(cameraPosition + way, level.xyz) + level.w + 5000., 0., 0., 1.); }' });
   }
 
-  /** The numbers as they come: rows from south to north, 5000 added, 0 where nothing is. */
-  async raw(frame, [x, y, z], half, n) {
-    const { renderer, scene, height } = this, cam = this.#cam, e = frame.elements, target = new WebGLRenderTarget(n, n, { type: FloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
-    height.uniforms.level.value.set(e[4], e[5], e[6], -(e[4] * e[12] + e[5] * e[13] + e[6] * e[14]));
+  /** From straight above, into a target, with one material for everything. */
+  #shoot(target, material, frame, [x, y, z], half) {
+    const { renderer, scene } = this, cam = this.#cam;
     cam.left = cam.bottom = -half;
     cam.right = cam.top = half;
     cam.near = 1;
@@ -93,7 +92,7 @@ export class Terrain {
     cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
     const hide = this.hide(), was = hide.map((o) => o.visible), before = renderer.getRenderTarget(), over = scene.overrideMaterial;
     hide.forEach((o) => { o.visible = false; });
-    scene.overrideMaterial = height;
+    scene.overrideMaterial = material;
     renderer.setRenderTarget(target);
     renderer.setClearColor(0, 0);
     renderer.clear();
@@ -102,6 +101,26 @@ export class Terrain {
     renderer.setRenderTarget(before);
     scene.overrideMaterial = over;
     hide.forEach((o, i) => { o.visible = was[i]; });
+  }
+
+  /** What color everything has there, for the graphics card only: rows from south to north, 0 where nobody knows. ground: heights of the bare ground as raw() gives them; then only what lies on it is in the picture, and further up in its mipmaps
+   *  the gaps close from all sides. light: draws the tiles without any light (bare() in light.js). */
+  colors(frame, at, half, n, light, ground = null) {
+    const target = new WebGLRenderTarget(n, n, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true }), side = ground && Math.sqrt(ground.length), map = ground && new DataTexture(ground, side, side, RedFormat, FloatType);
+    if (map) map.needsUpdate = true;
+    this.#shoot(target, light.bare({ level: this.#level(frame, new Vector4()), only: ground ? 1 : 0, ground: map, size: n }), frame, at, half);
+    map?.dispose();
+    return target;
+  }
+
+  /** How to get from a spot of the scene to its height in a frame. */
+  #level({ elements: e }, out) { return out.set(e[4], e[5], e[6], -(e[4] * e[12] + e[5] * e[13] + e[6] * e[14])); }
+
+  /** The numbers as they come: rows from south to north, 5000 added, 0 where nothing is. */
+  async raw(frame, at, half, n) {
+    const { renderer, height } = this, target = new WebGLRenderTarget(n, n, { type: FloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+    this.#level(frame, height.uniforms.level.value);
+    this.#shoot(target, height, frame, at, half);
     const px = new Float32Array(n * n);
     try { await renderer.readRenderTargetPixelsAsync(target, 0, 0, n, n, px); } finally { target.dispose(); }
     return px;

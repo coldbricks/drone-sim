@@ -27,6 +27,12 @@ function raise(c, [x, y, z], a, group) {
   const co = Math.cos(a), si = Math.sin(a), put = (u, v, w) => [x + u * co + w * si, y + v, z - u * si + w * co], b = { kind, first, n: p.n, bond, bonds: p.m, stamp: ++stamp, glass: c.glass.map((i) => [first + i, put(...p.pose.subarray(8 * i, 8 * i + 3))]) };
   built.push(b);
   for (const i of c.booms) bombs.set(first + i, { reach: 8, out: 21 });
+  if (c.crowns) { // trees, never turned: they notice a drone one by one, not all of the place
+    b.crowns = c.crowns.map((q) => q.map((v, k) => v + [x, y, z][k % 3]));
+    Object.assign(b, { pack: p, group, from: c.from, felled: new Set() });
+    b.rest = Float32Array.from({ length: 3 * p.n }, (_, k) => p.pose[8 * Math.floor(k / 3) + k % 3] + [x, y, z][k % 3]);
+    return b;
+  }
   bounds ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; // so that it notices the drone
   for (let e = 0; e < 8; e++) { const q = put(box[e & 1 ? 3 : 0], box[e & 2 ? 4 : 1], box[e & 4 ? 5 : 2]); for (let k = 0; k < 3; k++) { if (q[k] < bounds[k]) bounds[k] = q[k]; if (q[k] > bounds[k + 3]) bounds[k + 3] = q[k]; } }
   return b;
@@ -88,7 +94,7 @@ const jobs = {
   async tick({ n, p, v, wide, back }) {
     if (back) spare.push(back);
     if (p && !there) there = true;
-    if (p && bounds && !awake) { const far = 1.5 + wide + 0.15 * Math.hypot(...v); if (p.every((x, i) => x > bounds[i] - far && x < bounds[i + 3] + far)) wake(); }
+    if (p && !awake) { const far = 1.5 + wide + 0.15 * Math.hypot(...v), in1 = (q) => p.every((x, i) => x > q[i] - far && x < q[i + 3] + far); if ((bounds && in1(bounds)) || built.some((b) => b.crowns?.some(in1))) wake(); }
     if (p && hung >= 0 && !awake && Math.hypot(...v) > 0.15) wake(); // the ball on the cable has to come along
     if (!awake) return null;
     const began = performance.now(), mine = run;
@@ -122,7 +128,13 @@ const jobs = {
     if (still > 60) awake = false;
     if (cook && r.moving > 150 && now > told) { cook.postMessage({ busy: 260, full: pressed > 0.85 }); told = now + 120; } // it gets by with less of the graphics card as long as so much is falling, and with nothing when the physics does not keep up
     bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = 2; i < r.n; i++) if (r.pose[8 * i + 1] > -4000) for (let k = 0; k < 3; k++) { const x = r.pose[8 * i + k]; if (x < bounds[k]) bounds[k] = x; if (x > bounds[k + 3]) bounds[k + 3] = x; }
+    const woods = built.filter((b) => b.crowns), stands = (i) => woods.some((b) => i >= b.first && i < b.first + b.n && Math.abs(r.pose[8 * i] - b.rest[3 * (i - b.first)]) + Math.abs(r.pose[8 * i + 1] - b.rest[3 * (i - b.first) + 1]) + Math.abs(r.pose[8 * i + 2] - b.rest[3 * (i - b.first) + 2]) < 0.6);
+    for (const b of woods) if (b.felled.size < b.from.length) b.from.forEach((a, t) => { // whose trunk is out of its place
+      if (b.felled.has(t) || stands(b.first + a + 1)) return;
+      b.felled.add(t);
+      S.fell(b.pack, b.first, b.group, a, b.from[t + 1] ?? b.n);
+    });
+    for (let i = 2; i < r.n; i++) if (r.pose[8 * i + 1] > -4000 && !(woods.length && stands(i))) for (let k = 0; k < 3; k++) { const x = r.pose[8 * i + k]; if (x < bounds[k]) bounds[k] = x; if (x > bounds[k + 3]) bounds[k + 3] = x; }
     return { time: r.time, seen, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, bang };
   },
 };

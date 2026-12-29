@@ -3,11 +3,13 @@
 // building's own measure, so a course of bricks runs across blocks as if they were one wall, until it is torn apart.
 import { BufferAttribute, BufferGeometry, CanvasTexture, Data3DTexture, DataTexture, DoubleSide, DynamicDrawUsage, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshStandardMaterial, NearestFilter, RedFormat, RepeatWrapping, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { Goods } from './goods.js';
-import { MADE, PIECES, SIGNS, SKIN } from './kit.js';
+import { LEAF, MADE, PIECES, SIGNS, SKIN } from './kit.js';
 import { PHOTO } from './skins.js';
 import { SIZES } from './smash.wgsl.js';
 
-export const MOST = SIZES.things, PADS = 8, PAD0 = MOST - PADS, SITES = 16; // the last places are for the concrete under buildings
+export const MOST = SIZES.things, PADS = 8, PAD0 = MOST - PADS, SITES = 24; // the last places are for the concrete under buildings
+/** The number of a site as a part of what a thing looks like: four bits below, the fifth one far above, where nothing else is. */
+export const slot = (n) => (n & 15) + (n >> 4) * 2 ** 23;
 const WIDE = 512;
 
 /** A picture that holds numbers: four per pixel, `per` pixels per thing. */
@@ -75,6 +77,7 @@ const PLACE = /* glsl */`
   vec3 spin(vec4 q, vec3 v) { vec3 t = 2. * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
   float chance(float n) { return fract(sin(mod(n, 6283.) * 1.371) * 4375.85); }
   float mist(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r - .5; }
+  int slot(float code) { int c = int(code); return (c & 15) | ((c >> 23) & 1) << 4; } // which of the sites, see slot() below
   struct Placed { vec3 at, local, plain; vec4 q, size, rest, restQ, paint; float hurt, veil; }; // veil: 1 as long as it stands behind Google's picture of the same building
   /** A box can also be a drum (narrower at the top), a piece of a ring (n of them all around, leaning in), or have slanted ends: see form() in kit.js. p: a point of the plain box, h: half its size. */
   vec3 mold(vec3 p, vec3 h, int code) {
@@ -99,7 +102,7 @@ const PLACE = /* glsl */`
     int i = int(who); Placed b; vec4 a = row(poseA, 2 * i), c = row(poseB, 2 * i), qa = row(poseA, 2 * i + 1), qc = row(poseB, 2 * i + 1);
     b.size = row(look, 4 * i); b.rest = row(look, 4 * i + 1); b.restQ = row(look, 4 * i + 2); b.paint = row(look, 4 * i + 3);
     vec3 p = mix(a.xyz, c.xyz, between); b.q = normalize(mix(qa, dot(qa, qc) < 0. ? -qc : qc, between));
-    int s = int(b.paint.x) & 15; vec4 site = sites[s]; vec3 r = b.rest.xyz, home = site.xyz + vec3(r.x * cos(site.w) + r.z * sin(site.w), r.y, r.z * cos(site.w) - r.x * sin(site.w));
+    int s = slot(b.paint.x); vec4 site = sites[s]; vec3 r = b.rest.xyz, home = site.xyz + vec3(r.x * cos(site.w) + r.z * sin(site.w), r.y, r.z * cos(site.w) - r.x * sin(site.w));
     b.hurt = b.size.w == 3. || b.size.w == 5. || b.size.w == 8. ? 0. : smoothstep(0., .3, max(a.w, c.w)) * smoothstep(.01, .16, distance(p, home));
     bool hidden = false; b.veil = 0.;
     if (veiled[s] != 0. && i < ${PAD0} && (int(b.rest.w) & 512) != 0) { // it stands close behind the picture, or a bit in front of it, as the two never fit to the centimeter
@@ -365,7 +368,7 @@ export class Blocks {
     let real = false; // all pieces of a thing go the same way
     for (let i = first; i < first + n; i++) {
       const style = look[16 * i + 13] >> 10; // furniture there is a real model of
-      if (style >= PIECES) { if (style % PIECES === 0 && (real = this.goods.has(style / PIECES - 1))) this.goods.add(style / PIECES - 1, i); if (real) continue; }
+      if (style >= PIECES) { if (style % PIECES === 0 && (real = this.goods.has(style / PIECES - 1))) this.goods.add(style / PIECES - 1, i); if (real || look[16 * i + 3] === LEAF) continue; }
       const what = (look[16 * i + 12] >> 5) & 3, k = look[16 * i + 3] === MADE.glass ? 'panes' : what === 1 || what === 2 ? 'round' : null;
       if (k) { const g = fine[k]; g.attributes.who.array[g.instanceCount] = i; this.#count(k, g.instanceCount + 1); g.attributes.who.needsUpdate = true; } else { const s = [0, 1, 2].map((k) => look[16 * i + k]); this.shape[i] = SHAPES.findLastIndex((x) => x.fits(s, look[16 * i + 13] & 31)); this.boxes.push(i); }
     }

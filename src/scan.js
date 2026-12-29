@@ -10,14 +10,14 @@ export async function readScan(row, col) {
   if (performance.now() - (tries.get(key) ?? -Infinity) < 600000) return false; // not again for ten minutes
   tries.set(key, performance.now());
   const where = `row=${row}&col=${col}`, [{ buildings }, points, photo] = await Promise.all([get(`square?${where}`, 'json'), get(`scan?${where}`, 'arrayBuffer').catch((err) => { if (err.status === 404) return null; throw err; }), get(`aerial?${where}`, 'blob').catch((err) => (err.status === 404 ? null : get(`aerial?${where}`, 'blob'))).catch(() => null)]); // without a photo the roofs get a usual color
-  let homes = {}; // no scan there: the server should know that, too
+  let homes = {}, trees = null; // no scan there: the server should know that, too
   if ((points || photo) && buildings.length) {
     const w = new Worker('scan-worker.js', { type: 'module' });
     try {
-      homes = await new Promise((ok, no) => { w.onmessage = ({ data }) => (data.error ? no(new Error(data.error)) : ok(data.homes)); w.onerror = (e) => no(new Error(e.message || 'it did not load')); w.postMessage({ row, col, homes: buildings.map(({ id, ring }) => ({ id, ring })), points, photo }, points ? [points] : []); });
+      ({ homes, trees } = await new Promise((ok, no) => { w.onmessage = ({ data }) => (data.error ? no(new Error(data.error)) : ok(data)); w.onerror = (e) => no(new Error(e.message || 'it did not load')); w.postMessage({ row, col, homes: buildings.map(({ id, ring }) => ({ id, ring })), points, photo }, points ? [points] : []); }));
     } finally { w.terminate(); }
   }
-  const r = await fetch('api/scan', { method: 'POST', headers: { 'X-Drone-Sim': '1' }, body: JSON.stringify({ row, col, homes }) });
+  const r = await fetch('api/scan', { method: 'POST', headers: { 'X-Drone-Sim': '1' }, body: JSON.stringify({ row, col, homes, trees }) });
   if (!r.ok) throw new Error(`Error ${r.status}`);
   tries.delete(key);
   return Object.keys(homes).length > 0;

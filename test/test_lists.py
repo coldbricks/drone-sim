@@ -1,5 +1,5 @@
 """The lists of buildings, the laser scans and the photos, without the net: what the public services answer is made up here."""
-import json, os, sys, tempfile, unittest
+import base64, json, os, struct, sys, tempfile, unittest
 from pathlib import Path
 
 TMP = tempfile.TemporaryDirectory()
@@ -106,6 +106,21 @@ class Lists(unittest.TestCase):
         r = server.buildings(LAT, LON)
         self.assertNotIn([ROW, COL], r["new"])
         self.assertEqual({b["id"]: b.get("scan") for b in r["buildings"]}, {"w1": good, "w2": None})
+
+    def test_the_trees_come_back_where_they_stand_and_only_in_whole_pieces(self):
+        self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house")]}, server.FEMA: {"features": []}}
+        server.square(ROW, COL)
+        u, v = round((LON - COL / 100) * 6_553_600), round((ROW / 100 + .01 - LAT) * 6_553_600)
+        wood = base64.b64encode(struct.pack(">HHBBBB", u, v, 50, 34, 9, 2) + struct.pack(">HHBBBB", 60000, 60000, 40, 30, 5, 0)).decode()
+        server.put_scan({"row": ROW, "col": COL, "homes": {}, "trees": wood})
+        r = server.buildings(LAT, LON)
+        self.assertNotIn([ROW, COL], r["new"])
+        ((lon, lat, *rest),) = r["trees"]  # the other one is too far away
+        self.assertLess(abs(lon - LON) + abs(lat - LAT), 1e-6)
+        self.assertEqual(rest, [12.5, 3.4, 1.8, 2])
+        for bad in (wood[:-4], "<script>", 7, wood + "!"):
+            server.put_scan({"row": ROW, "col": COL, "homes": {}, "trees": bad})
+            self.assertEqual(server.buildings(LAT, LON)["trees"], [])
 
 
 if __name__ == "__main__":

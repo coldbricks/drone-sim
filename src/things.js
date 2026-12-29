@@ -121,14 +121,14 @@ export class Models {
 
 /** The sky as the air makes it, the sun in it, the stars at night, and the same light for everything that is not Google's. */
 export class Sky {
-  /** warmth: { heatOn, warmth, vault } for the heat camera, see heat.js. */
-  constructor(scene, air, { heatOn, warmth, vault }) {
+  /** uniforms: { heatOn, warmth, vault } for the heat camera, see heat.js, and hollow: is Google's picture open somewhere? It is only a skin, so one could look down through it into the sky. There it is as dark as under a house. */
+  constructor(scene, air, { heatOn, warmth, vault, hollow = { value: 0 } }) {
     this.scene = scene;
     this.air = air;
     this.dome = new Mesh(new SphereGeometry(1, 32, 16), new ShaderMaterial({
-      side: BackSide, depthWrite: false, depthTest: false, uniforms: { ...air.uniforms, heatOn, warmth, vault },
+      side: BackSide, depthWrite: false, depthTest: false, uniforms: { ...air.uniforms, heatOn, warmth, vault, hollow },
       vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position*10.,1.);}',
-      fragmentShader: `varying vec3 d;uniform vec3 sunLight;uniform float heatOn,vault;uniform vec4 warmth;${AIR_PARS}${DEVELOP}
+      fragmentShader: `varying vec3 d;uniform vec3 sunLight;uniform float heatOn,vault,hollow;uniform vec4 warmth;${AIR_PARS}${DEVELOP}
         float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
         void main(){
           vec3 n=normalize(d),c=airColor(n);
@@ -137,6 +137,7 @@ export class Sky {
           vec3 glow=mix(sunLight,vec3(dot(sunLight,vec3(.3,.6,.1))),.55); // light that went through a little less air than the sun itself
           c+=(sunLight*smoothstep(.29,.25,a)*40.+glow*(.5*exp(-a*1.5)+.022*exp(-a*.3)))*smoothstep(-.012,.004,n.y)*(1.-airClouds);
           if(airNight>0.){vec3 g=n*260.,i=floor(g);float s=h(i),r=length(fract(g)-.5);c+=(1.-airClouds)*airNight*step(.9965,s)*smoothstep(.32,.05,r)*smoothstep(.02,.3,n.y)*vec3(.8,.88,1.)*fract(s*913.);}
+          if(hollow>.5)c=mix(c,dot(airColor(vec3(0.,1.,0.)),vec3(.3,.6,.1))*vec3(.075,.062,.042),smoothstep(-.05,-.1,n.y));
           c=develop(c);
           float e=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5; // a trace of grain, so the smooth sky shows no steps
           gl_FragColor=vec4(c,1.);

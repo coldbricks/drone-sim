@@ -13,7 +13,7 @@ const SAFE = 2; // whoever plans a building makes every joint so many times as s
  *  rest: how many steps it gets to find its rest. breathe: asked between the bites, may take its time, and says how many steps the next one has. Gives back what Smash.add wants: the things, their bonds with the force each one carries, and the colors; and at: where everything ended up, still: how fast it was at the end, steps: how many it took. */
 export async function settle(stage, blocks, { firm = 1, loose = false, sound = false, rest = sound ? 300 : 600, breathe = null } = {}) {
   const bonds = glueUp(blocks, loose ? () => null : (a, b) => hold(a, b)?.map((x) => x * firm) ?? null, blocks.links, sound), n = blocks.length;
-  const list = blocks.map((b) => ({ p: b.p, s: core(b), q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart }));
+  const list = blocks.map((b) => ({ p: b.p, s: core(b), q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart, leafy: b.leafy, wild: b.wild }));
   stage.clear();
   stage.add(list, sound ? bonds.map((b) => ({ ...b, pull: 40 * b.pull, shear: 40 * b.shear })) : bonds);
   stage.steps(1, { dry: true });

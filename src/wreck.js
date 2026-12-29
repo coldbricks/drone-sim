@@ -1,12 +1,13 @@
 // What one sees of the smashing: buildings, steel balls, dust, and the parts of a drone that came apart. The physics runs on the graphics card, told
 // what to do by a worker (wreck-worker.js) that sends back where everything went; the picture runs a few steps behind it (steady.js), so there is always a
 // next place to move toward, at any speed of time. A second worker (cook-worker.js) gets the buildings ready. Everything hangs in a frame of its own that stands at one spot on Earth.
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Scene, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
-import { Blocks, PAD0, PADS, SITES, chances } from './blocks.js';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Scene, ShaderMaterial, SphereGeometry, Vector3, Vector4 } from 'three';
+import { Blocks, PAD0, PADS, SITES, chances, slot } from './blocks.js';
 import { Bits, Dust } from './dust.js';
 import { Fire } from './fire.js';
 import { SOUND } from './fleet.js';
 import { Gap } from './gap.js';
+import { MOST as TREES, REACH, RIM, bed, floor, footprints, holes, lined, plant } from './grove.js';
 import { HEAVY, LEAF, MADE, SKIN } from './kit.js';
 import { PLANS } from './plans.js';
 import { PHOTO, Skins } from './skins.js';
@@ -27,6 +28,7 @@ const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
 export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36 } }, { name: 'EARTHQUAKE', quake: true }];
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
+const HOMES = 8, FADE = 0.45; // so many real houses stand open at once, and how long Google's trees take to go, in seconds
 const ASKS = 3, BITE = 2; // so many questions are on the way to the physics at once, and so many steps are in one at most
 const WAVE = 38; // how fast the picture of a low house goes, in m/s
 const MUTE = Object.fromEntries(['hit', 'boom', 'quake', 'falls', 'crash'].map((k) => [k, () => {}]));
@@ -126,17 +128,26 @@ export class Wreck {
   #breath = 0; // when the smoke last heard of the time
   #lots = new Map(); // real houses that are open: their number -> { home, top, dirt }: Google's walls and roof do not count there anymore
   #waking = new Map(); // name -> the promise that a real house will stand there
+  #full = new Map(); // name -> until when nothing asks for it again by itself, because it could not be put up
+  #still = false; // somebody wants to see the replay: nothing new comes up now
   #place = null; // the place whose tiles are kept: { x, z, off, ready }
   #ruins = new Set(); // names of those that were broken and cleared away
   #kept = []; // names of real houses that are ready, the latest last
   #nextEye = 0;
   #nextComing = 0;
+  #nextFlight = 0; // when to look again where the balls are going
   #nextRattle = 0;
   #rattled = new Set(); // houses whose windows burst already when something faster than sound came by
   #moving = null; // the promise that the ground somewhere else will be known
   #rustle = 0;
   #since = 0;
   #blown = new Set(); // fronts whose windows are gone
+  meadow = { meadow: { value: null }, meadowBox: { value: new Vector4() } }; // Google's ground from above, without its light: what lies under our trees and around our houses has its color from there
+  #planting = null; // trees that are on their way
+  #eye = new Vector3(); // where the drone is
+  #tried = new Map(); // houses around which there is nothing to plant, or it is done: id -> the list of trees they were compared with
+  #groves = 0; // counts them
+  #seen2 = null; // the picture from above that the trees have their colors from
   #cooks = 0; // how many are being made ready ahead of time
   #next = null; // houses next to one that breaks: a map of 2 m cells, to notice when something falls on them
   #line = Promise.resolve(); // real houses are put up one after the other
@@ -152,7 +163,7 @@ export class Wreck {
 
   /** told: crash(speed) when the drone ran into something, hit(strength, material, place) for the ears. */
   constructor({ world, light, renderer, terrain, told, ask, fine = true }) { // fine: is there room for sharp surfaces on the graphics card?
-    Object.assign(this, { world, light, renderer, terrain, told });
+    Object.assign(this, { world, light, renderer, terrain, told, fine });
     const cube = chances();
     this.gap = world.gap = new Gap(renderer, cube);
     this.town = new Town(ask, { read: readScan, changed: (ids) => this.#forget(ids) });
@@ -189,7 +200,7 @@ export class Wreck {
     round.instanceMatrix = this.balls.instanceMatrix;
     round.frustumCulled = false;
     this.shade.add(...this.blocks.shades, round, this.bits.shade);
-    this.blocks.goods.load(things, this.shade);
+    this.blocks.goods.load(things, this.shade, async (n) => (await this.#ask({ do: 'tree', n }, this.cook)).tree);
     this.bits.shade.userData = { shade: this.bits.shade.material };
     this.stage.add(this.shade);
     this.worker = new Worker('wreck-worker.js', { type: 'module' });
@@ -211,16 +222,24 @@ export class Wreck {
     const dressed = m.onBeforeCompile;
     m.onBeforeCompile = (s) => {
       dressed(s);
-      Object.assign(s.uniforms, this.skins.uniforms);
+      Object.assign(s.uniforms, this.skins.uniforms, this.meadow);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float kind; attribute vec3 yard; attribute vec2 cover; varying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;').replace('#include <begin_vertex>', '#include <begin_vertex>\nspot = position; up0 = normal; what = kind; yard0 = yard; cover0 = cover;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;\n${PHOTO}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;\n${PHOTO}
+          uniform sampler2D meadow; uniform vec4 meadowBox;
+          /** What color Google's ground has at a spot. Where something stood it goes on from all sides: the coarser mipmaps know what lies around the gap. */
+          vec4 lawn(vec2 p) {
+            vec4 sum = vec4(0.); float left = 1.; vec2 uv = (p - meadowBox.xy) * vec2(1., -1.) * meadowBox.z + vec2(0., 1.);
+            for (int l = 0; l < 9 && left > .03; l++) { vec4 t = textureLod(meadow, uv, float(l)); float a = left * smoothstep(.02, .7, t.a); if (a > 0.) sum += vec4(t.rgb / t.a, 1.) * a; left -= a; }
+            return left < .5 ? vec4(sum.rgb / sum.a, 1.) : vec4(0.);
+          }`)
         .replace('#include <color_fragment>', `bool wall0 = abs(up0.y) < .5; vec3 along0 = wall0 ? normalize(cross(vec3(0., 1., 0.), up0)) : vec3(1., 0., 0.); vec2 on0 = wall0 ? vec2(dot(spot, along0), spot.y) : spot.xz * .7; int k0 = what > .6 ? P_OLDBRICK : wall0 ? P_ROCK : P_RUBBLE;
           Skin s0 = photo(k0, on0, dFdx(on0), dFdy(on0), vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); diffuseColor.rgb = k0 == P_RUBBLE ? dye(s0.color, P_RUBBLE, vec3(.155, .125, .092), .85) : k0 == P_ROCK ? dye(s0.color, P_ROCK, vec3(.17, .15, .125), .7) : s0.color * .8; ownShut = s0.shut; vec2 lean0 = s0.lean.xy;
-          vec2 at1 = spot.xz, dx1 = dFdx(at1), dy1 = dFdy(at1);
-          if (cover0.x > .004) { // around the house it is what the photo shows there
+          vec2 at1 = spot.xz, dx1 = dFdx(at1), dy1 = dFdy(at1); vec3 yard1 = yard0; vec2 cover1 = cover0;
+          if (meadowBox.w > .5 && what < .1) { vec4 l0 = lawn(at1); if (l0.a > 0.) { yard1 = l0.rgb; cover1.y = smoothstep(1.02, 1.2, l0.g / max(l0.r, l0.b)); } }
+          if (cover1.x > .004) { // around the house it is what the picture shows there
             Skin g0 = photo(P_GRASS, at1, dx1, dy1, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.), h0 = photo(P_BROKEN, at1, dx1, dy1, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); // asphalt: little stones, no seams
-            float grass0 = smoothstep(.25, .6, cover0.y + (dot(g0.color, vec3(.33)) / dot(MEAN[P_GRASS], vec3(.33)) - 1.) * .18), much0 = smoothstep(.2, .7, cover0.x + (s0.color.g / MEAN[P_RUBBLE].g - 1.) * .3);
-            diffuseColor.rgb = mix(diffuseColor.rgb, mix(dye(h0.color, P_BROKEN, yard0, .9), dye(g0.color, P_GRASS, yard0, .93), grass0), much0); ownShut = mix(ownShut, mix(h0.shut, g0.shut, grass0), much0); lean0 = mix(lean0, mix(h0.lean.xy, g0.lean.xy, grass0), much0);
+            float grass0 = smoothstep(.25, .6, cover1.y + (dot(g0.color, vec3(.33)) / dot(MEAN[P_GRASS], vec3(.33)) - 1.) * .18), much0 = smoothstep(.2, .7, cover1.x + (s0.color.g / MEAN[P_RUBBLE].g - 1.) * .3);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(dye(h0.color, P_BROKEN, yard1, .9), dye(g0.color, P_GRASS, yard1, .93), grass0), much0); ownShut = mix(ownShut, mix(h0.shut, g0.shut, grass0), much0); lean0 = mix(lean0, mix(h0.lean.xy, g0.lean.xy, grass0), much0);
           }`)
         .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + mat3(viewMatrix) * (wall0 ? along0 * lean0.x + vec3(0., lean0.y, 0.) : vec3(lean0.x, 0., -lean0.y)) * .8);');
     };
@@ -230,7 +249,8 @@ export class Wreck {
 
   /** The spot on Earth everything is counted from. It stays for as long as something is there. */
   #anchor(pos) {
-    if (this.anchored && (this.built.length || this.balls.count || this.#waking.size || this.#moving || this.#in(pos).setY(0).lengthSq() < 1.5e6)) return;
+    if (this.anchored && (this.own.length || this.balls.count || this.#waking.size || this.#moving || this.#in(pos).setY(0).lengthSq() < 1.5e6)) return;
+    this.#idle();
     const e = this.world.toEarth(pos);
     this.world.frame(e.lat, e.lon, e.h, 0, this.group.matrix);
     this.group.updateMatrixWorld(true);
@@ -238,6 +258,20 @@ export class Wreck {
     this.anchored = true;
     this.#arena = null;
     this.tape.clear(null, this.marks);
+  }
+
+  /** What stands there without the trees. */
+  get own() { return this.built.filter((b) => !b.trees); }
+
+  /** Is nothing there but trees? Then the physics may look at another place, and they stay behind: Google's come back. */
+  #idle() {
+    if (this.own.length) return false;
+    if (!this.built.length) return true;
+    for (const b of [...this.built]) this.#drop(b);
+    this.gap.clear();
+    this.light.setHoles(false);
+    this.light.opened();
+    return true;
   }
 
   #ask(message, who = this.worker) { return new Promise((ok, no) => { this.#asked.set(++this.#n, { ok, no }); who.postMessage({ ...message, ask: this.#n }); }); }
@@ -353,7 +387,7 @@ export class Wreck {
       if (!b.seen) { b.seen = true; this.blocks.add(first, n); const lot = this.#lots.get(b.home.id); if (lot) { lot.dirt.visible = true; if (lot.edge) lot.edge.visible = true; } if (!this.film) this.#later ||= performance.now() + 70; }
     }
     if (any && this.gap.flush()) { this.light.setHoles(true); this.light.opened(); }
-    if (!this.film) this.#falling(pose);
+    if (!this.film) { this.#felled(pose); this.#falling(pose); }
   }
 
   /** How many pieces burn. */
@@ -370,6 +404,13 @@ export class Wreck {
     this.loud = Math.min(1, this.loud + sum / 3e7 + hits.length / 7 * 0.0006);
     for (let i = 0; i < hits.length; i += 7) {
       const x = hits[i], y = hits[i + 1], z = hits[i + 2], energy = hits[i + 3], what = hits[i + 4], speed = hits[i + 5], m = what & 0xff, o = 16 * hits[i + 6], s = look.image.data;
+      if (m === LEAF) { // a crown: leaves come off it, no dust
+        const p = 8 * hits[i + 6], b = this.newer, a = this.older, dt = Math.max(1 / 240, at - this.#t0), v = [0, 1, 2].map((k) => Math.max(-25, Math.min(25, 0.35 * (b[p + k] - a[p + k]) / dt)));
+        if (energy > 150 || what & 0x100) this.bits.burst(Math.round(Math.min(90, 8 + energy / 60)), [x, y, z], [s[o] * 0.35, s[o + 1] * 0.35, s[o + 2] * 0.35], null, v, 1.5 + 0.35 * speed, 0.075, 0.2, LEAF, this.#floor(x, z, y), at);
+        loud.push([Math.max(0.14, Math.min(0.6, Math.log10(1 + energy / 40) / 5)), i, m]);
+        if (what & 0x100) { this.bits.burst(9, [x, y, z], [0.12, 0.12, 0.12], null, v, 2 + 0.2 * speed, 0.2, 0.14, MADE.wood, this.#floor(x, z, y), at); loud.push([0.3, i, MADE.wood]); } // the branch it hung on
+        continue;
+      }
       if (what & 0x200) { // the whole thing went to pieces
         const p = 8 * hits[i + 6], b = this.newer, a = this.older, dt = Math.max(1 / 240, at - this.#t0), size = [s[o], s[o + 1], s[o + 2]], v = [0, 1, 2].map((k) => Math.max(-40, Math.min(40, (b[p + k] - a[p + k]) / dt))), q = _q.set(b[p + 4], b[p + 5], b[p + 6], b[p + 7]), bulk = size[0] * size[1] * size[2], half = size.map((k) => k / 2);
         if (m === MADE.glass) this.bits.burst(Math.round(10 + 22 * Math.min(3, size[0] * size[1])), [x, y, z], half, q, v.map((k) => 0.6 * k), 1 + 0.2 * speed, 0.085, 0.1, m, this.#floor(x, z, y), at);
@@ -471,6 +512,7 @@ export class Wreck {
       if (fast < 2.5 || fast > 60) continue;
       left--;
       const l = 16 * i, bulk = L[l] * L[l + 1] * L[l + 2], m = L[l + 3];
+      if (m === LEAF) { if (Math.random() < 0.6) this.bits.burst(2, [b[o], b[o + 1], b[o + 2]], [0.4 * L[l], 0.4 * L[l + 1], 0.4 * L[l + 2]], null, v.map((x) => 0.5 * x), 1.5, 0.07, 0.2, LEAF, this.#floor(b[o], b[o + 2], b[o + 1]), at); continue; } // a crown loses leaves on the way down
       smoke.add([b[o], b[o + 1], b[o + 2]], 0.35 + 0.6 * Math.cbrt(bulk), { v: v.map((x) => 0.4 * x), dust: DUSTY.has(m) ? 0.14 : 0.05, tone: m === MADE.brick ? 0.85 : m === MADE.wood ? 0.35 : 0.05 });
     }
     smoke.wild = smoke.wild > 0.02 ? smoke.wild * Math.exp(-dt / 0.7) : 0;
@@ -486,7 +528,7 @@ export class Wreck {
     const at = this.clock, { marks } = this;
     let warm = 0;
     for (const b of this.built) { // a house that comes down leaves a gray ring around it
-      if (!b.n || !b.size) continue;
+      if (!b.n || !b.size || b.trees) continue;
       if (!b.home && this.moving) {
         const P = this.newer, B = this.#base, now = b.first + Math.floor(Math.random() * 97);
         let n = 0, off = 0;
@@ -532,7 +574,7 @@ export class Wreck {
     const { smoke } = this, S = burns(boom), wide = S && 10 + 1.6 * S, tall = S && 12 + 1.8 * S;
     if (smoke.holds(p.x, p.y, p.z) && (smoke.on || (smoke.box.high >= 0.8 * tall && smoke.box.half >= 0.8 * wide))) return;
     let near = null, best = 30;
-    for (const b of this.built) { const d = Math.hypot(p.x - b.at[0], p.z - b.at[2]) - b.size; if (d < best) { best = d; near = b; } }
+    for (const b of this.own) { const d = Math.hypot(p.x - b.at[0], p.z - b.at[2]) - b.size; if (d < best) { best = d; near = b; } }
     const box = near ? [near.at, Math.min(125, Math.max(22, wide, near.size + 13, 0.68 * near.tall + near.size * 0.6)), Math.max(tall, 1.25 * near.tall + 12)] : [[p.x, p.y, p.z], Math.max(24, wide), Math.max(24, tall)];
     this.#box(...box);
     this.tape.note(this.clock, 'air', ...box);
@@ -544,7 +586,7 @@ export class Wreck {
 
   /** How high the ground is at a spot, for what falls there. */
   #floor(x, z, y) {
-    for (const b of this.built) if (!b.home) { const c = Math.cos(b.turn), s = Math.sin(b.turn), u = x - b.at[0], v = z - b.at[2], w = PLANS[b.kind].pad; if (Math.abs(u * c - v * s) < w[0] / 2 && Math.abs(u * s + v * c) < w[1] / 2) return b.at[1]; }
+    for (const b of this.built) if (!b.home && !b.trees) { const c = Math.cos(b.turn), s = Math.sin(b.turn), u = x - b.at[0], v = z - b.at[2], w = PLANS[b.kind].pad; if (Math.abs(u * c - v * s) < w[0] / 2 && Math.abs(u * s + v * c) < w[1] / 2) return b.at[1]; }
     const h = this.#landAt(x, z) ?? this.ground?.at(x, z) ?? -1e6;
     return h > -1e5 ? h : y - 30;
   }
@@ -572,17 +614,18 @@ export class Wreck {
       if (run !== this.#run) return;
       this.land = land;
       for (const lot of [...this.#lots.values()]) { await this.#level(lot); if (run !== this.#run) return; }
+      for (const b of this.built) if (b.trees) this.#sink(b);
       this.#tellGround();
     }, () => {}).finally(() => { this.#reading = null; });
     await this.#reading;
   }
 
   /** Google's ground around a spot, and what is under the trees there. */
-  async #measure({ x, y, z }) { const px = await this.terrain.raw(this.group.matrixWorld, [x, y, z], HALF, SIZES.grid), land = { px, raw: px.slice(), x, z, half: HALF }; await this.#leaves(land); return land; }
+  async #measure({ x, y, z }) { const px = await this.terrain.raw(this.group.matrixWorld, [x, y, z], HALF, SIZES.grid), land = { px, raw: px.slice(), x, z, half: HALF, homes: this.town.homes }; await this.#leaves(land); return land; }
 
   /** A tree does not stop a steel ball, and nothing stays lying on its leaves: what is tall, is no house, and has ground under it that the laser saw, is left out. A few milliseconds per picture. */
   async #leaves(land) {
-    const { px, raw, x: x0, z: z0, half } = land, n = SIZES.grid, cell = 2 * half / n, all = this.town.near(x0, z0, 110).map((o) => o.home), M = n / 2, house = new Uint8Array(M * M), done = new Uint8Array(n * n), col = (u) => Math.max(0, Math.min(n - 1, Math.floor((u - x0 + half) / cell))), row = (v) => col(v - z0 + x0);
+    const { px, raw, x: x0, z: z0, half } = land, n = SIZES.grid, cell = 2 * half / n, all = this.town.near(x0, z0, 110).map((o) => o.home), M = n / 2, under = land.bare = new Float32Array(n * n), house = new Uint8Array(M * M), done = new Uint8Array(n * n), col = (u) => Math.max(0, Math.min(n - 1, Math.floor((u - x0 + half) / cell))), row = (v) => col(v - z0 + x0);
     for (const { out } of all) {
       const X = out.map((p) => p[0]), Z = out.map((p) => p[1]);
       for (let j = row(Math.min(...Z) - 0.8) >> 1; j <= row(Math.max(...Z) + 0.8) >> 1; j++) for (let i = col(Math.min(...X) - 0.8) >> 1; i <= col(Math.max(...X) + 0.8) >> 1; i++) { const u = x0 - half + (2 * i + 1) * cell, v = z0 - half + (2 * j + 1) * cell; if (!house[j * M + i] && (within(out, u, v) || beside(out, u, v) < 0.8)) house[j * M + i] = 1; if (i % 32 === 0) { const r = rest(); if (r) await r; } }
@@ -598,6 +641,7 @@ export class Wreck {
         if (done[o]) continue;
         if (house[(j >> 1) * M + (i >> 1)]) { done[o] = 1; continue; }
         const u = x0 - half + (i + 0.5) * cell - a, v = z0 - half + (j + 0.5) * cell - b, bare = low + lies(u, v) + 5000;
+        under[o] = bare; // for the trees: under a dense one nobody saw it, but it goes on there
         if (!lies.seen(u, v)) continue;
         done[o] = 1;
         if (h > bare + 2.2) px[o] = bare;
@@ -608,7 +652,7 @@ export class Wreck {
   /** Tells the physics how high the ground is. */
   #tellGround() {
     const { px, x, z, half } = this.land, copy = px.slice();
-    this.worker.postMessage({ do: 'ground', px: copy, x, z, half, which: 0, pads: this.built.filter((b) => !b.home).map((b) => ({ x: b.at[0], z: b.at[2], w: PLANS[b.kind].pad[0], d: PLANS[b.kind].pad[1], turn: b.turn, top: b.at[1] })) }, [copy.buffer]);
+    this.worker.postMessage({ do: 'ground', px: copy, x, z, half, which: 0, pads: this.own.filter((b) => !b.home).map((b) => ({ x: b.at[0], z: b.at[2], w: PLANS[b.kind].pad[0], d: PLANS[b.kind].pad[1], turn: b.turn, top: b.at[1] })) }, [copy.buffer]);
   }
 
   /** The lowest that Google's picture has within a few steps of a spot: the ground there, also under the eaves of a roof. */
@@ -687,7 +731,7 @@ export class Wreck {
     this.#nextLook = now + 90;
     this.#lastGround = g;
     this.#lastKey = key;
-    this.site = g.spot(plan.pad, at, this.#in(drone.pos).toArray(), this.built.map((b) => ({ x: b.at[0], z: b.at[2], half: b.size })));
+    this.site = g.spot(plan.pad, at, this.#in(drone.pos).toArray(), this.own.map((b) => ({ x: b.at[0], z: b.at[2], half: b.size })));
     if (this.site) this.site.kind = this.kind;
   }
 
@@ -708,6 +752,106 @@ export class Wreck {
       if (!best || bad < best.bad) best = { ...s, bad };
     }
     return best && { ...best, kind: this.kind };
+  }
+
+  // ------------------------------------------------ the trees
+
+  /** Has real trees planted around a house, in place of Google's waxy ones, before anything flies: so nothing changes at the moment of the hit. at: a spot of the scene there. */
+  #forest(home, at) {
+    const { town } = this, tried = this.#tried.get(home.id);
+    if (this.#still || this.#planting || !this.blocks.goods.ready || !town.trees.length || tried === town.trees || this.built.some((b) => b.trees && Math.hypot(b.at[0] - home.x, b.at[2] - home.z) < 15)) return;
+    this.#planting = this.#plant(home, this.#in(at).clone()).then((done) => { if (done) this.#tried.set(home.id, town.trees); }).catch((err) => { console.warn('No trees:', err.message); }).finally(() => { this.#planting = null; });
+  }
+
+  /** The work for that. The long parts of it run beside everything else, only what changes the place waits in the line. True when it is done, or there is nothing to do. */
+  async #plant(home, at) {
+    const { gap, town, things } = this, run = this.#run, reach = this.fine ? REACH : 0.75 * REACH, most = this.fine ? TREES : TREES / 2, gone = () => !this.on || !this.#runs(run) || this.film, turn = (work) => { const p = this.#line = this.#line.then(() => (gone() ? null : work())).catch((err) => { console.warn('No trees:', err.message); return null; }); return p; };
+    if (!this.land || !this.#known(at, reach + 6) || this.land.homes !== town.homes) { // or it was measured before anybody knew what stands there
+      const ready = await turn(async () => { const here = this.land && this.#known(at, reach + 6) ? { ...this.#arena } : null; if (!here && !this.#idle()) return Boolean(this.land) && this.#known(at, 20); await this.#load(at); if (gone()) return false; await this.#survey(here ?? at.clone(), true); return Boolean(this.land); });
+      if (!ready || gone()) return false;
+    }
+    town.put(home);
+    const { land } = this, n = SIZES.grid, pick = (px) => (x, z) => { const i = Math.floor((x - land.x + land.half) / (2 * land.half) * n), j = Math.floor((z - land.z + land.half) / (2 * land.half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : px[(n - 1 - j) * n + i]; return h > 0 ? h - 5000 : null; };
+    const near = town.near(home.x, home.z, reach + 14).map((o) => o.home);
+    for (const h of near) if (!h.busy && !this.#lots.has(h.id)) await this.#align(h); // or a piece of their walls counts as a tree
+    const here = { raw: pick(land.raw), bare: pick(land.bare) }, wood = await lined(town.wood(home.x, home.z, reach + 14), home.x, home.z, here), had = this.built.flatMap((b) => b.trees ?? []);
+    here.house = await footprints(land, near.map((h) => h.out), wood);
+    const me = this.#in(this.#eye).clone(), list = (await plant(wood, { ...here, reach, most })).filter((t) => !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 1.5) && !(Math.hypot(me.x - t.x, me.z - t.z) < t.r + 1.5 && me.y > t.y + 0.1 * t.h && me.y < t.y + t.h + 1.5)); // none right where the drone is
+    if (gone() || !list.length) return !gone();
+    const y0 = here.bare(home.x, home.z) ?? at.y, kind = `trees/${++this.#groves}`, cooked = await this.#cook(kind, { trees: list.map((t) => ({ ...t, x: t.x - home.x, y: t.y - y0, z: t.z - home.z })) });
+    if (gone() || !this.#known(at, 20)) return false;
+    this.#hollow(y0, cooked.tall);
+    const columns = await holes(gap.rounds(list, RIM), here), cells = Array.from({ length: columns.length / 4 }, (_, k) => gap.spot(columns, k).map((v) => v - 0.5)), net = await bed(cells, here), look = await floor(net.spots, home, list, reach);
+    return turn(async () => {
+      if (!this.#known(at, 20)) return false;
+      const g = new BufferGeometry(), m = net.spots.length;
+      for (const [name, a, size] of [['position', net.position, 3], ['kind', new Float32Array(m), 1], ['yard', look?.yard ?? new Float32Array(3 * m), 3], ['cover', look?.cover ?? new Float32Array(2 * m), 2]]) g.setAttribute(name, new BufferAttribute(a, size));
+      g.setIndex(net.index);
+      g.computeVertexNormals();
+      const mesh = new Mesh(g, this.soil), off = this.world.pin(this.#out(new Vector3(home.x, y0, home.z)), reach + 8), item = { kind, trees: list, from: cooked.from, columns, cells, fade: 0, home: null, at: [home.x, y0, home.z], low: y0 - 1, turn: 0, size: reach, tall: cooked.tall, unpin: () => { off(); things.remove(mesh); g.dispose(); } };
+      mesh.receiveShadow = true;
+      things.add(mesh);
+      this.built.push(item);
+      const no = await this.#stand(item, false);
+      if (no || gone() || !this.built.includes(item)) { if (this.built.includes(item)) { this.built = this.built.filter((b) => b !== item); item.unpin(); } return Boolean(no); }
+      this.#colored();
+      this.#sink(item);
+      this.#tellGround();
+      return true;
+    });
+  }
+
+  /** Where the wax is gone, things fall down to the ground. */
+  #sink({ cells }) {
+    const { px, bare, x, z, half } = this.land, n = SIZES.grid, cell = 2 * half / n, col = (v, m) => Math.floor((v - m + half) / cell);
+    for (const [u, v] of cells) for (let b = cell / 2; b < 1; b += cell) for (let a = cell / 2; a < 1; a += cell) { const i = col(u + a, x), j = col(v + b, z), o = (n - 1 - j) * n + i; if (i >= 0 && j >= 0 && i < n && j < n && bare[o] > 0) px[o] = Math.min(px[o], bare[o]); }
+  }
+
+  /** The hollow space for the holes in Google's picture, around the place the physics knows. */
+  #hollow(y, tall) { const { gap, town } = this, a = this.#arena; if (!gap.on) gap.place(a.x, y - 14, a.z, Math.max(...town.near(a.x, a.z, HALF).map((n) => town.plan(n.home).tall || 0), tall) + 26, this.group.matrixWorld); }
+
+  /** What color Google's trees and Google's ground have there: the graphics card looks at them from above, and ours get the same (goods.js, #soil). */
+  #colored() {
+    const { x, z, half, bare } = this.land, { crowns, crownBox } = this.blocks.goods.crowns, { meadow, meadowBox } = this.meadow, was = this.#seen2, at = [x, this.#arena.y, z], frame = this.group.matrixWorld;
+    if (was?.land === this.land) return;
+    const targets = [this.terrain.colors(frame, at, half, 512, this.light), this.terrain.colors(frame, at, half, this.fine ? 2048 : 1024, this.light, bare)];
+    [crowns.value, meadow.value] = targets.map((t) => t.texture);
+    for (const box of [crownBox, meadowBox]) box.value.set(x - half, z - half, 0.5 / half, 1);
+    this.#seen2 = { land: this.land, targets };
+    for (const t of was?.targets ?? []) t.dispose();
+  }
+
+  /** Takes Google's picture away where our trees stand, at once or as far as `most` says (up to 255). */
+  #unwax(b, most = 255) {
+    this.gap.column(b.columns, b.at[1] - 12, b.at[1] + b.tall + 12, most);
+    if (this.gap.flush()) { this.light.setHoles(true); if (most === 255) this.light.opened(); }
+  }
+
+  /** It goes grain by grain, and ours have been standing in it all the time. */
+  #dissolve(dt) { for (const b of this.built) if (b.trees && b.first !== undefined && b.fade < 1) { b.fade = Math.min(1, b.fade + dt / FADE); this.#unwax(b, Math.round(255 * b.fade)); } }
+
+  /** Which trees came down, and on what: the house one of them falls on has to stand there before it arrives. */
+  #felled(pose) {
+    const B = this.#base;
+    for (const b of this.built) if (b.trees && b.first !== undefined) b.trees.forEach((t, k) => {
+      const i = b.first + b.from[k] + 1, o = 8 * i, x = pose[o] - B[o], z = pose[o + 2] - B[o + 2], far = Math.hypot(x, z); // the second piece of the trunk
+      if (!t.down && (pose[o + 3] > 0.75 || far + Math.abs(pose[o + 1] - B[o + 1]) > 0.9)) { t.down = true; this.#later ||= performance.now() + 70; }
+      if (far < (t.leans ?? 0.2) || far > 6 || pose[o + 3] > 0.75) return;
+      t.leans = 2 * far; // and once more when it leans further
+      const h = this.#under(t, x / far, z / far);
+      if (h && !this.#there(h.name)) this.#wake(h, new Vector3(h.x, pose[o + 1], h.z), false);
+    });
+  }
+
+  /** The house a tree comes down on that falls this way, if there is one. */
+  #under({ x, z, h }, dx, dz) {
+    for (let s = 1; s < 0.95 * h; s += 0.5) {
+      const home = this.town.near(x + s * dx, z + s * dz, 0.2)[0]?.home;
+      if (!home) continue;
+      const u = x + (s + 0.7) * dx, v = z + (s + 0.7) * dz, part = this.town.part(home, u, v), name = `${home.id}/${part}`;
+      return this.#ruins.has(name) || this.built.some((b) => b.kind === name) ? null : { home, part, name, x: u, z: v };
+    }
+    return null;
   }
 
   // ------------------------------------------------ Google's buildings
@@ -741,6 +885,7 @@ export class Wreck {
     this.#anchor(at);
     const h = this.#homeAt(this.#in(at));
     if (h?.name !== this.aimed?.name) { this.aimed = h; this.#since = now; return; }
+    if (now - this.#since > 400 && !this.#awake) { const p = this.#in(at), home = h?.home ?? town.near(p.x, p.z, 30)[0]?.home; if (home) this.#forest(home, at); }
     if (!h || this.#cooks || now - this.#since < 250 || !town.plan(h.home)) return;
     const first = !this.#cooking.has(h.name), next = first ? h : this.cooked.has(h.name) && now - this.#since > 500 && !this.#awake ? this.#beside(h.home, h.home.x, h.home.z, 14).slice(0, 4).find((x) => !this.#cooking.has(x.name)) : null; // and then what stands so close that something may fall on it: while everything falls there is no time for that
     if (!next) return;
@@ -769,6 +914,9 @@ export class Wreck {
     return this.#place.ready;
   }
 
+  /** Is it not worth asking for that house without being told to? It is there or on its way, there was no room for it a moment ago, or somebody wants to see the replay and waits until nothing is on its way anymore. */
+  #there(name) { return this.#still || this.#waking.has(name) || this.#ruins.has(name) || this.built.some((b) => b.kind === name) || performance.now() < (this.#full.get(name) ?? 0); }
+
   /** Has the inside of a real house put up behind Google's picture of it. to: the spot where it matters. Gives what stands there then, or null. */
   #wake(h, to, room = true) { // room: may something older be cleared away for it?
     const up = this.built.find((b) => b.kind === h.name), run = this.#run;
@@ -784,21 +932,24 @@ export class Wreck {
     return this.#waking.get(h.name);
   }
 
-  /** The ball on the cable gets the houses ready it is about to hit. */
+  /** What is on its way gets the houses ready it is about to hit: the ball on the cable, and one that flies on behind the first house. One that is put up around a ball would burst. */
   #coming() {
-    const i = this.#single.get(this.#hung), now = performance.now(), dt = this.#t1 - this.#t0;
-    if (i === undefined || !(dt > 0) || now < this.#nextComing) return;
-    this.#nextComing = now + 120;
-    const a = this.older, b = this.newer, o = 8 * i, y = b[o + 1], r = this.#balls.get(this.#hung)?.r ?? 1;
-    for (const s of [0, 0.5, 1, 1.6, 2.4]) {
-      const x = b[o] + (b[o] - a[o]) / dt * s, z = b[o + 2] + (b[o + 2] - a[o + 2]) / dt * s;
-      for (const { home } of this.town.near(x, z, r + 1.5).slice(0, 3)) {
-        const part = this.town.part(home, x, z), name = `${home.id}/${part}`;
-        if (this.#waking.has(name) || this.#ruins.has(name) || this.built.some((q) => q.kind === name)) continue;
-        const eye = this.#out(new Vector3(home.x, y + 40, home.z)), roof = this.world.hit(eye, this.#out(new Vector3(home.x, y + 39, home.z)).sub(eye).normalize(), 120);
-        if (!roof || this.#in(roof).y < y - r - 2) continue; // it passes high over it
-        this.#wake({ home, part, name }, new Vector3(x, y, z));
-        return; // one after the other
+    const now = performance.now(), dt = this.#t1 - this.#t0, a = this.older, b = this.newer;
+    if (!(dt > 0) || now < this.#nextFlight || !this.#single.size) return;
+    this.#nextFlight = now + 60;
+    for (const [id, i] of this.#single) {
+      const ball = id > 0 ? this.#balls.get(id) : null, hung = id === this.#hung, o = 8 * i, r = ball?.r || 0.5, [vx, vy, vz] = [0, 1, 2].map((k) => (b[o + k] - a[o + k]) / dt);
+      if (!ball || (!hung && (Math.hypot(vx, vz) < 8 || this.town.near(b[o], b[o + 2], 0.1).length))) continue; // as long as it is in a house nobody knows whether it comes out again
+      for (const s of hung ? [0, 0.5, 1, 1.6, 2.4] : [0.1, 0.25, 0.45, 0.7, 1]) {
+        const x = b[o] + vx * s, z = b[o + 2] + vz * s, y = b[o + 1] + (hung ? 0 : vy * s - 4.9 * s * s);
+        for (const { home } of this.town.near(x, z, r + 1.5).slice(0, 3)) {
+          const part = this.town.part(home, x, z), name = `${home.id}/${part}`;
+          if (this.#there(name)) continue;
+          const eye = this.#out(new Vector3(home.x, y + 40, home.z)), roof = this.world.hit(eye, this.#out(new Vector3(home.x, y + 39, home.z)).sub(eye).normalize(), 120);
+          if (!roof || this.#in(roof).y < y - r - 2) continue; // it passes high over it
+          this.#wake({ home, part, name }, new Vector3(x, y, z), hung);
+          return; // one after the other
+        }
       }
     }
   }
@@ -851,7 +1002,7 @@ export class Wreck {
       if (!b.home || b.first === undefined || b.wave || !b.atOnce || b.enter) continue;
       for (const s of [0, 0.4, 0.8]) { const x = p.x + way.x * 0.05 * s + way.x / v * 0.6 * s, z = p.z + way.z * 0.05 * s + way.z / v * 0.6 * s; if (within(b.home.out, x, z) && p.y > b.at[1] - 1 && p.y - wide < (this.#rawAt(x, z) ?? -1e9)) { b.enter = [x, z]; this.tape.enter(b, b.enter); break; } }
     }
-    const left = this.built.find((b) => b.home && b.first !== undefined && this.built.length > 3 && (p.x - b.at[0]) * way.x + (p.z - b.at[2]) * way.z > v * (b.size + (b.seen ? 45 : 8))); // what lies behind it makes room
+    const left = this.built.find((b) => b.home && b.first !== undefined && this.own.length > 3 && (p.x - b.at[0]) * way.x + (p.z - b.at[2]) * way.z > v * (b.size + (b.seen ? 45 : 8))); // what lies behind it makes room
     if (left) this.#drop(left);
     if (this.#waking.size > 1) return;
     for (let s = 1; s < far; s += 4) {
@@ -859,7 +1010,7 @@ export class Wreck {
       if (!this.#known(_v.set(x, y, z), 14)) return;
       for (const { home } of this.town.near(x, z, wide + 0.2).slice(0, 2)) {
         const part = this.town.part(home, x, z), name = `${home.id}/${part}`;
-        if (this.#waking.has(name) || this.#ruins.has(name) || this.built.some((q) => q.kind === name)) continue;
+        if (this.#there(name)) continue;
         const top = this.#lowest(home.x, home.z, 0.1);
         if (top !== null && top < y - wide - 1) continue; // it passes over it
         this.#wake({ home, part, name }, new Vector3(x, y, z));
@@ -947,7 +1098,7 @@ export class Wreck {
     if (!(this.land && this.#known(p, 14))) { if (!this.#waking.size && !this.moving) this.#moving = this.#line = this.#line.then(() => (this.on ? this.#move(p) : null)).catch(() => {}).finally(() => { this.#moving = null; }); return; }
     const near = this.#targets(p.clone().addScaledVector(dir.applyQuaternion(_q.setFromRotationMatrix(_inv)), 0.6), kind.ram), idle = this.built.filter((b) => b.home && b.first !== undefined && !b.seen && !near.some((h) => h.name === b.kind));
     if (idle.length > 3) this.#drop(idle[0]); // it did not fly there after all
-    const next = near.find((h) => !this.#waking.has(h.name) && !this.#ruins.has(h.name) && !this.built.some((b) => b.kind === h.name));
+    const next = near.find((h) => !this.#there(h.name));
     if (next && this.#waking.size < 2) this.#wake(next, p);
   }
 
@@ -965,7 +1116,7 @@ export class Wreck {
       if (round !== this.#since0 || !this.on) return;
     }
     if (boom) this.#air(p, boom.reach ?? 10);
-    if (!this.#known(p) && !this.built.length) await this.#survey(p.clone(), true);
+    if (!this.#known(p) && this.#idle()) await this.#survey(p.clone(), true);
     const id = ++this.#ball, speed = Math.min(140, v.length()), from = p.clone().addScaledVector(d, -(r + 1.2));
     this.#balls.set(id, { r: 0, arm: {} }); // nobody sees it
     this.#roomy();
@@ -995,8 +1146,9 @@ export class Wreck {
     const run = this.#run, gone = () => !this.on || !this.#runs(run); // cleared away in the meantime
     if (!this.#lots.has(home.id)) await this.#align(home);
     if (gone()) return null;
-    const { gap, town } = this, a = this.#arena, top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? to.y;
-    if (!gap.on) gap.place(a.x, top - 14, a.z, Math.max(...town.near(a.x, a.z, HALF).map((n) => town.plan(n.home).tall || 0), cooked.tall) + 26, this.group.matrixWorld);
+    const { gap } = this, top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? to.y;
+    this.#hollow(top, cooked.tall);
+    this.#colored();
     const size = Math.min(60, home.r), item = { kind: name, home, part, at: [home.x, top, home.z], low: top - 1, turn: shape.turn, size, tall: cooked.tall, shape, atOnce: shape.floors < 5, opens: cooked.opens, gone: new Uint8Array(cooked.n), lost: 0, last: null, unpin: this.world.pin(this.#out(new Vector3(home.x, top, home.z)), size + 8) };
     if (!this.#lots.has(home.id)) {
       const dirt = await this.#dirt(home, top), lot = { home, top, dirt };
@@ -1012,12 +1164,13 @@ export class Wreck {
       if (gone()) { item.unpin(); return null; }
     }
     const real = this.built.filter((b) => b.home);
-    if (real.length >= SITES - PADS) { if (!room) { item.unpin(); return null; } this.#drop(real[0]); }
+    if (real.length >= HOMES) { if (!room) { item.unpin(); this.#full.set(name, performance.now() + 2500); return null; } this.#drop(real[0]); }
     this.built.push(item);
     const no = await this.#stand(item, room);
-    if (!no) return item;
+    if (!no) { this.#forest(home, this.#out(new Vector3(home.x, top, home.z))); return item; }
     item.unpin();
     this.built = this.built.filter((b) => b !== item);
+    this.#full.set(name, performance.now() + 2500);
     return null;
   }
 
@@ -1117,7 +1270,7 @@ export class Wreck {
   /** Something broke. What stands next to it may get that on its head, so it is made ready, and one watches out for it. */
   #neighbors() {
     const n = 128, cells = new Uint8Array(n * n), a = this.#arena, list = [];
-    for (const b of this.built) if (b.seen) for (const x of this.#beside(b.home, b.at[0], b.at[2], 5 + 0.35 * b.tall, b.size)) if (!list.some((y) => y.name === x.name)) list.push({ ...x, load: this.#next?.list.find((y) => y.name === x.name)?.load ?? 0 });
+    for (const b of this.built) if (b.trees) for (const t of b.trees) { if (t.down) for (const x of this.#beside(null, t.x, t.z, 0.9 * t.h)) if (!list.some((y) => y.name === x.name)) list.push({ ...x, load: this.#next?.list.find((y) => y.name === x.name)?.load ?? 0 }); } else if (b.seen) for (const x of this.#beside(b.home, b.at[0], b.at[2], 5 + 0.35 * b.tall, b.size)) if (!list.some((y) => y.name === x.name)) list.push({ ...x, load: this.#next?.list.find((y) => y.name === x.name)?.load ?? 0 });
     list.sort((x, y) => x.far - y.far).splice(12);
     list.forEach(({ home, box, shape }, k) => {
       const c = Math.cos(shape.turn), s = Math.sin(shape.turn), X = home.out.map((p) => p[0]), Z = home.out.map((p) => p[1]), col = (v, m) => Math.max(0, Math.min(n - 1, Math.floor((v - m + HALF) / 2)));
@@ -1152,7 +1305,7 @@ export class Wreck {
     for (const t of [this.older, this.newer]) t.set(this.#base.subarray(8 * b.first, 8 * (b.first + b.n)), 8 * b.first);
     this.blocks.drop(b.first, b.n);
     this.#fires = this.#fires.filter((f) => f.i < b.first || f.i >= b.first + b.n);
-    this.all = this.built.reduce((sum, x) => sum + (x.n ?? 0), 0);
+    this.all = this.own.reduce((sum, x) => sum + (x.n ?? 0), 0);
   }
 
   /** For when one looks into the sky: a bit ahead of the drone. */
@@ -1187,7 +1340,7 @@ export class Wreck {
       if (l && l.high - l.low < 4) site = { ...site, at: [site.at[0], l.high + 0.12, site.at[2]], low: l.low };
       const item = { kind, at: site.at, low: site.low ?? site.at[1] - 1, turn: site.turn, size: half, tall: this.cooked.get(kind).tall, unpin };
       const far = this.built.length && !this.#known(at, half + 4); // too far away from the others: the physics only knows one place at a time
-      if (far) { this.#sweep(); for (const b of this.built.splice(0)) b.unpin(); this.#arena = null; } else if (this.built.filter((b) => !b.home).length === PADS) this.#drop(this.built.find((b) => !b.home));
+      if (far) { this.#sweep(); for (const b of this.built.splice(0)) b.unpin(); this.#arena = null; } else if (this.own.filter((b) => !b.home).length === PADS) this.#drop(this.own.find((b) => !b.home));
       this.built.push(item);
       await this.#survey(this.#known(at, half + 4) ? { ...this.#arena } : at, true);
       const no = await this.#stand(item);
@@ -1204,7 +1357,7 @@ export class Wreck {
   /** Has it put up. When there is no room, what was built first is cleared away. */
   async #stand(item, room = true) {
     for (;;) {
-      const no = await this.#raise(item), old = no && room && this.built.find((b) => b !== item && b.first !== undefined);
+      const no = await this.#raise(item), old = no && room && this.own.find((b) => b !== item && b.first !== undefined);
       if (!old) return no;
       this.#drop(old);
     }
@@ -1217,27 +1370,36 @@ export class Wreck {
     if (built.no) return 'That is all it can hold';
     Object.assign(item, { first: built.first, n: built.n, stamp: built.stamp, slot: this.#slot(item) });
     this.#show(item);
+    this.#shaded = ''; // it throws a shadow from now on
     this.#keep(item);
-    this.#air({ x: item.at[0], y: item.at[1] + 1, z: item.at[2] });
+    if (!item.trees) this.#air({ x: item.at[0], y: item.at[1] + 1, z: item.at[2] });
     return '';
   }
 
   /** Which place among the sites is free for it: the first ones have concrete under them. */
-  #slot(item) { const taken = new Set(this.built.filter((b) => b !== item).map((b) => b.slot)); return Array.from({ length: SITES }, (_, i) => (item.home ? SITES - 1 - i : i)).find((i) => !taken.has(i)); }
+  #slot(item) { const taken = new Set(this.built.filter((b) => b !== item).map((b) => b.slot)); return Array.from({ length: SITES }, (_, i) => (item.home || item.trees ? SITES - 1 - i : i)).find((i) => !taken.has(i)); }
 
   /** Puts the looks of a building, and where its blocks stand, into the pictures. */
   #show(item) {
-    const { look } = this.cooked.get(item.kind), { first, n, slot, at, turn: a, kind } = item, { blocks } = this, L = blocks.look.image.data, B = this.#base, c = Math.cos(a), s = Math.sin(a), qy = Math.sin(a / 2), qw = Math.cos(a / 2), pad = PLANS[kind]?.pad;
+    const { look } = this.cooked.get(item.kind), place = slot(item.slot), { first, n, at, turn: a, kind } = item, { blocks } = this, L = blocks.look.image.data, B = this.#base, c = Math.cos(a), s = Math.sin(a), qy = Math.sin(a / 2), qw = Math.cos(a / 2), pad = PLANS[kind]?.pad;
     L.set(look, 16 * first);
     for (let i = 0; i < n; i++) {
       const o = 16 * i, p = 8 * (first + i), x = look[o + 4], z = look[o + 6], [u, v, w, t] = [look[o + 8], look[o + 9], look[o + 10], look[o + 11]];
-      L[16 * (first + i) + 12] = look[o + 12] + slot;
+      L[16 * (first + i) + 12] = look[o + 12] + place;
       B[p] = at[0] + x * c + z * s; B[p + 1] = at[1] + look[o + 5]; B[p + 2] = at[2] - x * s + z * c; B[p + 3] = 0;
       B[p + 4] = qw * u + qy * w; B[p + 5] = qw * v + qy * t; B[p + 6] = qw * w - qy * u; B[p + 7] = qw * t - qy * v; // turned around the upright axis
     }
-    blocks.uniforms.veiled.value[slot] = item.home ? 1 : 0;
-    blocks.uniforms.sites.value[slot].set(...at, a);
+    blocks.uniforms.veiled.value[item.slot] = item.home ? 1 : 0;
+    blocks.uniforms.sites.value[item.slot].set(...at, a);
     blocks.look.needsUpdate = true;
+    if (item.trees) {
+      blocks.uniforms.births.value[item.slot].set(-99, 0);
+      for (const t of [this.older, this.newer]) t.set(B.subarray(8 * first, 8 * (first + n)), 8 * first);
+      blocks.older.needsUpdate = blocks.newer.needsUpdate = true;
+      this.#count = Math.max(this.#count, first + n);
+      blocks.add(first, n);
+      return;
+    }
     if (item.home) { // it stands behind Google's picture, and nobody sees it until something breaks
       const { opens, gone } = item, { raw, x, z, half } = this.land, m = SIZES.grid;
       gone.fill(0);
@@ -1247,24 +1409,23 @@ export class Wreck {
         { const u = opens[7 * i] - look[16 * i + 4], v = opens[7 * i + 1] - look[16 * i + 5], w = opens[7 * i + 2] - look[16 * i + 6], x = u * c + w * s, z = w * c - u * s; L[o + 7] += 512 + 1024 * (Math.hypot(x, z) > 0.3 && v < 1.4 ? Math.round(Math.atan2(z, x) / (Math.PI / 8) + 16) % 16 : 17); } // which way it looks out: how what it opens reaches farther than itself
         if (h > 0 && B[p + 1] + opens[7 * i + 4] * 0.5 > h - 5000 + 0.6) L[o + 12] += 16; // it would stick out of it
       }
-      blocks.uniforms.births.value[slot].set(-99, 0);
+      blocks.uniforms.births.value[item.slot].set(-99, 0);
       for (const t of [this.older, this.newer]) t.set(B.subarray(8 * first, 8 * (first + n)), 8 * first);
       blocks.older.needsUpdate = blocks.newer.needsUpdate = true;
       this.#count = Math.max(this.#count, first + n);
-      this.all = this.built.reduce((sum, b) => sum + (b.n ?? 0), 0);
+      this.all = this.own.reduce((sum, b) => sum + (b.n ?? 0), 0);
       return;
     }
-    const deep = at[1] - item.low + 0.4, k = PAD0 + slot; // the concrete under it
-    L.set([pad[0], deep, pad[1], MADE.concrete, 0, -deep / 2, 0, 63 + 6 * 64, 0, 0, 0, 1, slot, SKIN.raw, 0, 0], 16 * k);
+    const deep = at[1] - item.low + 0.4, k = PAD0 + item.slot; // the concrete under it
+    L.set([pad[0], deep, pad[1], MADE.concrete, 0, -deep / 2, 0, 63 + 6 * 64, 0, 0, 0, 1, place, SKIN.raw, 0, 0], 16 * k);
     B.set([at[0], at[1] - deep / 2, at[2], 0, 0, qy, 0, qw], 8 * k);
-    blocks.uniforms.sites.value[slot].set(...at, a);
-    blocks.uniforms.births.value[slot].set(performance.now() / 1000, Math.min(0.042, 1.3 / item.tall)); // from when, and how many seconds later one meter higher
+    blocks.uniforms.births.value[item.slot].set(performance.now() / 1000, Math.min(0.042, 1.3 / item.tall)); // from when, and how many seconds later one meter higher
     this.#rising = performance.now() + 2500;
     blocks.look.needsUpdate = true;
     for (const t of [this.older, this.newer]) { t.set(B.subarray(8 * first, 8 * (first + n)), 8 * first); t.set(B.subarray(8 * k, 8 * k + 8), 8 * k); }
     blocks.older.needsUpdate = blocks.newer.needsUpdate = true;
     this.#count = Math.max(this.#count, first + n);
-    this.all = this.built.reduce((sum, b) => sum + (b.n ?? 0), 0);
+    this.all = this.own.reduce((sum, b) => sum + (b.n ?? 0), 0);
     blocks.add(first, n);
     this.#pads();
   }
@@ -1272,20 +1433,26 @@ export class Wreck {
   /** Throws the ball where one looks. If one hangs on the cable, it cuts that loose. */
   async throw(ray, drone) {
     if (this.failed) return;
+    this.#still = false;
     this.thrown++;
     if (this.cut()) return;
     const { arm } = this;
     if (arm.quake) return this.quake(ray, drone);
     this.#anchor(drone.pos);
-    const aim = this.#aim(ray.eye, ray.dir), near = aim && this.#targets(aim, arm);
-    if (near?.length) { // real houses: what is behind their walls has to stand there first
+    const aim = this.#aim(ray.eye, ray.dir), near = aim ? this.#targets(aim, arm) : [], houses = near.length > 0;
+    if (aim && !houses) { // a tree: what is behind it gets the ball as well, and what is left of the tree
+      const way = this.#in(_v.copy(drone.pos)).sub(aim).setY(0).negate().normalize(), far = (t) => Math.hypot(t.x - aim.x, t.z - aim.z), tree = this.built.flatMap((b) => b.trees ?? []).filter((t) => !t.down && far(t) < t.r + 1).sort((a, b) => far(a) - far(b))[0], h = tree && this.#under(tree, way.x, way.z), on = tree && this.#aim(ray.eye, ray.dir, false);
+      if (on && on.distanceTo(aim) < 45) near.push(...this.#targets(on, arm));
+      if (h && !near.some((x) => x.name === h.name)) near.push(h);
+    }
+    if (near.length) { // real houses: what is behind their walls has to stand there first
       if (this.primed && !this.ready) await Promise.race([this.primed, new Promise((ok) => { setTimeout(ok, 5000); })]);
       const round = this.#since0, all = near.map((h) => this.#wake(h, aim));
       this.opening = true;
-      await Promise.race([arm.boom ? Promise.all(all) : all[0], new Promise((ok) => { setTimeout(ok, arm.boom ? 4000 : 6000); })]);
+      await Promise.race([arm.boom || !houses ? Promise.all(all) : all[0], new Promise((ok) => { setTimeout(ok, arm.boom ? 4000 : 6000); })]);
       this.opening = false;
       if (round !== this.#since0 || !this.on) return;
-      const b = this.built.find((x) => x.kind === near[0].name); // the lists do not always know how high a house is: when ours is lower than the one in the picture, the ball goes for ours
+      const b = houses && this.built.find((x) => x.kind === near[0].name); // the lists do not always know how high a house is: when ours is lower than the one in the picture, the ball goes for ours
       if (b) { const s = b.shape; aim.y = Math.min(aim.y, b.at[1] + s.floors * s.H + 0.3 * s.rise - 0.2); }
     }
     const { dir } = ray, r = arm.r ?? radius(arm.mass), from = this.#in(_v.copy(drone.pos).addScaledVector(dir, r + 0.5).addScaledVector(_up, -0.35 * r)), to = aim;
@@ -1316,7 +1483,7 @@ export class Wreck {
       this.tape.note(this.clock, 'falls', long);
     }
     this.#roomy();
-    if (!this.#known(to ?? from) && !this.built.length) await this.#survey((to ?? from).clone(), true);
+    if (!this.#known(to ?? from) && this.#idle()) await this.#survey((to ?? from).clone(), true);
     this.worker.postMessage({ do: 'ball', id, p: from.toArray(), v: v.toArray(), r, mass: arm.mass, boom: arm.boom });
   }
 
@@ -1331,12 +1498,12 @@ export class Wreck {
     return out.sort((a, b) => a.far - b.far).slice(0, arm.boom ? 5 : 1);
   }
 
-  /** What one looks at, in the frame of the smashing: a block, or else Google's world. */
-  #aim(eye, dir) {
+  /** What one looks at, in the frame of the smashing: a block, or else Google's world. trees: false looks through them. */
+  #aim(eye, dir, trees = true) {
     const at = this.world.hit(eye, dir, 900), o = this.#in(eye), d = dir.clone().applyQuaternion(_q.setFromRotationMatrix(_inv));
     let far = at ? at.distanceTo(eye) : Infinity;
     const P = this.newer, L = this.blocks.look.image.data;
-    for (const b of this.built) for (let i = b.first; i < b.first + b.n; i++) {
+    for (const b of this.built) if (trees || !b.trees) for (let i = b.first; i < b.first + b.n; i++) {
       const p = 8 * i, l = 16 * i, x = o.x - P[p], y = o.y - P[p + 1], z = o.z - P[p + 2], along = -(x * d.x + y * d.y + z * d.z), r = (L[l] + L[l + 1] + L[l + 2]) / 2;
       if (along < -r || along > far + r || x * x + y * y + z * z - along * along > r * r || P[p + 3] > 0.5) continue;
       _q.set(-P[p + 4], -P[p + 5], -P[p + 6], P[p + 7]);
@@ -1356,7 +1523,7 @@ export class Wreck {
     this.#balls.set(id, { r, arm });
     this.tape.balls.set(id, { r, arm });
     this.#roomy();
-    if (!this.#known(p) && !this.built.length) this.#survey(p.clone(), true);
+    if (!this.#known(p) && this.#idle()) this.#survey(p.clone(), true);
     this.worker.postMessage({ do: 'hang', id, r, mass: arm.mass, p: p.toArray(), length: CABLE + r });
     return '';
   }
@@ -1390,11 +1557,11 @@ export class Wreck {
     this.thrown = 0;
     this.#sweep();
     const run = this.#run;
-    for (const b of this.built) { if (b.home) b.unpin(); b.slot = undefined; }
+    for (const b of this.built) { if (b.home) b.unpin(); b.slot = undefined; for (const t of b.trees ?? []) t.down = t.leans = undefined; }
     this.built = this.built.filter((b) => !b.home); // Google's buildings are whole again
     this.town.rest();
     await this.#survey(this.#arena && { ...this.#arena }, true);
-    for (const b of [...this.built]) { if (run !== this.#run) return; await this.#raise(b); }
+    for (const b of [...this.built]) { if (run !== this.#run) return; await this.#raise(b); if (b.trees && run === this.#run) { this.#hollow(b.at[1], b.tall); this.#unwax(b); } }
   }
 
   #sweep() {
@@ -1402,7 +1569,7 @@ export class Wreck {
     this.worker.postMessage({ do: 'clear', run: ++this.#run });
     this.#since0 = this.#run;
     for (const { dirt, edge } of this.#lots.values()) for (const m of [dirt, edge]) if (m) { this.things.remove(m); m.geometry.dispose(); }
-    if (this.#lots.size) { this.gap.clear(); this.light.setHoles(false); }
+    if (this.gap.on) { this.gap.clear(); this.light.setHoles(false); this.light.opened(); }
     this.#lots.clear();
     this.#ruins.clear();
     this.gap.on = false;
@@ -1446,6 +1613,7 @@ export class Wreck {
     this.fire.clear();
     this.wave = null;
     this.bits.clear();
+    this.#tried.clear();
   }
 
   // ------------------------------------------------ the drone in pieces
@@ -1456,7 +1624,7 @@ export class Wreck {
     if (this.failed) return false;
     this.#anchor(pos);
     const y = this.world.floorAt(pos.x, pos.z) ?? pos.y - 2000, floor = this.#in(_v.set(pos.x, y, pos.z));
-    if (!this.#known(floor) && !this.built.length) this.#survey(floor.clone(), true); // where all of it will come down
+    if (!this.#known(floor) && this.#idle()) this.#survey(floor.clone(), true); // where all of it will come down
     const mid = this.#in(pos), turn = _q.setFromRotationMatrix(_inv).clone(), speed = v.clone().applyQuaternion(turn), r = () => (Math.random() - 0.5) * 2;
     const list = parts.map(({ mesh, p, q, s, drag }, n) => {
       const at = this.#in(p), to = q.clone().premultiply(turn), out = at.clone().sub(mid).normalize().multiplyScalar(wild), id = --this.#tag;
@@ -1493,7 +1661,7 @@ export class Wreck {
   /** Keeps what the tape has to know of a building that was just put up. */
   #keep(item) {
     const { home, slot, first, n } = item, { look, uniforms: u } = this.blocks, L = look.image.data, B = this.#base, k = PAD0 + slot;
-    this.tape.put(item, first, n, L.slice(16 * first, 16 * (first + n)), B.slice(8 * first, 8 * (first + n)), { slot, site: u.sites.value[slot].toArray(), pad: home ? null : { looks: L.slice(16 * k, 16 * k + 16), base: B.slice(8 * k, 8 * k + 8) } });
+    this.tape.put(item, first, n, L.slice(16 * first, 16 * (first + n)), B.slice(8 * first, 8 * (first + n)), { slot, site: u.sites.value[slot].toArray(), pad: home || item.trees ? null : { looks: L.slice(16 * k, 16 * k + 16), base: B.slice(8 * k, 8 * k + 8) } });
   }
 
   /** Where the drone and the camera are, for the tape. eye: the camera. */
@@ -1520,8 +1688,11 @@ export class Wreck {
   async watch() {
     if (this.film) return true;
     if (!this.taped) return false;
-    for (const t0 = performance.now(); (this.#waking.size || this.#building || this.#moving) && performance.now() - t0 < 4000;) await new Promise(requestAnimationFrame); // what is being put up right now has to stand first
-    if (this.#waking.size || this.#building || this.#moving || !this.taped) return false;
+    this.#still = true;
+    for (const t0 = performance.now(); this.#still && (this.#waking.size || this.#building || this.#moving || this.#planting) && performance.now() - t0 < 8000;) await new Promise(requestAnimationFrame); // what is being put up right now has to stand first
+    this.#still = false;
+    if (this.film) return true;
+    if (this.#waking.size || this.#building || this.#moving || this.#planting || !this.taped) return false;
     const { blocks, gap, tape } = this, u = blocks.uniforms, L = blocks.look.image.data;
     const live = { built: this.built, marks: this.marks, wave: this.wave, all: this.all, down: this.down, moving: this.moving, core: this.core, fires: this.#fires, flashes: this.#flashes, blown: this.#blown, single: this.#single, before: this.#before, balls: this.#balls, parts: this.#parts, t0: this.#t0, t1: this.#t1, count: this.#count, fell: this.#fell, hung: this.#hung,
       base: this.#base.slice(), older: this.older.slice(), newer: this.newer.slice(), looks: L.slice(), sites: u.sites.value.map((v) => v.clone()), births: u.births.value.map((v) => v.clone()), veiled: [...u.veiled.value], lots: [...this.#lots.values()].map((l) => [l, l.dirt.visible, l.edge?.visible]), holes: gap.copy(), box: this.smoke.box && { ...this.smoke.box } };
@@ -1577,7 +1748,7 @@ export class Wreck {
   }
 
   /** How much concrete lies under it all. */
-  #pads() { this.blocks.pads = this.built.reduce((m, b) => (b.home ? m : Math.max(m, (b.slot ?? -1) + 1)), 0); }
+  #pads() { this.blocks.pads = this.built.reduce((m, b) => (b.home || b.trees ? m : Math.max(m, (b.slot ?? -1) + 1)), 0); }
 
   /** The moment film.want of the tape. */
   #show2() {
@@ -1643,13 +1814,13 @@ export class Wreck {
       u.sites.value[slot].fromArray(c.site);
       u.births.value[slot].set(-99, 0);
       u.veiled.value[slot] = item.home ? 1 : 0;
-      if (pad) { L.set(pad.looks, 16 * (PAD0 + slot)); B.set(pad.base, 8 * (PAD0 + slot)); blocks.add(first, n); }
+      if (pad) { L.set(pad.looks, 16 * (PAD0 + slot)); B.set(pad.base, 8 * (PAD0 + slot)); blocks.add(first, n); } else if (item.trees) { blocks.add(first, n); this.#unwax(b); }
       return b;
     });
     blocks.look.needsUpdate = true;
     this.#pads();
     this.#count = this.built.reduce((m, b) => Math.max(m, b.first + b.n), 2);
-    this.all = this.built.reduce((sum, b) => sum + b.n, 0);
+    this.all = this.own.reduce((sum, b) => sum + b.n, 0);
     film.next = Math.min(Infinity, ...tape.cast.flatMap((c) => [c.from, c.to]).filter((x) => x > s));
   }
 
@@ -1690,9 +1861,11 @@ export class Wreck {
   /** dt: seconds since the last picture. there: whether the drone is in one piece and can hit something. sun: toward it. ray: where one aims. */
   tick(dt, drone, there, sun, ray) {
     const { group, light, blocks } = this, busy = this.on || this.#parts.size > 0;
+    this.#eye.copy(drone.pos);
     this.#preview(dt, drone, ray);
     if (this.on && !this.failed && !this.film) this.#eyeing(ray);
     if (this.gap.on) this.gap.moved(group.matrixWorld);
+    if (this.gap.on && !this.film) this.#dissolve(dt);
     this.things.visible = this.on;
     this.dust.visible = busy;
     if (!this.anchored || !busy) { this.load = 0; this.#shaded = ''; light.blocks.draw(null, _v, 0, sun); return; }
@@ -1783,8 +1956,8 @@ export class Wreck {
   }
 
   /** One ball around what is built: the closest one, and then as many of the others as fit into it. With only the closest one in it, the shadows of the others came and went. */
-  #near(eye, most = 170) {
-    const all = this.built.map((b) => { const at = this.#out(_v.fromArray(b.at)).clone(); return { at, r: b.size, tall: b.tall, far: at.distanceTo(eye) - b.size }; }).sort((a, b) => a.far - b.far);
+  #near(eye, list = this.built, most = 170) {
+    const all = list.map((b) => { const at = this.#out(_v.fromArray(b.at)).clone(); return { at, r: b.size, tall: b.tall, far: at.distanceTo(eye) - b.size }; }).sort((a, b) => a.far - b.far);
     if (!all.length) return null;
     const [{ at, r, tall }] = all, ball = { at, r, tall, base: at.y };
     for (const b of all.slice(1)) {
@@ -1803,7 +1976,7 @@ export class Wreck {
     this.shade.matrix.copy(this.group.matrixWorld);
     const ball = this.#near(drone.pos), mid = ball?.at ?? drone.pos, half = ball ? Math.max(30, ball.r + 20, ball.tall * 0.55 + 20) : 30, base = ball?.base ?? mid.y - 60;
     if (ball) mid.y += ball.tall * 0.35;
-    const calm = !this.moving && this.clock >= this.#t1 && performance.now() > this.#rising && !this.balls.count, key = calm ? [mid.x.toFixed(2), mid.y.toFixed(2), mid.z.toFixed(2), half, sun.x, sun.y, sun.z, this.built.length, this.#run].join() : '';
+    const calm = !this.moving && this.clock >= this.#t1 && performance.now() > this.#rising && !this.balls.count, key = calm ? [mid.x.toFixed(2), mid.y.toFixed(2), mid.z.toFixed(2), half, sun.x, sun.y, sun.z, this.built.reduce((n, b) => n + (b.n ?? 0), 0), this.#run].join() : '';
     if (calm && key === this.#shaded) return; // nothing moved: the old ones still fit
     this.#shaded = key;
     this.light.blocks.draw(this.stage, mid, half, sun, base);
@@ -1811,7 +1984,7 @@ export class Wreck {
 
   /** Where rubble lies close together, for the last steps of the picture. */
   get zone() {
-    const ball = this.on && this.built.length ? this.#near(this.eye ?? _v.set(0, 0, 0)) : null;
+    const ball = this.on && this.built.length ? this.#near(this.eye ?? _v.set(0, 0, 0), this.own) : null;
     return ball && { at: ball.at, r: ball.r + Math.max(14, 0.75 * ball.tall) };
   }
 
@@ -1833,8 +2006,10 @@ export class Wreck {
       const shade = go(mesh, light.blocks.target);
       mesh.material = this.terrain.height;
       const ground = go(mesh, light.blocks.target);
+      mesh.material = light.bare({ level: new Vector4(), size: 512 });
+      const naked = go(mesh, light.blocks.target); // for the colors of the trees
       mesh.material = had;
-      await Promise.all([tiles, shade, ground]);
+      await Promise.all([tiles, shade, ground, naked]);
       for (const p of [...renderer.info.programs]) { p.getUniforms?.(); await new Promise(requestAnimationFrame); } // the first question to each one takes a while, too
       this.ready = true;
     })().catch(() => {});

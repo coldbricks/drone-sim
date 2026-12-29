@@ -157,6 +157,9 @@ const FRAGMENT = /* glsl */`
   ${WARM}
   ${SNOW}
   ${STAINS}
+  #ifdef BARE
+  uniform vec4 level; uniform float only, size; uniform highp sampler2D ground;
+  #endif
   vec3 clean(vec3 c) { vec3 v = veil * (1. - smoothstep(.25, .9, dot(c, LUMA))), d = c - v; return .5 * (d + sqrt(d * d + .18 * v * v)) * mix(white, vec3(1.), smoothstep(.55, .95, max(c.r, max(c.g, c.b)))); }
 
   void main() {
@@ -176,6 +179,9 @@ const FRAGMENT = /* glsl */`
     }
     // the blue haze between the airplane and the ground
     c = clean(c);
+    #ifdef BARE
+    vec3 seen0 = c;
+    #endif
     // at the rim of a triangle the card goes on past its corners: what was between 0 and 1 there can be anything here, and one broken pixel would glow
     float wild = clamp(face.w, 0., 1.); vec3 n = dot(face.xyz, face.xyz) > 1e-4 ? normalize(face.xyz) : vec3(0., 1., 0.), p = cameraPosition + way;
     if (dot(n, way) > 0. && !gl_FrontFacing) n = -n;
@@ -206,6 +212,9 @@ const FRAGMENT = /* glsl */`
     float most = mix(mix(.26, .080, strong), .032, leaf * smoothstep(.09, .06, dot(b, LUMA)));
     most = mix(most, .022, max(.9 * tree, wild * smoothstep(.9, .7, cool) * smoothstep(1.5, 1.25, red))); pale = dot(c, LUMA);
     c *= pale < most ? 1. : (most + most * .6 * (1. - exp(-(pale - most) / (most * .6)))) / pale;
+    #ifdef BARE
+    { float w = 1.; vec2 uv0 = vec2(gl_FragCoord.xy) / size; if (only > .5) { float y = texture(ground, uv0).r; w = y > 0. && abs(dot(p, level.xyz) + level.w + 5000. - y) < .45 ? 1. : 0.; } gl_FragColor = layer < 0. ? vec4(0.) : vec4(only > .5 ? c * 3.14159265 : seen0, 1.) * w; return; } // trees keep the color of the photo: their light says more about them than about the sun
+    #endif
     // the light it gets now
     float turned = dot(n, airSun), get = max(0., (turned + wrap) / (1. + wrap)), clear = 0.;
     if (get > 0. && sunLight.g > 0.) clear = shadows > 0. ? open(sunDepth, sunBox, p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1)), 1.6 * step(.5, wild)) : 1.; // leaves let light through: soft shade in a tree
@@ -403,6 +412,7 @@ export class Light {
     this.blocks = new BlockShade(renderer, u, this.caster, size);
     this.map = { value: null };
     u.fades = { value: null }; // see onedraw.js
+    u.hollow = { value: 0 }; // is Google's picture open somewhere, see setHoles()
     // the last ones: they take everything the others put into the uniforms. A shader that may leave out spots costs twice as much, because the card cannot skip what is hidden
     // behind something else anymore. So only the few tiles that need it are drawn with the second one (onedraw.js): those that just change, and those with holes in them.
     this.stack = this.#material(this.map, { STACK: 1 });
@@ -420,7 +430,7 @@ export class Light {
   }
 
   /** Are there any? */
-  setHoles(on) { if (this.gapped === on) return; this.gapped = on; for (const m of this.sun.maps) m.seen = -1; }
+  setHoles(on) { if (this.gapped === on) return; this.gapped = on; this.uniforms.hollow.value = on ? 1 : 0; for (const m of this.sun.maps) m.seen = -1; }
 
   /** New holes: what throws shadows changed. */
   opened() { this.holed = (this.holed ?? 0) + 1; }
@@ -467,13 +477,25 @@ export class Light {
     material.needsUpdate = true;
   }
 
+  /** Draws Google's tiles without any light: what the things themselves look like, seen from above. only: 1 leaves out all that is not on the ground (a picture of heights). level: how to get from the scene to those. size: of the target. */
+  bare({ level, only = 0, ground = null, size }) {
+    const m = this.naked ??= Object.assign(this.#material(this.map, { STACK: 1, BARE: 1 }), { side: DoubleSide }), u = m.uniforms;
+    for (const [k, value] of Object.entries({ level, only, ground, size })) if (u[k]) u[k].value = value; else u[k] = { value };
+    return m;
+  }
+
+  /** Draws Google's tiles the way they are in the pictures, without any light of ours, and how high they lie. */
+  plain() {
+    return this.above ??= new ShaderMaterial({ side: DoubleSide, defines: { STACK: 1 }, uniforms: { map: this.map, middle: { value: 0 } }, vertexShader: VERTEX, fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray map; uniform float middle; varying vec2 at; varying vec3 way; flat varying float layer;
+        void main() { gl_FragColor = vec4(layer < 0. ? vec3(-1.) : texture(map, vec3(at, layer)).rgb, cameraPosition.y + way.y - middle + 5000.); } // tiles that did not fit into the stack count with their height only` });
+  }
+
   /** Reads the sun off the shadows in Google's pictures: takes a picture of the place from straight above, heights and colors, and has it worked out. */
   async measure(world, scene, hide, { half = 160, n = 320, cell = 1 } = {}) {
     const { renderer } = this, done = await world.fine(half * 1.45, 4.5), y = world.floorAt(0, 0);
     if (y === null) return done();
     const map = this.map, cam = new OrthographicCamera(-half, half, half, -half, 1, 1200), target = new WebGLRenderTarget(n, n, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter });
-    this.above ??= new ShaderMaterial({ side: DoubleSide, defines: { STACK: 1 }, uniforms: { map, middle: { value: 0 } }, vertexShader: VERTEX, fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray map; uniform float middle; varying vec2 at; varying vec3 way; flat varying float layer;
-      void main() { gl_FragColor = vec4(layer < 0. ? vec3(-1.) : texture(map, vec3(at, layer)).rgb, cameraPosition.y + way.y - middle + 5000.); } // tiles that did not fit into the stack count with their height only` });
+    this.plain();
     this.above.uniforms.middle.value = y;
     cam.position.set(0, y + 500, 0);
     cam.up.set(0, 0, -1);

@@ -2,6 +2,7 @@
 // A bond is the patch where two of them meet: up to four corners of it, as each of the two sees them, and how much each corner holds.
 
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
 const turn = (q, v) => { const t = cross(q, v).map((x) => 2 * x), u = cross(q, t); return [v[0] + q[3] * t[0] + u[0], v[1] + q[3] * t[1] + u[1], v[2] + q[3] * t[2] + u[2]]; };
 const back = (q, v) => turn([-q[0], -q[1], -q[2], q[3]], v);
 export const yaw = (a) => [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
@@ -114,6 +115,10 @@ export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) 
     const a = blocks[i], b = blocks[j], h = hold(a, b), d = a.p.map((x, k) => x - b.p[k]), l = Math.hypot(...d), n = d.map((x) => x / l), e = cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), w = Math.hypot(...e), g = cross(n, e), m = a.p.map((x, k) => (x + b.p[k]) / 2);
     if (h) add(i, j, { n, area: 0.12, points: [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => m.map((c, k) => c + 0.4 * (x * e[k] + y * g[k]) / w)) }, h);
   }
+  for (const { a, b, at, n, r, hold: most } of blocks.joints ?? []) { // the branches of a tree: four spots around the middle of the wood
+    const o = blocks[a], w = unit(n), e = unit(cross(w, Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), g = cross(w, e), points = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => at.map((c, k) => c + 0.8 * r * (x * e[k] + y * g[k])));
+    bonds.push({ a, b, n: back(o.q ?? FLAT, w), la: points.map((p) => local(o, p)), lb: points.map((p) => (b < 0 ? p : local(blocks[b], p))), pull: most, shear: 0.8 * most, area: Math.PI * r * r });
+  }
   if (blocks.some((b) => b.few)) {
     const of = blocks.map(() => []);
     bonds.forEach((g, k) => { of[g.a].push(k); if (g.b >= 0) of[g.b].push(k); });
@@ -129,7 +134,7 @@ export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) 
   for (const g of bonds) if (g.b >= 0) root[top(g.a)] = top(g.b);
   blocks.forEach((_, i) => size.set(top(i), (size.get(top(i)) ?? 0) + 1));
   const main = [...size].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0])[0];
-  blocks.forEach((b, i) => { b.apart = top(i) !== main && !bonds.some((g) => g.a === i && g.b < 0); });
+  blocks.forEach((b, i) => { b.apart = !b.tree && top(i) !== main && !bonds.some((g) => g.a === i && g.b < 0); });
   blocks.forEach((b, i) => { b.bare = covered[i].reduce((r, area, k) => { const [u, v] = [[1, 2], [0, 2], [0, 1]][k >> 1]; return area < (k === b.out ? 0.98 : 0.6) * b.s[u] * b.s[v] ? r | (1 << k) : r; }, 0); }); // the outside of a roof or a wall shows even where only a corner of it looks out
   return bonds;
 }

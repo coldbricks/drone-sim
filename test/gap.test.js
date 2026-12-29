@@ -43,3 +43,14 @@ test('whole columns open from where it was hit, the closest first', () => {
   assert.equal(at(g, x, 8, z), 0);
   assert.equal(g.used, false);
 });
+
+test('the cells around round things: each once, with how far outside of the closest one it lies', () => {
+  const g = whole(), cells = g.rounds([{ x: 3, z: 0, r: 2 }, { x: 6, z: 0, r: 2 }], 1.5), key = new Set(cells.map((c) => `${c.i},${c.k}`));
+  assert.equal(key.size, cells.length);
+  for (const c of cells) {
+    const d = Math.min(...[3, 6].map((x) => Math.hypot(c.x - x, c.z)));
+    assert.ok(Math.abs(c.far - Math.max(0, d - 2)) < 1e-9 && c.far < 1.5 && Math.abs(c.in - d / 2) < 1e-9);
+    assert.deepEqual(g.spot([c.i, c.k, 0, 0], 0), [c.x, c.z]);
+  }
+  assert.ok(cells.some((c) => c.far > 0) && cells.length > 25);
+});

@@ -1,6 +1,6 @@
 // What smashing sounds like. Made from noise and tones on the spot, no files. It takes its time over the distance, like real sound.
 // Browsers stay silent until the first key or click on a page.
-import { MADE } from './kit.js';
+import { LEAF, MADE } from './kit.js';
 
 const VOICES = 26, SOUND = 343; // at once, and meters per second
 // noise: band in Hz, how narrow, how long it rings in seconds, how loud. tone: from, to in Hz, how long, how loud.
@@ -14,6 +14,7 @@ const KIND = {
   [MADE.stone]: { noise: [560, 0.6, 0.26, 1], tone: [96, 44, 0.32, 0.9] },
   [MADE.sheet]: { noise: [1500, 0.6, 0.2, 1], tone: [150, 90, 0.16, 0.6], ring: [431, 687, 1240] },
   [MADE.plaster]: { noise: [520, 0.5, 0.12, 0.8], tone: [130, 80, 0.09, 0.5] },
+  [LEAF]: { noise: [3400, 0.45, 0.34, 0.55], tone: [150, 95, 0.05, 0.12] },
 };
 
 // Calm tones for what a pilot should know, as in a cockpit: small soft bells, and all their notes belong to one chord, G minor with a seventh. [Hz, when, how loud]

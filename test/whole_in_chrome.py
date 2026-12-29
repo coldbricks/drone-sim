@@ -143,8 +143,8 @@ class Check:
             self.js("()=>sim.wreck.clear()")
             time.sleep(2.5)
         for name in ("TANK", "QUADJET"):
-            self.take(name)
-            self.js("()=>{T.face('f15034018',60,14,3,200);sim.drone.pos.y=T.aim.y+.5;sim.drone.gimbal=-4;T.sport()}")
+            self.take(name)  # it comes along a way without trees
+            self.js("()=>{T.face('f15034018',60,14,3,230);sim.drone.pos.y=T.aim.y+.5;sim.drone.gimbal=-4;T.sport()}")
             time.sleep(2.5)
             self.js("()=>{T.start();T.hands({pitch:1})}")
             hit = self.wait("T.hit()", 8)

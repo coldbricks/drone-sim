@@ -1,6 +1,7 @@
 // Gets buildings ready: plans them, glues them together and lets them find their rest (settle.js), on a stage of its own that nobody sees. That takes a third of a second for a house. The physics
 // (wreck-worker.js) must not wait for it while something is falling, so it is done here, and what is finished goes over there as plain numbers that only have to be put into place.
-import { MADE, PIECES, form } from './kit.js';
+import { TREES, grow, packed } from './grow.js';
+import { MADE, PIECES, form, grove } from './kit.js';
 import { PLANS } from './plans.js';
 import { measured, openings, raise } from './real.js';
 import { settle } from './settle.js';
@@ -31,18 +32,28 @@ async function breathe() {
 /** real: { plan, part } of one that stands on the map (town.js), or one of the plans. */
 async function cook(kind, real = null) {
   now = kind;
-  const plan = PLANS[kind], shape = real && measured(real.plan), blocks = plan ? plan.blocks() : raise(shape, real.part), c = await settle(stage, blocks, { ...(plan ?? { firm: shape.firm, sound: true }), breathe }), { at, n } = c;
+  const plan = PLANS[kind], shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true } : {})), breathe }), { at, n } = c;
+  if (real?.trees) { // they found their rest on level ground, each of them stands as high as the ground is there
+    blocks.forEach((b, i) => { at[8 * i + 1] += b.up; });
+    for (const b of c.bonds) if (b.b < 0) b.lb = b.lb.map(([x, y, z]) => [x, y + blocks[b.a].up, z]);
+  }
   const pack = Smash.pack(c.list.map((t, i) => ({ ...t, p: at.subarray(8 * i, 8 * i + 3), q: at.subarray(8 * i + 4, 8 * i + 8) })), c.bonds, c.colors), box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const x = at[8 * i + k]; if (x < box[k]) box[k] = x; if (x > box[k + 3]) box[k + 3] = x; }
+  const crowns = blocks.from?.map((a, t) => { // each tree has a box of its own, or a drone between two of them would touch both
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = a; i < (blocks.from[t + 1] ?? n); i++) for (let k = 0; k < 3; k++) { const x = at[8 * i + k], r = Math.max(...blocks[i].s) / 2; b[k] = Math.min(b[k], x - r); b[k + 3] = Math.max(b[k + 3], x + r); }
+    return b;
+  });
   if (stage.lost) throw new Error(stage.lost);
   hurry.delete(kind);
-  there.postMessage({ kind, made: ++made, pack, box, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
-  return { kind, made, n, look: looks(blocks, at), opens: real && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)), still: c.still, shape };
+  there.postMessage({ kind, made: ++made, pack, box, crowns, from: blocks.from, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
+  return { kind, made, n, look: looks(blocks, at), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from };
 }
 
 const jobs = {
   hurry({ kind }) { hurry.add(kind); },
   port({ port }) { there = port; port.onmessage = ({ data }) => { busy = performance.now() + data.busy; if (data.full) full = busy; }; },
+  tree({ n }) { return { tree: packed(grow(TREES[n])) }; },
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },
   async cook({ kind, real }) { await begin; const job = line.then(() => cook(kind, real)); line = job.catch(() => {}); return { cooked: await job }; },
 };

@@ -1,19 +1,21 @@
 // Reads the laser scan of a square of the map, some millions of points, and finds out how high every house is, all over its roof, how the bare ground lies
-// around it, and from the aerial photo what color that roof has, spot by spot. This runs once for a square, the server keeps the answer (server.py). The points come as LAZ files one after the other,
+// around it, where the trees stand (canopy.js), and from the aerial photo what color that roof has, spot by spot. This runs once for a square, the server keeps the answer (server.py). The points come as LAZ files one after the other,
 // places in the measure of web maps, heights in meters.
 import createLazPerf from 'laz-perf/lib/worker/laz-perf.js';
+import { Canopy, KINDS } from './canopy.js';
 import { beside, within } from './real.js';
 
 const R = 6378137, RAD = Math.PI / 180, NORTH = 110950, CELL = 0.0002, ROOM = 0.0004, AROUND = 25, GROUND = 2, NOISE = new Set([7, 18]);
 const latOf = (y) => (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / RAD, yOf = (lat) => R * Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2));
 const middle = (list, part = 0.5) => { if (!list.sorted) { list.sort((a, b) => a - b); list.sorted = true; } return list[Math.min(list.length - 1, Math.floor(list.length * part))]; };
 
-self.onmessage = async ({ data }) => { try { self.postMessage({ homes: await read(data) }); } catch (err) { self.postMessage({ error: err?.message ?? String(err) }); } };
+self.onmessage = async ({ data }) => { try { self.postMessage(await read(data)); } catch (err) { self.postMessage({ error: err?.message ?? String(err) }); } };
 
 /** homes: [{ id, ring }], points: the files, photo: a Blob, one of them may be null. Gives for every id a grid { x, z, s, nx, nz } with h: heights over the ground in steps of u, p: colors, see roof.js, and g: the ground around it, see yard.js. */
 async function read({ row, col, homes, points, photo }) {
   const all = homes.map(plan);
-  if (points) await scan(points, index(all, row, col, 1), index(all, row, col, AROUND));
+  const wood = points && forest(row, col);
+  if (points) await scan(points, index(all, row, col, 1), index(all, row, col, AROUND), wood);
   const picture = photo && await look(photo, row, col).catch(() => null), out = {};
   if (picture) picture.gain = balance(all, picture);
   for (const h of all) { const close = h.ground.filter(([far]) => far > 0.4 && far < 5).map(([, y]) => y), wide = close.length > 5 ? close : h.ground.map(([, y]) => y); h.foot = wide.length > 3 ? middle(wide, 0.35) : null; }
@@ -24,7 +26,27 @@ async function read({ row, col, homes, points, photo }) {
   }
   const r = (v) => Math.round(v * 1000) / 1000;
   for (const h of all) { const high = heights(h), paint = picture && colors(h, picture); if (high || paint) out[h.id] = { x: r(h.x), z: r(h.z), s: r(h.s), nx: h.nx, nz: h.nz, u: 1, ...high, ...paint, ...bare(h, r) }; }
-  return out;
+  return { homes: out, trees: wood ? planted(wood, all) : null };
+}
+
+/** Collects the points for the trees: all of the square and a bit more, in meters from its corner in the northwest. */
+function forest(row, col) {
+  const lat = row / 100 + 0.01 + ROOM, lon = col / 100 - ROOM, kx = 111320 * Math.cos((row / 100 + 0.005) * RAD), side = 0.01 + 2 * ROOM;
+  return { lat, lon, kx, row, col, canopy: new Canopy(side * kx, side * NORTH, 12e6) };
+}
+
+/** The trees of the square, eight bytes for each, as text: where it stands (two numbers of 16 bits, from its west and its north side), how high (in quarters of a meter), how wide (tenths), where the crown begins (fifths), and which kind. */
+function planted({ lat, lon, kx, row, col, canopy }, all) {
+  const homes = all.map((h) => h.poly.map(([x, z]) => [x + (h.lon - lon) * kx, z + (lat - h.lat) * NORTH])), list = [], byte = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  for (const t of canopy.find(homes)) {
+    const x = lon + t.x / kx, y = lat - t.z / NORTH, u = (x - col / 100) / 0.01, v = (row / 100 + 0.01 - y) / 0.01;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) continue; // the squares next door know those
+    const a = Math.floor(u * 65536), b = Math.floor(v * 65536);
+    list.push([a >> 8, a & 255, b >> 8, b & 255, byte(4 * t.h), byte(10 * t.r), byte(5 * t.base), KINDS.indexOf(t.kind)]);
+  }
+  let text = '';
+  for (const t of list) text += String.fromCharCode(...t);
+  return btoa(text);
 }
 
 /** A house in meters around its first corner: x to the east, z to the south. */
@@ -45,7 +67,7 @@ function index(all, row, col, reach) {
   return (lon, lat) => { const a = Math.floor((lon - x0) / CELL), b = Math.floor((lat - y0) / CELL); return a < 0 || b < 0 || a >= n || b >= n ? null : cells[b * n + a]; };
 }
 
-async function scan(points, near, around) {
+async function scan(points, near, around, { lat: north, lon: west, kx, canopy }) {
   const L = await createLazPerf({ locateFile: () => 'laz-perf.wasm' }), size = new DataView(points);
   for (let at = 0; at < points.byteLength;) {
     const n = size.getUint32(at, true), file = new Uint8Array(points, at + 4, n), v = new DataView(points, at + 4, n);
@@ -60,9 +82,10 @@ async function scan(points, near, around) {
       if (!p.buffer.byteLength) p = new DataView(L.HEAPU8.buffer, one, long); // the memory has grown and lies somewhere else now
       const what = form >= 6 ? p.getUint8(16) : p.getUint8(15) & 31;
       if (NOISE.has(what)) continue;
-      const lon = (p.getInt32(0, true) * sx + ox) / R / RAD, lat = latOf(p.getInt32(4, true) * sy + oy), list = (what === GROUND ? around : near)(lon, lat);
+      const lon = (p.getInt32(0, true) * sx + ox) / R / RAD, lat = latOf(p.getInt32(4, true) * sy + oy), list = (what === GROUND ? around : near)(lon, lat), y = p.getInt32(8, true) * sz + oz;
+      canopy.add((lon - west) * kx, (north - lat) * NORTH, y, what === GROUND);
       if (!list) continue;
-      const y = p.getInt32(8, true) * sz + oz, turns = p.getUint8(14), last = form >= 6 ? (turns & 15) === turns >> 4 : (turns & 7) === ((turns >> 3) & 7);
+      const turns = p.getUint8(14), last = form >= 6 ? (turns & 15) === turns >> 4 : (turns & 7) === ((turns >> 3) & 7);
       for (const h of list) {
         const u = (lon - h.lon) * h.kx, w = (h.lat - lat) * NORTH, a = Math.floor((u - h.x) / h.s), b = Math.floor((w - h.z) / h.s);
         if (what === GROUND) {

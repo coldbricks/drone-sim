@@ -81,6 +81,14 @@ window.check = async (kind) => {
   for (let k = 0; k < 9; k++) { S.steps(2); way.push(S.report()); if (way.length > 2) skipped = Math.max(skipped, (await way.shift()).skipped); }
   for (const w of way) skipped = Math.max(skipped, (await w).skipped);
   out.skipped = skipped;
+  // put up where a ball is already, and a tree trunk: neither may blow it apart
+  S.clear();
+  S.put({ p: at, ball: 0.7, mass: 10000, made: MADE.steel, grip: 0.5, v: [0, 0, 0] });
+  S.add([{ p: [at[0] + 2.5, at[1], at[2]], s: [0.4, 2.5, 0.4], mass: 250, made: MADE.wood, grip: 0.5, group: 7, wild: true }]);
+  S.place(pack, { at: [0, 0, 0], turn: 0, group: 1 });
+  let burst = 0;
+  for (let k = 0; k < 2; k++) { S.steps(8); burst += (await S.report()).broken; } // later the ball falls on what is under it
+  out.burst = burst;
   // turned, somewhere else, and twice, as in a street
   S.clear();
   const two = [S.place(pack, { at: [-34, 0, 21], turn: 0.7, group: 1 }), S.place(pack, { at: [38, 0, -17], turn: -2.2, group: 2 })];

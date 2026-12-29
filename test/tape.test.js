@@ -116,3 +116,13 @@ test('it finds the moment of the hit', () => {
   assert.deepEqual(about.at.map(Math.round), [7, 2, 3]);
   assert.ok(about.calm > 2 && about.calm < 4, `${about.calm}`);
 });
+
+test('a soft hit is one, too: something fell, and it was where it knocked most', () => {
+  const tape = new Tape(), pose = blank(), hit = (x, e) => Float32Array.of(x, 2, 3, e, 1, 5, 200);
+  tape.clear(pose);
+  tape.take('BALL', 0);
+  for (let s = 1; s <= 240; s++) { thing(pose, 200, s, 0, 0); tape.add(step(pose, s / 60, { hits: s >= 90 && s < 120 ? hit(s < 95 ? 7 : 9, s < 95 ? 9e3 : 4e3) : new Float32Array(0), down: s >= 91 ? Math.min(30, s - 90) : 0, awake: s < 240 })); }
+  const about = tape.about(tape.takes[0]);
+  assert.ok(Math.abs(about.hit - 1.57) < 0.05, `${about.hit}`);
+  assert.deepEqual(about.at.map(Math.round), [7, 2, 3]);
+});

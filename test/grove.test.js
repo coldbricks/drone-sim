@@ -1,0 +1,72 @@
+// Trees of our own in place of Google's waxy ones: which ones are planted, where the wax goes, and what the ground under them is.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { RIM, bed, footprints, holes, lined, plant } from '../src/grove.js';
+
+const HOUSE = [[-6, 5], [6, 5], [6, -5], [-6, -5]], lump = (x, z, n) => 0.45 * Math.sin(2.3 * x + n) * Math.cos(1.9 * z - n);
+/** Google's picture of a lawn on a slope with a house, an extension of it nobody has on a list, and waxy trees that lie half a meter beside the ones of the scan. */
+const ground = (x) => 0.05 * x;
+async function world(trees, roof = (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5 ? 7 - 0.5 * Math.abs(z) : x >= 6 && x < 9.5 && z > -4 && z < 0 ? 4.5 + 0.25 * z + 0.5 : 0)) {
+  const n = 512, half = 64, cell = 2 * half / n, raw = new Float32Array(n * n), bare = new Float32Array(n * n), land = { raw, bare, x: 0, z: 0, half };
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + 0.5) * cell - half, z = (j + 0.5) * cell - half, o = (n - 1 - j) * n + i;
+    let h = Math.max(ground(x), roof(x, z) || -Infinity);
+    for (const [k, t] of trees.entries()) { const d = Math.hypot(x - t.x - 0.7, z - t.z) / (1.1 * t.r); if (d < 1) h = Math.max(h, ground(x) + t.h * (0.45 + 0.55 * Math.sqrt(1 - d * d)) + lump(x, z, k)); }
+    raw[o] = h + 5000;
+    bare[o] = Math.abs(x) < 6.8 && Math.abs(z) < 5.8 ? 0 : ground(x) + 5000;
+  }
+  const pick = (px) => (x, z) => { const i = Math.floor((x + half) / cell), j = Math.floor((z + half) / cell), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : px[(n - 1 - j) * n + i]; return h > 0 ? h - 5000 : null; };
+  const here = { raw: pick(raw), bare: pick(bare) };
+  return { ...here, house: await footprints(land, [HOUSE], await lined(trees, 0, 0, here)) };
+}
+const tree = (x, z, h, r, kind = 0) => ({ x, z, h, r, base: 0.2 * h, kind });
+
+test('it plants the trees that are in the picture, where they are there and as high', async () => {
+  const seen = [tree(14, 6, 9, 3.4), tree(-13, -8, 12, 2.6, 2), tree(-4, 13, 5, 2)], gone = tree(-20, 14, 10, 3), far = tree(80, 0, 9, 3), w = await world(seen), near = await lined([...seen, gone, far], 0, 0, w), list = await plant(near, w);
+  assert.ok(near.every((t, i) => !i || t.far >= near[i - 1].far) && Math.abs(near.find((t) => t.r === 3.4).x - 14.7) < 0.01, 'all of them by the same step, the closest first');
+  assert.equal(list.length, 3);
+  for (const t of seen) { const p = list.find((q) => Math.hypot(q.x - t.x - 0.7, q.z - t.z) < (t.r < 2.6 ? 1.2 : 0.5)); assert.ok(p, `${t.x} ${t.z}: ${list.map((q) => [q.x.toFixed(1), q.z.toFixed(1)])}`); assert.ok(Math.abs(p.h - t.h) < 1.2, `${p.h} for ${t.h}`); assert.ok(Math.abs(p.y - ground(p.x)) < 0.02); assert.ok(p.wide > 0.3 && p.wide < 2 && p.high > 0.4 && p.high < 1.8); }
+  assert.deepEqual(list.map((t) => Math.round(Math.hypot(t.x, t.z))), [14, 15, 16].slice(0, 3).map((v, i) => Math.round(Math.hypot(list[i].x, list[i].z))), 'the closest first');
+});
+
+test('the edge of a roof is no tree, a slim one right beside the wall is', async () => {
+  const eave = await world([], (x, z) => (Math.abs(x) < 7.4 && Math.abs(z) < 5 ? 5 : 0)), slim = [tree(7.4, 3, 9, 1)], w = await world(slim);
+  assert.equal((await plant([{ ...tree(6.8, 3, 4.6, 1), far: 7 }], eave)).length, 0);
+  assert.equal((await plant(await lined(slim, 0, 0, w), w)).length, 1);
+});
+
+test('the real outline of a house comes from the picture: shifted, with an extension, and without the trees that touch it', async () => {
+  const t = [tree(0, 9, 11, 3.6)], w = await world(t, (x, z) => (x > -4.5 && x < 7.5 && Math.abs(z) < 5 ? 7 - 0.5 * Math.abs(z) : x >= 7.5 && x < 10 && z > -4 && z < 0 ? 6 + 0.25 * z : 0)); // 1.5 m beside the list
+  for (const [x, z] of [[-4, 0], [7, 4], [7, -4.5], [9.5, -2]]) assert.ok(w.house.is(x, z), `roof at ${x} ${z}`);
+  for (const [x, z] of [[-5.2, 0], [8.5, 3], [10.8, -2], [0, 9], [2, 8], [-1.5, 7]]) assert.ok(!w.house.is(x, z), `no roof at ${x} ${z}`);
+});
+
+test('the wax goes, all of it and down into the ground, and the house stays, also the part no list knows', async () => {
+  const t = [tree(14, 6, 9, 3.4), tree(11, -2, 7, 2.4)], w = await world(t), cells = [];
+  for (let k = 0; k < 40; k++) for (let i = 0; i < 40; i++) { const x = i - 10.5, z = k - 19.5, d = t.map((q) => Math.hypot(x - q.x - 0.7, z - q.z)), far = Math.min(...t.map((q, n) => Math.max(0, d[n] - q.r))); if (far < RIM) cells.push({ i, k, x, z, far }); }
+  const list = await holes(cells, w), open = new Set(Array.from({ length: list.length / 4 }, (_, q) => `${list[4 * q]},${list[4 * q + 1]}`)), is = (x, z) => open.has(`${Math.floor(x + 11)},${Math.floor(z + 20)}`);
+  for (const q of t) for (let a = 0; a < 6.28; a += 0.3) for (const r of [0, 0.5, 0.95]) { const x = q.x + 0.7 + r * q.r * Math.cos(a), z = q.z + r * q.r * Math.sin(a); if (x > 11.2) assert.ok(is(x, z), `wax at ${x.toFixed(1)} ${z.toFixed(1)}`); }
+  for (let x = -5.5; x < 6; x += 1) for (let z = -4.5; z < 5; z += 1) assert.ok(!is(x, z), 'inside the house');
+  for (let x = 6.5; x < 9.5; x += 1) for (let z = -3.5; z < 0; z += 1) assert.ok(!is(x, z), `the extension at ${x} ${z}`);
+  for (let q = 0; q < list.length; q += 4) assert.ok(list[q + 3] < ground(list[q] - 10.5) - 0.5 || list[q + 3] > 5, `${list[q + 3]}`); // down into the ground, or only what hangs over the roof
+});
+
+test('the ground under them closes every gap, and lies right under what Google has around it', async () => {
+  const w = await world([]), cells = []; for (let x = 10; x < 15; x++) for (let z = -3; z < 3; z++) cells.push([x, z]);
+  const { position, index, spots } = await bed(cells, w);
+  assert.equal(index.length, 7 * 8 * 6); // one more cell on every side
+  assert.equal(spots.length, 8 * 9);
+  for (let i = 0; i < position.length; i += 3) assert.ok(Math.abs(position[i + 1] - ground(position[i]) + 0.05) < 0.06, `${position[i + 1]}`);
+  const wall = await bed([[5, 0], [6, 1]], { ...w, bare: (x) => (x < 6 ? null : ground(x)) }); // nobody knows the ground inside a house
+  assert.ok([...wall.position].every(Number.isFinite) && Math.max(...wall.position.filter((_, i) => i % 3 === 1)) < 1);
+});
+
+test('a crown that hangs over a roof goes, and the roof stays; a shed on no list stays, too, and so does a car next to a tree', async () => {
+  const t = [tree(4.3, 7, 13, 3.6), tree(-14, 9, 8, 3)], shed = (x, z) => x > -20 && x < -16 && z > 2 && z < 6, car = (x, z) => x > -10.4 && x < -8.6 && z > 12.6 && z < 17;
+  const w = await world(t, (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5 ? 7 - 0.5 * Math.abs(z) : shed(x, z) ? 2.6 + 0.2 * (x + 18) : car(x, z) ? 1.3 : 0)), cells = [];
+  for (let k = 0; k < 50; k++) for (let i = 0; i < 50; i++) { const x = i - 24.5, z = k - 14.5, far = Math.min(...t.map((q) => Math.max(0, Math.hypot(x - q.x - 0.7, z - q.z) - q.r))); if (far < RIM) cells.push({ i, k, x, z, far }); }
+  const list = await holes(cells, w), from = new Map(Array.from({ length: list.length / 4 }, (_, q) => [`${list[4 * q] - 24.5},${list[4 * q + 1] - 14.5}`, list[4 * q + 3]]));
+  assert.ok(from.get('4.5,8.5') < 0 && from.get('5.5,3.5') > 5 && from.get('5.5,3.5') < 7.5, `${from.get('4.5,8.5')} ${from.get('5.5,3.5')}`);
+  for (const [x, z] of [[-17.5, 3.5], [-18.5, 4.5], [-16.5, 5.5]]) assert.ok(!from.has(`${x},${z}`), `the shed at ${x} ${z}`);
+  for (const z of [13.5, 14.5, 15.5, 16.5]) assert.ok(!from.has(`-9.5,${z}`), `the car at ${z}`);
+});

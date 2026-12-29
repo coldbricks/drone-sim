@@ -136,6 +136,17 @@ export class Gap {
     return list;
   }
 
+  /** The cells around round things. list: [{ x, z, r }]. Gives [{ i, k, x, z, far, in }], far: how far outside of the closest one its middle lies, less than rim; in: how far from the middle of one, as a part of its radius. */
+  rounds(list, rim) {
+    const { from, cell } = this, best = new Map(), at = (v, k, n) => Math.max(0, Math.min(n - 1, Math.floor((v - from.getComponent(k)) / cell.getComponent(k)))), out = [];
+    for (const { x, z, r } of list) for (let k = at(z - r - rim, 2, NZ); k <= at(z + r + rim, 2, NZ); k++) for (let i = at(x - r - rim, 0, NX); i <= at(x + r + rim, 0, NX); i++) {
+      const d = Math.hypot(from.x + (i + 0.5) * cell.x - x, from.z + (k + 0.5) * cell.z - z), far = Math.max(0, d - r), o = i + NX * k, had = best.get(o);
+      if (far < rim) best.set(o, had ? [Math.min(far, had[0]), Math.min(d / r, had[1])] : [far, d / r]);
+    }
+    for (const [o, [far, inner]] of best) { const i = o % NX, k = (o - i) / NX; out.push({ i, k, x: from.x + (i + 0.5) * cell.x, z: from.z + (k + 0.5) * cell.z, far, in: inner }); }
+    return out;
+  }
+
   /** The same columns, the ones closest to a spot first, and how far away each of them is. */
   spread(list, x, z) {
     const { from, cell } = this, order = [];
@@ -147,12 +158,12 @@ export class Gap {
   /** Where the kth column is. */
   spot(list, k) { return [this.from.x + (list[4 * k] + 0.5) * this.cell.x, this.from.z + (list[4 * k + 1] + 0.5) * this.cell.z]; }
 
-  /** Opens such columns from height y0 to y1. */
-  column(list, y0, y1) {
+  /** Opens such columns from height y0 to y1. most: how far, up to 255. */
+  column(list, y0, y1, most = 255) {
     const { from, cell } = this, j0 = Math.max(0, Math.round((y0 - from.y) / cell.y)), j1 = Math.min(NY - 1, Math.round((y1 - from.y) / cell.y));
     if (j1 < j0 || !list.length) return;
     let i0 = NX, i1 = -1, k0 = NZ, k1 = -1;
-    for (let q = 0; q < list.length; q += 4) { const i = list[q], k = list[q + 1], v = list[q + 2]; i0 = Math.min(i0, i); i1 = Math.max(i1, i); k0 = Math.min(k0, k); k1 = Math.max(k1, k); for (let j = Math.max(j0, Math.ceil((list[q + 3] - from.y) / cell.y - 0.5)); j <= j1; j++) { const o = i + NX * (j + NY * k); if (this.#data[o] < v) this.#data[o] = v; } }
+    for (let q = 0; q < list.length; q += 4) { const i = list[q], k = list[q + 1], v = Math.min(most, list[q + 2]); i0 = Math.min(i0, i); i1 = Math.max(i1, i); k0 = Math.min(k0, k); k1 = Math.max(k1, k); for (let j = Math.max(j0, Math.ceil((list[q + 3] - from.y) / cell.y - 0.5)); j <= j1; j++) { const o = i + NX * (j + NY * k); if (this.#data[o] < v) this.#data[o] = v; } }
     this.#used(i0, j0, k0, i1, j1, k1);
   }
 

@@ -115,14 +115,19 @@ export class Replay {
     let hit = about.hit, spot = about.at;
     if (spot && (spot[1] < -4000 || !spot.every(Number.isFinite))) spot = null;
     spot ??= hero?.at(hit ?? tape.to) ?? tape.where(take.from, take)?.slice(1, 4) ?? [0, 0, 0];
-    const all = tape.cast.filter((c) => c.item.at).map((c) => c.item), near = (b) => Math.hypot(b.at[0] - spot[0], b.at[2] - spot[2]) - b.size, best = all.sort((a, b) => near(a) - near(b))[0], own = best && near(best) < 14 ? best : null;
+    const all = tape.cast.filter((c) => c.item.at && !c.item.trees).map((c) => c.item), near = (b) => Math.hypot(b.at[0] - spot[0], b.at[2] - spot[2]) - b.size, best = all.sort((a, b) => near(a) - near(b))[0], own = best && near(best) < 14 ? best : null;
     const size = own ? Math.min(60, own.size) : 5, tall = own?.tall ?? 4, mid = own ? [own.at[0], own.at[1] + 0.42 * tall, own.at[2]] : [...spot];
-    const others = all.filter((b) => !b.home && b !== own), scene = (p) => wreck.spot(p);
+    const crowns = tape.cast.filter((c) => c.item.trees).flatMap((c) => c.item.trees), others = all.filter((b) => !b.home && b !== own), scene = (p) => wreck.spot(p);
     const floor = (x, z) => { const p = scene([x, spot[1], z]), y = world.floorAt(p.x, p.z); return y === null || y === undefined ? null : wreck.onTape(_w.set(p.x, y, p.z)).y; };
     const free = (eye, look) => { // Google's world may only be in the way where the building itself stands, and nothing of ours
       const a = scene(eye), b = scene(look), l = a.distanceTo(b), h = world.hit(a, _v.copy(b).sub(a).divideScalar(l).clone(), l), at = h && wreck.onTape(h, _w);
       if (at && Math.hypot(at.x - mid[0], at.z - mid[2]) > size + 2.5 && Math.hypot(at.x - look[0], at.z - look[2]) > 2.5) return false;
       const e = new Vector3(...eye), f = new Vector3(...look);
+      if (crowns.some((t) => { // nobody looks out of a tree, or through the thick of one
+        if (Math.hypot(e.x - t.x, e.z - t.z) < t.r + 2 && e.y > t.y + 0.1 * t.h && e.y < t.y + t.h + 1.5) return true;
+        const y = Math.hypot(f.x - t.x, f.z - t.z) > t.r ? inside(e, f, t, 0.6 * t.r) : null;
+        return y !== null && y > t.y + 0.2 * t.h && y < t.y + 0.95 * t.h;
+      })) return false;
       return !others.some((o) => { const y = inside(e, f, { x: o.at[0], z: o.at[2] }, 0.8 * o.size); return y !== null && y < o.at[1] + o.tall; });
     };
     const from = tape.where(take.from, take);

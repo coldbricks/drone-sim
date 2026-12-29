@@ -1,0 +1,154 @@
+// The trees around a place that gets smashed. The laser scan knows where they stand (canopy.js), here they are fitted to Google's picture of the place: every one of ours takes the place of a waxy one there
+// and is as high as that. Numbers in, numbers out; wreck.js plants them.
+import { KINDS } from './canopy.js';
+import { SEEN, fitting } from './grow.js';
+import { beside, within } from './real.js';
+import { rest } from './slices.js';
+import { above, gain, patch, surfaces } from './yard.js';
+
+export const REACH = 60, MOST = 96; // meters around a house, and so many trees at once
+export const RIM = 3.4; // meters: so far around a crown of the scan Google's wax may still belong to it
+const ROOM = 4; // and an extension reaches so far out of an outline at most
+const EDGE = [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8], [0.6, 0.6], [-0.6, 0.6], [0.6, -0.6], [-0.6, -0.6]]; // the wax reaches a bit into the next cell
+const SPOTS = [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]], between = (v, a, b) => Math.max(a, Math.min(b, v)), luck = (x, z, n = 0) => { const v = Math.sin(x * 12.9898 + z * 78.233 + n * 37.719) * 43758.5453; return v - Math.floor(v); };
+
+/** Trees of the scan, moved to where Google's picture has them, the closest to a spot of the frame first (far: how far away). The two lie a bit beside each other, all of it by the same step. trees: [{ x, z, h, r, base, kind (a number) }].
+ *  raw(x, z): how high Google's picture is there, bare(x, z): the ground under it, null where nobody knows. */
+export async function lined(trees, x, z, { raw, bare }) {
+  const over = (u, v) => { const a = raw(u, v), b = a === null ? null : bare(u, v); return b === null ? null : a - b; };
+  let best = -Infinity, dx = 0, dz = 0;
+  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) {
+    const u = 0.7 * i, v = 0.7 * j;
+    let sum = 0, n = 0;
+    for (const t of trees) for (const [a, b] of SPOTS) { const h = over(t.x + u + a * t.r, t.z + v + b * t.r); if (h !== null) { sum += between(h / t.h, 0, 1.1); n++; } }
+    const good = n ? sum / n - 0.006 * (u * u + v * v) : -Infinity;
+    if (good > best) { best = good; dx = u; dz = v; }
+    const r = rest();
+    if (r) await r;
+  }
+  return trees.map((t) => ({ ...t, x: t.x + dx, z: t.z + dz, far: Math.hypot(t.x + dx - x, t.z + dz - z) })).sort((a, b) => a.far - b.far);
+}
+
+/** The ones that are really in the picture, each as Kit.tree wants it: { n, x, y, z, turn, wide, high, dye }, and h and r in meters. near: from lined(). house: see footprints. */
+export async function plant(near, { raw, bare, house, reach = REACH, most = MOST }) {
+  const over = (u, v) => { const a = raw(u, v), b = a === null ? null : bare(u, v); return b === null ? null : a - b; }, out = [];
+  for (const t of near) {
+    if (out.length >= most || t.far > reach) break;
+    const r0 = rest();
+    if (r0) await r0;
+    let { x: px, z: pz } = t;
+    if (t.r < 2.6) { // a slim one stands right under its tip
+      let good = -Infinity, u = 0, v = 0;
+      for (let b = -1.5; b <= 1.5; b += 0.5) for (let a = -1.5; a <= 1.5; a += 0.5) { const m = SPOTS.reduce((s, [c, d]) => s + (over(px + a + 0.6 * c * t.r, pz + b + 0.6 * d * t.r) ?? -9), 0) / 5 - 0.5 * Math.hypot(a, b); if (m > good) { good = m; u = a; v = b; } }
+      px += u;
+      pz += v;
+    }
+    const y = bare(px, pz);
+    if (y === null || house.is(px, pz, 0.3) || out.some((o) => Math.hypot(o.x - px, o.z - pz) < 0.8)) continue; // it is a part of a house, or stands there already
+    const top = Math.max(...SPOTS.map(([a, b]) => over(px + 0.7 * a * t.r, pz + 0.7 * b * t.r) ?? 0));
+    if (top < Math.max(1.8, 0.45 * t.h)) continue; // it is not there anymore
+    const h = between(top, 0.75 * t.h, 1.35 * t.h), r = between(t.r, 0.12 * h, 0.75 * h);
+    out.push({ ...fitting({ kind: KINDS[t.kind], h, r }, luck(px, pz)), x: px, y, z: pz, turn: 2 * Math.PI * luck(px, pz, 1), dye: SEEN, h, r });
+  }
+  return out;
+}
+
+/** Where the houses in Google's picture really stand: the lists lie a bit beside them, and do not know every extension. A house is what is inside of an outline, and next to it everything that lies on something flat: a roof is
+ *  flat, and wax is not. A shed that is on no list counts, too. land: { raw, bare, x, z, half }, see wreck.js, homes: outlines, trees: from lined(). Gives { is(x, z, room), top(x, z, room): how high it is there, or null }. */
+export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees = []) {
+  const n = Math.sqrt(raw.length), cell = 2 * half / n, mask = new Uint8Array(n * n), WIDE = Math.round(1.5 / cell), SMALL = Math.round(1 / cell), col = (v, m) => Math.max(WIDE, Math.min(n - 1 - WIDE, Math.floor((v - m + half) / cell)));
+  const tip = (x, z) => trees.some((t) => Math.hypot(t.x - x, t.z - z) < 0.55 * t.r); // that is flat as well
+  const lies = (o, R, floor, [h, a, b]) => { for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const q = o + v * n + u; if (raw[q] > floor && Math.abs(raw[q] - h - a * u - b * v) < 0.3) mask[q] = 2; } };
+  const over = async (x1, z1, x2, z2, step, f) => { let k = 0; for (let j = col(z1, z0); j <= col(z2, z0); j += step) for (let i = col(x1, x0); i <= col(x2, x0); i += step) { if (k++ % 64 === 0) { const r = rest(); if (r) await r; } f((n - 1 - j) * n + i, x0 - half + (i + 0.5) * cell, z0 - half + (j + 0.5) * cell, i, j); } };
+  for (const out of homes) {
+    const X = out.map((p) => p[0]), Z = out.map((p) => p[1]), inside = [], next = [], low = [];
+    await over(Math.min(...X) - ROOM, Math.min(...Z) - ROOM, Math.max(...X) + ROOM, Math.max(...Z) + ROOM, 1, (o, x, z, i, j) => {
+      const own = within(out, x, z);
+      if (own && raw[o] > 0) inside.push(o);
+      if (!own && bare[o] > 0) low.push(bare[o]);
+      if (i % 2 && j % 2 && raw[o] > 0 && (own || beside(out, x, z) < ROOM)) next.push([o, x, z]);
+    });
+    if (inside.length < 40) continue;
+    const high = inside.map((o) => raw[o]).sort((a, b) => a - b), ridge = high[Math.floor(0.85 * high.length)] + 1.2, floor = (low.length ? low.sort((a, b) => a - b)[low.length >> 1] : high[0]) + 1.8;
+    for (const o of inside) if (!mask[o] && raw[o] > floor && raw[o] < ridge) mask[o] = 1;
+    for (const [k, [o, x, z]] of next.entries()) {
+      if (k % 32 === 0) { const r = rest(); if (r) await r; }
+      const p = raw[o] > floor && raw[o] < ridge && !tip(x, z) && plane(raw, n, o, SMALL, 0.14, cell);
+      if (p) lies(o, SMALL, floor, p);
+    }
+  }
+  for (const t of trees) await over(t.x - t.r - RIM, t.z - t.r - RIM, t.x + t.r + RIM, t.z + t.r + RIM, 2, (o, x, z) => {
+    const p = bare[o] > 0 && raw[o] > bare[o] + 1.8 && !tip(x, z) && plane(raw, n, o, WIDE, 0.16, 0.8 * cell);
+    if (p) lies(o, WIDE, bare[o] + 1.5, p);
+  });
+  const top = (x, z, room = 0) => { let h = 0, sure = 0; for (let j = col(z - room, z0); j <= col(z + room, z0); j++) for (let i = col(x - room, x0); i <= col(x + room, x0); i++) { const o = (n - 1 - j) * n + i; if (mask[o]) h = Math.max(h, raw[o]); if (mask[o] > 1) sure = Math.max(sure, raw[o]); } return h ? (sure || h) - 5000 : null; }; // inside of an outline wax may lie on the roof
+  return { mask, top, is: (x, z, room) => top(x, z, room) !== null };
+}
+
+/** The plane through a piece of a picture of heights, R cells to every side of a cell: [height in the middle, more per cell to the right, more per cell down], or null where it is not flat (off: how much it may be beside it, in meters) or steeper
+ *  than that per cell. In a street near Denver a piece of 2.25 m was flat for two of three spots on a roof, and for one of a hundred on a waxy tree. */
+export function plane(px, n, o, R, off, steep) {
+  const h0 = px[o], m = (2 * R + 1) ** 2, uu = m * R * (R + 1) / 3;
+  if (Math.abs(px[o - R * n - R] + px[o + R * n + R] - 2 * h0) > 8 * off || Math.abs(px[o - R * n + R] + px[o + R * n - R] - 2 * h0) > 8 * off) return null; // most of the wax ends here
+  let sh = 0, uh = 0, vh = 0, hh = 0;
+  for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const q = px[o + v * n + u], h = q - h0; if (!(q > 0) || h > 3 || h < -3) return null; sh += h; uh += u * h; vh += v * h; hh += h * h; }
+  const a = uh / uu, b = vh / uu;
+  return Math.hypot(a, b) < steep && Math.sqrt(Math.max(0, hh - sh * sh / m - a * uh - b * vh) / m) < off ? [h0 + sh / m, a, b] : null;
+}
+
+/** Where Google's picture has to go: under the crowns, and around them as far as the same wax goes on. cells: from Gap.rounds. house: see footprints. Gives the columns for Gap.column, each from what height on: down into the ground, or next to
+ *  a house from a meter above its roof. */
+export async function holes(cells, { raw, bare, house }) {
+  const list = [], at = new Map(cells.map((c) => [`${c.i},${c.k}`, c])), queue = cells.filter((c) => c.far < 0.7), known = new Set(queue);
+  for (let q = 0; q < queue.length; q++) {
+    if (q % 16 === 0) { const r = rest(); if (r) await r; }
+    const { i, k, x, z, far } = queue[q], high = Math.max(...EDGE.map(([a, b]) => raw(x + a, z + b) ?? -Infinity)), y = bare(x, z), h = raw(x, z), roof = house.top(x, z, 1.05); // half a cell and the soft rim of the hole: the wall next to it stays whole
+    if (roof !== null) { if (far < 0.7 && high > roof + 1.2) list.push(i, k, 255, roof + 1); } else if (y !== null && h !== null && (far < 0.7 || high > y + 0.45)) list.push(i, k, 255, Math.min(y, h) - 0.6);
+    if (far > 0.7 && !(roof === null && y !== null && h > y + 0.45)) continue; // the wax ends here
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = at.get(`${i + a},${k + b}`); if (c && !known.has(c)) { known.add(c); queue.push(c); } }
+  }
+  return list;
+}
+
+/** The ground under them, where Google has none: a net over all the cells that are gone and one more around them. cells: [x, z] of their corners, a meter each. Gives { position, index, spots: [[x, z] of every corner] }. */
+export async function bed(cells, { raw, bare }) {
+  const at = new Map(), spots = [], index = [], all = new Set(cells.map(([x, z]) => `${x},${z}`)), open = [...all];
+  for (const k of open) { const [x, z] = k.split(',').map(Number); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) all.add(`${x + a},${z + b}`); }
+  const corner = (x, z) => { const k = `${x},${z}`; let i = at.get(k); if (i === undefined) { at.set(k, i = spots.length); spots.push([x, z]); } return i; };
+  for (const k of all) { const [x, z] = k.split(',').map(Number), [a, b, c, d] = [corner(x, z), corner(x, z + 1), corner(x + 1, z), corner(x + 1, z + 1)]; index.push(a, b, c, c, b, d); }
+  const high = new Float32Array(spots.length), low = (x, z) => { const y = bare(x, z), h = raw(x, z); return y !== null && h !== null && h < y + 0.45 ? h : y; }; // where Google shows the ground, ours lies right under it
+  for (const [i, [x, z]] of spots.entries()) {
+    let sum = 0, n = 0;
+    for (const [a, b] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) { const y = low(x + a, z + b); if (y !== null) { sum += y; n++; } }
+    high[i] = n ? sum / n : NaN;
+    if (i % 32 === 0) { const r = rest(); if (r) await r; }
+  }
+  for (let round = 0; round < 14 && high.some(Number.isNaN); round++) { // under a wall it goes on as it was next to it
+    const was = high.slice();
+    spots.forEach(([x, z], i) => { if (!Number.isNaN(was[i])) return; const near = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(([a, b]) => was[at.get(`${x + a},${z + b}`)]).filter((v) => v !== undefined && !Number.isNaN(v)); if (near.length) high[i] = near.reduce((a, b) => a + b, 0) / near.length; });
+  }
+  const usual = high.find((v) => !Number.isNaN(v)) ?? 0, position = new Float32Array(3 * spots.length);
+  spots.forEach(([x, z], i) => position.set([x, (Number.isNaN(high[i]) ? usual : high[i]) - 0.05, z], 3 * i));
+  return { position, index, spots };
+}
+
+/** What lies there. The photo shows the crowns, so every spot gets the color of the closest ground next to them. home: a house there, with its first corner (corner) in the frame. trees: { x, z, r }. Gives { yard, cover } for the ground's material, see wreck.js, or null without a photo. */
+export async function floor(spots, home, trees, reach = REACH) {
+  const look = await above(home, reach + 12), [u, v] = home.corner, seen = [];
+  if (!look) return null;
+  for (const [i, spot] of spots.entries()) {
+    let [x, z] = spot;
+    for (let k = 0; k < 6; k++) { // out of one crown, and maybe out of the next one
+      const t = trees.reduce((a, b) => (Math.hypot(x - b.x, z - b.z) - b.r < (a ? Math.hypot(x - a.x, z - a.z) - a.r : 0.6) ? b : a), null);
+      if (!t) break;
+      const d = Math.hypot(x - t.x, z - t.z), a = d > 0.05 ? [(x - t.x) / d, (z - t.z) / d] : [Math.cos(i), Math.sin(i)];
+      x = t.x + a[0] * (t.r + 0.9 + 0.8 * k);
+      z = t.z + a[1] * (t.r + 0.9 + 0.8 * k);
+    }
+    seen.push(patch(look, x - u, z - v));
+    if (i % 24 === 0) { const r = rest(); if (r) await r; }
+  }
+  const all = surfaces(seen, gain(home.b.scan, look)), yard = new Float32Array(3 * spots.length), cover = new Float32Array(2 * spots.length);
+  spots.forEach(([x, z], i) => { const stem = trees.reduce((m, t) => Math.min(m, Math.hypot(x - t.x, z - t.z) - 0.05 * t.h), 9); yard.set(all[i].rgb, 3 * i); cover.set([between(0.25 + 0.6 * stem, 0, 1), all[i].grass], 2 * i); }); // around the trunk there is earth
+  return { yard, cover };
+}

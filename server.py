@@ -7,7 +7,7 @@ Google key: read anew every time from the file it is in (see key_file), handed t
 as one billable "root tileset request", good for three hours of flying; the first 1,000 a month are free, then $6 per 1,000
 (developers.google.com/maps/billing-and-pricing/pricing, read 2026-12-27). This server counts them and stops at CAP, so it cannot cost money.
 """
-import json, math, os, re, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
+import base64, json, math, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -501,7 +501,7 @@ def from_above(row, col):
     raise Refused(502 if lost else 404, "No aerial photo of that square")
 
 
-SCAN_VERSION = 2  # goes up when scan-worker.js finds out more: then every square is read again
+SCAN_VERSION = 3  # goes up when scan-worker.js finds out more: then every square is read again
 
 
 def put_scan(d):
@@ -522,11 +522,23 @@ def put_scan(d):
                     one["g"] = {k: g[k] for k in ("x", "z", "s", "nx", "nz", "v")}
         if one:
             out[id] = one
+    if isinstance(trees := d.get("trees"), str) and len(trees) < 600_000 and re.fullmatch(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?", trees) and len(base64.b64decode(trees)) % 8 == 0:  # eight bytes for each tree
+        out["trees"] = trees
     with LOCK:
         tmp = DATA / f"buildings/{row}_{col}.scan.tmp"
         tmp.write_text(json.dumps(out), encoding="utf-8")
         os.replace(tmp, DATA / f"buildings/{row}_{col}.scan.json")
-    return {"ok": True, "homes": len(out) - 1}
+    return {"ok": True, "homes": sum(1 for v in out.values() if isinstance(v, dict))}
+
+
+def trees(text, row, col, lat, lon, dy, dx):
+    """The trees within dy and dx (degrees) of a spot, from what scan-worker.js wrote down for a square: [lon, lat, how high, how wide, where the crown begins, which kind]."""
+    out = []
+    for u, v, h, r, base, kind in struct.iter_unpack(">HHBBBB", base64.b64decode(text)):
+        x, y = col / 100 + (u + .5) / 6_553_600, row / 100 + .01 - (v + .5) / 6_553_600
+        if abs(x - lon) < dx and abs(y - lat) < dy:
+            out.append([round(x, 7), round(y, 7), h / 4, r / 10, base / 5, kind])
+    return out
 
 
 def buildings(lat, lon, reach=180):
@@ -534,12 +546,14 @@ def buildings(lat, lon, reach=180):
     if not (-85 <= lat <= 85 and -180 <= lon <= 180):
         raise Refused(400, "Those coordinates are not on Earth")
     dy, dx = reach / 110_950, reach / 111_320 / math.cos(math.radians(lat))
-    out, new = {}, []
+    out, new, wood = {}, [], []
     for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
         for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1):
             homes, scans = square(row, col), load(f"buildings/{row}_{col}.scan.json", None)
             if (scans or {}).get("version") != SCAN_VERSION and homes:
                 new.append([row, col])
+            if (scans or {}).get("trees"):
+                wood += trees(scans["trees"], row, col, lat, lon, dy, dx)
             for b in homes:
                 if scans and b["id"] in scans:
                     b["scan"] = scans[b["id"]]
@@ -549,7 +563,7 @@ def buildings(lat, lon, reach=180):
                     if was and "scan" in was and "scan" not in b:
                         b = {**b, "scan": was["scan"]}
                     out[b["id"]] = b
-    return {"buildings": list(out.values()), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
+    return {"buildings": list(out.values()), "trees": wood, "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 
 def page_file(path):

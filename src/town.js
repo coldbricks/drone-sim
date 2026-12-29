@@ -8,6 +8,7 @@ const FAR = 110; // meters: once the drone is that far from where it last asked,
 const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
 
 export class Town {
+  trees = []; // [lon, lat, how high, how wide, where the crown begins, which kind] each, from the laser scan
   homes = new Map(); // id -> { id, lat, lon, shape, x, z, out }: out is the outline as it lies in the frame
   #at = null;
   #asking = null;
@@ -22,11 +23,12 @@ export class Town {
   look({ lat, lon }) {
     if (this.#asking || (this.#at && Math.hypot((lat - this.#at.lat) * north, (lon - this.#at.lon) * east(lat)) < FAR) || performance.now() < (this.again ?? 0)) return this.#asking;
     const at = { lat, lon };
-    return this.#asking = this.ask(lat, lon).then(({ buildings, new: more = [] }) => {
+    return this.#asking = this.ask(lat, lon).then(({ buildings, trees = [], new: more = [] }) => {
       this.#at = at;
       const now = new Map(), better = [];
       for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g)) && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
       this.homes = now;
+      this.trees = trees;
       this.lost = null;
       if (better.length) this.changed(better);
       if (more.length && !this.#reading) this.#reading = this.read(...more[0]).then((known) => { if (known) this.#at = null; }, (err) => { this.blind = err.message; }).finally(() => { this.#reading = null; });
@@ -96,6 +98,9 @@ export class Town {
     }
     return out.sort((a, b) => a.far - b.far || a.home.r - b.home.r);
   }
+
+  /** The trees within reach of a spot, in the frame. */
+  wood(x, z, reach) { return this.trees.flatMap(([lon, lat, h, r, base, kind]) => { const [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
 
   /** Which part of a large one lies there. */
   part(h, x, z) {

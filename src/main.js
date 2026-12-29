@@ -167,16 +167,16 @@ const actions = {
   kind: () => { smashing(); wreck.pick(1); tools(); }, kindBack: () => { smashing(); wreck.pick(-1); tools(); },
   build: async (first = false) => {
     if (!smashing()) return; // the switch builds the first one
-    const had = wreck.built.length, no = await wreck.build(ray, drone, first);
+    const had = wreck.own.length, no = await wreck.build(ray, drone, first);
     if (no) return say(no, 'warn', 4);
-    if (wreck.built.length <= had) return;
+    if (wreck.own.length <= had) return;
     if (!first) learn('build');
     if (vr.on) return;
-    face(wreck.middle(wreck.built.at(-1)));
+    face(wreck.middle(wreck.own.at(-1)));
     const { tilt, off } = glide;
     if (!first && Math.abs(off) <= 0.5) glide = Math.abs(tilt - drone.gimbal) > 25 ? { tilt, off: 0 } : null; // it stands where the ground is level, which is not always where one looked
   },
-  throw: () => { if (play === 'rescue') return actions.shutter(); if (slewing) slew(false); smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.built.length) learn('throw'); },
+  throw: () => { if (play === 'rescue') return actions.shutter(); if (slewing) slew(false); smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.own.length) learn('throw'); },
   again: () => { smashing(); if (wreck.down) learn('again'); wreck.again(); }, clear: () => { if (play === 'wreck') wreck.clear(); },
   slow: () => { smashing(); wreck.slow = !wreck.slow; tools(); }, heavier: () => heavier(1), lighter: () => heavier(-1),
   game: () => { input.setGame(true); tools(); }, asdrone: () => { input.setGame(false); tools(); },
@@ -309,8 +309,8 @@ function tip() {
   else if (wreck.picking) line = known.build > 4 ? [] : wreck.kind === 'cable' ? ['a', 'hangs it under the drone', 'pick', 'something else'] : wreck.site ? ['a', 'puts it there', 'pick', 'something else', 'b', 'never mind'] : ['', 'NO LEVEL GROUND THERE'];
   else if (wreck.opening) line = ['', wreck.aimed?.home.b.name ? `Getting ${wreck.aimed.home.b.name} ready` : 'Getting that building ready'];
   else if (wreck.aimed && !wreck.thrown) line = known.throw > 6 ? [] : ['throw', `breaks ${wreck.aimed.home.b.name || 'that building'}`, 'arm', 'something else to throw', 'a', `builds a ${nameOf(wreck.kind)}`];
-  else if (!wreck.built.length && wreck.town.homes.size) line = known.throw > 6 ? [] : ['', 'Put the cross on any building', ...(far ? [] : ['a', `builds a ${nameOf(wreck.kind)}`])];
-  else if (!wreck.built.length) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
+  else if (!wreck.own.length && wreck.town.homes.size) line = known.throw > 6 ? [] : ['', 'Put the cross on any building', ...(far ? [] : ['a', `builds a ${nameOf(wreck.kind)}`])];
+  else if (!wreck.own.length) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
   else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
   else if (wreck.thrown && wreck.down > 20 && wreck.clock - (wreck.tape.takes.at(-1)?.from ?? 0) > 3.5 && !((known.replay ?? 0) > 2)) line = ['watch', vr.on ? 'and then WATCH IT AGAIN' : 'watch it again, in slow motion', 'again', 'stands it up again'];
   else if (wreck.down > wreck.all * 0.2 && wreck.calm > 1) line = known.again > 3 ? [] : ['again', 'stands it up again', 'pick', 'something else to build', 'hold', 'slow motion'];
@@ -414,7 +414,7 @@ const areas = new Areas(sim);
 
 /** Something to smash right away, unless one is too high up to see it, or there are real buildings all around. */
 async function begin() {
-  const not = () => busy || play !== 'wreck' || wreck.built.length || wreck.building || wreck.thrown || drone.crashed || (env.ground !== null && drone.pos.y - env.ground > 200);
+  const not = () => busy || play !== 'wreck' || wreck.own.length || wreck.building || wreck.thrown || drone.crashed || (env.ground !== null && drone.pos.y - env.ground > 200);
   if (not() || await Promise.race([wreck.real(drone.pos), new Promise((ok) => { setTimeout(ok, 4000, false); })]) || not()) return;
   aim(0.01);
   pointing(true);
@@ -832,7 +832,7 @@ function onward(t) {
   if (!vr.on) timer.begin();
   if (!busy) {
     if (t < shaking && !watched) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
-    const far = wreck.built.length ? wreck.middle(wreck.built.at(-1), 0.2).distanceTo(camera.position) : 60;
+    const far = wreck.own.length ? wreck.middle(wreck.own.at(-1), 0.2).distanceTo(camera.position) : 60;
     ears.roar(wreck.loud, far, slowly());
     ears.fire(wreck.on ? wreck.burning : 0, far);
     wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
@@ -896,7 +896,9 @@ async function watch() {
   panel('areas', false);
   if (slewing) slew(false);
   wreck.drop();
-  if (!(await replay.open())) return say('One moment, something is still being built', '', 3);
+  const slow = setTimeout(() => say('One moment, something is still being built', '', 8), 400), there = await replay.open();
+  clearTimeout(slow);
+  if (!there) return say('Something is still being built. Try again in a moment.', '', 4);
   jolt = 0;
   learn('replay');
   document.body.classList.add('watching');
@@ -1120,7 +1122,7 @@ const pages = {
   main: () => ({ title: 'DRONE SIM', items: [
     { name: 'JUST FLY', on: play === 'free', act: then(() => sim.setPlay('free')) }, { name: 'WRECK', on: play === 'wreck', act: then(() => sim.setPlay('wreck')) }, { name: 'ANIMAL RESCUE', on: play === 'rescue', act: go2('rescue') }, { name: 'RINGS', on: play === 'rings', act: then(() => sim.setPlay('rings')) },
     { name: 'DRONE', value: flying(), act: go2('drones') }, { name: 'PLACE', value: area?.name ?? '', act: go2('places') }, { name: 'YOU ARE', value: SEATS[seat.view], act: move }, { name: 'LIGHT', value: sunNow.label, act: actions.light },
-    { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: replay?.on ? 'END THE REPLAY' : 'WATCH IT AGAIN', on: Boolean(replay?.on), off: !wreck.taped, act: then(actions.replay) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.built.length, act: then(actions.clear) },
+    { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: replay?.on ? 'END THE REPLAY' : 'WATCH IT AGAIN', on: Boolean(replay?.on), off: !wreck.taped, act: then(actions.replay) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.own.length, act: then(actions.clear) },
     { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter }, { name: 'SOUND', value: ears.on ? 'ON' : 'OFF', act: actions.sound }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: 'START AT 3500 FT', off: play === 'rescue', act: then(actions.high) },
     { name: 'COME HOME', act: then(actions.home) }, { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'DARK SIDES IN TURNS', value: calm ? 'ON' : 'OFF', act: () => { calm = !calm; localStorage.setItem(STORE, calm ? 'on' : 'off'); } }, { name: 'LEAVE VR', act: () => vr.stop() },
   ] }),

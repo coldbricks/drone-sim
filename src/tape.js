@@ -188,15 +188,18 @@ export class Tape {
   /** What a take is about: when it hits (the first time much breaks), where, and when most is over. */
   about(take) {
     const list = this.frames, i0 = Math.max(0, this.at(take.from)), out = { hit: null, at: null, calm: Math.min(take.to, this.to) };
-    let most = 0, down0 = list[i0]?.down ?? 0;
+    let most = 0, down0 = list[i0]?.down ?? 0, early = null, hard = 0, there = null;
     for (let i = i0; i < list.length && list[i].time <= take.to; i++) {
       const f = list[i];
       let e = 0, x = 0, y = 0, z = 0;
       for (let h = 0; h < f.hits.length; h += 7) { const w = Math.min(f.hits[h + 3], 4e5); e += w; x += w * f.hits[h]; y += w * f.hits[h + 1]; z += w * f.hits[h + 2]; }
       if (f.bang) { out.hit ??= f.time; out.at ??= [...f.bang.p]; }
       if (out.hit === null && e > 2.5e4 && f.down > down0) { out.hit = f.time; out.at = [x / e, y / e, z / e]; }
+      if (early === null && f.down > down0 + 3) early = f.time;
+      if (e > hard && (early === null || f.time < early + 0.3)) { hard = e; there = [x / e, y / e, z / e]; }
       if (e > 2e4 || f.down > most) { most = Math.max(most, f.down); out.calm = Math.min(f.time + 1.6, this.to); }
     }
+    if (out.hit === null && early !== null) { out.hit = early; out.at = there; } // a soft one, into a front door or a tree
     return out;
   }
 }

@@ -1,6 +1,7 @@
 // Real furniture instead of plain boxes. The physics knows a sofa as a few boxes (THINGS in house.js); what one sees is a model out of web/goods that tools/goods.mjs
 // has cut along those boxes, and every piece goes where its box goes. So it stands there in one piece, and comes apart with its stuffing showing.
-import { DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, ShaderMaterial, TextureLoader } from 'three';
+import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, ShaderMaterial, TextureLoader, Vector4 } from 'three';
+import { HIGH, SEEN, TREES, WIDE } from './grow.js';
 import { GOODS, PIECES, SKIN } from './kit.js';
 import { shape } from './scans.js';
 
@@ -8,16 +9,90 @@ const MOST = 256; // so many of each kind at most
 
 /** All the models there are, and which of them stand where. */
 export class Goods {
+  crowns = { crowns: { value: null }, crownBox: { value: new Vector4() } }; // the picture from above that the trees have their colors from: its corner in the northwest, one over how wide it is, and 1 if there is one
   ready = false; // not before the graphics card has translated them
   #kinds = []; // what of each kind there is: { first: the numbers of their first boxes, g }
 
   /** place: the shader code that finds where a box is (blocks.js). behind: what keeps it behind Google's picture. */
-  constructor(light, uniforms, place) { Object.assign(this, { light, uniforms, place: place.replace('int(who)', `int(who) + int(part) % ${PIECES}`).replace('attribute float who;', 'attribute float who, part;') }); }
+  constructor(light, uniforms, place) { Object.assign(this, { light, uniforms, place: place.replace('int(who)', `int(who) + int(part) % ${PIECES}`).replace('attribute float who;', 'attribute float who, part;'), woody: place.replace('int(who)', 'int(who) + int(more.y)').replace('attribute float who;', 'attribute float who; attribute vec4 more;') }); }
 
-  /** Gets them from the server. What does not come stays a box. things, shade: where to put them, to look at and for their shadows. */
-  load(things, shade) {
-    Object.assign(this, { things, shade });
-    this.loaded = Promise.all(GOODS.map(async (what, i) => { try { this.#kinds[i] = await this.#make(what); } catch (err) { console.warn(`${what} stays a box: ${err.message}`); } }));
+  /** Gets them from the server. What does not come stays a box. things, shade: where to put them, to look at and for their shadows. tree(n): has a tree grown, see packed() in grow.js. */
+  load(things, shade, tree) {
+    Object.assign(this, { things, shade, tree });
+    const all = GOODS.map(async (what, i) => { try { this.#kinds[i] = await this.#make(what); } catch (err) { console.warn(`${what} stays a box: ${err.message}`); } });
+    this.loaded = Promise.all([...all, this.#forest().catch((err) => console.warn(`No trees: ${err.message}`))]);
+  }
+
+  /** The trees, see grow.js. All of them wear the same leaves and the same bark. */
+  async #forest() {
+    const get = (k, color) => new TextureLoader().loadAsync(`goods/leaves_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, wrapT: RepeatWrapping, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
+    const [c, n] = await Promise.all([get('c', true), get('n')]), leaf = this.#leafy(c, n), wood = { map: { value: c } }, cut = 'uniform sampler2D map; varying vec2 vLeaf; void cut() { if (vLeaf.x > .22 && texture2D(map, vLeaf).a < .4) discard; }';
+    const thin = (body, more = {}) => this.#only(`${cut} ${body}`, { ...more, uniforms: { ...more.uniforms, ...wood } }, true);
+    for (let i = 0; i < TREES.length; i++) {
+      const t = await this.tree(i), g = new InstancedBufferGeometry();
+      for (const [name, a] of [['position', new BufferAttribute(t.position, 3)], ['normal', new BufferAttribute(t.normal, 4, true)], ['uv', new BufferAttribute(t.uv, 2)], ['more', new BufferAttribute(t.more, 4)]]) g.setAttribute(name, a);
+      g.setIndex(new BufferAttribute(t.index, 1));
+      const who = new InstancedBufferAttribute(new Float32Array(MOST), 1);
+      who.setUsage(DynamicDrawUsage);
+      g.setAttribute('who', who);
+      g.instanceCount = 0;
+      const seen = new Mesh(g, leaf), first = new Mesh(g, this.early ??= this.#early(wood.map)), dark = new Mesh(g, this.dim ??= thin('void main() { cut(); gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }));
+      dark.userData = { shade: dark.material, high: this.tops ??= thin('uniform vec4 blockPlan; varying float y; void main() { cut(); gl_FragColor = vec4(.35 * max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: this.light.uniforms.blockPlan } }) };
+      for (const x of [seen, first, dark]) x.frustumCulled = x.visible = false;
+      seen.renderOrder = -2;
+      first.renderOrder = -3;
+      this.things.add(seen, first);
+      this.shade.add(dark);
+      this.#kinds[GOODS.length + i] = { g, drawn: [seen, first, dark], first: [] };
+    }
+  }
+
+  /** Where a corner of a tree is. Its boxes know how large it has become. The wind moves all of it a little, and the leaves a little more. */
+  static GROWN = `Placed it = place(vec3(1.)); vec3 there0 = dot(it.local, it.local) > 0. ? it.at - spin(it.q, it.local) + spin(it.q, position * it.size.xyz) : vec3(0., -9999., 0.);
+    { float up0 = max(0., there0.y - sites[slot(it.paint.x)].y), t0 = clock * 1.1 + dot(there0.xz, vec2(.11, .07)); there0.xz += (1. - it.hurt) * .0028 * up0 * vec2(sin(t0) + .5 * sin(2.3 * t0 + 1.), .6 * sin(.83 * t0 + 2.));
+      if (uv.x > .22) there0 += .05 * vec3(mist(there0 * .9 + vec3(clock * .5, 0., 0.)), mist(there0 * .9 + vec3(9., clock * .45, 4.)), mist(there0 * .9 + vec3(5., 3., clock * .4))); }`;
+
+  /** How much of a leaf there is at a spot. Both shaders below have to agree on that. From far away the gaps between the leaves would eat them up, and a twig seen from its edge would be a stripe. a: what the picture says, look: toward the eye. */
+  static COVER = `float cover(float a, vec2 at, vec3 look) { vec2 px = max(fwidth(at.x) * vec2(${WIDE}.), fwidth(at.y) * vec2(${HIGH}.)); vec3 flat1 = normalize(cross(dFdx(look), dFdy(look))); return a * (1. + .24 * max(0., log2(max(px.x, px.y)))) * smoothstep(.1, .42, abs(dot(flat1, normalize(look)))); }`;
+
+  /** Only which leaf is in front: there are ten behind it, and painting all of them took longer than everything else in the picture. */
+  #early(map) {
+    return new ShaderMaterial({ side: DoubleSide, colorWrite: false, alphaToCoverage: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, uniforms: { ...this.uniforms, map },
+      vertexShader: `${this.woody}\nvarying vec2 vLeaf; varying vec3 vLook;\nvoid main() { ${Goods.GROWN} vLeaf = uv; vec4 mvPosition = modelViewMatrix * vec4(there0, 1.); vLook = -mvPosition.xyz; gl_Position = projectionMatrix * mvPosition; }`,
+      fragmentShader: `uniform sampler2D map; varying vec2 vLeaf; varying vec3 vLook; ${Goods.COVER}\nvoid main() { float a = 1.; if (vLeaf.x > .2188) { a = cover(texture2D(map, vLeaf).a, vLeaf, vLook); a = smoothstep(.4, .4 + fwidth(a), a); if (a == 0.) discard; } gl_FragColor = vec4(1., 1., 1., a); }` });
+  }
+
+  /** Leaves: the sun shines through them, the ones inside get less of it, and how they face the light has more to do with the crown than with the twig. */
+  #leafy(map, normalMap) {
+    const m = new MeshStandardMaterial({ map, normalMap, roughness: 0.6, metalness: 0, side: DoubleSide, alphaTest: 0.4, depthWrite: false }); // #early() has done that
+    m.alphaToCoverage = true;
+    this.light.dress(m);
+    const dressed = m.onBeforeCompile;
+    m.onBeforeCompile = (s) => {
+      dressed(s);
+      Object.assign(s.uniforms, this.uniforms, this.crowns);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${this.woody}\nuniform sampler2D crowns; uniform vec4 crownBox; varying float vDeep; flat varying vec4 vDye;`)
+        .replace('#include <beginnormal_vertex>', `${Goods.GROWN} vec3 objectNormal = spin(it.q, normal.xyz); vDeep = more.x / 255.; vDye = vec4(mod(floor(vec3(it.paint.w / 65536., it.paint.w / 256., it.paint.w)), 256.) / 255., chance(who * 7.3 + 1.7));
+          if (it.paint.w == ${SEEN}.) { // the color Google's tree has there, as bright as leaves are
+            vec4 c0 = textureLod(crowns, (sites[slot(it.paint.x)].xz + it.rest.xz - crownBox.xy) * vec2(1., -1.) * crownBox.z + vec2(0., 1.), 1.8); float l0 = dot(c0.rgb, vec3(.3, .59, .11)) / max(c0.a, .01);
+            vDye.rgb = crownBox.w > .5 && min(c0.r, min(c0.g, c0.b)) > 0. && c0.a > .5 ? sqrt(max(vec3(0.), mix(vec3(l0), c0.rgb / c0.a, 1.25)) / l0 * clamp(.1 * sqrt(l0 / .12), .055, .16)) : vec3(0.);
+          }`)
+        .replace('#include <begin_vertex>', 'vec3 transformed = there0;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vDeep; flat varying vec4 vDye; bool leaf0 = false; vec3 thin0 = vec3(0.); ${Goods.COVER}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          leaf0 = vMapUv.x > .2188;
+          if (leaf0) {
+            diffuseColor.a = cover(diffuseColor.a, vMapUv, vViewPosition);
+            vec3 c0 = diffuseColor.rgb; if (dot(vDye.rgb, vec3(1.)) > 0.) c0 = mix(c0, vDye.rgb * vDye.rgb * dot(c0, vec3(.3333)) / .085, .85);
+            diffuseColor.rgb = c0 * (.82 + .36 * vDye.a); thin0 = c0 * vec3(1.25, 1.2, .6);
+          } else { diffuseColor.a = 1.; diffuseColor.rgb *= vec3(.62, .56, .5); }`)
+        .replace('#include <normal_fragment_maps>', `vec4 m0 = texture2D(normalMap, vNormalMapUv); vec2 xy0 = m0.xy * 2. - 1.; vec3 n0 = normalize(vNormal);
+          normal = normalize(tbn[0] * xy0.x * (leaf0 ? .75 : 1.) + tbn[1] * xy0.y * (leaf0 ? .75 : 1.) + n0 * sqrt(max(.08, 1. - dot(xy0, xy0)))); ownShut = vDeep * mix(.45, 1., m0.b);`)
+        .replace('#include <lights_fragment_maps>', `if (leaf0) { vec3 l0 = directLight.direction, sun0 = directLight.color * RECIPROCAL_PI; float d0 = dot(normal, l0); // around the edge of the light, and through the leaf
+            reflectedLight.directDiffuse += sun0 * (diffuseColor.rgb * (max(0., (d0 + .35) / 1.35) - max(0., d0)) + thin0 * (.35 * max(0., -d0) + .9 * pow(max(0., dot(-geometryViewDir, l0)), 5.))) * mix(.5, 1., vDeep); }\n#include <lights_fragment_maps>`);
+    };
+    m.customProgramCacheKey = () => 'leaves';
+    return m;
   }
 
   async #make(what) {
@@ -42,8 +117,8 @@ export class Goods {
   /** Where a corner is: gone and hidden boxes have no size, see place(). */
   static WHERE = 'Placed it = place(vec3(1.)); vec3 there0 = dot(it.local, it.local) > 0. ? it.at - spin(it.q, it.local) + spin(it.q, position) : vec3(0., -9999., 0.);';
 
-  #only(fragmentShader, more) {
-    return new ShaderMaterial({ vertexShader: `${this.place}\nvarying float y;\nvoid main() { ${Goods.WHERE} vec4 p = vec4(there0, 1.); y = (modelMatrix * p).y; gl_Position = projectionMatrix * modelViewMatrix * p; if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.); }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...this.uniforms, ...more.uniforms } });
+  #only(fragmentShader, more, tree = false) {
+    return new ShaderMaterial({ vertexShader: `${tree ? this.woody : this.place}\nvarying float y; ${tree ? 'varying vec2 vLeaf;' : ''}\nvoid main() { ${tree ? `${Goods.GROWN} vLeaf = uv;` : Goods.WHERE} vec4 p = vec4(there0, 1.); y = (modelMatrix * p).y; gl_Position = projectionMatrix * modelViewMatrix * p; if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.); }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...this.uniforms, ...more.uniforms } });
   }
 
   #lit(map, normalMap, roughnessMap, grayOf, indoors) {
@@ -84,7 +159,7 @@ export class Goods {
   /** Pictures onto the graphics card one by one, and then the shaders, so that nothing stalls when the first house opens. work: what has them translated. */
   async warm(renderer, work) {
     await this.loaded;
-    for (const k of this.#kinds) if (k) for (const t of ['map', 'normalMap', 'roughnessMap']) { renderer.initTexture(k.drawn[0].material[t]); await new Promise(requestAnimationFrame); }
+    for (const t of new Set(this.#kinds.flatMap((k) => (k ? ['map', 'normalMap', 'roughnessMap'].map((t) => k.drawn[0].material[t]) : [])))) if (t) { renderer.initTexture(t); await new Promise(requestAnimationFrame); }
     this.sample();
     await work();
     this.clear();

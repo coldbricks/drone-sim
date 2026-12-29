@@ -2,9 +2,10 @@
 // turned, m what it is made of, skin what its outside looks like (inner: the other sides), tint its color. In meters, standing on the ground at 0,
 // facing +z. For the physics every block is a box; form() says what the picture makes of it: a drum, a piece of a ring, or a box with slanted ends.
 import { yaw } from './glue.js';
+import { TREES, grow } from './grow.js';
 
 export const MADE = { brick: 0, concrete: 1, wood: 2, steel: 3, plastic: 4, glass: 5, stone: 6, plaster: 7, sheet: 8 };
-export const LEAF = 9; // only flies, see dust.js
+export const LEAF = 9; // the crown of a tree, see grow.js, and what flies off it, see dust.js
 export const GOODS = ['sofa', 'bed', 'chair', 'shelf', 'fridge', 'bath', 'toilet', 'tv', 'dresser', 'desk', 'counter', 'table', 'car']; // what there is a real model of in web/goods, see goods.js
 /** Says of these blocks that they are drawn as a model, and which piece of it each one is. dye: what color the gray parts of a piece get. */
 export const modeled = (blocks, what) => { const n = GOODS.indexOf(what); if (n >= 0) blocks.forEach((b, i) => Object.assign(b, { style: PIECES * (n + 1) + i, dye: b.dye ?? 0 })); };
@@ -13,7 +14,7 @@ export const SKIN = { raw: 0, brick: 1, siding: 2, stucco: 3, shingles: 4, plank
 /** What a sign says, and how much wider than high it is. The tint of a sign is its number in here, innerTint the color behind the letters. */
 export const SIGNS = [['GAS', 1.3], ['COLDBRICKS', 6], ['P', 1], ['OPEN 24 HOURS', 3.7], ['DINER', 3], ['EXIT 12', 1.55]];
 //                    brick concrete wood steel plastic glass stone plaster sheet. Steel things are hollow, so they weigh less than solid steel, and cars are mostly air.
-export const HEAVY = [1900, 2300, 620, 2400, 420, 2500, 2500, 850, 330], GRIP = [0.75, 0.7, 0.55, 0.45, 0.45, 0.35, 0.75, 0.6, 0.45];
+export const HEAVY = [1900, 2300, 620, 2400, 420, 2500, 2500, 850, 330, 5], GRIP = [0.75, 0.7, 0.55, 0.45, 0.45, 0.35, 0.75, 0.6, 0.45, 0.95];
 // newtons per square meter a joint holds: pulled apart, and sideways
 const HOLD = [[2.6e5, 4.5e5], [9e5, 1.4e6], [6e5, 8e5], [9e6, 9e6], [1e6, 1e6], [5e4, 8e4], [1.1e5, 3e5], [1.2e5, 2e5], [6e5, 9e5]];
 const { concrete, wood, steel, glass, sheet, plastic } = MADE;
@@ -21,9 +22,9 @@ const { concrete, wood, steel, glass, sheet, plastic } = MADE;
 /** How well two blocks hold together: as well as the weaker one, or as well as the nails of the one that is nailed on: [pulled, sideways] in newtons per square meter. b is null for the ground.
  *  item: furniture only holds to itself, unless it hangs on a wall.
  *  lay: in which layer of a wall something is: 0 the frame, 1 the boards on it, 2 what covers those, 3 trim. Everything is nailed to the layer under it, and only the frame to itself. */
-export const hold = (a, b) => { if (a.item !== b?.item && ((a.item && !a.hung) || (b?.item && !b.hung))) return null; if (a.lay !== undefined && b?.lay !== undefined && Math.abs(a.lay - b.lay) !== 1 && (a.lay || b.lay)) return null; if (a.nail || b?.nail) return [Math.min(a.nail?.[0] ?? 1e9, b?.nail?.[0] ?? 1e9), Math.min(a.nail?.[1] ?? 1e9, b?.nail?.[1] ?? 1e9)]; const h = HOLD[a.m], g = b ? HOLD[b.m] : HOLD[concrete], k = (a.firm ?? 1) * (b?.firm ?? 1); return [Math.min(h[0], g[0]) * k, Math.min(h[1], g[1]) * k]; };
+export const hold = (a, b) => { if (a.tree || b?.tree) return null; if (a.item !== b?.item && ((a.item && !a.hung) || (b?.item && !b.hung))) return null; if (a.lay !== undefined && b?.lay !== undefined && Math.abs(a.lay - b.lay) !== 1 && (a.lay || b.lay)) return null; if (a.nail || b?.nail) return [Math.min(a.nail?.[0] ?? 1e9, b?.nail?.[0] ?? 1e9), Math.min(a.nail?.[1] ?? 1e9, b?.nail?.[1] ?? 1e9)]; const h = HOLD[a.m], g = b ? HOLD[b.m] : HOLD[concrete], k = (a.firm ?? 1) * (b?.firm ?? 1); return [Math.min(h[0], g[0]) * k, Math.min(h[1], g[1]) * k]; };
 /** What a block weighs. full: how much of it is really there. */
-export const weight = (b) => b.s[0] * b.s[1] * b.s[2] * HEAVY[b.m] * (b.full ?? 1);
+export const weight = (b) => b.mass ?? b.s[0] * b.s[1] * b.s[2] * HEAVY[b.m] * (b.full ?? 1);
 
 /** What the picture makes of a block, in one number (the other way around: mold() in blocks.js).
  *  round: a drum that stands on its y axis, taper: how much narrower it is at the top, as a part of its width.
@@ -52,9 +53,12 @@ const facing = (x, y, z) => {
 /** Where to cut 0 to n: every other course starts with half a piece, like bricks. */
 const joints = (n, half) => (half && n > 1 ? [0, ...Array.from({ length: n }, (_, i) => i + 0.5), n] : Array.from({ length: n + 1 }, (_, i) => i)).map((x) => x / n);
 
+const grown = []; // the trees somebody has asked for already
+
 /** Cuts everything into pieces small enough to break. */
 export class Kit {
   list = [];
+  joints = []; // where the pieces of a tree hold on to each other, see grow.js
   links = []; // pairs of blocks that hold on to each other over the ones in between: what sticks out far is stiffer like that
 
   one(p, s, o = {}) { this.list.push({ p, s, m: concrete, ...o }); return this; }
@@ -190,6 +194,14 @@ export class Kit {
     return this;
   }
 
+  /** A tree, number n of TREES (grow.js), stretched to be so many times as wide and as high. dye: the color of its leaves, 0 for summer. */
+  tree(n, [x, y, z], turn = 0, { wide = 1, high = 1, dye = 0 } = {}) {
+    const from = this.list.length, { boxes, joints } = grown[n] ??= grow(TREES[n]), q = yaw(turn), c = Math.cos(turn), s = Math.sin(turn), put = ([u, v, w]) => [x + (u * c + w * s) * wide, y + v * high, z + (w * c - u * s) * wide];
+    for (const [i, b] of boxes.entries()) this.list.push({ p: put(b.p), s: [b.s[0] * wide, b.s[1] * high, b.s[2] * wide].map((v) => Math.min(v, 5.5)), q, m: b.leafy ? LEAF : wood, mass: b.mass * wide * wide * high, tree: true, up: 0, leafy: b.leafy, style: PIECES * (GOODS.length + n + 1) + i, dye, tint: 0x5c4a38 });
+    for (const j of joints) this.joints.push({ a: from + j.a, b: j.b < 0 ? -1 : from + j.b, at: put(j.at), n: put(j.n).map((v, k) => v - [x, y, z][k]), r: j.r * wide, hold: j.hold * wide * wide });
+    return this;
+  }
+
   /** A car, 4.4 m long: looks toward +z. */
   car(tint = 0xb23a2e) {
     const from = this.list.length, q = yaw(-Math.PI / 2), body = { q, m: sheet, skin: SKIN.paint, tint, dye: tint, tie: true }, dark = { m: sheet, skin: SKIN.paint, tint: 0x101214, tie: true }, clear = { q, m: glass, tint: 0x0a0d0f, dye: tint, full: 0.08, tie: true, firm: 4 };
@@ -205,6 +217,9 @@ export class Kit {
 }
 
 /** A list of blocks from what f does with a kit. */
-export const kit = (f) => () => { const k = new Kit(); f(k); return Object.assign(k.list, { links: k.links }); };
+/** Many trees, all of them on level ground: up is how much higher each one really stands. trees: see plant() in grove.js. */
+export const grove = (trees) => { const k = new Kit(), from = []; for (const t of trees) { from.push(k.list.length); k.tree(t.n, [t.x, 0, t.z], t.turn, t); for (let i = from.at(-1); i < k.list.length; i++) Object.assign(k.list[i], { up: t.y, wild: true }); } return Object.assign(k.list, { links: [], joints: k.joints, from }); }; // from: the first piece of each tree
+
+export const kit = (f) => () => { const k = new Kit(); f(k); return Object.assign(k.list, { links: k.links, joints: k.joints }); };
 /** Windows in a row: [where, how wide, how many panes] each. */
 export const windows = (list, y, h, more = {}) => list.map(([at, w, pane = 2]) => ({ at, w, y, h, pane, ...more }));

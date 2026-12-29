@@ -87,8 +87,8 @@ The temperatures are worked out, not painted on: asphalt keeps the day's sun, gr
 
 <sub>One real house. Laser points from a public scan, colored by a public aerial photo, then the frame, boards, siding and roof the sim builds from them. Then 36 tons of steel.</sub>
 
-Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a bomb, a meteor that comes at you out of the sky, an earthquake. Or build one of 23 things and smash that, from a
-castle to a skyscraper with 15,000 blocks.
+Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a bomb, a meteor that comes at you out of the sky, an earthquake. Or build one of 24 things and smash that, from a
+row of trees or a castle to a skyscraper with 15,000 blocks.
 
 Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is our own building, put up behind Google's picture the moment you
 aim at it, from public sources:
@@ -98,17 +98,23 @@ aim at it, from public sources:
 - **Color of every bit of the roof, solar panels included, lawn and driveway** from aerial photos by New York State and the Department of Agriculture
 - **What nobody can see from outside** is what is usual for a building like that: studs, trusses, boards, insulation, drywall, shingles, and a furnished home: sofa, bed, kitchen, bathtub, TV, a
   bookcase with real books. Sofas lose their cushions one by one and show their foam, dressers their drawers, fridges their doors
+- **The trees** from the same laser points: where each one stands, how high it is, how wide, which kind. From close by Google's look like melted wax, so around the house real ones grow in their
+  place, up to 96 of them, with scanned leaves in the color the tree has in Google's picture. Branches tear off, trunks snap, and a felled maple lies down on the roof
 
 <img src="docs/home.avif" width="100%" alt="A furnished living room without walls, and what is left of it after a steel ball">
 
 <sub>What stands in the houses, without most of the walls. Below: the same after 36 tons of steel. The fridge has lost its doors.</sub>
+
+<img src="docs/trees.avif" width="100%" alt="A house beside a few trees in fall colors, and the same after a steel ball went through the oak and the house: the oak is gone, one of its branches lies in front of the door, and the chimney has a pile of bricks under it">
+
+<sub>12 tons of steel went through the oak, then through the house, and took the lower half of the chimney along.</sub>
 
 **Watch it again.** Hold X, or press P, and the sim cuts a film of it: behind the ball until it hits, the hit once more and slowly from the street, then the most ridiculous thing that flew off, and all of it from
 above. A toilet bowl counts more than a chair leg, and the page says what it was, how far it went and how fast: *THE MATTRESS: 133 FT AT 48 MPH*. Take another angle, any speed, or just move a stick and fly the camera
 yourself. SAVE CLIP makes a video of it: 1080p, 60 pictures a second, with sound, never longer than 30 seconds, because that is what Google allows for clips of its world.
 
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
-usual roofs. Trees do not break, but a ball goes through the leaves.
+usual roofs and Google's trees. Those a ball just flies through.
 
 ## In VR
 
@@ -290,10 +296,13 @@ No game engine. A page in [three.js](https://threejs.org), a small Python server
 - **Two eyes.** In VR both are drawn first, with the head exactly where it is, and only then the world moves on. And the page waits for the graphics card itself. Otherwise Chrome does,
   by asking over and over, and NVIDIA's driver takes a nap of up to 15 milliseconds at every question. That cost half of all pictures.
 - **The houses.** Framed like real ones, wall by wall. The roof is found in the laser points: ridges, slopes, dormers, chimneys.
+- **The trees.** Grown, not modeled: a branch goes where there is light no other branch has taken yet, and is as thick as what it carries needs (after A. Runions, B. Lane and P. Prusinkiewicz,
+  *Modeling Trees with a Space Colonization Algorithm*, 2007). To the physics each one is a trunk in pieces that can snap, with a dozen parts of the crown on branches of their own, and every leaf follows its part.
+  Google's tree is cut out down to the ground, and the lawn goes on under ours in the colors around it.
 - **The animals.** Grown from a few round shapes, with 18 layers of fur, bones that move, and eyes that shine in the lamp.
 
-On the laptop it was built on (RTX 5090, 3840 × 2160 at 240 Hz) it draws 120 to 240 pictures a second while you fly, evenly spaced, and 60 or more while something breaks. In the
-last check no picture took longer than 30 milliseconds, not even with a meteor in three houses and 21,000 pieces on the move. With the card held at a third of its power (55 watts)
+On the laptop it was built on (RTX 5090, 3840 × 2160 at 240 Hz) it draws 120 to 240 pictures a second while you fly, evenly spaced, and 55 or more while something breaks. In the
+last check hardly any picture took longer than 30 milliseconds, not even with a meteor in three houses, 80 trees around them and 21,000 pieces on the move. The longest took 56, as the skyscraper came down. With the card held at a third of its power (55 watts)
 it still drew 50 and more, and only a whole house or a skyscraper came down slower than in real life. Other computers have not been measured yet. Slower ones get coarser tiles and
 smaller shadow maps.
 
@@ -324,6 +333,7 @@ smaller shadow maps.
 | Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
 | Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
+| Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
 
 Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, camera range and sensor ranges of the MINI 4 PRO. How hard they accelerate and turn is set by feel, DJI does not publish it.
 
@@ -338,7 +348,7 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
-**Surfaces:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). **The RC 2's language and the recording:**
+**Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
 [DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
 ([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Furniture and cars:** our own, made with [Tripo](https://www.tripo3d.ai). **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).

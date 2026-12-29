@@ -4,7 +4,7 @@ import { BALANCE, LEARN, SIZES, WGSL } from './smash.wgsl.js';
 
 export const STEP = 1 / 120;
 const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG } = SIZES;
-const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000;
+const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
 const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things']);
@@ -113,7 +113,7 @@ export class Smash {
   static #thing(f, u, o, t) {
     const [x, y, z] = t.ball ? [2 * t.ball, 2 * t.ball, 2 * t.ball] : t.s, m = t.mass / 12;
     f.set([x / 2, y / 2, z / 2, t.ball || 0, ...(t.ball ? [0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2] : [m * (y * y + z * z), m * (x * x + z * z), m * (x * x + y * y)]), t.mass, ...t.p], o);
-    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0) | (t.apart ? APART : 0);
+    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0) | (t.apart ? APART : 0) | (t.leafy ? LEAFY : 0) | (t.wild ? WILD : 0);
     f[o + 12] = t.drag ?? 0;
     f[o + 13] = t.grip;
   }
@@ -200,6 +200,12 @@ export class Smash {
   /** The first place where so many fit between those that are taken. k: 0 for things, 2 for bonds. */
   #gap(k, from, n) { for (const r of this.ranges.filter((r) => r[k + 1]).sort((x, y) => x[k] - y[k])) { if (r[k] - from >= n) break; from = Math.max(from, r[k] + r[k + 1]); } return from; }
   #ends() { this.n = this.ranges.reduce((n, r) => Math.max(n, r[0] + r[1]), 2 + this.singles); this.bonds = this.ranges.reduce((n, r) => Math.max(n, r[2] + r[3]), 0); }
+
+  /** The leaves of a tree that comes down lie on what is under them from now on, see meets() in smash.wgsl.js. pack: with the tree in it, first and group: where place() put that, from and to: which of its things belong to this tree. */
+  fell(pack, first, group, from, to) {
+    const u = new Uint32Array(pack.thing);
+    for (let i = from; i < to; i++) if (u[16 * i + 11] & LEAFY) this.device.queue.writeBuffer(this.b.things, (first + i) * 64 + 44, new Uint32Array([(u[16 * i + 11] & ~0xff00) | (group << 8) | FELLED]));
+  }
 
   /** A whole building is cleared away; its places can be used again. */
   drop(first) {

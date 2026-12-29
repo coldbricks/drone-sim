@@ -145,8 +145,10 @@ fn glued(a: u32, b: u32) -> bool {
   while (l != NONE) { let e = links[l]; if (e.y == b && holds[l >> 1u].n > 0u) { return true; } l = e.x; }
   return false;
 }
-fn meets(a: u32, b: u32) -> bool { // parts of the drone and the drone itself leave each other alone
+fn lies(leaves: u32, on: u32) -> bool { return (leaves & 0x280000u) == 0x280000u && (on & 0x180000u) == 0u; }
+fn meets(a: u32, b: u32) -> bool { // parts of the drone and the drone itself leave each other alone, and leaves only stop what is large and heavy, until their tree comes down: then they lie on everything that is no tree
   let ka = things[a].kind; let kb = things[b].kind;
+  if (((ka | kb) & 0x80000u) != 0u && a > 1u && b > 1u && things[a].ball < .3 && things[b].ball < .3 && !lies(ka, kb) && !lies(kb, ka)) { return false; }
   return ((ka | kb) & 0x20000u) == 0u || (a > 1u && b > 1u && (ka & kb & 0x20000u) == 0u);
 }
 /** Still held by every joint it had. Two like that in the same building (and joined to it: a sofa is not) stay out of each other's way by themselves: what touches in a wall needs no contact until something breaks. */
@@ -260,6 +262,13 @@ fn touching(a: u32, b: u32, n: vec3f) {
   let k = BONDS + c; let ta = things[a]; let tb = things[b]; let ma = select(ta.mass, 1e9, a == 1u); let mb = select(tb.mass, 1e9, b < 2u); let unit = ma * mb / (ma + mb) / (now.h * now.h);
   let was = recall(a * THINGS + b); let va = motion[a]; let vb = motion[b]; let xa = pose[a]; let xb = pose[b]; let t1 = side1(n); let t2 = cross(n, t1);
   var H: Hold; H.a = a; H.b = b; H.n = found; H.bonded = 0u; H.normal = n; H.grip = sqrt(ta.grip * tb.grip); H.pull = 0.; H.shear = 0.; H.unit = unit; H.fresh = 0.;
+  let soft = ((ta.kind | tb.kind) & 0x80000u) != 0u && a > 1u && b > 1u && ta.ball < .3 && tb.ball < .3; if (soft) { let own = (ta.kind & 0x80000u) != 0u; H.pull = -3. * 9.81 * select(tb.mass, ta.mass, own) * min(1., face(select(ta.half, tb.half, own)) / face(select(tb.half, ta.half, own))) / f32(found); } // see press(). A crown holds three times what it weighs, spread over all it lies on
+  // What was put into something else, a house around a tree or a ball in the air, does not blow it apart: the two leave each other alone until they are out of each other
+  if (a > 1u && b > 1u && ((ta.kind ^ tb.kind) & 0xff00u) != 0u) {
+    var deep = 0.; for (var x = 0u; x < found; x++) { deep = min(deep, spots[x].gap); }
+    if (was == NONE) { if (deep < -.08 - now.h * (length(va.l.xyz - vb.l.xyz) + length(va.a.xyz) * length(ta.half) + length(vb.a.xyz) * length(tb.half))) { H.bonded = 2u; } } else if (memory[4u * was].sticks > 1.5) { H.bonded = 2u; }
+    if (H.bonded == 2u) { H.n = 0u; holds[k] = H; return; }
+  }
   var hard = 0.;
   for (var x = 0u; x < found; x++) {
     var p: Point; p.ra = spots[x].a; p.rb = spots[x].b; p.gap = spots[x].gap; p.kn = unit * now.tune.x; p.kt = unit * now.tune.x * .7; p.force = vec3f(0.); p.slip = vec2f(0.);
@@ -278,13 +287,15 @@ fn touching(a: u32, b: u32, n: vec3f) {
     hard = max(hard, -dot(n, va.l.xyz + cross(va.a.xyz, p.ra) - vb.l.xyz - cross(vb.a.xyz, p.rb)));
     H.at[x] = p;
   }
-  if (was == NONE && hard > 5. && now.settle == 0u && H.at[0].gap < hard * now.h) { let e = .5 * unit * now.h * now.h * hard * hard; H.fresh = select(0., 1., crushed(a, e)) + select(0., 2., crushed(b, e)); }
+  if (was == NONE && hard > 5. && !soft && now.settle == 0u && H.at[0].gap < hard * now.h) { let e = .5 * unit * now.h * now.h * hard * hard; H.fresh = select(0., 1., crushed(a, e)) + select(0., 2., crushed(b, e)); }
   holds[k] = H;
   links[2u * k] = vec2u(atomicExchange(&marks[a], 2u * k), b);
   if (b > 0u) { links[2u * k + 1u] = vec2u(atomicExchange(&marks[b], 2u * k + 1u), a); }
   if (was == NONE && hard > .7 && now.settle == 0u && H.at[0].gap < hard * now.h) { let light = select(a, b, b > 0u && tb.mass < ta.mass); hit(xa.p.xyz + H.at[0].ra, .5 * unit * now.h * now.h * hard * hard, things[light].kind & 0xffu, hard, light); }
   if (a == 1u && hard > 0. && H.at[0].gap < hard * now.h) { atomicMax(&out[C_DRONE], u32(hard * 1000.)); }
 }
+
+fn face(h: vec3f) -> f32 { return max(h.x * h.y, max(h.y * h.z, h.x * h.z)); } // the largest side of a box, as a part of the same for all
 
 /** For the ears, and for dust. what: the material, 0x100: a joint broke, 0x200: the whole thing went to pieces. */
 fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
@@ -422,7 +433,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   if (now.settle == 0u && (brittle(H.a) || brittle(H.b))) { var f = 0.; for (var x = 0u; x < H.n; x++) { f += length(H.at[x].force); } for (var s = 0; s < 2; s++) { let i = select(H.a, H.b, s == 1); if (brittle(i) && f > 25. * 9.81 * things[i].mass + 400.) { shatter(i); } } }
   let gone = u32(H.fresh); if ((gone & 1u) != 0u) { shatter(H.a); } if ((gone & 2u) != 0u) { shatter(H.b); } // crushed, but only after it held against the blow for a step
   for (var x = 0u; x < 4u; x++) {
-    var m: Memory; m.kn = 0.;
+    var m: Memory; m.kn = 0.; m.sticks = select(0., 2., H.bonded == 2u);
     if (x < H.n) { let p = H.at[x]; m.la = back(pose[H.a].q, p.ra); m.lb = p.rb; if (H.b > 0u) { m.lb = back(pose[H.b].q, p.rb); } m.kn = p.kn; m.kt = p.kt; m.force = p.force; m.sticks = select(0., 1., length(p.force.yz) < H.grip * p.force.x * .98); }
     memory[4u * c + x] = m;
   }
@@ -447,7 +458,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   let i = id.x;
   if (i == 0u || i >= now.n) { return; }
   let t = things[i];
-  if (!alive(i)) { if ((t.kind & 0xff00u) != 0u) { count(C_DOWN); } pose[i].p.w = 1.; return; } // gone: the picture leaves it out
+  if (!alive(i)) { if ((t.kind & 0xff00u) != 0u && (t.kind & 0x100000u) == 0u) { count(C_DOWN); } pose[i].p.w = 1.; return; } // gone: the picture leaves it out
   let g = go[i]; let h = now.h; var m = motion[i];
   if (i > 1u) {
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
@@ -460,7 +471,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   let l = length(g.a.xyz); if (l > 1e-9) { pose[i].q = normalize(many(vec4f(g.a.xyz * (sin(.5 * l) / l), cos(.5 * l)), pose[i].q)); }
   if (i > 1u) {
     let v = length(m.l.xyz) + length(m.a.xyz) * length(t.half) * .7; atomicMax(&out[C_FAST], u32(min(v, 4000.) * 1e6)); if (v > .06) { count(C_MOVING); }
-    let d = pose[i].p.xyz - t.home; if ((t.kind & 0xff00u) != 0u && dot(d, d) > .25) { count(C_DOWN); }
+    let d = pose[i].p.xyz - t.home; if ((t.kind & 0xff00u) != 0u && (t.kind & 0x100000u) == 0u && dot(d, d) > .25) { count(C_DOWN); } // what grew there does not count
   }
 }
 `;
@@ -470,11 +481,11 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
 const PRESS = /* wgsl */`
 struct Push { f: vec3f, kn: f32, kt: f32 }
 /** The force at one point for how far both go in this step, and how it changes with that. u: how far a went past b there. reach: how far it may still move: what
- *  is that close stays in the balance, or it would jump right through. What overlaps already may stay as it is, it only must not get worse. */
+ *  is that close stays in the balance, or it would jump right through. What overlaps already may stay as it is, it only must not get worse. pull: what a joint holds; less than 0 for branches, which bend out of the way when something pushes harder than that. */
 fn press(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, grip: f32, pull: f32, shear: f32, reach: f32) -> Push {
-  let raw = p.force.x - p.kn * (select(p.gap, 0., p.gap < 0. || pull > 0.) + dot(n, u)); let f = max(raw, -pull); var o: Push;
+  let raw = p.force.x - p.kn * (select(p.gap, 0., p.gap < 0. || pull > 0.) + dot(n, u)); let soft = pull < 0. && raw > -pull; let f = select(max(raw, -max(pull, 0.)), -pull, soft); var o: Push;
   let want = p.force.yz - p.kt * vec2f(dot(t1, u), dot(t2, u)); let l = length(want); let s = min(1., (grip * max(f, 0.) + shear) / max(l, 1e-9));
-  o.kn = select(0., p.kn, raw > -pull - p.kn * reach); o.kt = p.kt * s; o.f = vec3f(f, want * s);
+  o.kn = select(0., p.kn, raw > -max(pull, 0.) - p.kn * reach && !soft); o.kt = p.kt * s; o.f = vec3f(f, want * s);
   return o;
 }
 /** How hard to push a part of the overlap away. */
@@ -509,7 +520,7 @@ fn add(e: vec2u, x: u32, l0: vec3f, a0: vec3f, k0: f32, reach: f32) {
   if (x >= holds[k].n) { return; }
   let o = go[e.y]; let n = holds[k].normal; let p = holds[k].at[x]; let bonded = holds[k].bonded > 0u; let t1 = side1(n); let t2 = cross(n, t1); let sg = select(-1., 1., first);
   let r = select(p.rb, p.ra, first); let q = select(p.ra, p.rb, first); let u = sg * (l0 + cross(a0, r) - o.l.xyz - cross(o.a.xyz, q)); var f: Push;
-  if (APART) { f = part(p, n, t1, t2, u, bonded, holds[k].unit); } else { f = press(p, n, t1, t2, u, holds[k].grip, holds[k].pull, holds[k].shear, reach); }
+  if (APART) { if (holds[k].pull < 0.) { return; } f = part(p, n, t1, t2, u, bonded, holds[k].unit); } else { f = press(p, n, t1, t2, u, holds[k].grip, holds[k].pull, holds[k].shear, reach); }
   let F = sg * (n * f.f.x + t1 * f.f.y + t2 * f.f.z) / k0; let kt = f.kt / k0; let dk = f.kn / k0 - kt; let w = cross(r, n); let kr = kt * r; let dn = dk * n; let dw = dk * w;
   gl += F; ga += cross(r, F);
   A0 += kt + dn * n; A1 += vec3f(dn.x * n.y, dn.x * n.z, dn.y * n.z);
