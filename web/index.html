@@ -102,17 +102,26 @@ path.limit{stroke:var(--caution);stroke-width:2;stroke-dasharray:6 4}text.limit{
 .arc text{font-size:14px;font-weight:700;text-anchor:middle;fill:var(--text);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 .arc text[text-anchor=end]{text-anchor:end}.arc text[text-anchor=start]{text-anchor:start}
 #aim{position:fixed;left:50%;top:50%;width:40px;margin:-20px;pointer-events:none;stroke:var(--bright);stroke-width:2;paint-order:stroke;filter:drop-shadow(0 0 1px #000)}#aim circle{fill:var(--bright);stroke:none}
+#heat{position:fixed;inset:0;pointer-events:none}#cross{position:fixed;left:50%;top:50%;width:48px;margin:-24px;stroke:var(--bright);stroke-width:2}#cross .under{stroke:var(--bg);stroke-width:5}.smash #cross{display:none}
+#midT,#hottest b{padding:0 7px;border-radius:6px;background:color-mix(in srgb,var(--recess) 80%,transparent);font-size:18px;line-height:24px;color:var(--bright);font-variant-numeric:tabular-nums}#midT{position:fixed;left:calc(50% + 16px);top:calc(50% + 14px)}
+#hottest{position:fixed;left:0;top:0;transition:translate .11s linear}#hottest svg{position:absolute;left:-8px;top:12px;width:16px;fill:var(--alarm);stroke:#000;stroke-width:1}#hottest b{position:absolute;left:14px;top:10px}
+#scale{position:fixed;top:50%;left:max(12px,calc(50% - min(43vw,560px) - 106px));transform:translateY(-50%);width:88px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:auto}#scale b{font-size:15px;color:var(--bright);font-variant-numeric:tabular-nums}#ramp{width:22px;height:min(180px,24vh);image-rendering:pixelated;border:1px solid var(--borderHi)}#scale button{width:100%;padding:3px 2px;font-size:12px;line-height:15px}
 body:not(.smash) #aim,.smash :is(#foot,.heading){display:none}.smash #view{cursor:none}
+#hunt{position:fixed;top:50%;right:max(12px,calc(50% - min(43vw,560px) - 226px));transform:translateY(-50%);width:212px;padding:10px;text-align:center}
+.scope{position:relative;aspect-ratio:1}.scope canvas{position:absolute;inset:3.7%;width:92.6%;height:92.6%;border-radius:50%!important}.scope svg{position:absolute;inset:0;width:100%;height:100%}.scope text{font-size:9px;font-weight:700;text-anchor:middle;fill:var(--bright)}
+.rim{fill:none;stroke:var(--borderHi);stroke-width:1.5}.north{stroke:var(--bright);stroke-width:1.5}.ship{fill:var(--bright);stroke:var(--bg);stroke-width:.8}.cone{fill:var(--bright);opacity:.22}#hint{fill:none;stroke:var(--second);stroke-width:4}#marks path{stroke:var(--bg);stroke-width:.8}.wrong{fill:var(--muted)}.found{fill:var(--ok)}
+#left{display:block;margin-top:4px;font-size:32px;line-height:38px;color:var(--bright);font-variant-numeric:tabular-nums}#hunt .meter{display:block;height:6px;background:var(--bg);border:1px solid var(--borderHi)}#leftBar{display:block;height:100%;width:100%;background:var(--bright)}#hunt[data-level=low] #left{color:var(--caution)}#hunt[data-level=low] #leftBar{background:var(--caution)}#hunt p{margin:6px 0 0}#searched{color:var(--bright)}
+#lostNews{padding:6px 10px;border:1px solid currentColor;border-radius:8px;font-size:15px}#lostNews.good{color:var(--ok)}#story:not(:empty){color:var(--text)}
 .arc.warn path{stroke:var(--caution);stroke-width:6}.arc.warn text{fill:var(--caution)}
 .arc.bad path{stroke:var(--alarm);stroke-width:9}.arc.bad text{fill:var(--bright)}
 
 .line,#say{position:fixed;left:50%;transform:translateX(-50%);margin:0;padding:4px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 88%,transparent);color:var(--bright);font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .line{top:130px}#say{top:170px}
 #wreck{bottom:30px;left:50%;transform:translateX(-50%);gap:8px}#wreck .group{gap:3px}#wreck .group kbd:only-child{margin:0}.smash #say{top:122px}
-kbd{display:inline-block;font:inherit;font-size:12px;line-height:18px;min-width:20px;padding:0 5px;border:1px solid currentColor;border-radius:6px;text-align:center;color:var(--muted)}kbd:empty{display:none}
+kbd{display:inline-block;font:inherit;font-size:12px;line-height:18px;min-width:20px;padding:0 5px;border:1px solid currentColor;border-radius:6px;text-align:center;color:var(--muted)}kbd:empty,kbd:not(:empty)+i{display:none}button i{font-style:normal;color:var(--muted)}
 button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{color:inherit}
 #kind{min-width:20ch}#mass{display:inline-block;min-width:8ch}
-#tip{position:fixed;bottom:88px;left:50%;transform:translateX(-50%);margin:0;padding:5px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 80%,transparent);color:var(--bright);font-size:15px;white-space:pre}#tip kbd{font-size:13px;margin:0 7px 0 18px}#tip kbd:first-child{margin-left:0}
+#tip{position:fixed;bottom:88px;left:50%;transform:translateX(-50%);margin:0;padding:5px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 80%,transparent);color:var(--bright);font-size:15px;white-space:pre}body:not(.smash) #tip{bottom:118px}#tip kbd{font-size:13px;margin:0 7px 0 18px}#tip kbd:first-child{margin-left:0}
 #score{position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:4px 16px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #score b{font-size:24px;line-height:32px;min-width:4ch;text-align:right;color:var(--bright)}#score .meter{width:220px;height:8px;background:var(--bg);border:1px solid var(--borderHi)}#partBar{display:block;height:100%;width:0;background:var(--bright)}
 #say.good{color:var(--ok)}#say.warn{color:var(--caution)}
@@ -127,7 +136,13 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 .stick rect{fill:var(--recess);stroke:var(--borderHi)}.stick path{stroke:var(--borderHi)}.stick circle{fill:var(--bright)}
 #credit{position:fixed;left:12px;bottom:4px;max-width:calc(100% - 24px);margin:0;padding:0 6px;font-size:11px;color:var(--text);background:color-mix(in srgb,var(--bg) 72%,transparent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+#slew{bottom:118px;left:50%;transform:translateX(-50%);gap:10px}.smash #slew{bottom:88px}#slew .group{gap:3px}#slew label{color:var(--muted)}#slew .now b{display:inline-block;min-width:10ch;color:var(--bright);font-variant-numeric:tabular-nums}
+#altitude{width:8ch;padding:3px 8px;font-size:20px;text-align:right;color:var(--bright);user-select:text}#altitude.sent{color:var(--second)}
+#look{width:380px}#looks li{display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid transparent;border-radius:8px}#looks li.on{border-color:var(--info)}
+#looks li span{flex:1;color:var(--muted)}#looks li.on span{color:var(--info)}#looks b{width:13ch;text-align:center;color:var(--bright)}#looks button{padding:3px 9px}
+.pad .keyOnly,body:not(.pad) .padOnly{display:none}
 aside.window{background:var(--panel)}
+.fly{display:grid;grid-template-columns:1fr auto;gap:0 12px;width:100%;padding:7px 12px;text-align:left}.fly b{font-size:16px;color:var(--bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fly span{font-size:16px;font-variant-numeric:tabular-nums}.fly small{grid-column:1/-1;font-size:12px;font-weight:400;color:var(--muted)}.fly[aria-pressed=true] :is(b,span){color:var(--info)}.fly:focus{outline:2px solid var(--info);outline-offset:2px}#fleet .row select{padding:5px 8px}
 aside{position:fixed;top:64px;right:12px;width:420px;max-height:calc(100vh - 180px);display:flex;flex-direction:column;z-index:3}
 .title{display:flex;justify-content:space-between;align-items:center;padding:6px 6px 6px 12px;border-bottom:1px solid var(--borderHi);color:var(--info);font-weight:700;letter-spacing:.06em}
 .title button{padding:0 10px}
@@ -147,12 +162,18 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 #curtain{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--bg);z-index:2}
 #curtain h2{margin:0;font-size:32px;color:var(--bright);letter-spacing:0;text-align:center}
 #curtain p{margin:0;max-width:640px;text-align:center;color:var(--caution);font-size:15px}
+#keyform{width:min(560px,92vw);user-select:text}#keyform ol{margin:0;padding-left:20px}#keyform li{padding:4px 0}#keyform a{color:var(--info)}#keyform p{margin:8px 0 0;text-align:left}#keyform .small{color:var(--muted)}#curtain:has(#keyform:not([hidden])) .load{display:none}
 .load{width:320px;height:6px;background:var(--recess);border:1px solid var(--borderHi)}
 .load i{display:block;height:100%;width:0;background:var(--info)}
 #how:not(:empty)~*,.load:has(+#how:not(:empty)){display:none}
-@media(max-width:1450px){.long{display:none}}
-@media(max-width:1250px){#smooth{display:none}#foot .wide{display:none}}
-@media(max-width:900px){#source,#place{display:none}.tapeBox{scale:.8}#foot dl{gap:10px}#foot dd{min-width:64px}}
+@media(max-width:1600px){#hunt{top:auto;bottom:112px;right:12px;transform:none;width:158px}#left{font-size:24px;line-height:30px}body:has(#hunt:not([hidden])) .tapeBox.left{left:max(112px,calc(50% - min(43vw,560px)))}body:has(#hunt:not([hidden])) .tapeBox.right{right:max(202px,calc(50% - min(43vw,560px)))}}
+@media(max-width:1500px){.long{display:none}}
+@media(max-width:1620px){#smooth{display:none}}
+@media(max-width:1450px){#place{display:none}#top{gap:10px}#top button{padding:6px 8px}}
+@media(max-width:1250px){#foot .wide,#source{display:none}}
+@media(max-width:1140px){#top{gap:7px}#top button{padding:6px}}
+@media(max-width:1000px){#top{gap:5px}#top button{padding:5px 4px;font-size:12px}#top h1{font-size:15px}#theme{max-width:92px}#slew{gap:6px}#slew .now{display:none}}
+@media(max-width:900px){#top h1{display:none}.tapeBox{scale:.8}#foot dl{gap:10px}#foot dd{min-width:64px}}
 
 [data-faa] .title{letter-spacing:0}
 [data-faa] .title span{color:inherit}
@@ -161,10 +182,13 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] svg text{font:12px "Flightdeck Oceanic S",Consolas,monospace}
 [data-faa] svg .now{font:24px "Flightdeck Oceanic L",Consolas,monospace;fill:var(--kit-screenText)}
 [data-faa] svg .mid,[data-faa] .arc text{font:16px "Flightdeck Oceanic",Consolas,monospace}
-[data-faa] .ringbug path{fill:var(--kit-assigned)}
+[data-faa] .ringbug path{fill:var(--kit-assigned)}[data-faa] #altitude{font:24px/28px "Flightdeck Oceanic L",Consolas,monospace;background:var(--kit-screen);color:var(--kit-screenText)}[data-faa] #altitude.sent{color:var(--kit-assigned)}[data-faa] #looks li{border-radius:0}
+[data-faa] #left{font:24px/30px "Flightdeck Oceanic L",Consolas,monospace!important;color:var(--kit-screenText)}[data-faa] .scope text{font:12px "Flightdeck Oceanic S",Consolas,monospace;fill:var(--kit-screenText)}[data-faa] :is(#searched,#hunt p){color:inherit}[data-faa] #hint{stroke:var(--kit-assigned)}[data-faa] #hunt[data-level=low] #left{color:var(--kit-cautionMark)}
 [data-faa] kbd{border-radius:0;line-height:16px}[data-faa] #score b{font:24px/32px "Flightdeck Oceanic L",Consolas,monospace}
+[data-faa] :is(#midT,#hottest b){background:var(--kit-screen);color:var(--kit-screenText);border:1px solid var(--kit-calm);border-radius:0;font:16px/22px "Flightdeck Oceanic",Consolas,monospace}
 [data-faa] #tip{background:var(--kit-screen);color:var(--kit-screenText);border:1px solid var(--kit-calm);font:16px/1.4 "Flightdeck Oceanic",Consolas,monospace}[data-faa] #score #fell{color:inherit}
-[data-faa] :is(#wreck,#top) button span,[data-faa] #fell{font:16px/1 "Flightdeck Oceanic",Consolas,monospace!important;color:inherit}
+[data-faa] :is(#wreck,#top,#slew) button span,[data-faa] #fell{font:16px/1 "Flightdeck Oceanic",Consolas,monospace!important;color:inherit}
+[data-faa] .fly[aria-pressed=true] :is(b,span,small){color:inherit}
 [data-faa] .chip{border:0}[data-faa] .chip.ok{background:var(--kit-screen);color:var(--kit-clear)}[data-faa] .chip.off{color:inherit}
 [data-faa] button:disabled{opacity:.5}
 [data-faa] input[type=range]{background:none!important;border:0!important;accent-color:var(--text)}
@@ -247,7 +271,7 @@ const coldbricksThemes = (() => {
  <h1>DRONE SIM</h1><span id="place"></span>
  <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span>
  <span class="chip ok" id="source">KEYBOARD</span><span class="chip off" id="smooth"></span>
- <span class="group end"><button data-act="high" title="4"><span class="long">START AT </span>3500</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
+ <span class="group end"><button data-act="high" title="4"><span class="long">START AT </span>3500</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
 
 <div class="heading screen"><svg viewBox="0 0 520 58" role="img" aria-label="Heading">
@@ -266,6 +290,18 @@ const coldbricksThemes = (() => {
  <g id="n_up" class="arc gone"><text id="t_up" y="-164"></text></g>
 </svg>
 <svg id="aim" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-17 0h10M7 0h10M0 -17v10M0 7v10"/><circle r="1.6"/></svg>
+
+<div id="heat" hidden>
+ <svg id="cross" viewBox="-24 -24 48 48" aria-hidden="true"><path class="under" d="M-21 0h15M6 0h15M0 -21v15M0 6v15"/><path d="M-20 0h13M7 0h13M0 -20v13M0 7v13"/></svg><b id="midT"></b>
+ <span id="hottest" hidden><svg viewBox="-8 -8 16 16" aria-hidden="true"><path d="M0 -6L6 5H-6Z"/></svg><b id="hotT"></b></span>
+ <div id="scale" class="screen"><b id="heatTop"></b><canvas id="ramp" width="1" height="96"></canvas><b id="heatLow"></b><button data-act="colors" title="6"><span id="palette"></span></button></div>
+</div>
+
+<div id="hunt" class="screen" hidden>
+ <div class="scope"><canvas id="map" width="112" height="112"></canvas><svg viewBox="-54 -54 108 108" role="img" aria-label="What was searched"><circle class="rim" r="50"/><path id="hint" d=""/><path class="north" d="M0 -54v7"/><text y="-37">N</text><g id="marks"></g><g id="me"><path class="cone" d="M0 0L-15 -26L15 -26Z"/><path class="ship" d="M0 -5.5L4.2 4.5L0 2.4L-4.2 4.5Z"/></g></svg></div>
+ <b id="left">30:00</b><i class="meter"><i id="leftBar"></i></i>
+ <p class="small">SEARCHED <b id="searched">0%</b></p>
+</div>
 
 <p id="course" class="line" hidden></p>
 <div class="screen" id="score" hidden><b id="part"></b><i class="meter"><i id="partBar"></i></i><span id="fell"></span></div>
@@ -304,12 +340,19 @@ const coldbricksThemes = (() => {
  <ul id="models"></ul>
  <div class="row"><button id="scope">MY ALBANY MAP</button></div>
  <h2>LIGHT</h2>
- <div class="row"><button data-light="photo" title="N">AS PHOTOGRAPHED</button><button data-light="now">NOW</button><button data-light="night">NIGHT</button></div>
+ <div class="row"><button data-light="photo" title="N">AS PHOTOGRAPHED</button><button data-light="now">NOW</button><button data-light="night">NIGHT</button><button data-act="winter" id="winter" aria-pressed="false" title="7">SNOW</button></div>
  <div class="row"><input id="hour" type="range" min="300" max="1260" step="5" value="780" aria-label="Time of day"></div>
  <p class="small" id="lit"></p>
  <h2>DJI RC 2</h2>
  <div class="row"><button id="rc">CONNECT</button></div><p class="small" id="rcsay"></p>
  <p class="small" id="gpu"></p>
+</div></aside>
+
+<aside class="window" id="lost" hidden><div class="title"><span>ANIMAL RESCUE</span><button data-act="back" title="Esc">×</button></div><div class="body">
+ <p id="lostNews" hidden></p>
+ <ul id="lostList"></ul>
+ <div class="row"><button data-act="quit" id="quit">END THE SEARCH</button></div>
+ <p class="small">It is night, and the heat camera shows what is warm. Put the cross on an animal, closer than <span id="closer"></span>, and press <span class="padOnly">RB</span><span class="keyOnly">space</span>. The wrong one costs a minute, a crash two. Come too close and they run.</p>
 </div></aside>
 
 <aside class="window" id="fleet" hidden><div class="title"><span>DRONES</span><button data-act="back" title="Esc">×</button></div><div class="body">
@@ -368,6 +411,17 @@ const coldbricksThemes = (() => {
  <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
  <tr><td>Sound, clear everything</td><td></td><td>J, Z</td></tr>
 </table>
+<h2>ANIMAL RESCUE</h2>
+<table>
+ <tr><th></th><th>XBOX</th><th>KEYBOARD, MOUSE</th></tr>
+ <tr><td>Who is missing</td><td>Hold Menu button</td><td>0</td></tr>
+ <tr><td>Shutter: is that the one?</td><td>RB, or A</td><td>Space</td></tr>
+ <tr><td>Heat camera, or the normal one with the lamp</td><td>X</td><td>9</td></tr>
+ <tr><td>Other heat colors</td><td>D-pad left</td><td>6</td></tr>
+ <tr><td>Lamp</td><td>D-pad right</td><td>8</td></tr>
+ <tr><td>Faster, and back</td><td>LB</td><td>3, 2</td></tr>
+ <tr><td>The list, and the end of the search</td><td>B</td><td>0</td></tr>
+</table>
 <h2>FLYING</h2>
 <table>
  <tr><th></th><th>XBOX</th><th>KEYBOARD, MOUSE</th></tr>
@@ -380,7 +434,8 @@ const coldbricksThemes = (() => {
  <tr><td>View: camera, behind, pilot</td><td>X</td><td>V</td></tr>
  <tr><td>Come home</td><td>Y</td><td>H</td></tr>
  <tr><td>Another drone: D-pad picks, A flies it</td><td>Hold Y</td><td>5</td></tr>
- <tr><td>Heat camera: other colors</td><td>D-pad left</td><td>6</td></tr>
+ <tr><td>Heat camera: other colors, then the normal camera</td><td>D-pad left</td><td>6</td></tr>
+ <tr><td>Lamp, snow</td><td></td><td>8, 7</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
  <tr><td>Land here</td><td>Click left stick</td><td>L</td></tr>
@@ -397,7 +452,14 @@ const coldbricksThemes = (() => {
  <tr><td>Full screen</td><td></td><td>F</td></tr>
 </table></div></aside>
 
-<div id="curtain"><h2 id="where2">DRONE SIM</h2><div class="load"><i id="bar"></i></div><p id="how"></p></div>
+<div id="curtain"><h2 id="where2">DRONE SIM</h2><div class="load"><i id="bar"></i></div><p id="how"></p><p id="story"></p>
+<form id="keyform" hidden autocomplete="off">
+ <ol><li>Make a project in the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud console</a>, with billing switched on. The first 1,000 page loads a month are free, and this program stops at 900.</li>
+ <li>Switch on the <a href="https://console.cloud.google.com/apis/library/tile.googleapis.com" target="_blank" rel="noreferrer">Map Tiles API</a>.</li>
+ <li>Make an <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">API key</a>, and restrict it to the Map Tiles API.</li></ol>
+ <div class="row"><input id="key" type="password" placeholder="Paste the key here" aria-label="Google key" spellcheck="false"><button>FLY</button></div>
+ <p id="keysay" role="status"></p><p class="small">It stays on this computer, in the data folder.</p>
+</form></div>
 <p id="credit"></p>
 <script type="module" src="app.js"></script>
 </body>
