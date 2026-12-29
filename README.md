@@ -125,8 +125,8 @@ computer draws both eyes, nothing gets installed on the headset. **X** takes you
 Labels next to your hands say what the buttons do right now. The horizon stays level whatever the drone does, nothing shakes, and in turns it gets dark at the sides (the menu can switch that off).
 
 **Where it stands:** tested with the real Chrome on a real graphics card (RTX 5090 laptop), but so far against a headset made of nothing (`test/headset.cpp`), not on somebody's head. There it draws both eyes
-90 times a second, up to 2457 × 2573 each, and 60 to 90 times while a meteor takes a house apart. When it cannot keep up, the picture gets a little coarser for a moment. Set the headset to 90 Hz: 120 is
-too much for a whole city.
+90 times a second, up to 2457 × 2573 each. Set to 144 Hz, it is 120 to 140 times, a little less finely. A meteor strike costs up to 40 percent of that for a few seconds. When it cannot keep up, the picture gets
+a little coarser for a while.
 
 ## Controls
 

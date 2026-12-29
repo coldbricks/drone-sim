@@ -43,11 +43,12 @@ export class Vr {
   eyes = [];
   room = new Scene(); // what is laid over the picture: hands and boards
   beat = 1000 / 90; // milliseconds from picture to picture, when none is late
+  asks = 90; // how many pictures a second the headset asks for
   gap = 0; // how long ago the one before this one was
   took = 0; // milliseconds from the beginning of a picture until it was drawn, with the graphics card if it waits for that
   sharp = SHARP.length - 1; // how finely it is drawn, one of the steps above
   most = 12.6e6; // so many pixels the headset's picture has at most, both eyes together. Many ask for far more, and then handing it over alone takes a good part of the time
-  strained = false; // it asks for 120 pictures a second, and that is too much here
+  strained = false; // it asks for 120 or 144 pictures a second, and that is too much here
   /** Does it wait for the graphics card itself, right after drawing? Chrome does so anyway on Windows before it hands a picture to the headset, but it asks over and over, and NVIDIA's driver takes a nap at each
    *  question. In a process with the coarse clock of Windows such a nap lasts up to 15.6 ms, and then half of all pictures come too late. Reading one pixel waits to the point, and after that nothing is left to ask for. */
   waits = /Windows/.test(globalThis.navigator?.userAgent ?? '');
@@ -62,6 +63,7 @@ export class Vr {
   #n = 0; // pictures so far
   #gaps = [];
   #maybe = 0; // the beat it looked like the last time
+  #half = false; // it asks more often than this computer can draw, so every other time has to do, and that is what beat says then
   #cost = [];
   #since = 0; // when something else was shown, or how fine it is changed
   #up = 0; // when it became finer, as long as nobody knows whether that was too much
@@ -69,6 +71,7 @@ export class Vr {
   #bad = 0; // how many times in a row it did not keep up
   #seen = 0;
   #late = 0;
+  #low = 0; // since when it has been much coarser than the headset can show
   #from = null; // how it was before it became coarser
   #limit = Infinity; // milliseconds: with so many it was too slow
   #rest = 30000; // for how long it is left alone when coarser was no help
@@ -120,7 +123,9 @@ export class Vr {
     this.eyes.length = 0;
     this.#last = this.#n = 0;
     this.beat = 1000 / 90; // most of them, until it is known
+    this.asks = 90;
     this.#maybe = 0;
+    this.#half = false;
     this.sharp = SHARP.length - 1;
     this.strained = false;
     this.anew();
@@ -163,7 +168,7 @@ export class Vr {
   heard() { for (const h of Object.values(this.hands)) h.went.clear(); }
 
   /** Something else is shown from now on. */
-  anew() { this.#gaps = []; this.#bad = this.#vain = this.#up = 0; this.#from = null; this.#wait = 1500; this.#rest = 30000; this.#limit = Infinity; this.#since = performance.now(); }
+  anew() { this.#gaps = []; this.#bad = this.#vain = this.#up = 0; this.#from = null; this.#wait = 1500; this.#rest = 30000; this.#limit = Infinity; this.#since = this.#low = performance.now(); }
 
   #frame = (t, f) => {
     const session = this.#session;
@@ -174,7 +179,12 @@ export class Vr {
     if (!pose) return;
     this.gap = this.#last ? t - this.#last : 0;
     if (this.gap > 0) this.#gaps.push(this.gap);
-    if (this.#gaps.length >= 60) { const b = beatOf(this.#gaps) ?? this.beat; if (b === this.#maybe || !this.#maybe) this.beat = b; this.#maybe = b; this.#gaps = []; }
+    if (this.#gaps.length >= 60) {
+      const b = beatOf(this.#gaps) ?? this.beat;
+      if (!this.#half && (b === this.#maybe || !this.#maybe)) { this.beat = b; this.asks = Math.round(1000 / b); }
+      this.#maybe = b;
+      this.#gaps = [];
+    }
     this.#last = t;
     const first = !this.eyes.length;
     pose.views.forEach((v, i) => {
@@ -280,23 +290,31 @@ export class Vr {
    *  time the browser and the headset need for themselves. Too many of them twice in a row, or far too many: coarser, step by step, until it is good. If it does not get better, something else is in the way, or the headset only asks half
    *  as often on purpose: then it is as sharp as before and left alone for a while. And finer again as soon as that seems to fit, each time a little later when it did not. True when it changed. */
   spent(card, now = performance.now()) {
-    const { gap, beat, sharp: was, waits } = this, quick = beat < 9.5; // 120 times a second: there a late one is shorter, and many more of them are
+    const { gap, beat, sharp: was, waits } = this, quick = beat < 9.5; // 120 times a second and more: there a late one is shorter, and it is worth a little sharpness, but not all of it
     if (now - this.#since < 700 || gap > 400) { this.#cost = []; this.#seen = this.#late = 0; return false; } // what was just loaded or made does not count
     if (waits) card = this.took;
     if (card !== null) this.#cost.push(card);
     this.#seen++;
-    if (gap > 1.5 * beat) this.#late++;
+    if (gap > 1.4 * beat) this.#late++;
     if (this.#seen < 45) return false;
     const all = this.#cost.sort((a, b) => a - b), ms = all[all.length >> 1] ?? beat, most = all[Math.floor(0.9 * all.length)] ?? beat, late = this.#late / this.#seen, from = this.#from,
-      slow = late > (quick ? 0.25 : 0.08), mine = ms > (waits ? 0.4 : 0.5) * beat; // when it is through long before, it is not the picture that takes so long
+      slow = late > (!quick ? 0.08 : was > 3 ? 0.1 : 0.25), mine = ms > (waits ? 0.4 : 0.5) * beat; // when it is through long before, it is not the picture that takes so long
     this.#cost = [];
     this.#seen = this.#late = 0;
     this.#bad = slow && mine ? this.#bad + 1 : 0;
-    this.strained ||= quick && was < 3;
+    if (was > 2) this.#low = now;
+    this.strained ||= quick && now - this.#low > 10000; // not for a moment, as when something breaks
     if (this.#up && now - this.#up > 5000) { this.#up = 0; this.#wait = 1500; } // that went well
     if (from && from.ms > 0) this.#share = Math.max(0.25, Math.min(0.9, (1 - ms / from.ms) / (1 - (SHARP[was] / SHARP[from.last]) ** 2)));
     if (!slow) { this.#from = null; this.#limit *= 1.005; }
-    if (from && slow && late > 0.6 * from.late && (!was || !mine || (!waits && ms > 0.93 * from.ms))) { // that was no help
+    if (!was && slow && quick) { // not even the coarsest picture keeps up: then every other one, as sharp as can be. Half of 144 is 72, and that is steady
+      this.#half = this.strained = true;
+      this.beat *= 2;
+      this.sharp = SHARP.length - 1;
+      this.#from = null;
+      this.#limit = Infinity;
+      this.#wait = 1500;
+    } else if (from && slow && late > 0.6 * from.late && (!was || !mine || (!waits && ms > 0.93 * from.ms))) { // that was no help
       this.sharp = from.sharp;
       this.#from = null;
       this.#vain = now + this.#rest;
@@ -307,7 +325,7 @@ export class Vr {
       this.#limit = Math.min(this.#limit, most);
       this.#wait = this.#up ? Math.min(60000, 2 * this.#wait) : 1500;
       this.#up = 0;
-    } else if (was < SHARP.length - 1 && late < (quick ? 0.1 : 0.03) && now - this.#since > this.#wait && (!waits || most * (1 + this.#share * ((SHARP[was + 1] / SHARP[was]) ** 2 - 1)) < 0.97 * this.#limit)) {
+    } else if (was < SHARP.length - 1 && late < (quick ? 0.05 : 0.03) && now - this.#since > this.#wait && (!waits || most * (1 + this.#share * ((SHARP[was + 1] / SHARP[was]) ** 2 - 1)) < 0.97 * this.#limit)) {
       this.sharp++;
       this.#up = now;
     } else { if (from) from.ms = NaN; return false; }

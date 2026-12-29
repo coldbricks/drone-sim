@@ -726,7 +726,7 @@ function both(t) {
   timer.begin();
   show(ready.dt, ready.how);
   if (vr.spent(timer.last, t)) finish.size = vr.size;
-  if (vr.strained && !hinted) { hinted = true; say('THE HEADSET IS SET TO 120 HZ. WITH 90 IT RUNS SMOOTHER AND SHARPER HERE.', '', 12); }
+  if (vr.strained && !hinted) { hinted = true; say(`THE HEADSET IS SET TO ${vr.asks} HZ. 90 WOULD BE SHARPER HERE.`, '', 12); }
   due = t;
   after.port2.postMessage(0);
 }

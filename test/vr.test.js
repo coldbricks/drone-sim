@@ -61,13 +61,13 @@ test('something else is in the way: it tries once whether coarser helps, and the
 /** The same, when the page waits for the card itself: what a picture took, for the processor and for so many million pixels, with some scatter, and what the browser and the headset need on top. late: how often the
  *  headset skips one all by itself. Gives every change, how much of the time it was as sharp as can be, and how many came late in the last ten seconds. */
 function wait(vr, sec, { cpu = 3.6, million = 12.6, each = 0.28, more = 2.3, late = () => false } = {}, t0 = 1e6) {
-  const all = [], end = t0 + 1000 * sec; let n = 0, best = 0, last = 0, bad = 0;
+  const all = [], end = t0 + 1000 * sec, { beat } = vr; let n = 0, best = 0, last = 0, bad = 0; // it may decide to take every other one, but the headset keeps its beat
   vr.waits = true;
   for (let t = t0; t < end; t += vr.gap) {
     vr.took = (cpu + each * million * STEPS[vr.sharp] ** 2) * [0.92, 1, 0.97, 1.1, 0.95, 1.03, 1, 1.15, 0.98, 1.05][n++ % 10];
-    vr.gap = (Math.max(1, Math.ceil((vr.took + more) / vr.beat)) + (late(n) ? 1 : 0)) * vr.beat;
+    vr.gap = (Math.max(1, Math.ceil((vr.took + more) / beat)) + (late(n) ? 1 : 0)) * beat;
     if (vr.sharp === 6) best += vr.gap;
-    if (t > end - 1e4) { last++; bad += vr.gap > 1.5 * vr.beat; }
+    if (t > end - 1e4) { last++; bad += vr.gap > 1.4 * vr.beat; }
     if (vr.spent(1, t)) all.push(vr.sharp);
   }
   return { all, best: best / (1000 * sec), late: bad / last };
@@ -95,8 +95,21 @@ test('120 times a second: a few late ones are better than a blurry picture', () 
   const { all, late } = wait(vr, 60);
   assert.ok(late < 0.26 && vr.sharp >= 3, `${all.join()}, ${late}`);
   assert.equal(vr.strained, false);
-  wait(vr, 20, { cpu: 7 }, 2e6);
+  wait(vr, 6, { cpu: 4.6 }, 2e6);
+  assert.equal(vr.strained, false, 'something breaks for a few seconds');
+  wait(vr, 20, { cpu: 7 }, 3e6);
   assert.ok(vr.strained, 'that is too much');
+});
+
+test('144 times a second: not even the coarsest picture keeps up, so every other one, steady and as sharp as can be', () => {
+  const vr = make(); vr.beat = 1000 / 144;
+  const first = wait(vr, 12);
+  assert.ok(vr.sharp === 6 && Math.abs(vr.beat - 1000 / 72) < 0.01, `${first.all.join()}, ${vr.beat}`);
+  assert.ok(vr.strained, 'and it says so');
+  vr.beat /= 2; // the headset still asks 144 times
+  const { beat } = vr; let late = 0, n = 0;
+  for (let t = 2e6; t < 2.06e6; t += vr.gap) { vr.beat = 2 * beat; vr.took = 7.1 * [0.92, 1.1, 1, 1.15][n++ % 4]; vr.gap = Math.ceil((vr.took + 2.3) / beat) * beat; late += vr.gap > 2.5 * beat; assert.equal(vr.spent(1, t), false); }
+  assert.equal(late, 0);
 });
 
 test('the headset only asks for every other picture, or something else is in the way: as sharp as before nearly all the time', () => {
