@@ -29,6 +29,7 @@ export class Around {
       this.busy = true;
       this.#enter(tiles.root);
     }
+    let first = !stack.length; // however little time there is, every call gets one step further
     for (let n = 0; stack.length;) {
       if ((++n & 31) === 0 && performance.now() > end) return false;
       const f = stack[stack.length - 1], { tile } = f, c = tile.children;
@@ -38,7 +39,8 @@ export class Around {
       if (stack.length) this.#told(stack[stack.length - 1], tile);
     }
     for (; this.phase < 3; this.phase++) { // every one of these goes over all tiles once, and gets a slice of its own when time runs short
-      if (ms < Infinity && performance.now() > end - 0.6 * ms) return false;
+      if (!first && ms < Infinity && performance.now() > end - 0.6 * ms) return false;
+      first = false;
       if (this.phase === 0) this.#leaves(tiles.root); else if (this.phase === 1) this.#show(tiles.root); else this.#last();
     }
     this.phase = 0;

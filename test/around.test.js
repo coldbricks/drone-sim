@@ -48,7 +48,7 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) test(`the same tiles
     const at = 50 + 45 * Math.sin(round * 0.13 * (1 + seed / 9)), wide = 4 + 8 * r(), done = r();
     for (const t of [a, b]) { t.eye = { at, wide }; t.region.regions[0].sphere = { a: at + 3, b: at + 5 }; }
     a.update();
-    if (round % 2) { let n = 0; while (!around.go(0.0001) && ++n < 100000); } else assert.equal(around.go(), true);
+    if (round % 2) { let n = 0; while (!around.go(1e-9)) assert.ok(++n < 5000, 'it gets one step further every time'); } else assert.equal(around.go(), true);
     assert.deepEqual(b.told.sort(), a.told.sort(), `round ${round}`);
     assert.deepEqual(flags(b.made), flags(a.made), `round ${round}`);
     assert.deepEqual([...b.usedSet].map((t) => t.id).sort(), [...a.usedSet].map((t) => t.id).sort());
