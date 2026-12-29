@@ -1,7 +1,7 @@
 """The whole thing on the real graphics card, with real maps: every drone flies, falls and catches itself, every building is smashed, every weapon is thrown, real houses go down, and all the time it is
 measured how evenly things move: how many pictures there are, how long the longest one stood, and whether time in the smashing runs as fast as real time in every tenth of a second.
 Needs Chrome, Playwright, and the page running with a key. One run is one map load.  python test/whole_in_chrome.py [fly build arms homes play ...] [--port 8107] [--size 3840x2160]"""
-import argparse, json, sys, time
+import argparse, ctypes, json, subprocess, sys, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -9,6 +9,23 @@ FLAGS = ["--mute-audio", "--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-bloc
 HELPERS = (Path(__file__).resolve().parent / "whole_in_chrome.js").read_text(encoding="utf-8")
 PARTS = ("fly", "build", "arms", "homes", "play")
 TOUGH = {"overpass": (3, .84), "ferris": (3, .5), "mast": (3, .1), "skyscraper": (5, .5), "wall": (1, .36), "crates": (1, .36), "dominoes": (1, .36), "jenga": (1, .36), "bowling": (1, .3), "gas": (1, .6)}  # what is thrown at them, and how high
+
+
+
+def awake():
+    """Windows turns the screen off when nobody touches the mouse for a while, and a laptop then leaves its graphics card a third of the power. Not while something is measured."""
+    if sys.platform == "win32":
+        ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000003))  # screen and computer stay on until this program ends
+
+
+def power():
+    """How much the graphics card may draw. A slow number says nothing when that is less than it could."""
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=enforced.power.limit,power.max_limit", "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        now, most = (float(x) for x in r.stdout.splitlines()[0].split(","))
+        return f"{now:.0f} of {most:.0f} W"
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return ""
 
 
 class Check:
@@ -174,6 +191,7 @@ def main():
     a.add_argument("--more", action="store_true", help="how fast time ran in every tenth of a second")
     o = a.parse_args()
     w, h = (int(x) for x in o.size.split("x"))
+    awake()
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=True, args=FLAGS)
         page, errors = browser.new_context(viewport={"width": round(w / 1.5), "height": round(h / 1.5)}, device_scale_factor=1.5).new_page(), []
@@ -184,7 +202,7 @@ def main():
         if not c.wait("window.sim && !sim.busy && document.getElementById('curtain').hidden", 90):
             sys.exit("the page does not start: " + page.evaluate("()=>document.getElementById('how').textContent"))
         page.evaluate(HELPERS)
-        print("on", page.evaluate("()=>sim.gpu"), o.size, flush=True)
+        print("on", page.evaluate("()=>sim.gpu"), power(), o.size, flush=True)
         for part in o.parts:
             try:
                 getattr(c, part)()

@@ -107,6 +107,7 @@ usual roofs. Trees do not break, but a ball goes through the leaves.
 
 Laid out like DJI's own: left stick up, down and turn, right stick move, and the triggers tilt the camera. Built and flown with an **Xbox Elite Wireless Controller Series 2**,
 over Bluetooth and by cable. Any controller that Chrome knows as a standard gamepad should do. Press a button once, or Chrome does not tell the page about it.
+The screen stays on while you fly, even if you touch nothing but the controller.
 
 No controller? The keyboard and mouse do everything, and **K** shows all keys.
 
@@ -257,7 +258,7 @@ smaller shadow maps.
 
 | In `src` | |
 |---|---|
-| Flying | `drone.js` flight model, `fleet.js` the eight drones, `frames.js` and `scans.js` what they look like, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `body.js` the drone and its parts, `design.js` finds the parts of your own |
+| Flying | `drone.js` flight model, `fleet.js` the eight drones, `frames.js` and `scans.js` what they look like, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `awake.js` keeps the screen on, `body.js` the drone and its parts, `design.js` finds the parts of your own |
 | World | `world.js` Google's tiles, `around.js` which ones are needed, `swaps.js` how they change, `onedraw.js` draws them in one go, `pace.js` an even pace |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |

@@ -28,6 +28,7 @@ const ZERO = () => ({ throttle: 0, yaw: 0, pitch: 0, roll: 0, gimbal: 0, zoom: 0
 export class Input {
   rc2 = new RC2();
   pad = null;
+  hands = false; // is somebody at the sticks right now?
   source = 'KEYBOARD';
   menu = () => false; // is a window open that has a list to pick from?
   smashing = () => false;
@@ -124,6 +125,7 @@ export class Input {
       out.gimbal += rc.dialL;
       out.zoom += rc.dialR;
     }
+    this.hands = Object.values(out).some(Boolean) || Boolean(pad?.buttons.some((b) => b.pressed));
     for (const k in out) out[k] = Math.max(-1, Math.min(1, out[k]));
     this.source = rc ? 'DJI RC 2' : pad ? (/045e|xbox|xinput/i.test(pad.id) ? 'XBOX' : 'GAMEPAD') : 'KEYBOARD';
     return out;

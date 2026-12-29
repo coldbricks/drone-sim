@@ -3,6 +3,7 @@ Needs Chrome and Playwright.  python test/smash_in_chrome.py [house castle ...] 
 import functools, http.server, subprocess, sys, tempfile, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from whole_in_chrome import awake, power
 
 HERE = Path(__file__).resolve().parent
 FLAGS = ["--enable-gpu", "--ignore-gpu-blocklist", "--force_high_performance_gpu"]
@@ -14,6 +15,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 
 def main(only, plain):
+    awake()
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         subprocess.run(["node", "-e", f"import('esbuild').then(b=>b.build({{entryPoints:['test/smash_in_chrome.js'],bundle:true,format:'esm',target:'chrome120',outfile:{(Path(tmp) / 'page.js').as_posix()!r}}}))"], cwd=HERE.parent, check=True)
         (Path(tmp) / "index.html").write_text("<!doctype html><title>smash</title><script type=module src=page.js></script>", encoding="utf-8")
@@ -24,7 +26,7 @@ def main(only, plain):
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(f"http://127.0.0.1:{server.server_port}/")
         page.wait_for_function("()=>window.check")
-        print("on", page.evaluate("(plain)=>start(plain)", plain))
+        print("on", page.evaluate("(plain)=>start(plain)", plain), power())
         lost = page.evaluate("()=>alone()")
         bad += bool(lost)
         print("BAD" if lost else "ok ", "balls where nothing stands", *lost, sep="  ")

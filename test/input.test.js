@@ -124,3 +124,16 @@ test('both sticks in their lower corners for a moment: the engines, once', () =>
   list.read(2);
   assert.ok(!list.did.includes('engines'), 'not while a list is open');
 });
+
+test('it knows whether somebody is at the sticks, so the screen can stay on', () => {
+  const h = hold();
+  h.set({}); h.read();
+  assert.equal(h.input.hands, false, 'it lies on the table');
+  h.set({ lx: 0.05, ry: -0.06 }); h.read();
+  assert.equal(h.input.hands, false, 'sticks never rest at exactly zero');
+  for (const what of [{ ry: -0.4 }, { 7: 0.5 }, { 12: 1 }, { 2: 1 }]) { h.set(what); h.read(); assert.equal(h.input.hands, true, JSON.stringify(what)); }
+  h.set({}); h.read();
+  assert.equal(h.input.hands, false);
+  pads = []; h.read();
+  assert.equal(h.input.hands, false, 'pulled out');
+});

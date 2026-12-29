@@ -1,6 +1,7 @@
 import { Euler, PerspectiveCamera, Quaternion, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 import { Air, PHOTO } from './air.js';
 import { Areas, api } from './areas.js';
+import { Awake } from './awake.js';
 import { Body } from './body.js';
 import { photoDay, photoTime, sunFor, timeOf } from './clock.js';
 import { Course } from './course.js';
@@ -34,7 +35,7 @@ const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0
 const canvas = $('view');
 const renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); // the scene is drawn into a picture of its own, see finish.js
 const card = cardOf(renderer), strong = /RTX (50[789]|40[89]|A[56]000|[56]000)/.test(card) || /RX (79|90)[05-9]0/.test(card) || /M[2-9] (Max|Ultra)/.test(card); // what has room for finer shadows and more of the city
-const pace = new Pace(), timer = new Timer(renderer.getContext());
+const pace = new Pace(), timer = new Timer(renderer.getContext()), awake = new Awake();
 const met = new WeakSet();
 let known0 = 0;
 /** The first question to a shader takes a while, and as long as it is still being translated the picture would stand. So each one is asked when it is ready, one per picture, and not when it is needed. */
@@ -336,7 +337,7 @@ function tools() {
 
 const sim = {
   drone, input, hud, cam,
-  get course() { return course; }, get wreck() { return wreck; }, ears, body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, ears, awake, body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   /** What there is to do besides flying: 'free' is nothing, 'rings' shows the rings of the area and counts them, 'wreck' is for building and smashing. */
@@ -691,6 +692,7 @@ function frame(t) {
   const dt = Math.min(0.05, (t - last) / 1000 || 0.004);
   last = t;
   const sticks = input.read(dt);
+  awake.tick(t / 1000, input.hands);
   input.flip = cam.flip;
   drone.look = cam.pace(drone.zoom);
   if (cam.pull(sticks.zoom, dt)) { sticks.zoom = 0; clearTimeout(kept2); kept2 = setTimeout(() => cam.save(), 600); }
