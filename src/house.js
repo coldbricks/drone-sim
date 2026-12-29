@@ -1,6 +1,6 @@
 // A house the way it is really built: studs, plates and joists nailed together, boards of wood chips on the outside, siding over them, wool between the
 // studs, drywall inside, trusses with shingles on top. Every piece is one block, so it also comes apart the way a real one does.
-import { Kit, MADE, SKIN } from './kit.js';
+import { Kit, MADE, SKIN, modeled } from './kit.js';
 
 const { concrete, wood, steel, glass, brick, plaster, sheet, plastic } = MADE;
 const T = 0.045, W = 0.09, BOARD = 0.02, WALLBOARD = 0.018, SIDE = 0.022; // how thick a stud is and how deep, then the layers of a wall
@@ -225,20 +225,61 @@ export function chimney(k, [x, z], w, d, h, { roll, skin = SKIN.brick, ...more }
 
 // ------------------------------------------------ what people have in their houses
 
-const cloth = (tint) => ({ m: plastic, skin: SKIN.carpet, tint, full: 0.2 }), stand = (tint, m = wood) => paint(tint, m, { full: 0.35 });
-const THINGS = {
-  sofa: (k) => k.one([0, 0.17, 0], [2, 0.34, 0.85], cloth(0x4a5568)).one([0, 0.62, -0.33], [2, 0.56, 0.2], cloth(0x4a5568)).one([-0.9, 0.45, 0.06], [0.2, 0.22, 0.72], cloth(0x434d5f)).one([0.9, 0.45, 0.06], [0.2, 0.22, 0.72], cloth(0x434d5f)),
-  bed: (k) => k.one([0, 0.14, 0], [1.5, 0.28, 2], stand(0x4a3626)).one([0, 0.4, 0], [1.48, 0.24, 1.98], cloth(0xa9a59b)).one([0, 0.55, 0.22], [1.52, 0.06, 1.5], cloth(0x3f5a73)).one([-0.38, 0.6, -0.72], [0.62, 0.14, 0.4], cloth(0xb5b2a8)).one([0.38, 0.6, -0.72], [0.62, 0.14, 0.4], cloth(0xb5b2a8)).one([0, 0.55, -1.04], [1.55, 1.1, 0.06], stand(0x4a3626)),
-  table: (k) => { k.one([0, 0.75, 0], [1.6, 0.04, 0.9], { ...stand(0x6b4a2c), skin: SKIN.floor }); for (const x of [-0.72, 0.72]) for (const z of [-0.38, 0.38]) k.one([x, 0.365, z], [0.07, 0.73, 0.07], stand(0x5a3d24)); },
-  chair: (k) => { k.one([0, 0.45, 0], [0.42, 0.04, 0.42], stand(0x5a3d24)).one([0, 0.72, -0.19], [0.4, 0.5, 0.03], stand(0x5a3d24)); for (const x of [-0.18, 0.18]) for (const z of [-0.18, 0.18]) k.one([x, 0.215, z], [0.04, 0.43, 0.04], stand(0x4c331e)); },
-  shelf: (k, roll) => { for (const x of [-0.48, 0.48]) k.one([x, 0.9, 0], [0.03, 1.8, 0.28], stand(0x6b4a2c)); for (let i = 0; i < 5; i++) { k.one([0, 0.05 + 0.42 * i, 0], [0.93, 0.03, 0.27], stand(0x6b4a2c)); if (i < 4) for (let j = 0; j < 3; j++) k.one([-0.3 + 0.3 * j, 0.05 + 0.42 * i + 0.015 + 0.13, 0.01], [0.26, 0.26, 0.19], stand([0x7a2f27, 0x2f4a63, 0x59613a, 0x8a7a55, 0x3b3f45][Math.floor(roll() * 5)])); } },
-  fridge: (k) => k.one([0, 0.55, 0], [0.76, 1.1, 0.7], { ...stand(0x8b9093, sheet) }).one([0, 1.42, 0], [0.76, 0.64, 0.7], { ...stand(0x8b9093, sheet) }),
-  kitchen: (k) => { for (let i = 0; i < 4; i++) k.one([-1.2 + 0.8 * i, 0.43, 0], [0.79, 0.86, 0.58], stand(0xa9a79c)).one([-1.2 + 0.8 * i, 1.75, -0.13], [0.79, 0.62, 0.32], { ...stand(0xa9a79c), hung: true, tie: true, nail: [6e4, 1.2e5], lay: 2, few: 4 }); for (const x of [-0.8, 0.8]) k.one([x, 0.88, 0], [1.6, 0.04, 0.62], { m: MADE.stone, skin: SKIN.stucco, tint: 0x4c4a48 }); },
-  bath: (k) => k.one([0, 0.28, 0], [1.6, 0.56, 0.72], { m: MADE.sheet, skin: SKIN.paint, tint: 0xb9b8b2 }),
-  toilet: (k) => k.one([0, 0.2, 0.02], [0.36, 0.4, 0.66], { m: MADE.stone, skin: SKIN.paint, tint: 0xb9b8b2 }).one([0, 0.58, -0.22], [0.42, 0.36, 0.18], { m: MADE.stone, skin: SKIN.paint, tint: 0xb9b8b2 }),
-  tv: (k) => k.one([0, 0.24, 0], [1.4, 0.48, 0.4], stand(0x33302c)).one([0, 0.5, 0], [0.5, 0.04, 0.26], stand(0x0c0d0f, plastic)).one([0, 0.9, 0], [1.3, 0.76, 0.05], stand(0x0c0d0f, plastic)),
-  dresser: (k) => k.one([0, 0.45, 0], [1.1, 0.9, 0.48], stand(0x5d452d)),
-  desk: (k) => { k.one([0, 0.74, 0], [1.5, 0.035, 0.75], stand(0x8f8a7c)); for (const x of [-0.72, 0.72]) k.one([x, 0.36, 0], [0.035, 0.72, 0.7], stand(0x4c4f52)); k.one([0.1, 0.94, 0.1], [0.55, 0.36, 0.05], { ...stand(0x0e0f11, plastic), full: 0.3 }); k.at([0, 0, -0.75], 0, () => THINGS.chair(k)); },
+const cloth = (tint) => ({ m: plastic, skin: SKIN.carpet, tint, full: 0.2 }), stand = (tint, m = wood) => paint(tint, m, { full: 0.35 }), loose = { nail: [250, 250] };
+export const THINGS = {
+  sofa: (k, roll) => { // a frame, two arms, and six cushions that lie on it loosely
+    const dye = [0x465468, 0x35393e, 0x8d8371, 0x4c5746, 0x4f3527, 0xa8a092][Math.floor(roll() * 6)], c = { ...cloth(dye), dye };
+    k.one([0, 0.128, -0.018], [1.68, 0.255, 0.87], c).one([0, 0.483, -0.376], [1.68, 0.455, 0.154], c);
+    for (const x of [-0.92, 0.92]) k.one([x, 0.315, -0.013], [0.16, 0.63, 0.874], c);
+    for (const x of [-0.56, 0, 0.56]) k.one([x, 0.352, 0.076], [0.558, 0.194, 0.75], { ...c, ...loose }).one([x, 0.66, -0.136], [0.558, 0.42, 0.324], { ...c, ...loose });
+  },
+  bed: (k, roll) => { // the mattress, the duvet and the pillows only lie on it
+    const wood = stand(0x4a3626), white = { ...cloth(0xb5b2a8), ...loose }, dye = [0x7d8a99, 0x5b6b57, 0xa39a8a, 0x7a4f4a, 0x39434f, 0xc2bdb2][Math.floor(roll() * 6)];
+    k.one([0, 0.145, 0.045], [1.62, 0.29, 1.99], wood).one([0, 0.54, -1], [1.62, 1.08, 0.08], wood).one([0, 0.405, 0.02], [1.48, 0.23, 1.94], white).one([0, 0.607, 0.273], [1.58, 0.175, 1.525], { ...cloth(dye), ...loose, dye });
+    for (const x of [-0.37, 0.37]) k.one([x, 0.69, -0.78], [0.7, 0.34, 0.34], white);
+  },
+  table: (k) => { k.one([0, 0.7535, 0], [1.6, 0.033, 0.9], { ...stand(0x6b4a2c), skin: SKIN.floor }); for (const x of [-0.728, 0.728]) for (const z of [-0.388, 0.388]) k.one([x, 0.368, z], [0.12, 0.737, 0.12], stand(0x5a3d24)); },
+  chair: (k) => {
+    k.one([0, 0.475, 0.037], [0.46, 0.03, 0.43], stand(0x5a3d24)).one([0, 0.72, -0.197], [0.42, 0.46, 0.06], stand(0x5a3d24));
+    for (const x of [-0.19, 0.19]) for (const z of [-0.18, 0.224]) k.one([x, 0.23, z], [0.045, 0.46, 0.06], stand(0x4c331e));
+  },
+  shelf: (k, roll) => { // the books stand in it loosely
+    const wood = stand(0x6b4a2c), book = () => ({ ...stand([0x7a2f27, 0x2f4a63, 0x59613a, 0x8a7a55, 0x3b3f45][Math.floor(roll() * 5)]), nail: [120, 120] });
+    for (const x of [-0.485, 0.485]) k.one([x, 0.9, 0], [0.03, 1.8, 0.3], wood);
+    for (const y of [0.085, 0.434, 0.77, 1.102, 1.431, 1.785]) k.one([0, y, 0.01], [0.94, 0.03, 0.28], wood);
+    k.one([0, 0.9, -0.14], [0.94, 1.8, 0.02], wood);
+    for (const y of [0.1, 0.449, 0.785, 1.117, 1.446]) for (const x of [-0.313, 0, 0.313]) k.one([x, y + 0.115, 0.01], [0.31, 0.23, 0.2], book());
+  },
+  fridge: (k) => { const m = stand(0x8b9093, sheet), door = { ...m, nail: [3e3, 3e3] }; k.one([0, 0.875, -0.05], [0.76, 1.75, 0.64], m).one([0, 0.66, 0.32], [0.76, 1.12, 0.1], door).one([0, 1.48, 0.32], [0.76, 0.5, 0.1], door); },
+  counter: (k) => { // cabinets, a sink, drawers and a stove
+    const white = stand(0xa9a79c), front = { ...white, nail: [2e3, 2e3] }, top = { m: MADE.stone, skin: SKIN.stucco, tint: 0x4c4a48 }, steel = stand(0x8b9093, sheet);
+    for (const [x, w] of [[-1.208, 0.784], [-0.304, 1.024], [0.4975, 0.579]]) k.one([x, 0.425, -0.0325], [w, 0.85, 0.555], white);
+    k.one([1.1935, 0.465, -0.0325], [0.813, 0.93, 0.555], steel).one([-0.407, 0.89, 0], [2.386, 0.08, 0.62], { ...top, nail: [4e4, 6e4] }).one([-0.33, 1.05, -0.12], [0.1, 0.24, 0.24], { ...steel, nail: [4e4, 4e4] });
+    for (const [x, y, w, h] of [[-1.195, 0.345, 0.75, 0.51], [-1.195, 0.755, 0.75, 0.19], [-0.565, 0.497, 0.5, 0.7], [-0.05, 0.497, 0.52, 0.7], [0.495, 0.276, 0.55, 0.26], [0.495, 0.53, 0.55, 0.23], [0.495, 0.746, 0.55, 0.19]]) k.one([x, y, 0.262], [w, h, 0.034], front);
+    k.one([1.185, 0.49, 0.275], [0.78, 0.72, 0.06], { ...steel, nail: [3e3, 3e3] });
+  },
+  kitchen: (k) => { // and more cabinets on the wall above it
+    const from = k.list.length;
+    THINGS.counter(k);
+    modeled(k.list.slice(from), 'counter');
+    for (let i = 0; i < 4; i++) k.one([-1.2 + 0.8 * i, 1.75, -0.13], [0.79, 0.62, 0.32], { ...stand(0xa9a79c), hung: true, tie: true, nail: [6e4, 1.2e5], lay: 2, few: 4 });
+  },
+  bath: (k) => { const m = { m: MADE.sheet, skin: SKIN.paint, tint: 0xb9b8b2 }; k.one([0, 0.27, 0], [1.6, 0.54, 0.75], m).one([0.7, 0.6, 0], [0.19, 0.12, 0.08], { ...m, nail: [4e4, 4e4] }); },
+  toilet: (k) => { // the foot, the bowl, the lid, and the tank behind it
+    const m = { m: MADE.stone, skin: SKIN.paint, tint: 0xb9b8b2 };
+    k.one([0, 0.105, 0], [0.34, 0.21, 0.6], m).one([0, 0.318, 0], [0.386, 0.216, 0.64], m).one([0, 0.446, 0.103], [0.38, 0.04, 0.44], { ...m, m: plastic, nail: [4e3, 4e3], full: 0.6 }).one([0, 0.605, -0.222], [0.408, 0.358, 0.21], { ...m, nail: [2e4, 4e4] });
+  },
+  tv: (k) => { for (const [x, w] of [[-0.48, 0.44], [0, 0.52], [0.48, 0.44]]) k.one([x, 0.21, 0], [w, 0.42, 0.4], stand(0x33302c)); k.one([0, 0.79, -0.02], [1.2, 0.74, 0.1], { ...stand(0x0c0d0f, plastic), nail: [900, 900] }); },
+  dresser: (k) => { // the fronts of six drawers
+    const wood = stand(0x5d452d);
+    for (const x of [-0.275, 0.275]) { k.one([x, 0.456, -0.025], [0.55, 0.912, 0.47], wood); for (const y of [0.228, 0.485, 0.742]) k.one([x * 0.931, y, 0.235], [0.485, 0.238, 0.05], { ...wood, nail: [2e3, 2e3] }); }
+  },
+  desk: (k) => { // one sits at the side away from the front, with one's back to the wall
+    const gray = stand(0x4c4f52, sheet), black = { ...stand(0x0e0f11, plastic), full: 0.3, nail: [500, 500] };
+    k.one([0, 0.737, 0], [1.5, 0.03, 0.75], stand(0x8f8a7c)); for (const x of [-0.735, 0.735]) k.one([x, 0.361, 0], [0.03, 0.722, 0.74], gray); k.one([-0.521, 0.33, -0.04], [0.39, 0.62, 0.6], gray).one([0, 0.564, 0.28], [1.44, 0.316, 0.034], gray);
+    k.one([0.03, 0.95, 0.17], [0.62, 0.396, 0.08], black).one([0.07, 0.766, -0.15], [0.5, 0.027, 0.2], black).one([0.545, 0.766, -0.1], [0.236, 0.027, 0.33], { ...stand(0xb9b8b2), nail: [100, 100] }).one([-0.27, 0.772, -0.197], [0.1, 0.04, 0.16], black);
+    k.at([0, 0, -0.75], 0, () => { const from = k.list.length; THINGS.chair(k); modeled(k.list.slice(from), 'chair'); });
+  },
   cabinet: (k) => k.one([0, 0.66, 0], [0.9, 1.32, 0.45], { ...stand(0x777b7c, sheet) }),
 };
 /** Puts a piece of furniture somewhere. */
@@ -246,7 +287,7 @@ const backs = {};
 /** How far a piece of furniture reaches back from its middle: its back goes to the wall. */
 export const BACK = (what) => backs[what] ??= (() => { const k = new Kit(); THINGS[what](k, () => 0.5); return Math.max(...k.list.map((b) => b.s[2] / 2 - b.p[2])); })();
 let items = 0;
-export const FURNITURE = (k, what, at, turn, roll) => { const from = k.list.length; items++; k.at(at, turn, () => THINGS[what](k, roll)); for (let i = from; i < k.list.length; i++) k.list[i].item = items; }; // item: which pieces belong together
+export const FURNITURE = (k, what, at, turn, roll) => { const from = k.list.length; items++; k.at(at, turn, () => THINGS[what](k, roll)); const all = k.list.slice(from); for (const b of all) b.item = items; modeled(all.filter((b) => !b.style), what); }; // item: which pieces belong together
 
 /** A whole house. w: along the front, d: deep. */
 export function house(k, { w = 11, d = 8.2, floors = 2, rise = 2.7, siding = 0x8d979b, roof = 0x3a3c40, trim = 0xb9b7ae, front, seed = 7 } = {}) {

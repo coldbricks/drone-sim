@@ -5,6 +5,10 @@ import { yaw } from './glue.js';
 
 export const MADE = { brick: 0, concrete: 1, wood: 2, steel: 3, plastic: 4, glass: 5, stone: 6, plaster: 7, sheet: 8 };
 export const LEAF = 9; // only flies, see dust.js
+export const GOODS = ['sofa', 'bed', 'chair', 'shelf', 'fridge', 'bath', 'toilet', 'tv', 'dresser', 'desk', 'counter', 'table', 'car']; // what there is a real model of in web/goods, see goods.js
+/** Says of these blocks that they are drawn as a model, and which piece of it each one is. dye: what color the gray parts of a piece get. */
+export const modeled = (blocks, what) => { const n = GOODS.indexOf(what); if (n >= 0) blocks.forEach((b, i) => Object.assign(b, { style: PIECES * (n + 1) + i, dye: b.dye ?? 0 })); };
+export const PIECES = 32; // so many at most. The styles below that are for windows
 export const SKIN = { raw: 0, brick: 1, siding: 2, stucco: 3, shingles: 4, planks: 5, panels: 6, paint: 7, ashlar: 8, gravel: 9, bands: 10, ribs: 11, tile: 12, sign: 13, tank: 14, oldbrick: 15, palebrick: 16, lumber: 17, osb: 18, carpet: 19, ceiling: 20, floor: 21, bitumen: 22, rust: 23, formed: 24, fieldstone: 25, wool: 26, front: 27 }; // front: a whole storey of a tall house in one piece, with windows in it
 /** What a sign says, and how much wider than high it is. The tint of a sign is its number in here, innerTint the color behind the letters. */
 export const SIGNS = [['GAS', 1.3], ['COLDBRICKS', 6], ['P', 1], ['OPEN 24 HOURS', 3.7], ['DINER', 3], ['EXIT 12', 1.55]];
@@ -188,13 +192,15 @@ export class Kit {
 
   /** A car, 4.4 m long: looks toward +z. */
   car(tint = 0xb23a2e) {
-    const q = yaw(-Math.PI / 2), body = { q, m: sheet, skin: SKIN.paint, tint, tie: true }, dark = { m: sheet, skin: SKIN.paint, tint: 0x101214, tie: true }, clear = { q, m: glass, tint: 0x0a0d0f, full: 0.08, tie: true, firm: 4 };
+    const from = this.list.length, q = yaw(-Math.PI / 2), body = { q, m: sheet, skin: SKIN.paint, tint, dye: tint, tie: true }, dark = { m: sheet, skin: SKIN.paint, tint: 0x101214, tie: true }, clear = { q, m: glass, tint: 0x0a0d0f, dye: tint, full: 0.08, tie: true, firm: 4 };
     // from the back to the front, each across the whole width: length, height, where
-    this.one([0, 0.63, -1.6], [1.2, 0.62, 1.74], { ...body, slant: [0.16, 0] }).one([0, 0.62, 0], [2, 0.6, 1.76], body).one([0, 0.58, 1.6], [1.2, 0.52, 1.74], { ...body, slant: [0, 0.3] });
-    this.one([0, 1.17, -0.72], [0.9, 0.5, 1.5], { ...clear, slant: [0.42, 0] }).one([0, 1.17, 0.36], [1.1, 0.5, 1.5], { ...clear, slant: [0, 0.62] }); // the windows all around
-    this.one([0, 1.17, -0.23], [0.09, 0.5, 1.53], { ...dark, q }).one([0, 1.45, -0.2], [1.45, 0.07, 1.42], { ...body, slant: [0.1, 0.1] });
-    for (const x of [-1, 1]) { for (const z of [-1.36, 1.38]) this.one([x * 0.8, 0.33, z], [0.66, 0.22, 0.66], { ...dark, m: plastic, round: true, q: about(0, 0, 1, Math.PI / 2) }); this.one([x * 0.6, 0.62, 2.16], [0.34, 0.14, 0.1], { ...dark, tint: 0xd8dcd6 }).one([x * 0.6, 0.72, -2.2], [0.36, 0.14, 0.1], { ...dark, tint: 0x8e1410 }); }
-    return this.one([0, 0.36, 2.2], [1.66, 0.18, 0.12], dark).one([0, 0.4, -2.24], [1.66, 0.18, 0.12], dark);
+    this.one([0, 0.64, -1.6], [1.2, 0.68, 1.74], { ...body, slant: [0.16, 0] }).one([0, 0.64, 0], [2, 0.68, 1.76], body).one([0, 0.6, 1.6], [1.2, 0.6, 1.74], { ...body, slant: [0, 0.3] });
+    this.one([0, 1.2, -1.035], [1.43, 0.44, 1.5], { ...clear, slant: [0.7, 0] }).one([0, 1.2, 0.41], [1.3, 0.44, 1.5], { ...clear, slant: [0, 0.72] }); // the windows all around
+    this.one([0, 1.2, -0.28], [0.08, 0.44, 1.53], { ...dark, dye: tint, q }).one([0, 1.455, -0.4], [1.35, 0.07, 1.42], { ...body, slant: [0.1, 0.1] });
+    for (const x of [-1, 1]) for (const z of [-1.23, 1.43]) this.one([x * 0.8, 0.33, z], [0.66, 0.22, 0.66], { ...dark, m: plastic, round: true, q: about(0, 0, 1, Math.PI / 2) });
+    this.one([0, 0.36, 2.2], [1.66, 0.18, 0.12], { ...dark, dye: tint }).one([0, 0.4, -2.24], [1.66, 0.18, 0.12], { ...dark, dye: tint });
+    modeled(this.list.slice(from), 'car');
+    return this;
   }
 }
 

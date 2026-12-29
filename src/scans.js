@@ -180,12 +180,18 @@ export const SCANS = Object.keys(BUILD);
 export const filesOf = (id) => [`${id}.glb`, ...[...BUILD[id][1]].map((k) => `${id}_${k}.avif`)];
 let reader;
 
+/** The shapes in a file, by their names. */
+export async function shape(url) {
+  reader ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('draco/'));
+  const { scene } = await reader.loadAsync(url), parts = new Map();
+  scene.traverse((m) => { if (m.isMesh) parts.set(m.name, m.geometry); });
+  return parts;
+}
+
 /** Gets one of them from the server and builds it. */
 export async function scan(id, light) {
-  const [make, pictures] = BUILD[id], [shape, ...skins] = filesOf(id).map((f) => `drones/${f}`);
-  reader ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('draco/'));
-  const [{ scene }, ...maps] = await Promise.all([reader.loadAsync(shape), ...skins.map((f) => new TextureLoader().loadAsync(f))]), parts = new Map();
-  scene.traverse((m) => { if (m.isMesh) parts.set(m.name, m.geometry); });
+  const [make, pictures] = BUILD[id], [file, ...skins] = filesOf(id).map((f) => `drones/${f}`);
+  const [parts, ...maps] = await Promise.all([shape(file), ...skins.map((f) => new TextureLoader().loadAsync(f))]);
   maps.forEach((t, i) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: 'cg'.includes(pictures[i]) ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
   return make(light, { parts, ...Object.fromEntries([...pictures].map((k, i) => [k, maps[i]])) });
 }

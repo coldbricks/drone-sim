@@ -61,7 +61,7 @@ export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) 
         const o = blocks[j];
         if (Math.abs(b.p[0] - o.p[0]) > reach[i][0] + reach[j][0] || Math.abs(b.p[1] - o.p[1]) > reach[i][1] + reach[j][1] || Math.abs(b.p[2] - o.p[2]) > reach[i][2] + reach[j][2]) continue;
         const h = hold(b, o), f = patch(b, o);
-        if (f) { cover(i, f.n.map((x) => -x), f.area); cover(j, f.n, f.area); if (h) add(i, j, f, h); } else if (h && (b.tie || o.tie)) {
+        if (f) { if (b.item === o.item) { cover(i, f.n.map((x) => -x), f.area); cover(j, f.n, f.area); } if (h) add(i, j, f, h); } else if (h && (b.tie || o.tie)) {
           let p = b.p, q = closest(o, p);
           for (let k = 0; k < 12; k++) { p = closest(b, q); q = closest(o, p); }
           const d = p.map((x, k) => x - q[k]), l = Math.hypot(...d);

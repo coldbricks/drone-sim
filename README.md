@@ -96,7 +96,12 @@ aim at it, from public sources:
 - **Outline** from OpenStreetMap and FEMA
 - **Height, shape of the roof, chimney, and how the yard lies** from laser scans by the U.S. Geological Survey
 - **Color of every bit of the roof, solar panels included, lawn and driveway** from aerial photos by New York State and the Department of Agriculture
-- **What nobody can see from outside** is what is usual for a building like that: studs, trusses, boards, insulation, drywall, shingles, furniture
+- **What nobody can see from outside** is what is usual for a building like that: studs, trusses, boards, insulation, drywall, shingles, and a furnished home: sofa, bed, kitchen, bathtub, TV, a
+  bookcase with real books. Sofas lose their cushions one by one and show their foam, dressers their drawers, fridges their doors
+
+<img src="docs/home.avif" width="100%" alt="A furnished living room without walls, and what is left of it after a steel ball">
+
+<sub>What stands in the houses, without most of the walls. Below: the same after 36 tons of steel. The fridge has lost its doors.</sub>
 
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
 usual roofs. Trees do not break, but a ball goes through the leaves.
@@ -284,6 +289,7 @@ smaller shadow maps.
 | VR without a headset | `python test/vr_in_chrome.py`, on Windows, with Microsoft's C++ compiler. It builds a headset that is not there, puts it on, and tries everything |
 | Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
 | Real sounds | Everything one hears is made from tones and noise on the spot. If you have better ones, put them into `web/sounds`: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
+| Your own furniture | `node tools/goods.mjs sofa.glb sofa` cuts a model along the boxes the physics knows it by (`THINGS` in `src/house.js`) and puts it into `web/goods` |
 | Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY` |
 
 | In `src` | |
@@ -294,7 +300,7 @@ smaller shadow maps.
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
-| Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
+| Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 
 Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, camera range and sensor ranges of the MINI 4 PRO. How hard they accelerate and turn is set by feel, DJI does not publish it.
@@ -313,7 +319,7 @@ photos by the New York State ITS Geospatial Services and the Department of Agric
 **Surfaces:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0). **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
 [DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
-([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
+([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Furniture and cars:** our own, made with [Tripo](https://www.tripo3d.ai). **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
 License texts that have to travel along are in [`licenses`](licenses).
 
 ## License

@@ -2,7 +2,8 @@
 // the graphics card finds the place in between by itself. What a block looks like lies in a third one. Surfaces come from formulas in the
 // building's own measure, so a course of bricks runs across blocks as if they were one wall, until it is torn apart.
 import { BufferAttribute, BufferGeometry, CanvasTexture, Data3DTexture, DataTexture, DoubleSide, DynamicDrawUsage, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshStandardMaterial, NearestFilter, RedFormat, RepeatWrapping, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
-import { MADE, SIGNS, SKIN } from './kit.js';
+import { Goods } from './goods.js';
+import { MADE, PIECES, SIGNS, SKIN } from './kit.js';
 import { PHOTO } from './skins.js';
 import { SIZES } from './smash.wgsl.js';
 
@@ -208,6 +209,7 @@ export class Blocks {
     const box = chunk(1, 1, 1), lists = { whole: who(PAD0), round: who(PAD0), panes: who(PAD0), pads: who(PADS, Float32Array.from({ length: PADS }, (_, i) => PAD0 + i)), bars: who(4096) }, fine = this.fine = {}, rough = this.rough = {}; // fine: to look at, rough: for their shadows
     for (const [k, shape, shadow] of [['whole', box, box], ['round', chunk(6, 3, 6), chunk(2, 1, 2)], ['panes', box], ['pads', box, box], ['bars', bars()]]) { fine[k] = some(shape, lists[k]); if (shadow) rough[k] = some(shadow, lists[k]); }
     for (const { name, cuts } of SHAPES) cuts.forEach((n, l) => { const list = who(l ? PAD0 : MOSTNEAR); fine[name + l] = some(chunk(...n), list); rough[name + l] = some(!l && name === 'chunk' ? chunk(3, 3, 3) : box, list); });
+    this.goods = new Goods(light, u, PLACE);
     this.torn = Object.keys(fine).filter((k) => /\d$/.test(k));
     this.shape = new Uint8Array(MOST);
     this.boxes = [];
@@ -361,6 +363,8 @@ export class Blocks {
   add(first, n) {
     const { fine } = this, look = this.look.image.data;
     for (let i = first; i < first + n; i++) {
+      const style = look[16 * i + 13] >> 10; // furniture there is a real model of
+      if (style >= PIECES && this.goods.has(Math.floor(style / PIECES) - 1)) { if (style % PIECES === 0) this.goods.add(style / PIECES - 1, i); continue; }
       const what = (look[16 * i + 12] >> 5) & 3, k = look[16 * i + 3] === MADE.glass ? 'panes' : what === 1 || what === 2 ? 'round' : null;
       if (k) { const g = fine[k]; g.attributes.who.array[g.instanceCount] = i; this.#count(k, g.instanceCount + 1); g.attributes.who.needsUpdate = true; } else { const s = [0, 1, 2].map((k) => look[16 * i + k]); this.shape[i] = SHAPES.findLastIndex((x) => x.fits(s, look[16 * i + 13] & 31)); this.boxes.push(i); }
     }
@@ -369,6 +373,7 @@ export class Blocks {
 
   /** These are not drawn anymore. */
   drop(first, n) {
+    this.goods.drop(first, n);
     this.boxes = this.boxes.filter((i) => i < first || i >= first + n);
     for (const k of ['round', 'panes']) { const g = this.fine[k], { array } = g.attributes.who, kept = array.slice(0, g.instanceCount).filter((i) => i < first || i >= first + n); array.set(kept); g.attributes.who.needsUpdate = true; this.#count(k, kept.length); }
     this.#sort(this.newer.image.data);
@@ -397,7 +402,7 @@ export class Blocks {
   set pads(n) { this.#count('pads', n); }
 
   /** Draws nothing anymore. */
-  clear() { this.boxes = []; for (const k in this.fine) this.#count(k, 0); }
+  clear() { this.boxes = []; this.goods.clear(); for (const k in this.fine) this.#count(k, 0); }
 
   /** One of each, so that the graphics card translates everything before it is needed. */
   sample() { for (const k in this.fine) this.#count(k, 1); }

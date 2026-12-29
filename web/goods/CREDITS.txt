@@ -1,0 +1,2 @@
+Furniture and cars for the houses one can smash. Made by Coldbricks with Tripo (https://www.tripo3d.ai), then cut into pieces
+by tools/goods.mjs. Same license as the rest of Drone Sim (MIT).

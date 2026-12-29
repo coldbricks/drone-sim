@@ -184,6 +184,7 @@ export class Wreck {
     round.instanceMatrix = this.balls.instanceMatrix;
     round.frustumCulled = false;
     this.shade.add(...this.blocks.shades, round, this.bits.shade);
+    this.blocks.goods.load(things, this.shade);
     this.bits.shade.userData = { shade: this.bits.shade.material };
     this.stage.add(this.shade);
     this.worker = new Worker('wreck-worker.js', { type: 'module' });
@@ -1604,6 +1605,13 @@ export class Wreck {
     renderer.setRenderTarget(null);
     this.balls.count = this.round.count = 0;
     blocks.clear();
+    blocks.goods.warm(renderer, async () => { // they come a bit later
+      const was = renderer.getRenderTarget();
+      renderer.setRenderTarget(this.light.blocks.target);
+      for (const what of ['shade', 'high']) { for (const x of this.shade.children) x.material = x.userData[what] ?? this.light.blocks[what === 'shade' ? 'caster' : 'height']; renderer.compile(this.stage, camera); }
+      renderer.setRenderTarget(was);
+      await finish.prepare(() => renderer.compileAsync(this.things, camera, scene));
+    }).catch((err) => console.warn(`furniture stays plain: ${err.message}`));
     this.smoke.warm();
     this.rope.visible = this.ghost.visible = false;
   }

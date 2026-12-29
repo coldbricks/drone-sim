@@ -1,6 +1,6 @@
 // Gets buildings ready: plans them, glues them together and lets them find their rest (settle.js), on a stage of its own that nobody sees. That takes a third of a second for a house. The physics
 // (wreck-worker.js) must not wait for it while something is falling, so it is done here, and what is finished goes over there as plain numbers that only have to be put into place.
-import { MADE, form } from './kit.js';
+import { MADE, PIECES, form } from './kit.js';
 import { PLANS } from './plans.js';
 import { measured, openings, raise } from './real.js';
 import { settle } from './settle.js';
@@ -15,7 +15,7 @@ const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(
 /** What the picture needs to know of the blocks: four times four numbers each, see blocks.js. at: where they stand. */
 function looks(blocks, at) {
   const look = new Float32Array(blocks.length * 16);
-  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0) + 1024 * (b.style ?? 0), b.tint ?? 0, b.innerTint ?? b.tint ?? 0], 16 * i));
+  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0) + 1024 * (b.style ?? 0), b.tint ?? 0, b.style >= PIECES ? b.dye : b.innerTint ?? b.tint ?? 0], 16 * i));
   return look;
 }
 
