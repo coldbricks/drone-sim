@@ -4,13 +4,26 @@
 import { Vector2, Vector4 } from 'three';
 
 export const PALETTES = ['WHITE HOT', 'BLACK HOT', 'IRONBOW', 'RAINBOW', 'ARCTIC', 'HOT SPOTS'];
+/** From cold to hot, eight steps each. */
+const RAMPS = {
+  IRON: [[0, 0, 0.02], [0.13, 0.01, 0.35], [0.42, 0.01, 0.54], [0.71, 0.1, 0.43], [0.91, 0.32, 0.13], [0.99, 0.62, 0.03], [1, 0.89, 0.36], [1, 1, 0.94]],
+  BOW: [[0.02, 0, 0.2], [0.05, 0.16, 0.78], [0, 0.62, 0.86], [0.05, 0.74, 0.36], [0.62, 0.86, 0.1], [1, 0.82, 0.05], [0.96, 0.33, 0.05], [1, 0.93, 0.9]],
+  POLE: [[0.01, 0.02, 0.12], [0.03, 0.12, 0.45], [0.08, 0.36, 0.72], [0.34, 0.56, 0.68], [0.6, 0.58, 0.54], [0.82, 0.56, 0.24], [0.97, 0.72, 0.24], [1, 0.95, 0.74]],
+}, dot = (v) => (Number.isInteger(v) ? `${v}.` : String(v));
+
+/** The color of a temperature, as on the screen: v from 0 to 1, over: degrees above what counts as a hot spot. The same as paint() below. */
+export function paint(palette, v, over = -99) {
+  const ramp = Object.values(RAMPS)[palette - 2], x = v * 7, i = Math.min(6, Math.floor(x));
+  if (palette < 2) return Array(3).fill(palette ? 1 - v : v);
+  if (ramp) return ramp[i].map((c, k) => c + (ramp[i + 1][k] - c) * (x - i));
+  return over > 0 ? [0.95, 0.25, 0.02].map((c, k) => c + ([1, 0.93, 0.35][k] - c) * Math.min(1, over / 14)) : Array(3).fill(v * 0.72);
+}
+
 const FIELDS = [64, 36], AGAIN = 90; // how fine the measuring grid is (finish.js), and how many milliseconds between two measurements
 
 /** v: 0 to 1, from cold to warm. over: how many degrees above what counts as a hot spot. */
 export const PALETTE = /* glsl */`
-  const vec3 IRON[8] = vec3[8](vec3(0., 0., .02), vec3(.13, .01, .35), vec3(.42, .01, .54), vec3(.71, .10, .43), vec3(.91, .32, .13), vec3(.99, .62, .03), vec3(1., .89, .36), vec3(1., 1., .94));
-  const vec3 BOW[8] = vec3[8](vec3(.02, .0, .20), vec3(.05, .16, .78), vec3(.0, .62, .86), vec3(.05, .74, .36), vec3(.62, .86, .10), vec3(1., .82, .05), vec3(.96, .33, .05), vec3(1., .93, .90));
-  const vec3 POLE[8] = vec3[8](vec3(.01, .02, .12), vec3(.03, .12, .45), vec3(.08, .36, .72), vec3(.34, .56, .68), vec3(.60, .58, .54), vec3(.82, .56, .24), vec3(.97, .72, .24), vec3(1., .95, .74));
+${Object.entries(RAMPS).map(([k, r]) => `const vec3 ${k}[8] = vec3[8](${r.map((c) => `vec3(${c.map(dot).join()})`).join()});`).join('\n  ')}
   vec3 paint(float v, float over) {
     float x = v * 7.; int i = int(min(floor(x), 6.)); float f = x - float(i);
     if (palette < .5) return vec3(v);
@@ -28,7 +41,8 @@ export const WARM = /* glsl */`
   /** sun: how much of it arrives, 0 to 1. dark: how much of it is swallowed. leaf: 0 to 1. up: which way it looks, -1 to 1. free: how much of the sky it sees. */
   float warm(float sun, float dark, float leaf, float up, float free) {
     float flat0 = smoothstep(.93, .985, up), wall = (1. - smoothstep(.25, .6, abs(up))) * (1. - leaf);
-    return warmth.x + warmth.y * sun * mix(.25 + .75 * dark, .20, leaf) - warmth.z * max(up, 0.) * free * mix(1., .22, leaf) + outside.z * flat0 * (1. - leaf) * (.4 + .6 * dark) + warmth.w * wall * (.45 + .9 * smoothstep(.62, .95, dark)) + (dark - .5) * .8 * (1. - leaf);
+    float lawn = leaf * flat0, ground = flat0 * (1. - leaf); // a lawn gets colder than the air at night, asphalt keeps the day for hours, leaves hang in the air and are as warm as it is
+    return warmth.x + warmth.y * sun * mix(.25 + .75 * dark, .20, leaf) - warmth.z * max(up, 0.) * free * mix(mix(1., .16, leaf - lawn), .5, ground * (1. - outside.w)) + outside.z * ground * (.35 + .65 * dark) + warmth.w * wall * (.45 + .9 * smoothstep(.62, .95, dark)) + (dark - .5) * .8 * (1. - leaf);
   }`;
 
 /** How warm the air is, in degrees Celsius: coldest at sunrise, warmest in the middle of the afternoon. minutes: after midnight, day: of the year. */
@@ -51,7 +65,7 @@ export class Heat {
 
   constructor(light) {
     const u = light.uniforms;
-    this.u = { on: u.heatOn, warmth: u.warmth, outside: u.outside };
+    this.u = { on: u.heatOn, warmth: u.warmth, outside: u.outside, vault: u.vault };
     const kept = PALETTES.indexOf(globalThis.localStorage?.getItem('drone_palette') ?? '');
     this.palette = Math.max(0, kept);
   }
@@ -64,7 +78,8 @@ export class Heat {
   weather({ air, sun = 0, clear = 1, snow = 0, thick = 0 }) {
     this.air = air;
     this.u.warmth.value.set(air, 27 * sun, (1.2 + 5 * (1 - Math.min(1, sun * 2))) * (0.25 + 0.75 * clear), air < 12 ? Math.min(3.2, (20 - air) * 0.11) : 0.4);
-    this.u.outside.value.set(21 - air, 1 / 4200 + thick / 900, snow > 0.5 ? 0 : 3.4 * (1 - Math.min(1, sun * 1.4)), snow);
+    this.u.vault.value = 5 + 42 * clear; // a clear sky is very cold, clouds are nearly as warm as the air
+    this.u.outside.value.set(21 - air, 1 / 4200 + thick / 900, snow > 0.5 ? 0 : 7 * (1 - Math.min(1, sun * 1.4)), snow);
   }
 
   /** Is it time to measure again? */
@@ -84,10 +99,13 @@ export class Heat {
     for (let j = 0; j < used[1]; j++) for (let i = 0; i < used[0]; i++) {
       const o = 4 * (j * w + i);
       all.push(px[o]);
-      if (px[o + 1] > best) { best = px[o + 1]; at = { x: (i * nx + px[o + 3] % nx + 0.5) / chip.x, y: 1 - (j * ny + Math.floor(px[o + 3] / nx) + 0.5) / chip.y, t: best }; }
+      const y = 1 - (j + 0.5) / used[1];
+      if (px[o + 1] > best && y > 0.1 && y < 0.86) { // not under the instruments
+        best = px[o + 1]; at = { x: (i * nx + px[o + 3] % nx + 0.5) / chip.x, y: 1 - (j * ny + Math.floor(px[o + 3] / nx) + 0.5) / chip.y, t: best }; }
     }
     all.sort((a, b) => a - b);
-    const part = (k) => all[Math.max(0, Math.min(all.length - 1, Math.round(k * (all.length - 1))))], lo = part(0.02), hi = part(0.985), mid = 4 * (Math.floor(used[1] / 2) * w + Math.floor(used[0] / 2));
+    const part = (k) => all[Math.max(0, Math.min(all.length - 1, Math.round(k * (all.length - 1))))], lo = Math.max(part(0.02), (this.air ?? 10) - 11), hi = Math.max(lo + 1, part(0.985)), // the sky is so cold that it would leave nothing for the rest: it may be black
+      mid = 4 * (Math.floor(used[1] / 2) * w + Math.floor(used[0] / 2));
     // something small and hot stands out against what is around it, but does not turn everything else black
     const room = Math.max(4, hi - lo, Math.min(16, (best - lo) * 0.42));
     this.#want.set(lo - 0.04 * room, lo + 1.02 * room);
@@ -97,9 +115,9 @@ export class Heat {
   }
 
   /** It gets used to a new picture like an eye. */
-  tick(dt) { this.span.lerp(this.#want, 1 - Math.exp(-dt / 0.45)); this.hotFrom = Math.max(this.span.x + 0.72 * (this.span.y - this.span.x), (this.air ?? 10) + 5); }
+  tick(dt) { this.span.lerp(this.#want, 1 - Math.exp(-dt / (this.span.distanceTo(this.#want) > 6 ? 0.12 : 0.45))); this.hotFrom = Math.max(this.span.x + 0.72 * (this.span.y - this.span.x), (this.air ?? 10) + 5); }
 }
 
 /** What the uniforms are to begin with. */
-export const heatUniforms = () => ({ heatOn: { value: 0 }, warmth: { value: new Vector4(24, 0, 0, 0) }, outside: { value: new Vector4(0, 0, 0, 0) } });
+export const heatUniforms = () => ({ heatOn: { value: 0 }, warmth: { value: new Vector4(24, 0, 0, 0) }, outside: { value: new Vector4(0, 0, 0, 0) }, vault: { value: 45 } });
 export const degrees = (c, us = true) => (us ? `${Math.round(c * 9 / 5 + 32)}°F` : `${Math.round(c)}°C`);

@@ -28,13 +28,14 @@ export class Dust extends Points {
           gl_PointSize = min(700., birth.z * (.45 + 1.8 * sqrt(max(age, 0.))) * tall * projectionMatrix[1][1] / max(.1, -p.z));
         }`,
       fragmentShader: /* glsl */`
-        varying float age, tone, sunny, near; varying vec2 seed; uniform vec3 sunLight, skyLight[9]; uniform float expose, lift; ${DEVELOP}
+        varying float age, tone, sunny, near; varying vec2 seed; uniform vec3 sunLight, skyLight[9]; uniform vec4 warmth; uniform float expose, lift, heatOn; ${DEVELOP}
         float dice(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float cloud(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(dice(i), dice(i + vec2(1., 0.)), f.x), mix(dice(i + vec2(0., 1.)), dice(i + vec2(1.)), f.x), f.y); }
         void main() {
           vec2 q = gl_PointCoord * 2. - 1.; float d = length(q); if (d > 1.) discard;
           float n = .6 * cloud(q * 2.2 + seed) + .4 * cloud(q * 5.1 - seed), a = smoothstep(1., .15, d + .55 * (n - .5)) * .40 * pow(1. - age, 1.4) * smoothstep(0., .05, age) * near;
           if (a < .004) discard;
+          if (heatOn > .5) { float hot = tone > 1.6 ? clamp(1.3 - 2.6 * age - .55 * d + .5 * (n - .5), 0., 1.) : 0.; gl_FragColor = vec4(warmth.x + .8 + 420. * hot * hot, 0., 0., a * mix(.3, 1.4, hot)); return; } // heat goes through dust
           vec3 sky = mix(skyLight[0], vec3(dot(skyLight[0], vec3(.2126, .7152, .0722))), .88) * lift;
           vec3 dust = mix(mix(vec3(.40, .38, .35), vec3(.42, .27, .20), min(tone, 1.)), vec3(.045), clamp(2. * tone - 2., 0., 1.)) * .32 * (sky + sunLight * sunny * (1. - .3 * q.y)) * expose;
           if (tone > 1.6) { float heat = clamp(1.3 - 2.6 * age - .55 * d + .5 * (n - .5), 0., 1.); dust = dust * (1. - heat) + heat * heat * vec3(7., 2.1, .35) + pow(heat, 5.) * vec3(12., 9., 4.); a = min(1., a * (1.6 + 2. * heat)); } // fire

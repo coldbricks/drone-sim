@@ -121,17 +121,19 @@ export class Models {
 
 /** The sky as the air makes it, the sun in it, the stars at night, and the same light for everything that is not Google's. */
 export class Sky {
-  constructor(scene, air) {
+  /** warmth: { heatOn, warmth, vault } for the heat camera, see heat.js. */
+  constructor(scene, air, { heatOn, warmth, vault }) {
     this.scene = scene;
     this.air = air;
     this.dome = new Mesh(new SphereGeometry(1, 32, 16), new ShaderMaterial({
-      side: BackSide, depthWrite: false, depthTest: false, uniforms: air.uniforms,
+      side: BackSide, depthWrite: false, depthTest: false, uniforms: { ...air.uniforms, heatOn, warmth, vault },
       vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position*10.,1.);}',
-      fragmentShader: `varying vec3 d;uniform vec3 sunLight;${AIR_PARS}${DEVELOP}
+      fragmentShader: `varying vec3 d;uniform vec3 sunLight;uniform float heatOn,vault;uniform vec4 warmth;${AIR_PARS}${DEVELOP}
         float h(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
         void main(){
           vec3 n=normalize(d),c=airColor(n);
           float a=degrees(2.*asin(min(1.,length(n-airSun)*.5)));
+          if(heatOn>.5){gl_FragColor=vec4(warmth.x-.5-vault*pow(max(n.y,0.),.5)+smoothstep(.32,.22,a)*90.+9.*exp(-a*1.3),0.,0.,1.);return;} // straight up one looks into space, toward the horizon through ever more air
           vec3 glow=mix(sunLight,vec3(dot(sunLight,vec3(.3,.6,.1))),.55); // light that went through a little less air than the sun itself
           c+=(sunLight*smoothstep(.29,.25,a)*40.+glow*(.5*exp(-a*1.5)+.022*exp(-a*.3)))*smoothstep(-.012,.004,n.y);
           if(airNight>0.){vec3 g=n*260.,i=floor(g);float s=h(i),r=length(fract(g)-.5);c+=airNight*step(.9965,s)*smoothstep(.32,.05,r)*smoothstep(.02,.3,n.y)*vec3(.8,.88,1.)*fract(s*913.);}

@@ -102,6 +102,7 @@ const MARCH = /* glsl */`
       vec3 p = from + way * t, w0 = p * fine * .55 + vec3(0., -clock * .02, 0.); float g1 = grain(w0 + 60.) - .5, g2 = grain(w0 + 90.) - .5; vec3 q0 = p + vec3(g1, g2 - .5 * g1, g1 - g2) * wide, q = (q0 - corner) / cell; // its outline is as lumpy as the billows on it
       vec4 d = mix(at(older, q), at(dust, q), between); vec3 rim = min(q0 - corner, corner + size - q0) / size; if (p.y - corner.y < size.y * .5) rim.y = 1.; d *= smoothstep(.0, .16, min(rim.x, min(rim.y, rim.z)) + .16 * g2); float all = d.x + d.y;
       if (all < .004 && d.z < .02) { t += s * 1.6; continue; }
+      if (heatOn > .5) { float hot = clamp(d.z * 1.15 - .1, 0., 2.), k = min(.985, 1. - exp(-(d.x * .22 + d.y * .75) * dense * s) + min(.7, hot) * min(1., s)); sum.r += left * k * (warmth.x + 1. + 330. * hot); left *= 1. - k; t += s; continue; } // what it is made of is hot or not; dust hides little of the warmth behind it
       // finer billows than the cells can hold: they drift along with the air, and begin anew before they are drawn out
       vec3 v = at(wind, q).xyz, p1 = (p - v * (ph - .5) * 2.) * fine + 3., p2 = (p - v * (ph2 - .5) * 2.) * fine + 41.; float n1 = billow(p1), n2 = billow(p2), n = mix(n1, n2, other), nl = other < .5 ? billow(p1 + bias) - n1 : billow(p2 + bias) - n2;
       float body = smoothstep(.0, 1., all * 2.2); d.xyw *= max(0., mix((n - .30) * 2.6, .25 + 1.25 * n, body)); all = d.x + d.y * 1.9;

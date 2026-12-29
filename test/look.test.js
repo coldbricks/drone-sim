@@ -52,3 +52,15 @@ test('zoomed in it turns slower, and the zoom keys move it when it hangs behind 
   for (let i = 0; i < 200; i++) l.pull(-1, 0.1);
   assert.equal(l.far, 11);
 });
+
+test('the heat camera has two lines of its own', () => {
+  const s = shelf(), l = new Look(s), d = { zoom: 1 }, heat = { palette: 0, next(by) { this.palette += by; } }, all = l.rows(d, feet, true, heat), line = (name) => l.rows(d, feet, true, heat).find((r) => r.name === name);
+  assert.equal(all.length, l.rows(d, feet, true).length + 2);
+  assert.equal(line('HEAT COLORS').value, 'WHITE HOT');
+  line('HEAT COLORS').step(1);
+  assert.equal(line('HEAT COLORS').value, 'BLACK HOT');
+  line('HOT SPOT MARKER').step(1);
+  assert.equal(line('HOT SPOT MARKER').value, 'OFF');
+  l.save();
+  assert.equal(new Look(s).marker, false);
+});

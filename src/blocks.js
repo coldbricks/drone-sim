@@ -341,6 +341,7 @@ export class Blocks {
           if (vHurt > 0.) { float up0 = dot(axisX * way.x + axisY * way.y + axisZ * way.z, mat3(viewMatrix) * vec3(0., 1., 0.)), dusty = vHurt * clamp(.22 + .6 * up0 + .8 * (grain(P * 3.3 + 2.) - .5) + .4 * (mid - .5), 0., .86); if (made0 != 5) { worn.color = mix(worn.color, vec3(.40, .375, .335) * (.8 + .4 * mid), dusty * (made0 == 2 ? .55 : .8)); worn.rough = mix(worn.rough, 1., dusty); leans.xy *= 1. - .6 * dusty; } }
           if (vHurt <= 0. && !whole && what == 0) { float e0 = 1. - smoothstep(1.5 * px, 3. * px, min(rim.x, min(rim.y, rim.z))); worn.color *= 1. - .6 * e0; worn.lit *= 1. - e0; worn.shut *= 1. - .7 * e0; } // the edge of a side that lies against a neighbor: it must not flash up between the two
           ownShut = worn.shut; ownLit = worn.lit;
+          if (heatOn > .5) ownWarm = vHurt > 0. || !whole ? (made0 == 7 || skin == 19 || skin == 20 || skin == 21 || skin == 26 ? 1. : made0 == 2 ? .7 : .4) : made0 == 7 || skin == 19 || skin == 20 || skin == 21 ? 1. : 0.; // rooms are warm, and what was inside of the walls nearly so
           vec3 bent = made0 == 5 ? way : normalize(spinF(vec4(-vRestQ.xyz, vRestQ.w), U * leans.x + V * leans.y + N * leans.z));
           if (made0 == 5) { float k0 = dice2(floor(vRest.xy * 3.1) + floor(vRest.z * 2.3)); bent = normalize(way + .012 * (vec3(k0, fract(k0 * 7.3), fract(k0 * 31.7)) - .5)); }
           // worn edges catch the light

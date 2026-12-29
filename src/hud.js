@@ -1,4 +1,5 @@
 // The instruments. Everything moves with the display (240 Hz) and is only written when it changed.
+import { PALETTES, degrees, paint } from './heat.js';
 const $ = (id) => document.getElementById(id);
 export const UNITS = {
   US: { speed: [2.23694, 'MPH'], height: [3.28084, 'FT'], far: [1 / 1609.344, 'MI', 0.5] },
@@ -31,6 +32,27 @@ export class Hud {
 
   /** The fastest it will have to show, in m/s. */
   reach(most) { this.most = most; this.#tapes(); }
+
+  #heatDue = 0;
+
+  /** What the heat camera measures, over its picture. marker: whether it points at the hottest spot. */
+  thermal(heat, marker) {
+    const { on } = heat, now = performance.now(), us = this.name === 'US' || this.name === 'ATC';
+    if ($('heat').hidden === on) $('heat').hidden = !on;
+    if (!on || now < this.#heatDue) return;
+    this.#heatDue = now + 110;
+    const { span: { x: lo, y: hi }, hottest: h, middle, palette } = heat, show = Boolean(marker && h);
+    put('midT', middle === null ? '' : degrees(middle, us));
+    put('heatTop', degrees(hi, us));
+    put('heatLow', degrees(lo, us));
+    put('palette', PALETTES[palette]);
+    if ($('hottest').hidden === show) $('hottest').hidden = !show;
+    if (show) { put('hotT', degrees(h.t, us)); $('hottest').style.translate = `${(h.x * innerWidth).toFixed(0)}px ${(h.y * innerHeight).toFixed(0)}px`; }
+    if (old.get('ramp') === `${palette} ${Math.round(8 * (heat.hotFrom - lo) / (hi - lo))}`) return;
+    old.set('ramp', `${palette} ${Math.round(8 * (heat.hotFrom - lo) / (hi - lo))}`);
+    const c = $('ramp').getContext('2d'), n = $('ramp').height;
+    for (let i = 0; i < n; i++) { const v = 1 - i / (n - 1); c.fillStyle = `rgb(${paint(palette, v, lo + v * (hi - lo) - heat.hotFrom).map((x) => Math.round(255 * x))})`; c.fillRect(0, i, 1, 1); }
+  }
 
   nextUnits() {
     const names = Object.keys(UNITS);

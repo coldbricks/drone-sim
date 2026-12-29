@@ -8,7 +8,7 @@ export const snowUniforms = () => ({ snow: { value: 0 } });
 
 /** How much of it lies on a spot. tree: whether it is one, crumpled: how rough it is there. */
 export const SNOW = /* glsl */`
-  uniform float snow; const vec3 SNOWY = vec3(.232, .248, .268);
+  uniform float snow; const vec3 SNOWY = vec3(.150, .161, .176);
   float snowDice(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
   float snowGrain(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec2 e = vec2(0., 1.); return mix(mix(mix(snowDice(i), snowDice(i + e.yxx), f.x), mix(snowDice(i + e.xyx), snowDice(i + e.yyx), f.x), f.y), mix(mix(snowDice(i + e.xxy), snowDice(i + e.yxy), f.x), mix(snowDice(i + e.xyy), snowDice(i + 1.), f.x), f.y), f.z); }
   float snowed(vec3 p, vec3 n, float tree, float crumpled) {

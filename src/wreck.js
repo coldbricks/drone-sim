@@ -1441,7 +1441,7 @@ export class Wreck {
     if (!this.on || !this.picking || !PLANS[this.kind]) { ghost.visible = false; return; }
     if (!this.fixed) this.#look(ray, drone);
     const site = this.fixed ?? (this.site?.kind === this.kind ? this.site : null);
-    ghost.visible = Boolean(site);
+    ghost.visible = Boolean(site) && !this.light.uniforms.heatOn.value;
     if (!site) return;
     ghost.take(site.kind, this.cooked.get(site.kind)?.look ?? this.#sketched.get(site.kind));
     const k = was ? 1 - Math.exp(-dt / 0.05) : 1;

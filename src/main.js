@@ -2,7 +2,7 @@ import { PerspectiveCamera, Scene, Vector2, Vector3, WebGLRenderer } from 'three
 import { Air, PHOTO } from './air.js';
 import { Areas, api } from './areas.js';
 import { Body } from './body.js';
-import { photoTime, sunFor, timeOf } from './clock.js';
+import { photoDay, photoTime, sunFor, timeOf } from './clock.js';
 import { Course } from './course.js';
 import { CRASH, Drone, forward } from './drone.js';
 import { Ears } from './ears.js';
@@ -33,7 +33,7 @@ const renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, ste
 const card = cardOf(renderer), strong = /RTX (50[789]|40[89]|A[56]000|[56]000)/.test(card) || /RX (79|90)[05-9]0/.test(card) || /M[2-9] (Max|Ultra)/.test(card); // what has room for finer shadows and more of the city
 const pace = new Pace(), timer = new Timer(renderer.getContext());
 const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 0.15, 45000), size = new Vector2();
-const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air, strong ? 4096 : 2048), sky = new Sky(scene, air), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light), heat = new Heat(light), flakes = new Flakes(scene, light);
+const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air, strong ? 4096 : 2048), sky = new Sky(scene, air, light.uniforms), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light), heat = new Heat(light), flakes = new Flakes(scene, light);
 drone.kind = FLEET[0];
 scene.add(body);
 resize();
@@ -61,6 +61,14 @@ const mode = (m) => {
   say(`${name}: ${quick(h)}, ${senses ? 'stops for obstacles' : drone.kind.tough ? 'stops for nothing' : 'does not stop for obstacles'}`, '', 2.5);
 };
 const quick = (v) => `${Math.round(v * hud.u.speed[0]).toLocaleString('en-US')} ${hud.u.speed[1]}`;
+/** How warm everything is follows from the hour, the day of the year, the sun and the snow. */
+const climate = { snow: 0, falling: 0 };
+function weather() {
+  const p = sim.place, winter = climate.snow > 0.5, minutes = shown === 'night' ? 90 : shown === 'now' ? new Date().getHours() * 60 + new Date().getMinutes() : typeof shown === 'number' ? shown : photoTime(p), date = shown === 'now' ? new Date() : photoDay(p.photo, p.lat);
+  const day = winter ? (p.lat < 0 ? 200 : 18) : (date - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000, high = Math.max(0, Math.sin(sunNow.height * RAD));
+  light.uniforms.snow.value = climate.snow;
+  heat.weather({ air: airAt(minutes, day, p.lat), sun: Math.min(1, high * 1.15) * (climate.falling ? 0.15 : 1), clear: climate.falling ? 0.25 : 1, snow: climate.snow, thick: climate.falling });
+}
 /** Where the tank goes, the walls of a house do not count, only its blocks. */
 const walls = () => { if (world) [world.through, world.bare] = drone.kind.tough && play === 'wreck' ? [wreck.inside, wreck.bare] : [null, null]; };
 /** Another drone is in the air. */
@@ -119,6 +127,7 @@ const actions = {
   fleet: () => { panel('fleet'); if (!$('fleet').hidden) hangar?.step(0); }, colors: () => { if (drone.kind.heat) say(heat.next(), '', 2); else say('The THERMAL drone has a heat camera. Press 5, or hold Y.', '', 4); },
   areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
   prev: () => ($('fleet').hidden ? areas : hangar).step(-1), next: () => ($('fleet').hidden ? areas : hangar).step(1), pick: () => { const b = $('fleet').hidden ? areas.picked : hangar.chosen; if (b) { panel('areas', false); b.click(); } },
+  winter: () => { sim.setWinter(!climate.snow); say(climate.snow ? 'Snow' : 'No snow', '', 2); },
   light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => { say(`${hud.nextUnits()} units`, '', 1.5); tools(); hangar?.draw(); },
   full: () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()),
 };
@@ -132,7 +141,7 @@ input.mouse(canvas);
 
 // ------------------------------------------------ the camera window
 
-const length = (m) => `${Math.round(m * hud.u.height[0] * (hud.name === 'METRIC' ? 10 : 1)) / (hud.name === 'METRIC' ? 10 : 1)} ${hud.u.height[1]}`, lines = () => cam.rows(drone, length, play === 'wreck' && input.game);
+const length = (m) => `${Math.round(m * hud.u.height[0] * (hud.name === 'METRIC' ? 10 : 1)) / (hud.name === 'METRIC' ? 10 : 1)} ${hud.u.height[1]}`, lines = () => cam.rows(drone, length, play === 'wreck' && input.game, heat.on ? heat : null);
 function tune(move, by = 0) {
   const all = lines(), was = cam.view;
   cam.row = (cam.row + move + all.length) % all.length;
@@ -283,12 +292,15 @@ const sim = {
   setLight(how, { quiet, live } = {}) {
     shown = how;
     sunNow = sunFor(how, sim.place);
+    weather();
     air.set(sunNow, { mirror: !live });
     sky.follow(sim.photo.expose);
     if (quiet) return;
     say(how === 'photo' ? 'Light as photographed' : how === 'night' ? 'Night' : `${sunNow.label}, sun ${sunNow.height > 0.5 ? `${Math.round(sunNow.height)}° high in the ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(sunNow.azimuth / 45) % 8]}` : 'is down'}`, '', 2.5);
     if (live) areas.light(); else areas.changed();
   },
+  /** Snow on everything, and some that falls. falling: 0 to 1, how much. */
+  setWinter(on, falling = 0.45) { Object.assign(climate, { snow: on ? 1 : 0, falling: on ? falling : 0 }); weather(); $('winter').setAttribute('aria-pressed', Boolean(on)); },
   get place() { return { lat: area?.start?.lat ?? 42.7, lon: area?.start?.lon ?? -73.8, photo: sim.photo }; },
   get photoClock() { return photoTime(sim.place); },
   /** One after the other: as in the pictures, morning, evening, night. */
@@ -601,6 +613,9 @@ function frame(t) {
   pointing();
   wreck.hold = input.squeeze;
   wreck.eye = camera.position;
+  if (course) course.group.visible = course.on && !heat.on; // rings in the air have no temperature
+  if (scope) scope.group.visible = scopeOn && !heat.on;
+  if (climate.falling || flakes.mesh.visible) flakes.tick(dt, climate.falling, camera.position, drone.vel);
   timer.begin();
   if (!busy) {
     if (t < shaking) { wreck.loud = Math.max(wreck.loud, 0.35); if (env.ground !== null) jolt = Math.max(jolt, 0.16 * Math.min(1, 30 / (drone.pos.y - env.ground + 1))); if (t - shook > 180) { shook = t; input.rumble(190, 0.5, 0.3); } }
@@ -618,6 +633,7 @@ function frame(t) {
 
   if (!busy) {
     const above = warn(), next = course.target(_ring), home = { dist: Math.hypot(drone.home.x - drone.pos.x, drone.home.z - drone.pos.z), bearing: bearing(drone.home) };
+    hud.thermal(heat, cam.marker);
     hud.draw(drone, { above, home, ring: next && { bearing: bearing(next) }, sticks, found: drone.gear.senses && !drone.crashed ? env.found : null, earth: world.toEarth(drone.pos), light: sunNow.label });
     const time = course.time(t), n = course.on ? course.rings.length : 0;
     const text = !n ? '' : `RING ${course.next + 1} OF ${n} · ${far(next.distanceTo(drone.pos), hud.u)}${time === null ? '' : ` · ${lap(time)}`}${course.best ? ` · BEST ${lap(course.best)}` : ''}`;
