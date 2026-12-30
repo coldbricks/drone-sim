@@ -7,6 +7,8 @@ import { OPEN } from './light.js';
 import { shape } from './scans.js';
 
 export const MOST = 4096; // so many bodies at most; a semi has two
+export const PARKED = 1024; // and so many more stand on parking lots, with the numbers after those (lots.js)
+const ALL = MOST + PARKED;
 const ROW = 192, NEAR = 240, LESS = 80, FAR = 26, ROOM = { near: 96, less: 384, far: 1536, dot: MOST }; // pixels: how long something has to look for the finer shapes
 /** What the lights and shadows need to know: where the front lamps are and the rear ones ([half the distance between them, how high, how far ahead]), and two boxes that throw the shadow: [half as wide, from, to how high, from, to how far ahead]. */
 export const BUILT = {
@@ -52,7 +54,7 @@ export class Cars {
   constructor(light) {
     this.light = light;
     this.group.visible = false;
-    const map = () => { const t = new DataTexture(new Float32Array(ROW * Math.ceil(MOST * 4 / ROW) * 4), ROW, Math.ceil(MOST * 4 / ROW), RGBAFormat, FloatType); t.minFilter = t.magFilter = NearestFilter; t.needsUpdate = true; return t; };
+    const map = () => { const t = new DataTexture(new Float32Array(ROW * Math.ceil(ALL * 4 / ROW) * 4), ROW, Math.ceil(ALL * 4 / ROW), RGBAFormat, FloatType); t.minFilter = t.magFilter = NearestFilter; t.needsUpdate = true; return t; };
     this.maps = [map(), map()];
     this.u = { carsA: { value: this.maps[0] }, carsB: { value: this.maps[1] }, carsMix: { value: 1 }, dark: { value: 0 }, clock: { value: 0 }, pixel: { value: 0.001 } };
     this.#flat();
@@ -103,7 +105,7 @@ export class Cars {
           if (vRound > .5) takes1 = 0.;
           { vec3 c0 = diffuseColor.rgb; float red1 = smoothstep(.03, .12, c0.r - 3. * max(c0.g, c0.b)) * step(vPart.z, rear.x) * step(rear.y, vPart.y), brakes = mod(vLit, 2.) >= 1. ? 1. : 0.;
             if (dot(vDye, vec3(1.)) > 0.) diffuseColor.rgb = mix(c0, vDye * vDye * (.3 + .7 * vDye) * min(1.3, dot(c0, vec3(.3333)) / grayOf), takes1);
-            diffuseColor.rgb *= .8 / max(.8, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) * 1.12); glow1 = vec3(1., .035, .02) * red1 * (brakes * 1.6 + .5 * dark); }`)
+            diffuseColor.rgb *= .8 / max(.8, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) * 1.12); glow1 = vec3(1., .035, .02) * red1 * (brakes * 1.6 + .5 * dark * step(-.5, vLit)); }`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += glow1;')
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\nmetalnessFactor *= mix(1., .22, takes1); roughnessFactor = mix(roughnessFactor, .3, takes1);`)
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (heatOn < .5) gl_FragColor.rgb = airBetween(gl_FragColor.rgb, inWorld - cameraPosition);');
@@ -154,10 +156,16 @@ export class Cars {
   /** Pictures onto the graphics card one by one, so that nothing stalls later. */
   async warm(renderer) { await this.load(); for (const k of this.#kinds) for (const t of k.maps) { renderer.initTexture(t); await new Promise(requestAnimationFrame); } }
 
-  /** New numbers from the worker: NUMBERS for each body. */
+  /** One that is parked, or null: nobody anymore. id: from MOST on, d: its numbers. */
+  stand(id, d) { for (const t of [this.u.carsA.value, this.u.carsB.value]) { t.image.data.fill(0, id * NUMBERS, (id + 1) * NUMBERS); if (d) t.image.data.set(d, id * NUMBERS); t.needsUpdate = true; } this.#data ??= this.u.carsB.value.image.data; this.#due = 0; }
+
+  /** What everybody is like right now, NUMBERS each. */
+  get now() { return this.#data; }
+
+  /** New numbers from the worker: NUMBERS for each body. Those that are parked stay as they are. */
   take(data) {
     const { u } = this, [a, b] = [u.carsB.value, u.carsA.value];
-    b.image.data.set(data.subarray(0, b.image.data.length));
+    b.image.data.set(data.subarray(0, MOST * NUMBERS));
     b.needsUpdate = true;
     u.carsA.value = a;
     u.carsB.value = b;
@@ -177,9 +185,9 @@ export class Cars {
   eye = new Vector3(); // where one looks from, in the group's frame
 
   /** paint: what color each body has. */
-  paint = new Float32Array(MOST);
+  paint = new Float32Array(ALL);
 
-  gone = new Int32Array(MOST); // whoever became a thing: the number of the last moment that still has them
+  gone = new Int32Array(ALL); // whoever became a thing: the number of the last moment that still has them
 
   /** One of them does not drive anymore. until: moments up to this one still have them. */
   drop(i, until) { this.gone[i] = until; this.#due = 0; }
@@ -188,7 +196,7 @@ export class Cars {
   around(m, x, z, reach) {
     const d = this.#data, was = this.u.carsA.value.image.data, e = m.elements, out = [];
     if (!d) return out;
-    for (let i = 0, o = 0; i < MOST; i++, o += NUMBERS) {
+    for (let i = 0, o = 0; i < ALL; i++, o += NUMBERS) {
       if (!d[o + 11] || this.gone[i]) continue;
       const u = e[0] * d[o] + e[4] * d[o + 1] + e[8] * d[o + 2] + e[12] - x, w = e[2] * d[o] + e[6] * d[o + 1] + e[10] * d[o + 2] + e[14] - z;
       if (Math.abs(u) > reach || Math.abs(w) > reach) continue;
@@ -213,7 +221,7 @@ export class Cars {
   at(m, pos, boxes, r = 0) {
     const d = this.#data, e = m.elements, x = pos.x - e[12], y = pos.y - e[13], z = pos.z - e[14], a = e[0] * x + e[1] * y + e[2] * z, b = e[4] * x + e[5] * y + e[6] * z, c = e[8] * x + e[9] * y + e[10] * z;
     if (!d) return null;
-    for (let i = 0, o = 0; i < MOST; i++, o += NUMBERS) {
+    for (let i = 0, o = 0; i < ALL; i++, o += NUMBERS) {
       if (!d[o + 11] || Math.abs(d[o] - a) > 12 || Math.abs(d[o + 2] - c) > 12 || Math.abs(d[o + 1] - b) > 8 || this.gone[i]) continue;
       const t = this.#body(i), k = boxes[t.kind], s = Math.sin(t.h), f = Math.cos(t.h), u = a - t.p[0], w = c - t.p[2], ahead = u * s - w * f, side = u * f + w * s;
       if (Math.abs(side) < k.wide + r && b > t.p[1] - 0.5 && b < t.p[1] + k.tall + r && ahead > k.back - r && ahead < k.front + r) return { ...t, v: { x: e[0] * t.v[0] + e[4] * t.v[1] + e[8] * t.v[2], y: e[1] * t.v[0] + e[5] * t.v[1] + e[9] * t.v[2], z: e[2] * t.v[0] + e[6] * t.v[1] + e[10] * t.v[2] } };
@@ -233,7 +241,7 @@ export class Cars {
     for (const l of this.#lists) l.n = 0;
     const { shades, beams, lamps } = this, put = (l, i, c) => { if (l.n < l.room) { l.d[2 * l.n] = i; l.d[2 * l.n + 1] = c; l.n++; } };
     let seen = 0;
-    for (let i = 0, o = 0; i < MOST; i++, o += NUMBERS) {
+    for (let i = 0, o = 0; i < ALL; i++, o += NUMBERS) {
       const kind = d[o + 11];
       if (!kind || this.gone[i]) continue;
       const x = d[o] - eye.x, y = d[o + 1] - eye.y, z = d[o + 2] - eye.z, far = Math.sqrt(x * x + y * y + z * z) || 1;
@@ -244,6 +252,7 @@ export class Cars {
       const level = size > NEAR && k.near.n < k.near.room ? k.near : size > LESS && k.less.n < k.less.room ? k.less : size > FAR && k.far.n < k.far.room ? k.far : k.dot;
       put(level, i, c);
       if (size > 9) put(shades, i, c);
+      if (i >= MOST) continue; // nobody sits in it
       if (dark > 0.02 && size > 4 && CARS[kind - 1].name !== 'trailer') put(beams, i, c);
       put(lamps, i, c);
     }

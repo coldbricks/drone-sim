@@ -58,3 +58,20 @@ test('a list that does not answer is asked again later, not all the time', async
   assert.equal(asked, 1);
   assert.equal(t.lost, 'no net');
 });
+
+test('parking lots come in pieces that cover all of them, once each and the closest first', async () => {
+  const small = { ring: ring(20, 0, 40, 30) }, large = { ring: ring(100, 0, 150, 130), aisles: [[[LON + 110 / east, LAT - 20 / 110950], [LON + 240 / east, LAT - 20 / 110950]]] }, far = { ring: ring(900, 0, 40, 30) };
+  const t = new Town(async () => ({ buildings: [], lots: [small, large, small, far] }));
+  await t.look({ lat: LAT, lon: LON });
+  settled(t);
+  const near = t.yards(30, 10, 20);
+  assert.equal(near.length, 1); // it was in the lists of two squares
+  assert.ok(near[0].ring.every(([x, z], i) => Math.hypot(x - [20, 60, 60, 20][i], z - [0, 0, 30, 30][i]) < 0.01) && near[0].far === 0 && near[0].aisles.length === 0);
+  const all = t.yards(175, 65, 200).filter((l) => l.aisles.length), id = new Set(all.map((l) => l.id));
+  assert.ok(all.length >= 4 && all.length <= 9 && id.size === all.length, `${all.length} pieces`);
+  for (let z = 0.5; z < 130; z += 7.3) for (let x = 100.5; x < 250; x += 7.3) assert.equal(all.filter((l) => l.mine(x, z)).length, 1, `${x}, ${z}`);
+  for (const l of all) assert.ok(l.box[2] - l.box[0] < 90 && l.box[3] - l.box[1] < 90 && l.mine(...l.mid));
+  const few = t.yards(100, 0, 10);
+  assert.ok(few.length >= 1 && few.length < all.length && few.every((l, i) => !i || l.far >= few[i - 1].far));
+  assert.equal(t.yards(-300, 0, 20).length, 0);
+});

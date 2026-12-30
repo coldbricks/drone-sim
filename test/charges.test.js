@@ -9,6 +9,7 @@ test('what is heavier goes off harder, and nothing goes off harder than the mete
   for (const l of [balls, cars, trees]) l.reduce((a, b) => { assert.ok(b >= a); return b; });
   assert.ok(balls.at(-1) < 19 && balls[1] > 5 && balls[1] < 8);
   assert.ok(shell(1814).fuse > 0.05, 'it gets through the wall first');
+  assert.ok(tank(1500).gas && !shell(1814).gas && !sap({ h: 12, r: 3 }).gas); // gas burns, and digs no hole in the road
   for (let i = 0; i < 50; i++) { assert.ok(tank(1500).in >= 0.3 && tank(1500).in <= 1.5); const t = sap({ h: 12, r: 3 }); assert.ok(t.in > 0 && t.in < 0.6); }
 });
 

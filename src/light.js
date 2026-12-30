@@ -214,7 +214,7 @@ const FRAGMENT = /* glsl */`
     most = mix(most, .022, max(.9 * tree, wild * smoothstep(.9, .7, cool) * smoothstep(1.5, 1.25, red))); pale = dot(c, LUMA);
     c *= pale < most ? 1. : (most + most * .6 * (1. - exp(-(pale - most) / (most * .6)))) / pale;
     #ifdef BARE
-    { float w = 1.; vec2 uv0 = vec2(gl_FragCoord.xy) / size; if (only > .5 && only < 1.5) { float y = texture(ground, uv0).r; w = y > 0. && abs(dot(p, level.xyz) + level.w + 5000. - y) < .45 ? 1. : 0.; } else if (only > 1.5) w = abs(n.y) < .55 ? 1. : 0.; gl_FragColor = layer < 0. ? vec4(0.) : vec4(only > .5 ? c * 3.14159265 : seen0, 1.) * w; return; } // trees keep the color of the photo: their light says more about them than about the sun
+    { float w = 1.; vec2 uv0 = vec2(gl_FragCoord.xy) / size; if (only > .5 && only < 1.5) { float y = texture(ground, uv0).r; w = y > 0. && abs(dot(p, level.xyz) + level.w + 5000. - y) < .45 ? 1. : 0.; } else if (only > 1.5 && only < 2.5) w = abs(n.y) < .55 ? 1. : 0.; gl_FragColor = layer < 0. ? vec4(0.) : vec4(only > .5 ? c * 3.14159265 : seen0, 1.) * w; return; } // trees keep the color of the photo: their light says more about them than about the sun
     #endif
     // the light it gets now
     float turned = dot(n, airSun), get = max(0., (turned + wrap) / (1. + wrap)), clear = 0.;
@@ -497,7 +497,7 @@ export class Light {
     material.needsUpdate = true;
   }
 
-  /** Draws Google's tiles without any light: what the things themselves look like. only: 0 as they are in the picture, 1 what they are like without the light in there, and nothing that is not on the ground (a picture of heights), 2 the same with all there is. level: how to get from the scene to those. size: of the target. */
+  /** Draws Google's tiles without any light: what the things themselves look like. only: 0 as they are in the picture, 1 what they are like without the light in there, and nothing that is not on the ground (a picture of heights), 2 the same, but only what stands upright, 3 the same with all there is. level: how to get from the scene to those. size: of the target. */
   bare({ level, only = 0, ground = null, size }) {
     const m = this.naked ??= Object.assign(this.#material(this.map, { STACK: 1, BARE: 1 }), { side: DoubleSide }), u = m.uniforms;
     for (const [k, value] of Object.entries({ level, only, ground, size })) if (u[k]) u[k].value = value; else u[k] = { value };

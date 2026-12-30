@@ -160,7 +160,7 @@ window.later = async (kind, low) => {
   const before = (await go(960)).moving, falls = [];
   S.late = 1;
   let after = before, took = 0;
-  while (after >= 3 + 0.002 * n && took < 20) { after = (await go(60)).moving; took += 0.5; } // the wreck-worker lets it sleep from there on
+  while (after >= 3 + 0.002 * n && took < 20) { S.late = 1 + Math.max(0, Math.min(1, (took - 3) / 4)); after = (await go(60)).moving; took += 0.5; } // like the wreck-worker, which lets it sleep from there on
   for (const late of [0, 1]) {
     S.clear();
     first = S.place(pack);

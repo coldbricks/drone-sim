@@ -1565,6 +1565,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     wreck.paved = (at, half, n, into) => roadway.paved(at, half, n, into);
     wreck.prey = (from) => crash.prey(from);
     wreck.crowd = (at, reach) => crash.crowd(at, reach);
+    wreck.valet = roadway;
     roadway.clock = () => (wreck.on && wreck.anchored ? wreck.clock : null);
     operator = new Operator({ look: () => ({ ...skies.look, line: '#2f4552' }), units: () => hud.u, way: roadway, blocked: () => crash.blocked, crash: () => crash.closed });
     roadway.told.look = (l) => operator.hear(l);

@@ -68,8 +68,8 @@ export function roofOf(all, [x0, z0, x1, z1], rough = 0) {
 const area = ([a, b, c, d]) => (c - a) * (d - b), CELL = 0.5;
 
 /** Which roofs lie over an outline: it starts with one over everything and cuts wherever two fit much better to what the laser saw. all: spots, p: the outline, both in the measure of the walls, so that these run
- *  along x and z; inside(x, z): is that in it? room: how many roofs there may be. Gives [{ box, roof }]; such a box may reach a little over a corner the outline has there. */
-export function roofs(all, p, inside, room = 8) {
+ *  along x and z; inside(x, z): is that in it? room: how many roofs there may be, less: a cut has to bring it down to this share of what it was off. Gives [{ box, roof }]; such a box may reach a little over a corner the outline has there. */
+export function roofs(all, p, inside, room = 8, less = 0.74) {
   const line = [0, 1].map((k) => [...new Set(p.map((a) => a[k]))].sort((a, b) => a - b)), cells = [];
   for (let z = line[1][0] + CELL / 2; z < line[1].at(-1); z += CELL) for (let x = line[0][0] + CELL / 2; x < line[0].at(-1); x += CELL) if (inside(x, z)) cells.push([x, z]);
   const trim = (box) => { // only as far as there is a house. full: how much of it that is
@@ -97,7 +97,7 @@ export function roofs(all, p, inside, room = 8) {
     }
     if (!best) return null;
     const gain = (one - best.sum) * area(box);
-    if (!(best.sum < 0.74 * one && gain > 2.5) && !(w.full < 0.86 && best.sum < one - 0.03)) return null;
+    if (!(best.sum < less * one && gain > 2.5) && !(w.full < 0.86 && best.sum < one - 0.03)) return null;
     let { x } = best;
     if (best.free && best.r && best.s) { // now to the hand's breadth: every spot there belongs to one of the two
       const near = all.filter((q) => q[0] > box[0] && q[0] < box[2] && q[1] > box[1] && q[1] < box[3] && Math.abs(q[best.k] - x) < 1.3).map((q) => [q[best.k], ...[[best.r, best.a], [best.s, best.b]].map(([r, t]) => Math.min(1, Math.abs(q[2] - over(r, t.box, q[0], q[1]))))]), tried = [];

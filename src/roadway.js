@@ -1,10 +1,10 @@
 // The traffic around the drone. A worker has the roads and the drivers (commute.js); here everybody gets on the picture. Ten times a second it says where they are, and what is shown runs a moment behind, so there are always two moments to go between.
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { Cars, MOST } from './cars.js';
+import { Cars, MOST, PARKED } from './cars.js';
 import { NUMBERS } from './drivers.js';
 
 const STEP = 0.1, AHEAD = 2, LOOK = 1000, DOTS = 2000, KEEP = 90, NEAR = 340; // seconds from one moment to the next, how many are asked for ahead, how far the picture from above reaches and how many dots it has along a side; for the replay: so many seconds, and everybody so many meters around
-const _m = new Matrix4(), _e = new Vector3(), _a = new Vector3();
+const _m = new Matrix4(), _s = new Matrix4(), _e = new Vector3(), _a = new Vector3();
 export const MODES = ['off', 'clock', 'rush'];
 
 export class Roadway {
@@ -111,7 +111,7 @@ export class Roadway {
     if (at === null || at === undefined) { if (log.length) { this.#log = []; this.#taken = []; } return; }
     const from = at - this.#time, { eye } = this.cars, ids = [];
     if (log.length && from <= log.at(-1).at + 1e-4) log.pop(); // the clock stands still while nothing moves
-    for (let i = 0, o = 0; i < MOST; i++, o += NUMBERS) if (d[o + 11] && Math.abs(d[o] - eye.x) < NEAR && Math.abs(d[o + 2] - eye.z) < NEAR) ids.push(i);
+    for (let i = 0, o = 0; i < MOST + PARKED; i++, o += NUMBERS) if (d[o + 11] && !this.cars.gone[i] && Math.abs(d[o] - eye.x) < NEAR && Math.abs(d[o + 2] - eye.z) < NEAR) ids.push(i);
     const some = new Float32Array(ids.length * NUMBERS);
     ids.forEach((i, k) => some.set(d.subarray(i * NUMBERS, (i + 1) * NUMBERS), k * NUMBERS));
     log.push({ at: from, ids, d: some });
@@ -140,14 +140,55 @@ export class Roadway {
     this.#film = null;
     this.cars.gone.fill(0);
     for (const [id, until] of this.#gone) this.cars.gone[id] = until;
+    for (let id = MOST; id < MOST + PARKED; id++) if (this.#stood.has(id)) this.#stand(id); else this.cars.stand(id, null);
+  }
+
+  #stood = new Map(); // those that are parked: number -> { m: where it stands, on Earth, kind, paint, born }
+  #births = 1e6;
+
+  /** Can anybody be parked here right now? */
+  get open() { return this.mode !== 'off' && Boolean(this.#frame) && this.cars.ready; }
+
+  /** For how many more there is room. */
+  get room() { return PARKED - this.#stood.size; }
+
+  /** Cars that stand on a parking lot. list: { at, q: where and how it stands in the scene, looking along +z, kind, paint } each. Gives their numbers, fewer when there is no more room. */
+  park(list) {
+    const out = [];
+    if (!this.open) return out;
+    this.group.updateWorldMatrix(true, false);
+    const geo = this.group.parent.matrixWorld.clone().invert();
+    let id = MOST;
+    for (const { at, q, kind, paint } of list) {
+      while (id < MOST + PARKED && this.#stood.has(id)) id++;
+      if (id === MOST + PARKED) break;
+      this.#stood.set(id, { m: new Matrix4().makeRotationFromQuaternion(q).setPosition(at).premultiply(geo), kind, born: this.#births++ });
+      this.cars.paint[id] = paint;
+      this.cars.gone[id] = 0;
+      this.#stand(id);
+      out.push(id);
+    }
+    return out;
+  }
+
+  /** Those with these numbers are not there anymore. */
+  unpark(ids) { for (const id of ids) if (this.#stood.delete(id)) this.cars.stand(id, null); }
+
+  /** Which of these still stand there. */
+  still(ids) { return ids.filter((id) => this.#stood.has(id)); }
+
+  /** Its numbers in the frame everybody drives in. */
+  #stand(id) {
+    const { m, kind, born } = this.#stood.get(id), e = _s.copy(this.group.matrix).invert().multiply(m).elements, h = Math.atan2(e[8], -e[10]);
+    this.cars.stand(id, [e[12], e[13], e[14], 0, h, Math.asin(Math.max(-1, Math.min(1, e[9]))), -e[1] / Math.hypot(e[0], e[2]), 0, -2, 0, born, kind + 1, 0, 0, 0, 0]);
   }
 
   #show(d) {
     const f = this.#frame;
-    if (!f || f.lat !== d.lat || f.lon !== d.lon) { this.#frame = { lat: d.lat, lon: d.lon }; this.world.frame(d.lat, d.lon, 0, 0, this.group.matrix); this.group.matrixWorldNeedsUpdate = true; this.#looked = null; }
+    if (!f || f.lat !== d.lat || f.lon !== d.lon) { this.#frame = { lat: d.lat, lon: d.lon }; this.world.frame(d.lat, d.lon, 0, 0, this.group.matrix); this.group.matrixWorldNeedsUpdate = true; this.#looked = null; for (const id of this.#stood.keys()) this.#stand(id); }
     for (let i = 0; i < d.paint.length; i += 2) this.cars.paint[d.paint[i]] = d.paint[i + 1];
     this.cars.take(d.out);
-    this.#note(d.out);
+    this.#note(this.cars.now);
     for (const [i, until] of this.#gone) if (d.at > until) { this.cars.gone[i] = 0; this.#gone.delete(i); } // from here on that number belongs to nobody, or to somebody new
     this.#spare.push(d.out);
     this.drove = d.cars;
@@ -156,10 +197,10 @@ export class Roadway {
 
   /** How high the roads are in Google's picture: seen from above, whenever the drone is somewhere else or finer pictures came. */
   async #above(pos, now) {
-    const l = this.#looked;
-    if (this.#looking || !this.about || (l && now - l.at < (Math.hypot(pos.x - l.x, pos.z - l.z) > 90 ? 700 : 6000))) return;
+    const l = this.#looked, { version = 0 } = this.light;
+    if (this.#looking || !this.about || (l && now - l.at < (Math.hypot(pos.x - l.x, pos.z - l.z) > 180 ? 1000 : l.version !== version ? 6000 : Infinity))) return; // it takes a moment, so only when there is something new to see
     this.#looking = true;
-    this.#looked = { x: pos.x, z: pos.z, at: now };
+    this.#looked = { x: pos.x, z: pos.z, at: now, version };
     const at = _e.copy(pos).applyMatrix4(_m.copy(this.group.matrixWorld).invert()), run = this.#frame, x = Math.round(at.x), z = Math.round(at.z), y = at.y;
     try {
       const frame = this.group.matrixWorld.clone(), px = await this.terrain.raw(frame, [x, y - 300, z], LOOK, DOTS);
@@ -180,7 +221,7 @@ export class Roadway {
 
   #gone = new Map(); // id -> the last moment that still has them
   /** One of them is not a driver anymore, and from now on not on the picture either. */
-  take(id) { const until = Math.max(1, this.#n), at = this.clock?.() ?? null; if (at !== null) this.#taken.push({ id, born: this.cars.born(id), at }); this.cars.drop(id, until); this.#gone.set(id, until); this.#worker?.postMessage({ do: 'take', id }); }
+  take(id) { const until = Math.max(1, this.#n), at = this.clock?.() ?? null; if (at !== null) this.#taken.push({ id, born: this.cars.born(id), at }); if (id >= MOST) { this.unpark([id]); return; } this.cars.drop(id, until); this.#gone.set(id, until); this.#worker?.postMessage({ do: 'take', id }); }
 
   /** One of them as it is shown right now, in the scene: { kind, at, q, v, paint }. Null: nobody has that number. */
   car(id) {

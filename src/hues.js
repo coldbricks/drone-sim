@@ -18,10 +18,12 @@ export class Hues {
     this.flat = new Scene();
     this.flat.add(new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { sides: { value: this.#sides.texture } }, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `uniform sampler2D sides;
       void main() { // windows are dark, so what counts is the brighter part of a wall, but not what shines, and no bushes
-        float n = 0., mean = 0., w = 0.; vec3 sum = vec3(0.); const vec3 L = vec3(.3, .59, .11);
+        float n = 0., mean = 0., w = 0., w1 = 0.; vec3 sum = vec3(0.), sum1 = vec3(0.); const vec3 L = vec3(.3, .59, .11);
         for (int j = 0; j < ${HIGH}; j++) for (int i = 0; i < ${4 * WIDE}; i++) { vec4 t = texelFetch(sides, ivec2(i, j), 0); if (t.a > .5) { n++; mean += min(dot(t.rgb, L), 1.); } }
         mean /= max(n, 1.);
-        for (int j = 0; j < ${HIGH}; j++) for (int i = 0; i < ${4 * WIDE}; i++) { vec4 t = texelFetch(sides, ivec2(i, j), 0); if (t.a > .5) { float l = dot(t.rgb, L) / max(mean, .001), k = smoothstep(.7, 1.05, l) * (1. - smoothstep(2., 3.2, l)) * (t.g > 1.07 * max(t.r, t.b) ? .1 : 1.); sum += k * t.rgb; w += k; } }
+        for (int j = 0; j < ${HIGH}; j++) for (int i = 0; i < ${4 * WIDE}; i++) { vec4 t = texelFetch(sides, ivec2(i, j), 0); if (t.a > .5) { float l = dot(t.rgb, L) / max(mean, .001), k = smoothstep(.7, 1.05, l) * (1. - smoothstep(2., 3.2, l)) * (t.g > 1.07 * max(t.r, t.b) ? .1 : 1.); sum += k * t.rgb; w += k;
+          float r = smoothstep(1.1, 1.35, t.r / max(t.g, .001)) * smoothstep(.85, 1.1, t.r / max(t.b, .001)) * smoothstep(.45, .8, l) * (1. - smoothstep(2., 3.2, l)); sum1 += r * t.rgb; w1 += r; } }
+        float red = smoothstep(.12, .25, w1 / max(n, 1.)); sum = mix(sum, sum1, red); w = mix(w, w1, red); // nothing but brick and brown stone is that red: then what lies in the shade, blue from the sky, has no say
         gl_FragColor = n > ${(0.12 * 4 * WIDE * HIGH).toFixed(1)} && w > 8. ? vec4(clamp(sum / w * 1.22, .03, .86), 1.) : vec4(0.);
       }` })));
     this.flat.children[0].frustumCulled = false;

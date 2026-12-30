@@ -92,8 +92,8 @@ Put the cross on a building and throw something: a steel ball of 2 to 100 tons, 
 bombs in a row, along whatever line hits the most houses. Or build one of 24 things and smash that, from a row of trees or a castle to a skyscraper with 15,000 blocks.
 
 **Everything explodes.** Every ball goes off once it is through the wall. A building that lost enough of its walls goes up, floor by floor, tanks and gas lines and all. A tree bursts and sets off the ones next to it, so
-one throw can clear a wood, and cars on the road do not do any better. The ground gets a crater every time, a real one: rubble rolls into it, traffic stops at its rim, and you can land a drone at the bottom. Bomb a lake,
-and a white column of water stands there instead. Too much? **EXPLOSIVE** (F6) turns it off, and then only bombs explode.
+one throw can clear a wood, and cars on the road do not do any better. Worst off are the ones on a parking lot: one tank sets off the next, until the whole lot burns and hoods and wheels lie in the yards around it. Every bomb digs a crater, a
+real one: rubble rolls into it, traffic stops at its rim, and you can land a drone at the bottom. Bomb a lake, and a white column of water stands there instead. Too much? **EXPLOSIVE** (F6) turns it off, and then only bombs explode.
 
 **What you wreck stays wrecked.** Fly to the next street, smash that, too, and come back: the first one still lies there as you left it, craters included, and it is solid again as soon as you get close. A strong graphics card
 keeps some thirty houses in ruins, a small one about ten.
@@ -109,6 +109,8 @@ aim at it, from public sources:
 - **The trees** from the same laser points: where each one stands, how high it is, how wide, which kind. From close by Google's look like melted wax, so around the house real ones grow in their
   place, up to 96 of them, with scanned leaves in the color the tree has in Google's picture. Branches tear off, trunks snap, and a felled maple lies down on the roof. In the United States that
   works in any wood, miles from the next house: how high the ground is under the leaves comes from the USGS
+- **Parked cars.** Where the lots are and how their lanes run comes from OpenStreetMap. Google's cars have melted into the asphalt, so when you aim at a lot, cars that are made of parts stand in their stalls instead, each in about the
+  color it had, with the lines between them
 - **The street around it.** Up close Google's houses look like photos that melted. So while you aim at one, the ones next to it get ready, up to 24 of them, and nothing changes yet. When the blow rolls
   through the street, one after the other becomes ours in its dust: sharp walls, roofs and windows, in the color the walls have in Google's picture. The garage is where the aerial photo shows the end of the driveway, the front door looks to the street, and where the ground is lower there
   are steps. On a slope the cellar sits half in the ground, like it does out there. Behind the windows is nothing but darkness, until something hits the house: then all of it is there
@@ -131,8 +133,9 @@ come out of the windows, but black smoke. Every piece that burned is gone, so wh
 **The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4, or in the headset's menu) is for those who need a reason. There are ten: bring a house down with a single ball, break every window and leave
 the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway. Two of them only count with EXPLOSIVE off.
 
-What was built before 1935 is of cut stone or old brick inside, too, and what stands around a courtyard keeps its courtyard. And a few buildings nobody can guess from an outline have a plan of their own: The Egg in Albany breaks as
-the bowl of concrete it is, on its stem, with both theaters and all 1,432 seats in it.
+What was built before 1935 is of cut stone or old brick inside, too, and what stands around a courtyard keeps its courtyard. A church gets its nave, aisles, transept and bell towers from the laser points, down to the pitch of the spire, and inside there are
+columns, beams under the roof and pews. And a few buildings nobody can guess from an outline have a plan of their own: The Egg in Albany breaks as
+the bowl of concrete it is, on its stem, with both theaters and some 1,400 seats in it.
 
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
 usual roofs and Google's trees. Those a ball just flies through.
@@ -448,13 +451,13 @@ smaller shadow maps.
 |---|---|
 | Flying | `drone.js` flight model, `fleet.js` the eight drones, `frames.js` and `scans.js` what they look like, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `awake.js` keeps the screen on, `body.js` the drone and its parts, `design.js` finds the parts of your own |
 | World | `world.js` Google's tiles, `around.js` which ones are needed, `swaps.js` how they change, `onedraw.js` draws them in one go, `pace.js` an even pace |
-| VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on, `wishes.js` how one likes to see it, `slices.js` work on the side, only when there is time for it |
+| VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on, `wishes.js` how one likes to see it, `slices.js` work on the side, only when there is time for it, `readback.js` numbers from the graphics card without waiting for it |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
 | The sky | `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `voice.js` and `phrases.js` yours, `bank.js` new sentences out of old ones, `glass.js` the head-up display, `skylist.js` the window. `made.js` makes a sky up, `tracon.js` is the controller who works it, `wings.js` how the planes fly, `roster.js` who they are, `clearances.js` what is said. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
-| Traffic | `roads.py` asks for the maps and counts, `roads.js` makes lanes and lights of them, `drivers.js` who drives and how, `commute.js` and `roads-worker.js` their thread, `cars.js` draws them, `roadway.js` holds it together, `operator.js` the page of whoever watches, `crash.js` where a car becomes a heap of parts |
+| Traffic | `roads.py` asks for the maps and counts, `roads.js` makes lanes and lights of them, `drivers.js` who drives and how, `commute.js` and `roads-worker.js` their thread, `cars.js` draws them, `roadway.js` holds it together, `operator.js` the page of whoever watches, `lots.js` who is parked where, `crash.js` where a car becomes a heap of parts |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
-| Wreck | `plans.js` what can be built, `real.js` how a real building is built, `landmarks.js` those with a plan of their own, `kit.js` what it is all built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
+| Wreck | `plans.js` what can be built, `real.js` how a real building is built, `church.js` a church, `landmarks.js` those with a plan of their own, `kit.js` what it is all built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
 | Fire, bill, dares | `blaze.js` how fire goes from piece to piece, `bill.js` what everything costs, `dares.js` |
 | Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |

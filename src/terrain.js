@@ -1,6 +1,7 @@
 // How high everything stands around a spot: one number for every so many centimeters, seen from straight above. The graphics card takes that
 // picture and hands it over when it is ready, so nothing has to wait for it. With it one finds level ground, and what is smashed falls on it.
 import { DataTexture, DoubleSide, FloatType, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix4, NearestFilter, OrthographicCamera, RGBAFormat, RedFormat, ShaderMaterial, Vector4, WebGLRenderTarget } from 'three';
+import { readback } from './readback.js';
 
 export const NONE = -1e6; // nothing there
 const UP = 600, STEEP = 2.6; // meters from the lowest to the highest spot under a building that its concrete still levels
@@ -68,6 +69,7 @@ export class Ground {
 
 /** Takes these pictures. */
 export class Terrain {
+  #spare = new Map(); // targets that nobody uses right now, by size: a new one every time costs more than it holds
   #cam = new OrthographicCamera();
   #m = new Matrix4();
 
@@ -108,11 +110,11 @@ export class Terrain {
   }
 
   /** What color everything has there, for the graphics card only: rows from south to north, 0 where nobody knows. ground: heights of the bare ground as raw() gives them; then only what lies on it is in the picture, and further up in its mipmaps
-   *  the gaps close from all sides. light: draws the tiles without any light (bare() in light.js). */
-  colors(frame, at, half, n, light, ground = null) {
+   *  the gaps close from all sides. light: draws the tiles without any light (bare() in light.js), only: how, see there. */
+  colors(frame, at, half, n, light, ground = null, only = ground ? 1 : 0) {
     const target = new WebGLRenderTarget(n, n, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true }), side = ground && Math.sqrt(ground.length), map = ground && new DataTexture(ground, side, side, RedFormat, FloatType);
     if (map) map.needsUpdate = true;
-    this.#shoot(target, light.bare({ level: this.#level(frame, new Vector4()), only: ground ? 1 : 0, ground: map, size: n }), frame, at, half);
+    this.#shoot(target, light.bare({ level: this.#level(frame, new Vector4()), only, ground: map, size: n }), frame, at, half);
     map?.dispose();
     return target;
   }
@@ -125,12 +127,11 @@ export class Terrain {
 
   /** The numbers as they come: rows from south to north, 5000 added, 0 where nothing is. */
   async raw(frame, at, half, n) {
-    const { renderer, height } = this, target = new WebGLRenderTarget(n, n, { type: FloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+    const { renderer, height } = this, target = this.#spare.get(n) ?? new WebGLRenderTarget(n, n, { type: FloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+    this.#spare.delete(n); // nobody else draws on it until it has been read
     this.#level(frame, height.uniforms.level.value);
     this.#shoot(target, height, frame, at, half);
-    const px = new Float32Array(n * n);
-    try { await renderer.readRenderTargetPixelsAsync(target, 0, 0, n, n, px); } finally { target.dispose(); }
-    return px;
+    try { return await readback(renderer, target, new Float32Array(n * n)); } finally { if (this.#spare.has(n)) target.dispose(); else this.#spare.set(n, target); }
   }
 
   /** frame: the matrix of the frame heights are counted in. [x, y, z]: the middle in that frame, half: how far it reaches, n: how many numbers along a side. */

@@ -1,6 +1,7 @@
 // Real buildings: the lists on the server know the outline of a house, how high it is and what it is for. From that this builds everything one cannot see
 // from outside: floors, columns, stairs, rooms, and walls in the way such houses are built. Google's picture stays in front of it until something
 // breaks. Nothing in here comes from Google: only the outlines (OpenStreetMap, FEMA's USA Structures) and what is usual for a building of that kind.
+import { aisles, minster } from './church.js';
 import { doors, dug, lies, spot } from './doors.js';
 import { LANDMARKS, egg, facesOut, landmark } from './landmarks.js';
 import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
@@ -167,11 +168,12 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
   if (kind === 'house' || kind === 'shed') {
     rise = Math.min(kind === 'shed' ? 1.4 : 3.2, 0.36 * Math.min(2 * X, 2 * Z));
     floors = kind === 'shed' ? 1 : b.floors ? Math.max(1, Math.round(b.floors)) : h ? Math.max(1, Math.min(3, Math.round((h - rise * 0.6) / 2.9))) : size > 150 && roll() < 0.6 ? 1 : 2;
-  } else if (kind === 'church') { floors = 1; H = h ? Math.max(4, h * 0.62) : H; rise = Math.min(8, 0.5 * Math.min(2 * X, 2 * Z)); } else if (kind === 'works') { floors = 1; H = h ? Math.max(3.5, Math.min(14, h)) : H; } else {
+  } else if (kind === 'church') { floors = 1; H = h ? Math.max(4, Math.min(h * 0.62, 5 + 0.4 * Math.min(2 * X, 2 * Z))) : H; rise = Math.min(8, 0.5 * Math.min(2 * X, 2 * Z)); } else if (kind === 'works') { floors = 1; H = h ? Math.max(3.5, Math.min(14, h)) : H; } else {
     floors = b.floors ? Math.max(1, Math.round(b.floors)) : h ? Math.max(1, Math.round((h - 0.6) / H)) : { flats: 3, office: size > 1500 ? 3 : 2, school: 2, shop: 1, parking: 4 }[kind] ?? 2;
     if (h) H = Math.max(2.7, Math.min(6.5, (h - 0.6) / floors));
     else if (floors > 12) H *= 1.03;
   }
+  if (kind === 'church' && seen) { const v = seen.map((q) => q[2]).filter((y) => y > 1.8).sort((x, y) => x - y); H = Math.max(2.4, v[Math.floor(0.2 * v.length)] ?? H); rise = Math.max(1, (v.at(-1) ?? H) - H); } // about: see measured()
   let layers = null;
   if (yard) pieces = pieces.map((q) => ({ ...q, from: b.from || 0, to: (b.from || 0) + floors * H }));
   const base = b.from || (pieces.length ? Math.min(...pieces.map((q) => q.from)) : 0), top = Math.max(...pieces.map((q) => q.to));
@@ -182,11 +184,17 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
     else { floors = Math.max(1, Math.round((top - base) / H)); H = (top - base) / floors; layers = stacked(layers, H, floors); }
   }
   p = inset(p, kind === 'house' ? 0.4 : kind === 'shed' ? 0.25 : 0.12); // outlines are drawn along the roof
-  return { id: b.id, name: b.name, kind, at: mid, turn: -a, poly: p, floors, H, rise, tall: floors * H + rise + (rise ? 0.4 : 0.8), base: 0.25, dye: b.scan?.p ? { x: b.scan.x, z: b.scan.z, s: b.scan.s, nx: b.scan.nx, nz: b.scan.nz, p: b.scan.p } : null, seen: seen && (kind === 'house' || kind === 'shed') ? seen : null, size, seed, made: b.made ?? '', old: Boolean(b.old), layers, firm: kind === 'house' || kind === 'shed' ? 2 : 1, parts: parts(p, kind, floors, size) };
+  return { id: b.id, name: b.name, kind, at: mid, turn: -a, poly: p, floors, H, rise, tall: floors * H + rise + (rise ? 0.4 : 0.8), base: 0.25, dye: b.scan?.p ? { x: b.scan.x, z: b.scan.z, s: b.scan.s, nx: b.scan.nx, nz: b.scan.nz, p: b.scan.p } : null, seen: seen && ['house', 'shed', 'church'].includes(kind) ? seen : null, step: b.scan?.s ?? 0, size, seed, made: b.made ?? '', old: Boolean(b.old), layers, firm: kind === 'house' || kind === 'shed' ? 2 : 1, parts: parts(p, kind, floors, size) };
 }
 
 /** The same building with the roofs the laser saw. This takes some milliseconds, so it is only done for a house that is about to be opened. */
 export function measured({ seen, ...s }) {
+  if (s.kind === 'church') {
+    const holy = seen && aisles(s.poly, seen, s.step, (x, z) => within(s.poly, x, z), rectangles(s.poly, 5, 14));
+    if (!holy) return s;
+    const H = Math.min(...holy.wings.map((w) => w.eave)), top = Math.max(...holy.wings.map((w) => w.eave + w.rise), ...holy.towers.map((q) => q.top));
+    return { ...s, holy, H, rise: top - H, tall: top + 0.4 };
+  }
   const gate = s.kind === 'house' && s.land && s.way?.drive ? lies(s.land)(s.way.drive.x + 0.8 * s.way.drive.out[0], s.way.drive.z + 0.8 * s.way.drive.out[1]) : null, w = seen && wingsOf(s.poly, seen, s.kind, gate), all = w ? { ...s, ...w } : s;
   if (all.sink) all.land = { ...all.land, v: all.land.v.map((h) => h + all.sink) };
   return s.kind === 'house' || s.kind === 'shed' ? { ...all, doors: doors(all, storeyWalls(all)) } : all;
@@ -436,7 +444,7 @@ function painted(list, r) {
       q.blue = !dim && !q.tree && q.light > 0.22 * sun.light && q.rgb[2] / q.rgb[0] > 1.7 * base[2] / base[0] && q.rgb[2] / q.rgb[0] > 1.5;
       q.b.tint = tint(base.map((v, i) => (odd || dim || q.blue ? v : v + (Math.max(0.8 * v, Math.min(1.25 * v, q.rgb[i])) - v) * 0.6)), light * (odd || q.blue ? 1 : Math.max(0.72, Math.min(1.35, k ** 0.8))));
     }
-    if (side.list.filter((q) => q.blue).length > 7 && side.up[1] < 0.995) out.push(...solar(side, (x, z) => { const v = spot(x, z)?.map(linear); return v && v[2] / v[0] > 1.35 * base[2] / base[0] && v[2] / v[0] > 1.25; }));
+    if (r.kind !== 'church' && side.list.filter((q) => q.blue).length > 7 && side.up[1] < 0.995) out.push(...solar(side, (x, z) => { const v = spot(x, z)?.map(linear); return v && v[2] / v[0] > 1.35 * base[2] / base[0] && v[2] / v[0] > 1.25; }));
   }
   return Object.assign([...list, ...out], { links: list.links ?? [] });
 }
@@ -720,7 +728,8 @@ function hall(k, { poly: p, H, floors, seed }, box, c) {
 }
 
 /** Thick walls of stone under a steep roof. */
-function church(k, { poly: p, H, rise, seed }, box, c) {
+function church(k, { poly: p, H, rise, seed, holy }, box, c) {
+  if (holy) return minster(k, holy, p, c, tiles(p, Math.max(1.6, c)), dice(seed), { sides, within, beside });
   const roll = dice(seed), t = 0.5, tint = [0x8f8a7c, 0x7d776a, 0x9a8f7a][Math.floor(roll() * 3)], bricks = roll() < 0.45, wall = bricks ? { m: brick, skin: SKIN.oldbrick } : { m: stone, skin: SKIN.fieldstone, tint }, cut = Math.max(1.1, c);
   for (const [x, z, a, b] of tiles(p, Math.max(1.6, c))) k.one([x, 0.1, z], [a, 0.2, b], { m: stone, skin: SKIN.tile, firm: 1.5 });
   for (const s of sides(p, t)) { const n = Math.floor((s.l - 1) / 4.2), rows = Math.max(1, Math.round(H / 0.75)), dy = H / rows; k.wall(s.a, s.b, 0.2, H, t, [cut, 0.75], { ...wall, holes: Array.from({ length: n }, (_, i) => ({ at: s.l / 2 + (i + 0.5 - n / 2) * 4.2 - 0.55, w: 1.1, y: 2 * dy, h: Math.max(dy, Math.round(H * 0.5 / dy) * dy), pane: 1, tint: 0x141a30 })) }); }

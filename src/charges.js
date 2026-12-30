@@ -4,8 +4,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** A steel ball that is full of it: first it gets through the wall, and then it goes off behind it. kg: how heavy it is. */
 export function shell(kg) { const reach = clamp(6 * (kg / 1814) ** 0.25, 3, 16.5); return { reach, out: 14 + 1.15 * reach, fuse: 0.12 }; }
 
-/** The tank of a vehicle, a moment after it was hit: the driver of the next one still sees it coming. */
-export function tank(kg, luck = Math.random) { const reach = clamp(4.6 * Math.cbrt(kg / 1500), 3.6, 9.5); return { reach, out: 12 + reach, in: 0.3 + 1.2 * luck() ** 1.5 }; }
+/** The tank of a vehicle, a moment after it was hit: the driver of the next one still sees it coming. gas: it burns, and digs no hole in the road. */
+export function tank(kg, luck = Math.random) { const reach = clamp(4.6 * Math.cbrt(kg / 1500), 3.6, 9.5); return { reach, out: 12 + reach, in: 0.3 + 1.2 * luck() ** 1.5, gas: true }; }
 
 /** A tree that lost its hold bursts from inside, like one that was struck by lightning. h: how tall it is, r: how wide its crown is from the middle. */
 export function sap({ h, r }, luck = Math.random) { const reach = clamp(Math.max(1.4 * r, 0.3 * h), 2.4, 7.5); return { reach, out: 11 + reach, in: 0.05 + 0.5 * luck() }; }

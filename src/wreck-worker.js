@@ -5,6 +5,7 @@ import { SIZES } from './smash.wgsl.js';
 
 const GRID = SIZES.grid, CALM = 0.05; // slower than this counts as standing still, in m/s
 let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null, burns = false, doze = false; // doze: something burns, but nothing moves. The time goes on, and nobody has to work for it
+const CALMED = 7; // so many seconds after the worst everything goes by the calm rules (smash.js, late). What still trembles three seconds later is held tight, until something new happens
 let lull = 0, flow = 0, least = Infinity; // how many seconds nothing new began to fall, how many things move by now, and the fewest that did since
 let calm = 0; // when the next explosion may be: one after the other, or the picture stands still
 let stamp = 0; // counts everything that is added: a report that was on its way already does not have the newest things yet
@@ -48,13 +49,13 @@ function blow(i, p) {
   if (!(p[1] > -4000)) p = b.p; // it is gone already
   bombs.delete(i);
   if (!p) return;
-  blasts.push({ p, reach: b.reach, out: b.out });
+  blasts.push({ p, reach: b.reach, out: b.out, gas: b.gas });
   S.smash([i]);
   for (const [id, j] of single) if (j === i) { single.delete(id); if (j === hung) { hung = -1; S.rope = null; } S.remove([j]); }
   for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * b.reach) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
 }
 
-const wake = () => { awake = true; doze = false; still = tired = 0; };
+const wake = () => { awake = true; doze = false; still = tired = 0; lull = Math.min(lull, CALMED); };
 /** Everything that was thrown or came off the drone. */
 const sweep = (which = () => true) => { const gone = [...single].filter(([id, i]) => which(id, i)); S.remove(gone.map(([, i]) => i)); for (const [id, i] of gone) { single.delete(id); if (i === hung) hung = -1; } };
 const put = (id, t) => { const i = S.put(t); if (i >= 0) { single.set(id, i); born.set(id, ++stamp); } wake(); return i; };
@@ -137,12 +138,12 @@ const jobs = {
   /** These blow up in a while, wherever they are by then. list: { i: place among the things, in: seconds, reach, out }. */
   fuse({ list, run: from }) {
     if (from !== run) return;
-    for (const { i, in: long, reach, out } of list) { if (bombs.has(i)) continue; bombs.set(i, { reach, out, at: stamp }); fuses.push({ j: i, at: S.time + long }); }
+    for (const { i, in: long, reach, out, gas } of list) { if (bombs.has(i)) continue; bombs.set(i, { reach, out, gas, at: stamp }); fuses.push({ j: i, at: S.time + long }); }
     wake();
   },
   burst(d) { burst = d; wake(); },
   /** Something burns: as long as it does, nobody here goes to sleep, they only doze. ids: what is gone now. What that carried falls at once or not at all, so a short look is enough. */
-  burnt({ on, ids = [] }) { burns = on; if (ids.length) S.smash(ids); if (!on || !awake) wake(); else if (ids.length) { doze = false; still = Math.min(still, 32); } },
+  burnt({ on, ids = [] }) { burns = on; if (ids.length) S.smash(ids); if (!on || !awake) wake(); else if (ids.length) { doze = false; lull = Math.min(lull, CALMED); still = Math.min(still, 32); } },
 
   /** A blow of air: glass within reach bursts, the closest first. */
   shock({ p, reach }) { for (const b of built) for (const [i, q] of b.glass) { const far = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); if (far < reach) cracks.push({ i, at: S.time + far / 343 + 0.03 * Math.random() }); } if (cracks.length) wake(); },
@@ -196,7 +197,7 @@ const jobs = {
     tired += n * STEP;
     flow += (r.moving - flow) * Math.min(1, steps * STEP / 0.3);
     if (bang || quake || flow > least + Math.max(90, 0.06 * r.n)) { lull = 0; least = flow; } else { lull += steps * STEP; least = Math.min(least, flow); }
-    S.late = Math.max(0, Math.min(1, (lull - 4) / 3)); // the worst is over: what still rocks and creeps comes to rest
+    S.late = Math.max(0, Math.min(1, (lull - 4) / (CALMED - 4))) + Math.max(0, Math.min(1, (lull - CALMED - 3) / 4)); // the worst is over: what still rocks and creeps comes to rest
     still = r.fast < CALM || (lull > 8 && r.fast < 1.2 && r.moving < 3 + 0.002 * r.n) || (tired > 40 && r.moving < 0.002 * r.n) ? still + steps : 0; // whatever is still falling is faster than that
     if (still > 60) { if (burns) doze = true; else awake = false; } // whatever burns gives way sooner or later
     if (cook && r.moving > 150 && now > told) { cook.postMessage({ busy: 260, full: pressed > 0.85 }); told = now + 120; } // it gets by with less of the graphics card as long as so much is falling, and with nothing when the physics does not keep up

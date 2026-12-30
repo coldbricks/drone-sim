@@ -160,26 +160,28 @@ export class Goods {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.uniforms, { grayOf: { value: grayOf }, indoors: { value: indoors } });
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${this.place}${Goods.DENTS}\nvarying vec3 inPiece; flat varying vec4 vDye; flat varying float vFoam;`)
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${this.place}${Goods.DENTS}\nvarying vec3 inPiece; flat varying vec4 vDye; flat varying float vFoam; uniform float indoors;`)
         .replace('#include <beginnormal_vertex>', `${Goods.WHERE} vec3 objectNormal = spin(it.q, it.bent > 0. ? dentedNormal(it, position, normal) : normal); inPiece = position; vFoam = (int(it.paint.y) & 31) == ${SKIN.carpet} ? 4. : it.size.w == 4. ? 3. : it.size.w; if (part < ${PIECES}.) vFoam = -1. - vFoam; vDye = vec4(mod(floor(vec3(it.paint.w / 65536., it.paint.w / 256., it.paint.w)), 256.) / 255., it.hurt);`)
         .replace('#include <begin_vertex>', 'vec3 transformed = there0;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, it.veil);');
+        .replace('#include <project_vertex>', `#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, max(it.veil, indoors < .5 && part > ${PIECES - 0.5} ? .08 : 0.)); // what closes the cuts through a car is a bit farther back, or it would stick out of the round metal before anything is broken`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 inPiece; flat varying vec4 vDye; flat varying float vFoam; uniform highp sampler3D chances; uniform float grayOf, indoors; // how bright the gray in its picture is, and whether it is as warm as a room')
         .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 at0 = inPiece * 2.7 + vDye.rgb * 9., in0 = floor(at0), of0 = at0 - in0; at0 = (in0 + of0 * of0 * (3. - 2. * of0) + .5) / 128.;
           float lump0 = texture(chances, at0).r, fine0 = texture(chances, inPiece * 1.7).r, up0 = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
-          bool torn0 = !gl_FrontFacing || vFoam > -.5; float made0 = vFoam > -.5 ? vFoam : -1. - vFoam;
+          bool torn0 = !gl_FrontFacing || vFoam > -.5; float made0 = vFoam > -.5 ? vFoam : -1. - vFoam, coat0 = 0.; // coat0: the paint of a vehicle, the same as in cars.js, so nobody sees when one of them becomes one of these
           if (torn0) { // what it is filled with: foam, raw wood, broken porcelain, or nothing but the dark
             vec3 fill0 = made0 == 4. ? vec3(.33, .265, .15) : made0 == 2. ? vec3(.36, .25, .14) : made0 == 6. ? vec3(.42, .41, .39) : vec3(.045);
             diffuseColor.rgb = fill0 * (.6 + .5 * lump0) * (.75 + .5 * fine0); ownShut = .7;
           }
           else if (dot(vDye.rgb, vec3(1.)) > 0.) { // what tools/goods.mjs has marked is dyed, every one of them has a color of its own
             vec3 c0 = diffuseColor.rgb; float gray0 = texture2D(roughnessMap, vRoughnessMapUv).r;
-            diffuseColor.rgb = mix(c0, vDye.rgb * vDye.rgb * (.3 + .7 * vDye.rgb) * dot(c0, vec3(.3333)) / grayOf, gray0);
+            diffuseColor.rgb = mix(c0, vDye.rgb * vDye.rgb * (.3 + .7 * vDye.rgb) * min(indoors < .5 ? 1.3 : 99., dot(c0, vec3(.3333)) / grayOf), gray0);
+            if (indoors < .5) coat0 = gray0;
           }
-          diffuseColor.rgb = .8 * mix(diffuseColor.rgb, vec3(.42, .40, .37), vDye.a * clamp(.04 + .26 * up0 + .4 * (lump0 - .5), 0., .45)); // dust, most of it on what faces up
+          diffuseColor.rgb *= indoors < .5 && !torn0 ? .8 / max(.8, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)) * 1.12) : .8;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.336, .32, .296), vDye.a * clamp(.04 + .26 * up0 + .4 * (lump0 - .5), 0., .45)); // dust, most of it on what faces up
           ownWarm = indoors;`)
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (torn0) { metalnessFactor = 0.; roughnessFactor = .95; }');
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (torn0) { metalnessFactor = 0.; roughnessFactor = .95; } else { metalnessFactor *= mix(1., .22, coat0); roughnessFactor = mix(roughnessFactor, .3 + .4 * vDye.a, coat0); }');
     };
     m.customProgramCacheKey = () => 'goods';
     return m;

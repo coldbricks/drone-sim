@@ -5,10 +5,12 @@ import { beside, survey, within } from './real.js';
 import { rest } from './slices.js';
 import { ground } from './yard.js';
 
+const TILE = 60; // meters: a large parking lot is done piece by piece
 const FAR = 110; // meters: once the drone is that far from where it last asked, it asks again
 const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
 
 export class Town {
+  lots = []; // parking lots: { ring, aisles }, [lon, lat] each
   trees = []; // [lon, lat, how high, how wide, where the crown begins, which kind] each, from the laser scan
   homes = new Map(); // id -> { id, lat, lon, shape, x, z, out }: out is the outline as it lies in the frame
   #at = null;
@@ -24,12 +26,13 @@ export class Town {
   look({ lat, lon }) {
     if (this.#asking || (this.#at && Math.hypot((lat - this.#at.lat) * north, (lon - this.#at.lon) * east(lat)) < FAR) || performance.now() < (this.again ?? 0)) return this.#asking;
     const at = { lat, lon };
-    return this.#asking = this.ask(lat, lon).then(({ buildings, trees = [], new: more = [] }) => {
+    return this.#asking = this.ask(lat, lon).then(({ buildings, trees = [], lots = [], new: more = [] }) => {
       this.#at = at;
       const now = new Map(), better = [];
       for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g)) && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
       this.homes = now;
       this.trees = trees;
+      this.lots = lots;
       this.lost = null;
       if (better.length) this.changed(better);
       if (more.length && !this.#reading) this.#reading = this.read(...more[0]).then((known) => { if (known) this.#at = null; }, (err) => { this.blind = err.message; }).finally(() => { this.#reading = null; });
@@ -113,6 +116,25 @@ export class Town {
 
   /** The trees within reach of a spot, in the frame. */
   wood(x, z, reach) { return this.trees.flatMap(([lon, lat, h, r, base, kind]) => { const [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
+
+  /** Pieces of parking lots within reach of a spot, in the frame, the closest first: { id, ring and aisles of the whole lot, mid: the middle of the piece, box: its corners, mine(x, z): does a spot belong to it }. */
+  yards(x, z, reach) {
+    const out = [], had = new Set();
+    for (const { ring: [first], ring: all, aisles = [] } of this.lots) {
+      const [a, b] = this.place(first[1], first[0]), id = `${first[0]},${first[1]}`;
+      if (had.has(id) || Math.hypot(a - x, b - z) > 500) continue;
+      had.add(id); // a lot on the edge of two squares is in both lists
+      const flat = (line) => line.map(([lon, lat]) => this.place(lat, lon)), ring = flat(all);
+      if (!within(ring, x, z) && beside(ring, x, z) > reach) continue;
+      const [x0, z0, x1, z1] = [0, 1, 2, 3].map((k) => (k < 2 ? Math.min : Math.max)(...ring.map((p) => p[k % 2]))), nx = Math.max(1, Math.round((x1 - x0) / TILE)), nz = Math.max(1, Math.round((z1 - z0) / TILE)), w = (x1 - x0) / nx, d = (z1 - z0) / nz;
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        const u = x0 + i * w, v = z0 + j * d, far = Math.hypot(Math.max(0, u - x, x - u - w), Math.max(0, v - z, z - v - d));
+        if (far > reach || !Array.from({ length: 49 }, (_, k) => [u + (k % 7 + 0.5) * w / 7, v + (Math.floor(k / 7) + 0.5) * d / 7]).some(([p, q]) => within(ring, p, q))) continue;
+        out.push({ id: `${id}/${i},${j}`, ring, aisles: aisles.map(flat), mid: [u + w / 2, v + d / 2], box: [u, v, u + w, v + d], far, mine: (p, q) => (p >= u || !i) && (q >= v || !j) && (p < u + w || i === nx - 1) && (q < v + d || j === nz - 1) });
+      }
+    }
+    return out.sort((p, q) => p.far - q.far);
+  }
 
   /** Which part of a large one lies there. */
   part(h, x, z) {
