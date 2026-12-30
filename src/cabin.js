@@ -7,6 +7,13 @@ const _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _p = new Vecto
 const COLORS = ['bg', 'panel', 'recess', 'card', 'border', 'borderHi', 'text', 'muted', 'dim', 'brand', 'bright', 'second', 'ok', 'caution', 'alarm', 'info'], LEVELS = { good: 'ok', warn: 'caution' };
 const ACROSS = 4, DOWN = 5, W = 1400, H = 960, TOP = 120, GAP = 18; // the menu, in pixels
 
+/** What is too long for one line, in two of about the same length. */
+export function inTwo(text, most = 52) {
+  if (text.length <= most) return [text];
+  const gaps = [...text].flatMap((c, i) => (c === ' ' ? [i] : [])), at = gaps.reduce((a, b) => (Math.abs(b - text.length / 2) < Math.abs(a - text.length / 2) ? b : a), gaps[0] ?? text.length);
+  return [text.slice(0, at), text.slice(at + 1)].filter(Boolean);
+}
+
 export class Cabin {
   page = null; // which page of the menu is open, or null
   ink = {};
@@ -164,7 +171,7 @@ export class Cabin {
       pill(`${now.speed[0]} ${now.speed[1]}`, 190, 66, 58, ink.bright, 330);
       pill(`${now.height[0]} ${now.height[1]}`, w - 190, 66, 58, ink.bright, 330);
       if (now.score) pill(now.score, w / 2, 66, 44, ink.text, 560);
-      if (now.say.text) { if (now.say.level === 'bad') pill(now.say.text, w / 2, 176, 48, '#ffffff', w - 80, ink.alarm); else pill(now.say.text, w / 2, 176, 48, ink[LEVELS[now.say.level]] ?? ink.bright, w - 80); }
+      if (now.say.text) inTwo(now.say.text).forEach((text, i, all) => { const y = 176 + 56 * (i - (all.length - 1) * 0.35); if (now.say.level === 'bad') pill(text, w / 2, y, all.length > 1 ? 40 : 48, '#ffffff', w - 80, ink.alarm); else pill(text, w / 2, y, all.length > 1 ? 40 : 48, ink[LEVELS[now.say.level]] ?? ink.bright, w - 80); });
       write(c, now.credit, w / 2, h - 26, 20, ink.muted, { at: 'center', bold: false, wide: w - 40 });
     });
   }

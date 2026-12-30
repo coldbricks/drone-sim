@@ -181,6 +181,20 @@ export class Ears {
     }
   }
 
+  /** Somebody presses the button of a radio, or lets it go. */
+  click() {
+    const c = this.ctx;
+    if (!this.on || !this.#plays) return;
+    const n = Math.round(c.sampleRate * 0.055), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    for (let i = 0; i < n; i++) d[i] = (2 * Math.random() - 1) * Math.exp(-i / n * 4);
+    Object.assign(f, { type: 'bandpass' }).frequency.value = 1900;
+    f.Q.value = 0.9;
+    g.gain.value = 0.22;
+    s.buffer = b;
+    s.connect(f).connect(g).connect(this.bells);
+    s.start();
+  }
+
   /** How loud the rumble is, 0 to 1. slow: 1, or less in slow motion. */
   roar(level, far, slow = 1) {
     if (!this.#plays) return;

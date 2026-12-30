@@ -7,7 +7,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { DEVELOP } from './develop.js';
 import { PALETTE } from './heat.js';
 
-const DEPTH = /* glsl */`
+export const DEPTH = /* glsl */`
   varying vec2 spot; uniform sampler2D depth; uniform vec2 lens, ndc, small; // the two numbers of the lens that matter, how depths are written; how many pixels the small pictures have
   float away(vec2 at) { return lens.y / (textureLod(depth, at, 0.).r * ndc.x + ndc.y + lens.x); }`;
 

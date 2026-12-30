@@ -1,0 +1,15 @@
+The planes one meets in the sky. Other people made them and gave them away under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Thank you!
+
+b737, b737_swa   "Boeing 737 MAX 8 Southwest" by Dave Love SketchFab (Tyler_Dave)   https://sketchfab.com/3d-models/boeing-737-max-8-southwest-c430e6b6f5f245a5939ea9ef58dbabeb
+a320             "White Airbus A320-200" by Dave Love SketchFab (Tyler_Dave)        https://sketchfab.com/3d-models/white-airbus-a320-200-cf7c3f80fced48d18d6409af66579c62
+c130             "Lockheed C-130 Hercules" by Dave Love SketchFab (Tyler_Dave)      https://sketchfab.com/3d-models/lockheed-c-130-hercules-5acfb2eb4f204f51ab418856c116b68e
+e145             "Embraer ERJ 145" by helijah                                       https://sketchfab.com/3d-models/d0e93f7b8717493b959d797cad7a7051
+e170, e170_ual   "United Airlines Erj 170" by car66254                              https://sketchfab.com/3d-models/united-airlines-erj-170-0dd5b8e1c91a45e0955d4fbd1ffb881d
+crj9             "Airplane CRJ-900 Cityjet" by CityJet Training (artoud)            https://sketchfab.com/3d-models/airplane-crj-900-cityjet-02c4fa44604243c2bb48db64506a39af
+c172             "Cessna 172 Skyhawk" by Teemu_D                                    https://sketchfab.com/3d-models/cessna-172-skyhawk-6609e4b3a48f42778a43442a53e942c6
+c17              "Boeing C-17B Globemaster III" by Muhamad Mirza Arrafi             https://sketchfab.com/3d-models/boeing-c-17b-globemaster-iii-2f58a20aa82f404889ff8870f14ddd67
+
+What was changed (tools/planes.mjs): only what one sees from outside is left, with fewer triangles and all the paint in one picture; landing gear and propellers are parts of their own; the 737 got wheels, the ERJ a closed door and dark windows;
+and for all the other airlines there is a white version without lettering.
+
+Names and colors of airlines belong to the airlines. None of them has anything to do with Drone Sim.

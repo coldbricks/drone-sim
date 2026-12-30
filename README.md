@@ -119,6 +119,20 @@ yourself. SAVE CLIP makes a video of it: 1080p, 60 pictures a second, with sound
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
 usual roofs and Google's trees. Those a ball just flies through.
 
+## The real sky
+
+Whoever flies around there right now flies around here, too. Volunteers' antennas hear where every plane is, how high and how fast, and the sim draws it right there: the right kind of plane, as long as the real one, with its
+lights on, its gear down before it lands, and a white trail behind it when it is up in the cold. Press **SKY**, or `/`. A click on a name turns the camera to that plane and keeps it there. They are only there to look at: nothing you
+throw ever hits them.
+
+- **Labels like on radar.** Callsign, hundreds of feet, up or down, tens of knots, type: `SWA1234` over `058↓27 B738`. Or the same in plain words, or none
+- **Airspace.** What the FAA draws as lines on a chart stands here as glass walls: Class B in blue, Class C in magenta, Class D and E dashed, with a line every 500 feet and a bright seam on the ground. While you wreck something they go away
+- **Drone grid.** How high a drone may go without asking anybody, square by square, as the FAA publishes it
+- **A controller watches.** Climb into a Class C without asking and you hear about it, in the words of the book: *possible pilot deviation*. The phone number belongs to nobody. And when a real plane comes too close, you get a traffic alert
+
+Airspace and grid are there for the United States, planes for the whole world. All of it can be late or wrong. It is for fun, never for a real flight. And nobody learns where you fly: adsb.lol is only asked for a spot rounded to about
+seven miles, the FAA for a square of half a degree.
+
 ## In VR
 
 Put on a headset that hangs on this computer (a Quest over Virtual Desktop or Link, or anything SteamVR knows), open the page in Chrome or Edge, press **VR**, and allow it. The graphics card of the
@@ -339,6 +353,7 @@ smaller shadow maps.
 | VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on, `wishes.js` how one likes to see it, `slices.js` work on the side, only when there is time for it |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
+| The sky | `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `skylist.js` the window. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
 | Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
 | Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
@@ -359,6 +374,8 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
+**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL), airspace, runways and the drone grid from the FAA, weather reports from the National Weather Service. The planes themselves were made and given away (CC BY 4.0) by
+Dave Love, helijah, car66254, CityJet Training, Teemu_D and Muhamad Mirza Arrafi: [who made which](web/planes/CREDITS.txt).
 **Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
 [DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
@@ -367,7 +384,7 @@ License texts that have to travel along are in [`licenses`](licenses).
 
 ## License
 
-[MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones` stays under CC BY 4.0. Google's world is not ours and not in here: you see it through your own key, under
+[MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones` and the planes in `web/planes` stay under CC BY 4.0. Google's world is not ours and not in here: you see it through your own key, under
 [Google's terms](https://cloud.google.com/maps-platform/terms). Clip at the top: for promotional purposes only, map data as credited in the picture.
 
-Not affiliated with DJI, Google, Meta or Microsoft. Mini 4 Pro, Mavic 3 Pro and RC 2 are DJI's, Quest is Meta's, Xbox is Microsoft's. And please do not fly a real drone like this.
+Not affiliated with DJI, Google, Meta, Microsoft, the FAA or any airline. Mini 4 Pro, Mavic 3 Pro and RC 2 are DJI's, Quest is Meta's, Xbox is Microsoft's. And please do not fly a real drone like this.

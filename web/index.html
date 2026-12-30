@@ -278,7 +278,7 @@ const coldbricksThemes = (() => {
  <h1>DRONE SIM</h1><span id="place"></span>
  <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span><button data-act="engines" id="enginesOn" title="Delete" aria-pressed="true">ENGINES</button>
  <span class="chip ok" id="source">KEYBOARD</span><span class="chip off" id="smooth"></span>
- <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
+ <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="sky" title="/">SKY</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
 
 <div class="heading screen"><svg viewBox="0 0 520 58" role="img" aria-label="Heading">
@@ -343,7 +343,7 @@ const coldbricksThemes = (() => {
 
 <div class="window strip" id="foot">
  <svg class="stick" viewBox="0 0 72 72" role="img" aria-label="Left stick"><rect x="1" y="1" width="70" height="70"/><path d="M36 6v60M6 36h60"/><g id="stickL"><circle r="6"/></g></svg>
- <dl><div><dt>HOME</dt><dd id="home"></dd></div><div><dt>GROUND</dt><dd id="agl"></dd></div><div><dt>CAMERA</dt><dd id="cam"></dd></div><div><dt id="zoomOf">ZOOM</dt><dd id="zoom"></dd></div><div><dt>FLIGHT</dt><dd id="time"></dd></div><div><dt>LIGHT</dt><dd id="lightNow"></dd></div><div class="wide"><dt>POSITION</dt><dd id="pos"></dd></div></dl>
+ <dl><div><dt>HOME</dt><dd id="home"></dd></div><div><dt>GROUND</dt><dd id="agl"></dd></div><div><dt>CAMERA</dt><dd id="cam"></dd></div><div><dt id="zoomOf">ZOOM</dt><dd id="zoom"></dd></div><div><dt>FLIGHT</dt><dd id="time"></dd></div><div><dt>LIGHT</dt><dd id="lightNow"></dd></div><div hidden><dt>AIRSPACE</dt><dd id="airNow"></dd></div><div class="wide"><dt>POSITION</dt><dd id="pos"></dd></div></dl>
  <svg class="stick" viewBox="0 0 72 72" role="img" aria-label="Right stick"><rect x="1" y="1" width="70" height="70"/><path d="M36 6v60M6 36h60"/><g id="stickR"><circle r="6"/></g></svg>
 </div>
 
@@ -383,6 +383,18 @@ const coldbricksThemes = (() => {
 <aside class="window" id="look" hidden><div class="title"><span>CAMERA</span><button data-act="camera" title="I">×</button></div><div class="body">
  <ul id="looks"></ul>
  <p class="small"><kbd data-key="" data-pad="▲ ▼"></kbd> <span class="padOnly">pick a line,</span> <kbd data-key="" data-pad="◀ ▶"></kbd> <span class="padOnly">change it. The sticks keep flying.</span><span class="keyOnly">Zoom and distance are also on + and −.</span></p>
+</div></aside>
+
+<aside class="window" id="skies" hidden><div class="title"><span>SKY</span><button data-act="back" title="Esc">×</button></div><div class="body">
+ <div class="row"><button data-act="traffic" id="skyPlanes">LIVE PLANES</button><button data-act="tags" id="skyTags"></button></div>
+ <div class="row"><button data-act="airspace" id="skySpace">AIRSPACE</button><button data-act="grid" id="skyGrid">DRONE GRID</button><button data-act="watched" id="skyWatch">A CONTROLLER WATCHES</button></div>
+ <h2>THE AIR HERE</h2>
+ <p id="skyNow"></p>
+ <p class="small" id="skyReport"></p>
+ <h2>UP THERE RIGHT NOW</h2>
+ <p class="small" id="skyWho"></p>
+ <ul id="skyList"></ul>
+ <p class="small">Real planes, as their antennas report them. A click turns the camera to one. Planes: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, open data (ODbL). Airspace: FAA. Weather: National Weather Service. For fun, never for a real flight.</p>
 </div></aside>
 
 <aside class="window" id="keys" hidden><div class="title"><span>CONTROLS</span><button data-act="back" title="Esc">×</button></div><div class="body">
@@ -482,6 +494,7 @@ const coldbricksThemes = (() => {
  <tr><td>Ring here, undo ring</td><td>A, D-pad left</td><td>G, Backspace</td></tr>
  <tr><td>Next light</td><td>D-pad right</td><td>N</td></tr>
  <tr><td>Earlier, later in the day</td><td></td><td>, .</td></tr>
+ <tr><td>Sky: real planes, airspace, weather</td><td></td><td>/</td></tr>
  <tr><td>Areas</td><td>Menu, then D-pad and A</td><td>Tab</td></tr>
  <tr><td>Close, or cancel coming home</td><td>B</td><td>Esc</td></tr>
  <tr><td>MPH, knots or metric</td><td></td><td>U</td></tr>
