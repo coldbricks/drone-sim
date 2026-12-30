@@ -3,7 +3,7 @@ import { GOODS, MADE, PIECES } from './kit.js';
 
 /** In dollars: for a cubic meter of it, and for a square meter of its largest side. In the order of MADE. */
 const RATE = [[700, 150], [520, 32], [1500, 30], [4200, 48], [800, 36], [0, 520], [1300, 130], [250, 26], [1900, 70]];
-const REST = { house: 3.1, shed: 1, garage: 1.8, flats: 5, office: 8, school: 5.6, shop: 3.2, church: 2.4, works: 2.6, parking: 3.6, bridge: 4 }, MADE_UP = 2.4; // so many times that with everything nobody sees, see above: for real buildings, and for what we thought up
+const REST = { house: 3.1, shed: 1, garage: 1.8, flats: 5, office: 8, school: 5.6, shop: 3.2, church: 2.4, works: 2.6, parking: 3.6, bridge: 4, tank: 3 }, MADE_UP = 2.4; // so many times that with everything nobody sees, see above: for real buildings, and for what we thought up
 const WORTH = { tower: 3.2e7, wheel: 2.6e6, bridge: 5.5e6 }; // what the pieces do not show: the radios of a control tower alone cost more than its walls
 const WATCHED = ['toilet', 'bath', 'fridge', 'tv']; // whose flights are measured
 export const PRICE = { sofa: 1400, bed: 1600, chair: 180, shelf: 450, fridge: 2100, bath: 1900, toilet: 420, tv: 1100, dresser: 650, desk: 1900, counter: 9500, table: 900, car: 32000, suv: 46000, pickup: 58000, boxtruck: 72000, tractor: 175000, schoolbus: 135000, trailer: 52000 };

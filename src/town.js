@@ -4,6 +4,7 @@ import { land } from './doors.js';
 import { beside, survey, within } from './real.js';
 import { rest } from './slices.js';
 import { home as bridge } from './spans.js';
+import { circle } from './tanks.js';
 import { ground } from './yard.js';
 
 const TILE = 60; // meters: a large parking lot is done piece by piece
@@ -35,12 +36,23 @@ export class Town {
       for (const s of bridges ?? []) now.set(s.id, this.homes.get(s.id) ?? bridge(s));
       if (!bridges) for (const h of this.homes.values()) if (h.b.kind === 'bridge') now.set(h.id, h);
       this.homes = now;
+      this.#farms();
       this.trees = trees;
       this.lots = lots;
       this.lost = null;
       if (better.length) this.changed(better);
       if (more.length && !this.#reading) this.#reading = this.read(...more[0]).then((known) => { if (known) this.#at = null; }, (err) => { this.blind = err.message; }).finally(() => { this.#reading = null; });
     }, (err) => { this.lost = err.message; this.again = performance.now() + 15000; }).finally(() => { this.#asking = null; });
+  }
+
+  /** Round outlines close to each other are tanks, whatever else the lists call them. */
+  #farms() {
+    const round = [];
+    for (const h of this.homes.values()) {
+      if (h.disc === undefined) { const k = east(h.lat), c = h.b.ring?.length > 9 ? circle(h.b.ring.map(([lon, lat]) => [(lon - h.lon) * k, -(lat - h.lat) * north])) : null; h.disc = c && c.r > 2.2 && c.r < 60 ? [h.lon * k + c.x, c.z - h.lat * north] : null; }
+      if (h.disc) round.push(h);
+    }
+    for (const h of round) if (h.b.farm === undefined || h.plan === undefined) h.b.farm = round.filter((o) => Math.hypot(o.disc[0] - h.disc[0], o.disc[1] - h.disc[1]) < 160).length;
   }
 
   /** Asks again next time. */

@@ -81,10 +81,11 @@ const FLIGHT = /* glsl */`
   vec3 flight(vec3 corner, out vec3 own) {
     float t = clock - from.w, g = 9.81, drop = max(0., from.y - fast.w), land = (fast.y + sqrt(max(0., fast.y * fast.y + 2. * g * drop))) / g, f = min(t, land), after = max(0., t - land), id = kind.w * 91.7; int made = int(kind.z);
     vec3 at = from.xyz + fast.xyz * f - vec3(0., .5 * g * f * f, 0.); at.xz += fast.xz * .12 * (1. - exp(-6. * after)) * (made == 5 ? .4 : 1.);
-    float life = 25. + 30. * kind.w, big = t < 0. || kind.x == 0. || (made == 11 && t > land) ? 0. : kind.x * smoothstep(life, life - 1.5, t), n = dot(corner, vec3(3.7, 11.3, 29.1)) + id; vec3 rough = vec3(luck(n), luck(n + 1.3), luck(n + 2.7)) - .5, s;
+    float life = 25. + 30. * kind.w, big = t < 0. || kind.x == 0. || ((made == 11 || made == 12) && t > land) ? 0. : kind.x * smoothstep(life, life - 1.5, t), n = dot(corner, vec3(3.7, 11.3, 29.1)) + id; vec3 rough = vec3(luck(n), luck(n + 1.3), luck(n + 2.7)) - .5, s;
     if (made == 0 && luck(id) < .55) { s = vec3(.2 * (luck(id + 1.) < .5 ? 1. : .55), .064, .096); own = corner * s * .5 + rough * vec3(.022, .008, .012); big = min(1., big * 9.); } // a brick
     else if (made == 2) { s = vec3(1.5, .11 + .16 * luck(id + 2.), .06 + .05 * luck(id + 3.)); own = corner * s * .5; own.x += sign(corner.x) * abs(corner.x) * (luck(n + 5.) - .7) * .55; own *= big; big = 1.; } // a splinter
     else if (made == 5) { s = vec3(1., .035, .55 + .45 * luck(id + 2.)); own = corner * s * .5; vec2 r = vec2(luck(dot(corner.xz, vec2(5.1, 17.7)) + id), luck(dot(corner.xz, vec2(9.1, 3.7)) + id)) - .5; own.xz += r * .55; own *= big; own.y = corner.y * .0035; big = 1.; } // glass
+    else if (made == 12) { vec3 v = fast.xyz - vec3(0., g * f, 0.), w = normalize(v + 1e-4), u = normalize(cross(w, vec3(.3, 1., .1))); own = corner * vec3(.40, .40, 1.7 + .2 * length(v)) * big * .5; return at + u * own.x + cross(u, w) * own.y + w * own.z; } // a strand of oil, the longer the faster it is
     else if (made == 9) { // a leaf: the air stops it at once, and it sails down
       float slow = (1. - exp(-3.4 * t)) / 3.4, falls = .7 + 1.2 * luck(id + 2.), end = max(0., (from.y - fast.w) / falls); vec2 sway = vec2(sin(min(t, end) * 2.7 + id), cos(min(t, end) * 2.1 + 2. * id)) * .35 * (1. - exp(-1.5 * t));
       f = min(t, end); after = max(0., t - end); at = from.xyz + fast.xyz * slow - vec3(0., falls * max(0., t - slow), 0.); at.xz += sway; s = vec3(1., .03, .62);
@@ -173,9 +174,9 @@ export class Bits extends Group {
           .replace('#include <begin_vertex>', 'vec3 transformed = flight(position, vOwn); vTone = kind.z; vLuck = kind.w;');
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PHOTO}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
           .replace('#include <color_fragment>', `int k0 = int(vTone); vec3 a0 = abs(cross(dFdx(vOwn), dFdy(vOwn))); vec2 uv0 = a0.x > a0.y && a0.x > a0.z ? vOwn.zy : a0.y > a0.z ? vOwn.xz : vOwn.xy; int p0 = k0 == 2 ? P_LUMBER : k0 == 1 ? P_BROKEN : k0 == 7 ? P_PLASTER : P_ROCK;
-            vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : k0 == 10 ? mix(vec3(.066, .046, .030), vec3(.17, .12, .076), vLuck * vLuck) : k0 == 11 ? vec3(.72, .79, .82) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
-            diffuseColor.rgb = own0 * (k0 == 5 || k0 == 9 || k0 == 11 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
-          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = k0 == 5 ? .05 : k0 == 11 ? .3 : .9;');
+            vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : k0 == 10 ? mix(vec3(.066, .046, .030), vec3(.17, .12, .076), vLuck * vLuck) : k0 == 11 ? vec3(.72, .79, .82) : k0 == 12 ? vec3(.022, .016, .010) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
+            diffuseColor.rgb = own0 * (k0 == 5 || k0 == 9 || k0 > 10 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = k0 == 5 ? .05 : k0 == 11 ? .3 : k0 == 12 ? .12 : .9;');
       };
       m.customProgramCacheKey = () => `bits${plain ? 8 : ''}`;
       return m;

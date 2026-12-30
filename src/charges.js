@@ -20,6 +20,16 @@ export function kindle(trees, x, z, reach, away = 0, luck = Math.random) {
 /** How many charges a building has, and how hard they are. size: from its middle to its corners, tall: how high it is. A house has gas in its kitchen, and nothing else. */
 export function load(size, tall) { const n = clamp(Math.round(size * size * Math.max(4, tall) / 700), 1, 9), reach = clamp(0.5 * size + 3, 5.5, 10.5); return { n, reach, out: 11 + reach }; }
 
+/** A tank full of oil: the vapor under its roof goes off all at once, lifts the roof off and opens the shell where it is weak, and then the oil spits a few times. r: how wide it is from the middle, tall: how high, in meters.
+ *  fire: how large that looks, up: how far above the spot one sees it, tear: within which part of its reach no joint holds, lift: how fast that goes up which is at least `over` higher. */
+export function oil(r, tall, luck = Math.random) {
+  const fire = clamp(5.5 + 0.8 * r, 7.5, 23), at = 0.25 + 0.35 * luck(), spit = (k) => ({ reach: 0.2 * fire, fire: 0.6 * fire, out: 4, lift: 7, tear: 0.2, gas: true, up: 1, in: 1.6 + 2.6 * k + 2 * luck() });
+  return [{ reach: 4 * r + tall, fire, out: 0, lift: 25 + 0.2 * r, over: tall - 0.3, up: 0.8 * tall, tear: 0, gas: true, in: at }, { reach: 0.95 * r + 1.5, fire: 0.7 * fire, out: 26, lift: 0, tear: 0.1, gas: true, up: 0.2 * tall, in: at + 0.12 }, ...Array.from({ length: clamp(Math.round(r / 5), 1, 4) }, (_, k) => spit(k))];
+}
+
+/** How likely it is that its fire takes the next tank along, and how many seconds later. gap: how far their walls are apart, r: how wide the first one is, away: how many went before it. */
+export function next(gap, r, away = 0, luck = Math.random) { const p = clamp(1.35 - gap / (1.1 * r + 9), 0, 1) * 0.94 ** away; return luck() < p ? 0.9 + 2.4 * luck() + 0.05 * Math.max(0, gap) : null; }
+
 /** Where they are: spots as far from each other as they can be, from the bottom to the top, a sixth of a second after each other. P: eight numbers for each piece, where it is now, first and n: its pieces, count: so many.
  *  Gives [{ i: a piece that is still there, in: seconds }]. */
 export function spread(P, first, n, count, luck = Math.random) {

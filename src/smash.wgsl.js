@@ -23,6 +23,7 @@ struct Now { // the same for all steps of one go
   apart: vec4f, // of an overlap: which part of it goes in one step, how stiff, how fast at most, how much may stay
   room: array<vec4u, 4>, // for how many things of each color there is time
   late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that. z: how high the water stands, if w is above 0
+  tears: vec4f, // x: within which part of its reach a blast tears every joint, y: only what is at least so high above it gets thrown up
 }
 struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
@@ -122,7 +123,7 @@ fn soaked(p: vec3f, tall: f32) -> bool { return now.late.w > 0. && p.y - tall < 
   let quick = max(length(m.l.xyz) + length(m.a.xyz) * length(t.half), 0.);
   if (now.blast[0].w > 0. && i > 1u) { // something burst here: it throws everything around it out of the way
     let d = x.p.xyz - now.blast[0].xyz; let far = length(d); let k = 1. - far / now.blast[0].w;
-    if (k > 0.) { m.l = vec4f(m.l.xyz + k * (now.blast[1].xyz + now.blast[1].w * d / (far + .2)), m.l.w); motion[i] = m; }
+    if (k > 0.) { m.l = vec4f(m.l.xyz + k * (now.blast[1].xyz * select(0., 1., d.y >= now.tears.y) + now.blast[1].w * d / (far + .2)), m.l.w); motion[i] = m; }
   }
   atomicStore(&marks[4u * THINGS + i], bitcast<u32>(max(quick, length(m.l.xyz))));
   let fall = clamp(-(m.l.y - m.l.w) / h / 9.81, 0., 1.); // what is held does not fall: starting from there it needs fewer rounds
@@ -358,7 +359,7 @@ fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
   let a = holds[k].a; let b = holds[k].b; if (!alive(a) || (b > 0u && !alive(b))) { holds[k].n = 0u; return; }
   let xa = pose[a]; let xb = pose[b]; let g = glue[k]; let n = turn(xa.q, g.normal.xyz); let t1 = side1(n); let t2 = cross(n, t1); let unit = holds[k].unit;
   holds[k].normal = n;
-  if (now.blast[0].w > 0.) { let p = xa.p.xyz + turn(xa.q, g.la[0].xyz) - now.blast[0].xyz; if (length(p) < now.blast[0].w * .55) { tear(k); return; } }
+  if (now.blast[0].w > 0.) { let p = xa.p.xyz + turn(xa.q, g.la[0].xyz) - now.blast[0].xyz; if (length(p) < now.blast[0].w * now.tears.x) { tear(k); return; } }
   for (var x = 0u; x < holds[k].n; x++) {
     let ra = turn(xa.q, g.la[x].xyz); var rb = g.lb[x].xyz; if (b > 0u) { rb = turn(xb.q, rb); }
     let d = xa.p.xyz + ra - xb.p.xyz - rb; let o = holds[k].at[x];

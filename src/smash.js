@@ -33,7 +33,7 @@ export class Smash {
   contacts = CONTACTS; // how many there were lately
   turns = null; // how many things of each color there were lately
   #staging = [];
-  #now = new ArrayBuffer(336);
+  #now = new ArrayBuffer(352);
   #land = [[0, 0, 0, 0], [0, 0, 0, 0]];
   #blast = null;
 
@@ -301,7 +301,7 @@ export class Smash {
   noGround(which) { this.#land[which] = [0, 0, 0, 0]; }
 
   /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. */
-  burst(p, reach, v, out) { this.#blast = [...p, reach, ...v, out]; }
+  burst(p, reach, v, out, tear = 0.55, over = -1e6) { this.#blast = [...p, reach, ...v, out, tear, over]; }
 
   /** Another stage on the same graphics card, with its own things and ground. */
   twin() { const s = new Smash(this.device); Object.assign(s, { programs: this.programs, kinds: this.kinds, wide: this.wide }); s.#join(); return s; }
@@ -335,7 +335,8 @@ export class Smash {
     f.set(push, 8);
     f[11] = tune.calm;
     f.set([...this.#land[0], ...this.#land[1]], 12);
-    f.set(this.#blast ?? new Array(8).fill(0), 20);
+    f.set(this.#blast?.slice(0, 8) ?? new Array(8).fill(0), 20);
+    f[84] = this.#blast?.[8] ?? 0; f[85] = this.#blast?.[9] ?? 0;
     u.set(big, 28);
     f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], 52);
     u.set(room, 64);

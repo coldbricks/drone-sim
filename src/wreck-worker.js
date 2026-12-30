@@ -50,10 +50,10 @@ function blow(i, p) {
   if (!(p[1] > -4000)) p = b.p; // it is gone already
   bombs.delete(i);
   if (!p) return;
-  blasts.push({ p, reach: b.reach, out: b.out, gas: b.gas });
+  blasts.push({ p, reach: b.fire ?? b.reach, out: b.out, gas: b.gas, far: b.reach, lift: b.lift, tear: b.tear, over: b.over, up: b.up }); // reach: how large it looks, far: how far it throws things
   S.smash([i]);
   for (const [id, j] of single) if (j === i) { single.delete(id); if (j === hung) { hung = -1; S.rope = null; } S.remove([j]); }
-  for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * b.reach) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
+  for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * (b.fire ?? b.reach)) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
 }
 
 const wake = () => { awake = true; doze = false; still = tired = 0; lull = Math.min(lull, CALMED); };
@@ -140,7 +140,7 @@ const jobs = {
   /** These blow up in a while, wherever they are by then. list: { i: place among the things, in: seconds, reach, out }. */
   fuse({ list, run: from }) {
     if (from !== run) return;
-    for (const { i, in: long, reach, out, gas } of list) { if (bombs.has(i)) continue; bombs.set(i, { reach, out, gas, at: stamp }); fuses.push({ j: i, at: S.time + long }); }
+    for (const { i, in: long, ...how } of list) { if (bombs.has(i)) continue; bombs.set(i, { ...how, at: stamp }); fuses.push({ j: i, at: S.time + long }); }
     wake();
   },
   burst(d) { burst = d; wake(); },
@@ -165,7 +165,7 @@ const jobs = {
     if (quake) { quake.t += n * STEP; const k = quake.hard * Math.min(1, quake.t * 2, (quake.long - quake.t) * 0.7), w = quake.t; S.push = k > 0 ? [k * (Math.sin(w * 13.1) + 0.7 * Math.sin(w * 21.7)), -9.81 + 0.4 * k * Math.sin(w * 17.3), k * (Math.cos(w * 11.3) + 0.7 * Math.sin(w * 24.1 + 1))] : [0, -9.81, 0]; if (k <= 0) quake = null; still = 0; }
     const steps = n, bang = S.time >= calm ? blasts.shift() : undefined;
     if (bang) { calm = S.time + 0.03; still = -90; } // even if nothing else moves: there is a crater to come, and a flash
-    if (bang) { S.burst(bang.p, bang.reach, [0, 0.3 * bang.out, 0], bang.out); S.steps(1); n--; }
+    if (bang) { S.burst(bang.p, bang.far, Array.isArray(bang.lift) ? bang.lift : [0, bang.lift ?? 0.3 * bang.out, 0], bang.out, bang.tear, bang.over); S.steps(1); n--; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
     if (cracks.length) { const now = cracks.filter((c) => c.at <= S.time + n * STEP).map((c) => c.i); if (now.length) { S.smash(now); cracks.splice(0, cracks.length, ...cracks.filter((c) => !now.includes(c.i))); } still = 0; }
     const rests = doze;

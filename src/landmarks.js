@@ -25,7 +25,7 @@ export function landmark(b, ring) {
 }
 
 /** The numbers that fit best: M times them is y, or nearly. */
-function best(M, y) {
+export function best(M, y) {
   const n = M[0].length, A = Array.from({ length: n }, (_, i) => [...Array.from({ length: n }, (_, j) => M.reduce((s, r) => s + r[i] * r[j], 0)), M.reduce((s, r, k) => s + r[i] * y[k], 0)]);
   for (let i = 0; i < n; i++) {
     const p = A.slice(i).reduce((m, r, k) => (Math.abs(r[i]) > Math.abs(A[m][i]) ? i + k : m), i);
