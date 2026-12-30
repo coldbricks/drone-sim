@@ -30,6 +30,9 @@ import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
 import { byHand, give } from './slices.js';
 import { WISHES, Wishes } from './wishes.js';
+import { flight } from './newton.js';
+import { HIGH as TALL, Numbers, WIDE as BROAD } from './numbers.js';
+import { Radar } from './radar.js';
 import { Radio } from './radio.js';
 import { Skies } from './skies.js';
 import { SkyList } from './skylist.js';
@@ -66,7 +69,7 @@ resize();
 finish.fit();
 light.warm(scene, finish);
 
-let skies = null, skyList = null; // who flies here right now, and whose air it is
+let skies = null, skyList = null, radar = null, scopeDue = 0, scoped = localStorage.getItem('drone_radar') === 'on', newton = null, paged = localStorage.getItem('drone_newton') === 'on', pageDue = 0; // who flies here right now, and whose air it is
 let replay = null, making = null; // watching it again, and the clip that is made of it right now
 let world, course, models, scope, wreck, hangar, search, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
 let env = { ground: null, near: [], found: {}, sweep: () => null };
@@ -104,6 +107,32 @@ function lens(on) { heat.switch(on); body.heat = on; }
 const lensNow = () => drone.kind.lenses?.findLastIndex(([x]) => drone.zoom >= x - 0.01) ?? -1;
 /** Looks through another one of its cameras. */
 function pickLens(i) { const [x, name] = drone.kind.lenses[i]; cam.view = 0; glide = null; drone.zoom = x; say(name, '', 1.5); }
+/** The radar: the antenna always turns, and four times a second it is drawn, in a headset twice. */
+function scope4(t) {
+  skies.wants = scoped;
+  if (!scoped) return;
+  radar.turn(t / 1000);
+  if (vr.on || t < scopeDue) return;
+  scopeDue = t + 250;
+  const c = $('scopeView'), w = Math.round(c.clientWidth * Math.min(devicePixelRatio, 3));
+  if (!w) return;
+  if (c.width !== w) c.width = c.height = w;
+  radar.draw(c.getContext('2d'), w, t / 1000);
+  if ($('scopeRange').textContent !== `${radar.range} NM`) $('scopeRange').textContent = `${radar.range} NM`;
+  for (const k of ['vfr', 'ifr']) $(k).setAttribute('aria-pressed', radar.chart === k);
+}
+/** Newton's page, thirty times a second. */
+function physics(t) {
+  if (!paged || vr.on || t < pageDue) return;
+  pageDue = t + 32;
+  const c = $('newtonView'), w = Math.round(c.clientWidth * Math.min(devicePixelRatio, 3));
+  if (!w) return;
+  if (c.width !== w) Object.assign(c, { width: w, height: Math.round(w * TALL / BROAD) });
+  newton.draw(c.getContext('2d'), w, t / 1000);
+  for (const [id, page] of [['newtonFlight', 'flight'], ['newtonHit', 'hit']]) $(id).setAttribute('aria-pressed', newton.showing === page);
+}
+/** What the drone feels, for that page. */
+const felt = () => { const { h } = world.toEarth(drone.pos), report = skies.weather, high = h - (skies.sky.sea ?? 0), ground = env.ground; return { ...flight(drone, { report, high, over: ground === null ? 0 : Math.max(0, drone.pos.y - ground) }), report, kind: drone.kind, yaw: drone.yaw, pitch: drone.lean.pitch, roll: drone.lean.roll, power: drone.power, landed: drone.landed }; };
 /** Whose air this is, next to the other numbers. */
 function airspace() {
   const { line } = skies, text = line?.text ?? '', name = line?.over ? 'late' : '';
@@ -216,6 +245,8 @@ const actions = {
     learn('shutter');
   },
   // the sky: a window with everybody who flies here, and its switches
+  radar: () => { scoped = !scoped; localStorage.setItem('drone_radar', scoped ? 'on' : 'off'); $('radar').hidden = !scoped; $('radarOn').setAttribute('aria-pressed', scoped); scopeDue = 0; }, scopeNear: () => { radar.zoom(-1); scopeDue = 0; }, scopeFar: () => { radar.zoom(1); scopeDue = 0; }, vfr: () => { radar.under('vfr'); scopeDue = 0; }, ifr: () => { radar.under('ifr'); scopeDue = 0; },
+  newton: () => { paged = !paged; localStorage.setItem('drone_newton', paged ? 'on' : 'off'); $('newton').hidden = !paged; $('newtonOn').setAttribute('aria-pressed', paged); pageDue = 0; }, newtonFlight: () => { newton.page = 'flight'; pageDue = 0; }, newtonHit: () => { newton.page = 'hit'; pageDue = 0; },
   sky: () => panel('skies'), ...Object.fromEntries(Object.entries({ traffic: 'planes', tags: 'tags', airspace: 'space', grid: 'grid', watched: 'watch' }).map(([k, what]) => [k, () => { skies.turn(what); skyList.draw(); }])),
   areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
   prev: () => listed().step(-1), next: () => listed().step(1), pick: () => { const { chosen: b } = listed(); if (b) { panel('areas', false); b.click(); } },
@@ -367,7 +398,7 @@ function tools() {
 
 const sim = {
   drone, input, hud, cam,
-  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get radar() { return radar; }, get newton() { return newton; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   /** What there is to do besides flying: 'free' is nothing, 'rings' shows the rings of the area and counts them, 'wreck' is for building and smashing. */
@@ -884,6 +915,8 @@ function tell(t, { rush, sticks }) {
     tip();
     airspace();
     skyList.tick(t);
+    scope4(t);
+    physics(t);
     lenses();
     keycaps();
     if (!$('look').hidden) { if (thumbs && t - turned > 15000) panel('look', false); else looks(); }
@@ -1169,16 +1202,17 @@ const pages = {
     { name: 'JUST FLY', on: play === 'free', act: then(() => sim.setPlay('free')) }, { name: 'WRECK', on: play === 'wreck', act: then(() => sim.setPlay('wreck')) }, { name: 'ANIMAL RESCUE', on: play === 'rescue', act: go2('rescue') }, { name: 'RINGS', on: play === 'rings', act: then(() => sim.setPlay('rings')) },
     { name: 'DRONE', value: flying(), act: go2('drones') }, { name: 'PLACE', value: area?.name ?? '', act: go2('places') }, { name: 'YOU ARE', value: SEATS[seat.view], act: move }, { name: 'LIGHT', value: sunNow.label, act: actions.light },
     { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: replay?.on ? 'END THE REPLAY' : 'WATCH IT AGAIN', on: Boolean(replay?.on), off: !wreck.taped, act: then(actions.replay) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.own.length, act: then(actions.clear) },
-    { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter }, { name: 'SOUND', value: ears.on ? 'ON' : 'OFF', act: actions.sound }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: agl(HIGH), off: play === 'rescue', act: then(actions.high) },
-    { name: 'COME HOME', act: then(actions.home) }, { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'VIEW', value: 'DISTANCE, SIZE, 3D', act: go2('view') }, { name: 'SKY', value: 'PLANES, AIRSPACE', act: go2('sky') }, { name: 'LEAVE VR', act: () => vr.stop() },
+    { name: 'SOUND', value: ears.on ? 'ON' : 'OFF', act: actions.sound }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: agl(HIGH), off: play === 'rescue', act: then(actions.high) }, { name: 'COME HOME', act: then(actions.home) },
+    { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'VIEW', value: 'DISTANCE, SIZE, 3D', act: go2('view') }, { name: 'SKY', value: 'PLANES, RADAR, SNOW', act: go2('sky') }, { name: 'LEAVE VR', act: () => vr.stop() },
   ] }),
   view: () => ({ title: 'VIEW', items: [
     ...Object.entries(WISHES).map(([k, { name }]) => ({ name, value: wishes.said(k), act: () => wishes.next(k) })), { name: 'DARK SIDES IN TURNS', value: calm ? 'ON' : 'OFF', act: () => { calm = !calm; localStorage.setItem(STORE, calm ? 'on' : 'off'); } }, { name: 'YOU ARE', value: SEATS[seat.view], act: move },
-    { name: 'AS IT WAS', off: wishes.usual, act: () => wishes.reset() }, BACK,
+    { name: 'NEWTON\'S PAGE', value: paged ? 'ON YOUR RIGHT' : 'OFF', act: actions.newton }, { name: 'AS IT WAS', off: wishes.usual, act: () => wishes.reset() }, BACK,
   ] }),
   sky: () => ({ title: 'SKY', items: [
     { name: 'LIVE PLANES', value: skies.set.planes ? 'ON' : 'OFF', act: actions.traffic }, { name: 'LABELS', value: { radar: 'LIKE ON RADAR', plain: 'IN PLAIN WORDS', off: 'OFF' }[skies.set.tags], act: actions.tags }, { name: 'AIRSPACE', value: skies.set.space ? 'ON' : 'OFF', act: actions.airspace },
-    { name: 'DRONE GRID', value: skies.set.grid ? 'ON' : 'OFF', act: actions.grid }, { name: 'A CONTROLLER WATCHES', value: skies.set.watch ? 'YES' : 'NO', act: actions.watched }, BACK,
+    { name: 'DRONE GRID', value: skies.set.grid ? 'ON' : 'OFF', act: actions.grid }, { name: 'A CONTROLLER WATCHES', value: skies.set.watch ? 'YES' : 'NO', act: actions.watched }, { name: 'RADAR', value: scoped ? 'ON YOUR LEFT' : 'OFF', act: actions.radar }, { name: 'RADAR SHOWS', value: `${radar.range} MILES`, off: !scoped, act: () => { if (radar.range === 40) radar.zoom(-9); else radar.zoom(1); } }, { name: 'CHART UNDER IT', value: { vfr: 'VFR', ifr: 'IFR LOW' }[radar.chart] ?? 'NONE', off: !scoped, act: () => radar.under({ vfr: 'ifr', ifr: 'ifr' }[radar.chart] ?? 'vfr') },
+    { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter }, BACK,
   ] }),
   drones: () => ({ title: 'DRONES', items: [...FLEET.map((k) => ({ name: k.name, value: quick(k.modes.S.h, k.modes.S.surge), on: !hangar.now && drone.kind === k, act: then(() => hangar.fly(null, k)) })), ...hangar.list.slice(0, 11).map((x) => ({ name: x.file.replace(/\.glb$/i, ''), on: hangar.now === x.file, act: then(() => hangar.fly(x)) })), BACK] }),
   places: () => ({ title: 'PLACES', items: [...areas.list.slice(0, 19).map((a) => ({ name: a.name, on: a.id === area?.id, act: then(() => go(a)) })), BACK] }),
@@ -1241,6 +1275,8 @@ function show(dt, how) {
     if (l > 8) now.tag = { way: room, text: `${Math.round(l * hud.u.height[0])} ${hud.u.height[1]}` };
     if (Math.abs(a) > 50 && !now.tip) now.tip = `IT IS TO YOUR ${a > 0 ? 'RIGHT' : 'LEFT'}`;
   }
+  if (scoped && !busy) now.radar = { key: `${Math.floor(performance.now() / 500)} ${radar.range} ${radar.chart}`, draw: (pen, w) => radar.draw(pen, w) };
+  if (paged && !busy) now.newton = { key: `${Math.floor(performance.now() / 250)}`, draw: (pen, w) => newton.draw(pen, w) };
   cabin.tick(seat, now, pages, seat.view !== GROUND);
   const aims = !menu && !busy && !drone.crashed && (['wreck', 'rescue'].includes(play) || seat.view >= GROUND);
   vr.beam.visible = menu || aims;
@@ -1320,6 +1356,20 @@ coldbricksThemes($('theme'), () => { paint(); course?.colors(css); wreck?.colors
     skies.colors(css);
     scene.add(skies.planes.group);
     skyList = new SkyList({ skies, here: () => world.toEarth(drone.pos), look: (p) => { if (p?.spot) face(p.spot, Math.max(1, Math.min(6, 0.09 * p.far / p.long))); } });
+    radar = new Radar({ skies, here: () => world.toEarth(drone.pos), own: () => ({ ft: (world.toEarth(drone.pos).h - (skies.sky.sea ?? 0)) / 0.3048, kt: drone.vel.length() / 0.514444, way: (drone.yaw / RAD % 360 + 360) % 360 }), square: async (kind, z, x, y) => {
+      const r = await fetch(`/api/chart?kind=${kind}&z=${z}&x=${x}&y=${y}`, { headers: { 'X-Drone-Sim': '1' } });
+      if (!r.ok) throw new Error(`Chart: ${r.status}`);
+      return createImageBitmap(await r.blob());
+    } });
+    const spotted = (e) => { const b = $('scopeView').getBoundingClientRect(); return skies.traffic.planes.get(radar.hit((e.clientX - b.x) / b.width, (e.clientY - b.y) / b.height)); };
+    $('scopeView').onclick = (e) => skyList.look(spotted(e));
+    $('scopeView').onmousemove = (e) => { $('scopeView').style.cursor = spotted(e) ? 'pointer' : 'default'; };
+    $('scopeView').onwheel = (e) => { e.stopPropagation(); radar.zoom(Math.sign(e.deltaY)); scopeDue = 0; };
+    $('radar').hidden = !scoped;
+    $('radarOn').setAttribute('aria-pressed', scoped);
+    newton = new Numbers({ look: () => ({ ...skies.look, line: '#2f4552' }), flight: felt, sums: () => wreck.sums, units: () => hud.u, smashing: () => play === 'wreck' });
+    $('newton').hidden = !paged;
+    $('newtonOn').setAttribute('aria-pressed', paged);
     light.warm(scene, finish); // once more: now it knows of the holes, and that makes it another shader
     wreck.warm(scene, camera, finish);
     finish.warm(wreck.smoke, camera);

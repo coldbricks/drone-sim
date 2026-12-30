@@ -672,6 +672,8 @@ class Page(BaseHTTPRequestHandler):
                 return (sky.weather(float(ask["lat"]), float(ask["lon"]), get),)
             case "GET", "/api/planes":
                 return (sky.planes(float(ask["lat"]), float(ask["lon"]), get),)
+            case "GET", "/api/chart":
+                return sky.chart(ask["kind"], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "sky" / "charts"), "image/jpeg", "max-age=86400"
             case "GET", "/api/buildings":
                 return (buildings(float(ask["lat"]), float(ask["lon"])),)
             case "GET", "/api/square":

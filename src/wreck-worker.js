@@ -75,10 +75,10 @@ const jobs = {
     land[which] = { x, z, half };
   },
   async build({ kind, made, at, turn: a, run: from }) {
-    const c = await pack(kind, made);
+    const c = await pack(kind, made), f = new Float32Array(c.pack.thing);
     if (from !== run) return { built: null };
     const b = raise(c, at, a, groups = groups % 250 + 1);
-    return { built: b ? { first: b.first, n: b.n, stamp: b.stamp } : { no: 'full' } };
+    return { built: b ? { first: b.first, n: b.n, stamp: b.stamp, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } : { no: 'full' } };
   },
   ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, at: stamp }); },
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },

@@ -9,6 +9,9 @@ FAA = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/{}/Fea
 GEOID = "https://geodesy.noaa.gov/api/geoid/ght?"
 METAR = "https://aviationweather.gov/api/data/metar?"
 PLANES = "https://api.adsb.lol/v2/point/{:.1f}/{:.1f}/{}"
+CHART = "https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/{}/MapServer/tile/{}/{}/{}"
+CHARTS = {"vfr": ("VFR_Sectional", 8, 12), "ifr": ("IFR_AreaLow", 7, 11)}  # which levels there are
+NEW = 28 * 86400  # so often there are new ones
 FOOT = 0.3048
 REACH = 0.42  # degrees around the square: some 25 miles, more than a Class B
 KEEP = 21 * 86400  # the FAA's charts are good for 56 days, the heights for drones change every few weeks
@@ -176,3 +179,24 @@ def planes(lat, lon, get, miles=40):
         return {"time": t, "miles": miles, "planes": out}
     d = _again(("planes", lat, lon), 2.4, read)
     return {**d, "ago": round(time.time() - d["time"], 2)}
+
+
+def chart(kind, z, x, y, get, folder):
+    """One square of a sectional or of the low altitude IFR chart, as JPEG. It stays on the disk until there is a new edition."""
+    service, low, high = CHARTS[kind]
+    if not (low <= z <= high and 0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise ValueError("There is no such square")
+    file = folder / kind / f"{z}_{x}_{y}.jpg"
+    if file.exists() and time.time() - file.stat().st_mtime < NEW:
+        return file.read_bytes()
+    try:
+        body = get(CHART.format(service, z, y, x), 600_000)[1]
+        if body[:2] != b"\xff\xd8":
+            raise ValueError("The FAA's map service sent no picture")
+    except (OSError, ValueError):
+        if file.exists():
+            return file.read_bytes()  # an old one is better than none
+        raise
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(body)
+    return body

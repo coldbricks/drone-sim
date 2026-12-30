@@ -1,5 +1,5 @@
 """What is in the air: airspace, runways, heights for drones, weather and planes, with answers like the real ones and nobody asked."""
-import json, sys, time, unittest, urllib.error, urllib.parse
+import json, sys, tempfile, time, unittest, urllib.error, urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -134,6 +134,28 @@ class Now(unittest.TestCase):
         self.assertEqual(len(get.asked), 1)
         sky._last[("planes", 40.2, -90.2)] = (time.time() - 5, sky._last[("planes", 40.2, -90.2)][1])
         self.assertGreater(sky.planes(40.2, -90.2, Fake())["ago"], -.1)
+
+
+
+class Charts(unittest.TestCase):
+    def test_a_square_is_fetched_once_and_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            asked, picture = [], b"\xff\xd8picture"
+
+            def get(url, limit=0, data=None, patience=12):
+                asked.append(url)
+                return url, picture
+            for _ in range(2):
+                self.assertEqual(sky.chart("vfr", 10, 302, 377, get, Path(folder)), picture)
+            self.assertEqual(len(asked), 1)
+            self.assertTrue(asked[0].endswith("VFR_Sectional/MapServer/tile/10/377/302"))
+            for no in (("vfr", 13, 1, 1), ("vfr", 10, 1024, 1), ("ifr", 7, -1, 0)):
+                with self.assertRaises(ValueError):
+                    sky.chart(*no, get, Path(folder))
+            with self.assertRaises(KeyError):
+                sky.chart("../..", 10, 1, 1, get, Path(folder))
+            with self.assertRaises(ValueError):
+                sky.chart("ifr", 9, 1, 1, lambda *a, **k: ("", b"<html>"), Path(folder))
 
 
 if __name__ == "__main__":

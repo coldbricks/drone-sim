@@ -200,6 +200,8 @@ def look(c):
     rig.press("left", X_A)
     rig.press("left", Y_B)
     c.ok("Y: the menu opens", c.js("()=>sim.vr().cabin.page") == "main")
+    time.sleep(.2)
+    c.ok("and the way out is on it", "LEAVE VR" in c.js("()=>sim.vr().cabin.names"))
     rig.hand("right", (.17, .95, -.3), -14, 36)
     time.sleep(.3)
     name = c.js("()=>sim.vr().cabin.chosen?.name ?? ''")
@@ -213,6 +215,9 @@ def look(c):
     v, w = c.js("()=>[sim.drone.vel.length(),sim.drone.yawRate]")
     c.ok("the sticks fly it", v > 4 and w > .2, f"{v:.1f} m/s, turning {w:.1f}")
     c.pace("in a turn", 1.2, .85)
+    c.js("()=>{for (const [k,f] of [['drone_radar','radar'],['drone_newton','newton']]) if (localStorage.getItem(k)!=='on') sim.actions[f]()}")
+    time.sleep(.5)
+    c.pace("with radar and Newton", 1.6, .9, keep="boards")
     s.hand[1].y = s.hand[0].x = 0
     s.want = 1
     time.sleep(.8)

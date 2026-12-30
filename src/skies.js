@@ -43,7 +43,7 @@ export class Skies {
     this.colors(() => '');
   }
 
-  colors(css) { this.look = { name: hex(css, '--kit-callsign', hex(css, '--bright', '#f1fcff')), text: hex(css, '--text', '#e6edee'), dim: hex(css, '--muted', '#a2b9ca'), bad: hex(css, '--alarm', '#ff1320'), near: hex(css, '--caution', '#f8c475'), field: hex(css, '--bg', '#04090e') }; }
+  colors(css) { this.look = { name: hex(css, '--kit-callsign', hex(css, '--bright', '#f1fcff')), text: hex(css, '--text', '#e6edee'), dim: hex(css, '--muted', '#a2b9ca'), bad: hex(css, '--alarm', '#ff1320'), ok: hex(css, '--ok', '#65e7b1'), near: hex(css, '--caution', '#f8c475'), field: hex(css, '--bg', '#04090e') }; }
 
   /** Turns one of its switches. */
   turn(what, value = what === 'tags' ? STYLES[(STYLES.indexOf(this.set.tags) + 1) % STYLES.length] : !this.set[what]) {
@@ -102,7 +102,7 @@ export class Skies {
     if (space) this.walls.set(sky, earth);
     this.walls.tick(space && !plain, dt);
     letters.begin(high, size, camera);
-    if (on && set.tags !== 'off' && !plain) this.#tags(list, camera, sea, now);
+    if (on && set.tags !== 'off' && !plain) this.#tags(clear ? list.toSorted((a, b) => a.far - b.far).slice(0, 4) : list, camera, sea, now); // over something that falls down only the closest ones say who they are
     if (space && !plain) this.#names(earth, camera, sea, now);
     if (set.grid && !plain) this.#squares(earth, camera, now); else this.walls.grid([], 120);
     letters.end();

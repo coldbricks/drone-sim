@@ -64,7 +64,8 @@ test('who flies for somebody wears that color', async () => {
 });
 
 test('a long message from the radio takes two lines in the headset', async () => {
-  const { inTwo } = await import('../src/cabin.js');
+  const { inTwo, rows } = await import('../src/cabin.js');
+  assert.deepEqual([4, 20, 21, 25].map(rows), [5, 5, 6, 7], 'no button falls off the menu');
   assert.deepEqual(inTwo('LANDED. Push up to take off.'), ['LANDED. Push up to take off.']);
   const two = inTwo('COLDBRICKS 1, POSSIBLE PILOT DEVIATION. ADVISE YOU CONTACT ALBANY APPROACH AT 555-0147.');
   assert.equal(two.length, 2);

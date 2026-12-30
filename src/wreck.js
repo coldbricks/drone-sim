@@ -21,6 +21,7 @@ import { beside, within } from './real.js';
 import { rest } from './slices.js';
 import { SIZES } from './smash.wgsl.js';
 import { STEP, Steady } from './steady.js';
+import { Sums } from './sums.js';
 import { Tape } from './tape.js';
 import { above, foot, gain, outward, patch, photo, surfaces } from './yard.js';
 
@@ -174,6 +175,7 @@ export class Wreck {
   load = 0; // how much of the graphics card the physics and the smoke need, 0 to 1. A guess from what was measured: a step takes 1.9 ms, and one more for 18,000 things
   behind = false; // the physics does not keep up: then there are fewer pictures (pace.js), so it gets its share of the graphics card
   #watch = { from: 0, asked: 0, newest: 0 };
+  sums = new Sums(); // what the last hit did, for Newton's page
   tape = new Tape((navigator.deviceMemory ?? 8) > 7 ? 5e8 : 2e8); // what happened since everything stood
   film = null; // while one watches it again: { want: the time to be shown, hook: where the cable hangs, ... }, see watch()
 
@@ -358,7 +360,7 @@ export class Wreck {
   }
 
   /** One report later: what was new is old now. */
-  #turn({ pose, n, seen, hits, time, down, single, awake, bang }) {
+  #turn({ pose, n, seen, hits, time, down, single, awake, bang, broken }) {
     if (n < this.#count) pose.set(this.#base.subarray(8 * n, 8 * this.#count), 8 * n);
     for (const b of this.built) if (b.stamp > seen) pose.set(this.#base.subarray(8 * b.first, 8 * (b.first + b.n)), 8 * b.first); // it was made before this building came, and still has what stood in its place before
     pose.set(this.#base.subarray(8 * PAD0), 8 * PAD0);
@@ -375,6 +377,7 @@ export class Wreck {
     this.#knocks(hits);
     if (bang) this.#bang(bang);
     this.#stir(Math.max(1 / 240, time - this.#t0));
+    if (!this.film) this.sums.take({ t: time, dt: time - this.#t0, built: this.built, now: this.newer, was: this.older, base: this.#base, look: this.blocks.look.image.data, single: this.#single, hits, broken, bang, home: this.#in(this.#eye).toArray() });
   }
 
   /** Wherever a piece of a real house is not in its place anymore, Google's picture of it has a hole from now on. A whole wall that only leans opens little by little.
@@ -1189,6 +1192,7 @@ export class Wreck {
     const id = ++this.#ball, speed = Math.min(140, v.length()), from = p.clone().addScaledVector(d, -(r + 1.2));
     this.#balls.set(id, { r: 0, arm: {} }); // nobody sees it
     this.#roomy();
+    this.sums.start({ name: 'YOUR DRONE', kg: mass, v: speed, id }, this.#t1);
     this.worker.postMessage({ do: 'ball', id, p: from.toArray(), v: d.multiplyScalar(speed).toArray(), r, mass, boom });
     this.tape.balls.set(id, { r: 0, arm: {} });
     setTimeout(() => { this.#balls.delete(id); this.worker.postMessage({ do: 'gone', ids: [id] }); }, 1500);
@@ -1587,7 +1591,7 @@ export class Wreck {
     const run = this.#run, { built } = await this.#ask({ do: 'build', kind: item.kind, made: this.cooked.get(item.kind)?.made, at: item.at, turn: item.turn, run });
     if (run !== this.#run || !built) return '';
     if (built.no) return 'That is all it can hold';
-    Object.assign(item, { first: built.first, n: built.n, stamp: built.stamp, slot: this.#slot(item) });
+    Object.assign(item, { first: built.first, n: built.n, stamp: built.stamp, mass: built.mass, bonds: built.bonds, slot: this.#slot(item) });
     this.#show(item);
     this.#shaded = ''; // it throws a shadow from now on
     this.#keep(item);
@@ -1705,6 +1709,7 @@ export class Wreck {
     }
     this.#roomy();
     if (!this.#known(to ?? from) && this.#idle()) await this.#survey((to ?? from).clone(), true);
+    this.sums.start({ name: arm.name ?? `${arm.tons} TONS`, kg: arm.mass, v: v.length(), id }, this.#t1);
     this.worker.postMessage({ do: 'ball', id, p: from.toArray(), v: v.toArray(), r, mass: arm.mass, boom: arm.boom });
   }
 
@@ -1764,6 +1769,7 @@ export class Wreck {
       if (round !== this.#since0 || !this.on) return;
     }
     if (!this.built.length) return;
+    this.sums.start({ name: 'EARTHQUAKE', quake: { hard, long } }, this.#t1);
     this.worker.postMessage({ do: 'quake', hard, long });
     this.told.quake(long);
     this.tape.take('EARTHQUAKE', this.clock);
@@ -1824,6 +1830,7 @@ export class Wreck {
     this.#time.rest();
     this.blocks.clear();
     this.tape.clear(null, this.marks);
+    this.sums.clear();
   }
 
   clear() {

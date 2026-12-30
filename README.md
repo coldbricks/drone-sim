@@ -129,9 +129,20 @@ throw ever hits them.
 - **Airspace.** What the FAA draws as lines on a chart stands here as glass walls: Class B in blue, Class C in magenta, Class D and E dashed, with a line every 500 feet and a bright seam on the ground. While you wreck something they go away
 - **Drone grid.** How high a drone may go without asking anybody, square by square, as the FAA publishes it
 - **A controller watches.** Climb into a Class C without asking and you hear about it, in the words of the book: *possible pilot deviation*. The phone number belongs to nobody. And when a real plane comes too close, you get a traffic alert
+- **Radar.** Press **RADAR**, or `\`: a scope like the ones under a tower. The antenna turns once in 4.8 seconds, and every target moves on when it was just looked at. Five dots behind each show where it was, a line where it will be in a
+  minute. 3 to 40 miles, with the FAA's VFR sectional or IFR low altitude chart under it if you like. A click on a target turns the camera to the plane. You are `CBRICK1`
 
 Airspace and grid are there for the United States, planes for the whole world. All of it can be late or wrong. It is for fun, never for a real flight. And nobody learns where you fly: adsb.lol is only asked for a spot rounded to about
 seven miles, the FAA for a square of half a degree.
+
+## Newton's page
+
+Press **NEWTON**, or `'`, and the sim shows its work. In the air: thrust, weight and drag as arrows, to scale and live; what it costs to stay up at every speed, with the speed that keeps you up longest and the one that takes you farthest; how
+fast the blade tips are, how hard the rotors blow, the turn radius, the density altitude out of the real weather report, and how long and how hard you fall if the engines quit right now. Sink straight down too fast, and it warns of the
+vortex ring, the reason why real drones sink so slowly. Fly the MACH 2, and it says how hot its nose gets.
+
+While you wreck something: how much energy that was, in pounds of TNT; how many g the ball took; how many joints broke; what flew fastest and farthest; and a seismograph that draws how the ground shakes under you, with the magnitude. Small
+ones are below zero, that is how the scale works. The formulas are in [`src/newton.js`](src/newton.js), with where they come from.
 
 ## In VR
 
@@ -143,6 +154,8 @@ computer draws both eyes, nothing gets installed on the headset. **X** takes you
 - **On the ground.** You stand in the street like a real pilot. What the drone sees is on the screen in your hands. A sign over it says how far away it is, and when you
   look elsewhere, the screen tells you on which side it is.
 - **As a giant.** 40 times your size, over the rooftops.
+
+The radar hangs to the left of your seat if you want it (**Y**, SKY), Newton's page to the right (**Y**, VIEW).
 
 | | Left hand | Right hand |
 |---|---|---|
@@ -207,6 +220,7 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Land here | Click left stick | L |
 | Back to the start | View button | R |
 | Start at 3,500 feet | Hold View button | 4 |
+| Sky, radar, Newton's page | | / \\ ' |
 | Areas | Menu button, then D-pad and A | Tab |
 | Animal rescue | Hold Menu button | 0 |
 | Wreck | A or B | X |
@@ -374,7 +388,7 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
-**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL), airspace, runways and the drone grid from the FAA, weather reports from the National Weather Service. The planes themselves were made and given away (CC BY 4.0) by
+**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL), airspace, runways, charts and the drone grid from the FAA, weather reports from the National Weather Service. The planes themselves were made and given away (CC BY 4.0) by
 Dave Love, helijah, car66254, CityJet Training, Teemu_D and Muhamad Mirza Arrafi: [who made which](web/planes/CREDITS.txt).
 **Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan

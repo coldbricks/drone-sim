@@ -6,6 +6,8 @@ import { heading } from './seat.js';
 const _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _p = new Vector3(), _q = new Quaternion(), _m = new Matrix4(), UP = new Vector3(0, 1, 0);
 const COLORS = ['bg', 'panel', 'recess', 'card', 'border', 'borderHi', 'text', 'muted', 'dim', 'brand', 'bright', 'second', 'ok', 'caution', 'alarm', 'info'], LEVELS = { good: 'ok', warn: 'caution' };
 const ACROSS = 4, DOWN = 5, W = 1400, H = 960, TOP = 120, GAP = 18; // the menu, in pixels
+/** How many rows a page of the menu needs: five, or more when there is more on it. Nothing may fall off its end. */
+export const rows = (n) => Math.max(DOWN, Math.ceil(n / ACROSS));
 
 /** What is too long for one line, in two of about the same length. */
 export function inTwo(text, most = 52) {
@@ -24,6 +26,8 @@ export class Cabin {
   #glass = new Board(1400, 300, 1.15, 8);
   #menu = new Board(W, H, 0.68, 12);
   #tag = new Board(420, 120, 0.42, 7); // hangs over the drone when it is far away
+  #radar = new Board(640, 640, 0.6, 9); // a scope to the left of the seat, when one wants it, and Newton's page to the right
+  #newton = new Board(660, 636, 0.6, 9);
   #keys = { left: new Board(480, 330, 0.115, 11), right: new Board(480, 330, 0.115, 11) };
   #tiles = [];
   #over = -1;
@@ -31,7 +35,7 @@ export class Cabin {
   #skin = 0;
   #turn = 0;
 
-  constructor(vr) { this.vr = vr; vr.room.add(this.#screen, this.#glass, this.#menu, this.#tag, this.#keys.left, this.#keys.right); }
+  constructor(vr) { this.vr = vr; vr.room.add(this.#screen, this.#glass, this.#menu, this.#tag, this.#radar, this.#newton, this.#keys.left, this.#keys.right); }
 
   colors(css) { for (const c of COLORS) this.ink[c] = css(`--${c}`); this.#skin++; }
 
@@ -50,6 +54,9 @@ export class Cabin {
 
   /** The tile the hand points at. */
   get chosen() { return this.#tiles[this.#over] ?? null; }
+
+  /** What is on the menu right now. */
+  get names() { return this.#tiles.map((t) => t?.name ?? ''); }
 
   /** How far away the menu is where the hand points at it, or 0. */
   get touched() { return this.#far; }
@@ -89,6 +96,10 @@ export class Cabin {
     }
     this.looked = seen;
     const g = this.#glass, a = this.#tag;
+    for (const [r, x, side] of [[this.#radar, now.radar, -38], [this.#newton, now.newton, 38]]) {
+      r.visible = Boolean(x) && !now.load;
+      if (r.visible) { seat.ahead(1.15, 14, side, r.position); this.#toward(r, seat.ahead(0, 0, 0, _p)); r.show(x.key, (pen, w, h) => { x.draw(pen, w); pen.setTransform(1, 0, 0, 1, 0, 0); pen.setLineDash([]); pen.strokeStyle = this.ink.borderHi; pen.lineWidth = 4; pen.strokeRect(2, 2, w - 4, h - 4); }); }
+    }
     a.visible = Boolean(now.tag);
     if (a.visible) { a.position.copy(now.tag.way).multiplyScalar(3.2).add(head.p).addScaledVector(UP, 0.24); this.#toward(a, head.p); a.show(JSON.stringify([this.#skin, now.tag.text]), (p, w) => { box(p, 60, 8, w - 120, 66, 20, `${this.ink.bg}a8`); write(p, now.tag.text, w / 2, 42, 40, this.ink.bright, { at: 'center', wide: w - 150 }); write(p, '▼', w / 2, 96, 34, this.ink.bright, { at: 'center' }); }); }
     g.visible = glass || Boolean(now.load);
@@ -103,8 +114,8 @@ export class Cabin {
     const m = this.#menu;
     this.#far = 0;
     if (!this.page) return;
-    const { title, items } = pages[this.page](), at = hand.there ? m.hit(hand.from, hand.way) : null, w = (W - GAP * (ACROSS + 1)) / ACROSS, h = (H - TOP - GAP * (DOWN + 1)) / DOWN;
-    this.#tiles = items.slice(0, ACROSS * DOWN).map((it, i) => (it && { ...it, x: GAP + (i % ACROSS) * (w + GAP), y: TOP + GAP + Math.floor(i / ACROSS) * (h + GAP) }));
+    const { title, items } = pages[this.page](), at = hand.there ? m.hit(hand.from, hand.way) : null, w = (W - GAP * (ACROSS + 1)) / ACROSS, down = rows(items.length), h = (H - TOP - GAP * (down + 1)) / down;
+    this.#tiles = items.map((it, i) => (it && { ...it, x: GAP + (i % ACROSS) * (w + GAP), y: TOP + GAP + Math.floor(i / ACROSS) * (h + GAP) }));
     if (at) this.#far = at.far;
     const over = at ? this.#tiles.findIndex((t) => t && !t.off && at.x > t.x - GAP / 2 && at.x < t.x + w + GAP / 2 && at.y > t.y - GAP / 2 && at.y < t.y + h + GAP / 2) : -1;
     if (over !== this.#over && over >= 0) this.vr.rumble(12, 0.25, 'right');

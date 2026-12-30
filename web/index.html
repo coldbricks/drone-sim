@@ -139,7 +139,8 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 #foot .wide dd{min-width:236px}
 .stick{width:64px;height:64px;flex:none}
 .stick rect{fill:var(--recess);stroke:var(--borderHi)}.stick path{stroke:var(--borderHi)}.stick circle{fill:var(--bright)}
-#credit{position:fixed;left:12px;bottom:4px;max-width:calc(100% - 24px);margin:0;padding:0 6px;font-size:11px;color:var(--text);background:color-mix(in srgb,var(--bg) 72%,transparent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#credit,#smooth{position:fixed;left:12px;bottom:4px;max-width:calc(100% - 24px);margin:0;padding:0 6px;font-size:11px;color:var(--text);background:color-mix(in srgb,var(--bg) 72%,transparent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#smooth{left:auto;right:12px;font-variant-numeric:tabular-nums}#credit{max-width:calc(100% - 180px)}
 
 #lenses{bottom:30px;left:min(calc(50% + 548px),calc(100vw - 206px));gap:6px;padding:8px 10px}#lenses button{min-width:46px}.smash #lenses{display:none}@media(max-width:1480px){#lenses{bottom:118px;left:auto;right:12px}}
 #slew{bottom:118px;left:50%;transform:translateX(-50%);gap:10px}.smash #slew{bottom:88px}#slew .group{gap:3px}#slew label{color:var(--muted)}#slew .now b{display:inline-block;min-width:10ch;color:var(--bright);font-variant-numeric:tabular-nums}
@@ -150,6 +151,8 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 aside.window{background:var(--panel)}
 .fly{display:grid;grid-template-columns:1fr auto;gap:0 12px;width:100%;padding:7px 12px;text-align:left}.fly b{font-size:16px;color:var(--bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fly span{font-size:16px;font-variant-numeric:tabular-nums}.fly small{grid-column:1/-1;font-size:12px;font-weight:400;color:var(--muted)}.fly[aria-pressed=true] :is(b,span){color:var(--info)}.fly:focus{outline:2px solid var(--info);outline-offset:2px}#fleet .row select{padding:5px 8px}
 aside{position:fixed;top:64px;right:12px;width:420px;max-height:calc(100vh - 180px);display:flex;flex-direction:column;z-index:3}
+#radar,#newton{left:12px;right:auto;width:min(420px,37vh);max-height:none;overflow:hidden}body:has(#radar:not([hidden])) #newton{top:calc(110px + min(420px,37vh))}:is(#radar,#newton) .title{gap:8px}:is(#radar,#newton) .group{margin-left:auto;align-items:center}#radar .group b{min-width:5ch;text-align:center;color:var(--bright)}#scopeView,#newtonView{display:block;width:100%;aspect-ratio:1}#newtonView{aspect-ratio:440/424}
+body:has(:is(#radar,#newton):not([hidden])) .tapeBox.left{left:max(24px + min(420px,37vh),50% - min(43vw,560px))}
 .title{display:flex;justify-content:space-between;align-items:center;padding:6px 6px 6px 12px;border-bottom:1px solid var(--borderHi);color:var(--info);font-weight:700;letter-spacing:.06em}
 .title button{padding:0 10px}
 .body{padding:12px;overflow:auto}
@@ -175,7 +178,7 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 #how:not(:empty)~*,.load:has(+#how:not(:empty)){display:none}
 @media(max-width:1600px){#hunt{top:auto;bottom:112px;right:12px;transform:none;width:158px}#left{font-size:24px;line-height:30px}body:has(#hunt:not([hidden])) .tapeBox.left{left:max(112px,calc(50% - min(43vw,560px)))}body:has(#hunt:not([hidden])) .tapeBox.right{right:max(202px,calc(50% - min(43vw,560px)))}}
 @media(max-width:1500px){.long{display:none}}
-@media(max-width:1620px){#smooth{display:none}}
+@media(max-width:1800px){#top{gap:12px}#top .group{gap:4px}#top button{padding:6px 8px}#theme{max-width:132px}}
 @media(max-width:1450px){#place{display:none}#top{gap:10px}#top button{padding:6px 8px}}
 @media(max-width:1250px){#foot .wide,#source{display:none}}
 @media(max-width:1140px){#top{gap:7px}#top button{padding:6px}}
@@ -277,8 +280,8 @@ const coldbricksThemes = (() => {
 <header class="window strip" id="top">
  <h1>DRONE SIM</h1><span id="place"></span>
  <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span><button data-act="engines" id="enginesOn" title="Delete" aria-pressed="true">ENGINES</button>
- <span class="chip ok" id="source">KEYBOARD</span><span class="chip off" id="smooth"></span>
- <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="sky" title="/">SKY</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
+ <span class="chip ok" id="source">KEYBOARD</span>
+ <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="sky" title="/">SKY</button><button data-act="radar" id="radarOn" title="\">RADAR</button><button data-act="newton" id="newtonOn" title="'">NEWTON</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
 
 <div class="heading screen"><svg viewBox="0 0 520 58" role="img" aria-label="Heading">
@@ -384,6 +387,9 @@ const coldbricksThemes = (() => {
  <ul id="looks"></ul>
  <p class="small"><kbd data-key="" data-pad="▲ ▼"></kbd> <span class="padOnly">pick a line,</span> <kbd data-key="" data-pad="◀ ▶"></kbd> <span class="padOnly">change it. The sticks keep flying.</span><span class="keyOnly">Zoom and distance are also on + and −.</span></p>
 </div></aside>
+
+<aside class="window" id="radar" hidden><div class="title"><span>RADAR</span><span class="group"><button data-act="vfr" id="vfr" title="Sectional chart">VFR</button><button data-act="ifr" id="ifr" title="Low altitude IFR chart">IFR</button><button data-act="scopeNear" aria-label="Fewer miles">−</button><b id="scopeRange"></b><button data-act="scopeFar" aria-label="More miles">+</button></span><button data-act="radar" title="\">×</button></div><canvas id="scopeView"></canvas></aside>
+<aside class="window" id="newton" hidden><div class="title"><span>NEWTON</span><span class="group"><button data-act="newtonFlight" id="newtonFlight">FLIGHT</button><button data-act="newtonHit" id="newtonHit">HIT</button></span><button data-act="newton" title="'">×</button></div><canvas id="newtonView"></canvas></aside>
 
 <aside class="window" id="skies" hidden><div class="title"><span>SKY</span><button data-act="back" title="Esc">×</button></div><div class="body">
  <div class="row"><button data-act="traffic" id="skyPlanes">LIVE PLANES</button><button data-act="tags" id="skyTags"></button></div>
@@ -495,6 +501,8 @@ const coldbricksThemes = (() => {
  <tr><td>Next light</td><td>D-pad right</td><td>N</td></tr>
  <tr><td>Earlier, later in the day</td><td></td><td>, .</td></tr>
  <tr><td>Sky: real planes, airspace, weather</td><td></td><td>/</td></tr>
+ <tr><td>Radar, with charts under it</td><td></td><td>\</td></tr>
+ <tr><td>Newton's page: forces, power, how hard a hit was</td><td></td><td>'</td></tr>
  <tr><td>Areas</td><td>Menu, then D-pad and A</td><td>Tab</td></tr>
  <tr><td>Close, or cancel coming home</td><td>B</td><td>Esc</td></tr>
  <tr><td>MPH, knots or metric</td><td></td><td>U</td></tr>
@@ -511,7 +519,7 @@ const coldbricksThemes = (() => {
  <div class="row"><input id="key" type="password" placeholder="Paste the key here" aria-label="Google key" spellcheck="false"><button>FLY</button></div>
  <p id="keysay" role="status"></p><p class="small">It stays on this computer, in the data folder.</p>
 </form></div>
-<p id="credit"></p>
+<p id="credit"></p><p id="smooth" class="screen"></p>
 <script type="module" src="app.js"></script>
 </body>
 </html>
