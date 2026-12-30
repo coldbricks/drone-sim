@@ -4,7 +4,7 @@ import { STEP, Smash } from './smash.js';
 import { SIZES } from './smash.wgsl.js';
 
 const GRID = SIZES.grid, CALM = 0.05; // slower than this counts as standing still, in m/s
-let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null;
+let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null, burns = false;
 let stamp = 0; // counts everything that is added: a report that was on its way already does not have the newest things yet
 const born = new Map(); // balls and parts of the drone: their own number -> stamp
 let groups = 0, single = new Map(); // balls and parts of the drone: their own number -> place among the things
@@ -86,12 +86,15 @@ const jobs = {
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },
   parts({ list }) { for (const t of list) put(t.id, { ...t, mass: Math.max(0.03, t.s[0] * t.s[1] * t.s[2] * 420), made: MADE.plastic, grip: 0.5, part: true }); },
   burst(d) { burst = d; wake(); },
+  /** Something burns: as long as it does, nobody here goes to sleep. ids: what is gone now. */
+  burnt({ on, ids = [] }) { burns = on; if (ids.length) S.smash(ids); wake(); },
+
   /** A blow of air: glass within reach bursts, the closest first. */
   shock({ p, reach }) { for (const b of built) for (const [i, q] of b.glass) { const far = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]); if (far < reach) cracks.push({ i, at: S.time + far / 343 + 0.03 * Math.random() }); } if (cracks.length) wake(); },
   quake({ hard, long }) { quake = { hard, long, t: 0 }; wake(); },
   gone({ ids }) { sweep((id) => ids.includes(id)); },
   sweep({ balls, parts }) { sweep((id) => (id > 0 ? balls : parts)); },
-  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = 0; hung = -1; run = n; broken = 0; awake = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
+  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = 0; hung = -1; run = n; broken = 0; awake = burns = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
   /** n steps. back: memory that can be used again. The next question may come while this one is still being worked on. */
   async tick({ n, p, v, wide, back, single: one = false }) {
     if (back) spare.push(back);
@@ -121,7 +124,7 @@ const jobs = {
         b.p = q;
       }
       for (const f of fuses.splice(0)) if (f.at <= S.time) { if (bombs.has(f.j)) blow(f.j, [...r.pose.subarray(8 * f.j, 8 * f.j + 3)]); } else fuses.push(f);
-      if (fuses.length || blasts.length) still = 0;
+      if (fuses.length || blasts.length || burns) still = 0;
     }
     if (born.size > 600) for (const id of born.keys()) if (!single.has(id)) born.delete(id);
     broken += r.broken;

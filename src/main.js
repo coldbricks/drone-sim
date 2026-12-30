@@ -31,7 +31,7 @@ import { FPS, RATE, able, make } from './clip.js';
 import { byHand, give } from './slices.js';
 import { WISHES, Wishes } from './wishes.js';
 import { Landing } from './landing.js';
-import { flight } from './newton.js';
+import { flight, wind as windOf } from './newton.js';
 import { HIGH as TALL, Numbers, WIDE as BROAD } from './numbers.js';
 import { Radar } from './radar.js';
 import { Glass, NAMES } from './glass.js';
@@ -1508,6 +1508,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     light.warm(scene, finish); // once more: now it knows of the holes, and that makes it another shader
     wreck.warm(scene, camera, finish);
     finish.warm(wreck.smoke, camera);
+    setInterval(() => { const at = skies?.weather, w = at ? windOf(at, 12) : { x: 0, z: 0 }; wreck.wind = [w.x, w.z]; wreck.wet = climate.falling; }, 2000);
     wreck.colors(css);
     tools();
     sim.setPlay(['rings', 'wreck'].includes(play) ? play : 'free', true);

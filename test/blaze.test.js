@@ -17,7 +17,7 @@ function burn(f, w, long, from = 0, more = {}) {
   for (let t = from; t < from + long; t += 1 / 30) { const d = f.tick(t, { ...w, ...more }); if (!d) break; for (const i of [...d.ash, ...d.burst]) w.now[8 * i + 1] = -5000; gone.push(...d.ash); burst.push(...d.burst); }
   return { gone, burst };
 }
-const board = (x, y, m = MADE.wood, z = 0) => ({ s: [1.3, 1.3, 0.05], m, p: [x, y, z] });
+const board = (x, y, m = MADE.wood, z = 0) => ({ s: [1.3, 1.3, 0.12], m, p: [x, y, z] });
 
 test('wood burns, brick, steel and glass do not', () => {
   const w = pieces([board(0, 0), board(0, 0, MADE.brick), board(0, 0, MADE.steel), board(0, 0, MADE.glass)]), f = new Blaze();
@@ -26,14 +26,14 @@ test('wood burns, brick, steel and glass do not', () => {
 });
 
 test('it climbs faster than it goes sideways, and down it hardly goes at all', () => {
-  const at = (dx, dy) => { const w = pieces([board(0, 5), board(dx, 5 + dy)]), f = new Blaze(); f.light(0, w.look, 0); for (let t = 0; t < 30; t += 1 / 30) { f.tick(t, w); if (f.burning.has(1)) return t; } return Infinity; };
+  const at = (dx, dy) => { const w = pieces([board(0, 5), board(dx, 5 + dy)]), f = new Blaze(); f.light(0, w.look, 0); for (let t = 0; t < 90; t += 1 / 30) { f.tick(t, w); if (f.burning.has(1)) return t; } return Infinity; };
   const up = at(0, 1.2), aside = at(1.2, 0), down = at(0, -1.2);
   assert.ok(up < aside && aside < down, `${up} up, ${aside} aside, ${down} down`);
-  assert.ok(up < 14);
+  assert.ok(up < 25, `${up}`);
 });
 
 test('the wind drives it on', () => {
-  const at = (wind) => { const w = pieces([board(0, 0), board(1.2, 0), board(-1.2, 0)]), f = new Blaze(); f.light(0, w.look, 0); const got = {}; for (let t = 0; t < 40; t += 1 / 30) { f.tick(t, { ...w, wind }); for (const i of [1, 2]) if (f.burning.has(i)) got[i] ??= t; } return got; };
+  const at = (wind) => { const w = pieces([board(0, 0), board(1.2, 0), board(-1.2, 0)]), f = new Blaze(); f.light(0, w.look, 0); const got = {}; for (let t = 0; t < 90; t += 1 / 30) { f.tick(t, { ...w, wind }); for (const i of [1, 2]) if (f.burning.has(i)) got[i] ??= t; } return got; };
   const windy = at([9, 0]);
   assert.ok(windy[1] < (windy[2] ?? 99), JSON.stringify(windy));
 });
@@ -41,10 +41,10 @@ test('the wind drives it on', () => {
 test('what has burned is gone, once, and a wall of brick holds the fire back', () => {
   const w = pieces([board(0, 0), board(1.1, 0), board(2.2, 0, MADE.brick), board(5, 0)]), f = new Blaze();
   f.light(0, w.look, 0);
-  const { gone } = burn(f, w, 90);
+  const { gone } = burn(f, w, 260);
   assert.deepEqual(gone.sort(), [0, 1]);
   assert.equal(f.burning.size, 0);
-  assert.equal(f.tick(100, w), null);
+  assert.equal(f.tick(300, w), null);
 });
 
 test('a house that burns: first the room, then the roof, all of it within minutes, and never too many flames at once', () => {

@@ -11,7 +11,7 @@ import { MOST as TREES, REACH, RIM, bed, floor, footprints, holes, lined, plant 
 import { approach, lies, ramped, steps } from './doors.js';
 import { Hues } from './hues.js';
 import { Street } from './street.js';
-import { HEAVY, LEAF, MADE, SKIN } from './kit.js';
+import { HEAVY, LEAF, MADE, SKIN, WALL } from './kit.js';
 import { PLANS, RIDES } from './plans.js';
 import { PHOTO, Skins } from './skins.js';
 import { Smoke } from './smoke.js';
@@ -23,6 +23,7 @@ import { SIZES } from './smash.wgsl.js';
 import { STEP, Steady } from './steady.js';
 import { Sums } from './sums.js';
 import { Bill } from './bill.js';
+import { Blaze } from './blaze.js';
 import { Tape } from './tape.js';
 import { above, foot, gain, outward, patch, photo, surfaces } from './yard.js';
 
@@ -30,7 +31,7 @@ export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
 const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
-export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36 } }, { name: 'EARTHQUAKE', quake: true }];
+export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36 } }, { name: 'EARTHQUAKE', quake: true }];
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
 const BLOW = 75; // how fast the blow goes through the street, in m/s
@@ -138,7 +139,13 @@ export class Wreck {
   #lastKey = '';
   #lastGround = null;
   #flashes = []; // { p, r, light, from, long }: what lights up everything around it
-  #fires = []; // { i, until, r }: things that burn
+  #fires = []; // { i, from, until, r }: things that burn
+  blaze = new Blaze(); // how the fire goes from one to the next
+  wind = [0, 0]; // m/s, to the east and to the south
+  wet = 0; // rain or snow, 0 to 1
+  #ashes = new Set(); // what burned away in this moment: it does not splinter
+  #charred = new Set();
+  #blackened = 0;
   #breath = 0; // when the smoke last heard of the time
   #lots = new Map(); // real houses that are open: their number -> { home, top, dirt }: Google's walls and roof do not count there anymore
   #waking = new Map(); // name -> the promise that a real house will stand there
@@ -381,6 +388,7 @@ export class Wreck {
     this.#holes(pose);
     this.#knocks(hits);
     if (bang) this.#bang(bang);
+    if (!this.film) this.#spread(time);
     this.#stir(Math.max(1 / 240, time - this.#t0));
     if (!this.film && time >= this.#billed) { this.#billed = time + 0.22; this.bill.take({ built: this.built, now: this.newer, base: this.#base, look: this.blocks.look.image.data }); this.#says.cost?.(this.bill); }
     if (!this.film) this.sums.take({ t: time, dt: time - this.#t0, built: this.built, now: this.newer, was: this.older, base: this.#base, look: this.blocks.look.image.data, single: this.#single, hits, broken, bang, home: this.#in(this.#eye).toArray() });
@@ -467,6 +475,7 @@ export class Wreck {
         if (what & 0x100) { this.bits.burst(9, [x, y, z], [0.12, 0.12, 0.12], null, v, 2 + 0.2 * speed, 0.2, 0.14, MADE.wood, this.#floor(x, z, y), at); loud.push([0.3, i, MADE.wood]); } // the branch it hung on
         continue;
       }
+      if (what & 0x200 && this.#ashes.delete(hits[i + 6])) continue; // it burned away
       if (what & 0x200) { // the whole thing went to pieces
         const p = 8 * hits[i + 6], b = this.newer, a = this.older, dt = Math.max(1 / 240, at - this.#t0), size = [s[o], s[o + 1], s[o + 2]], v = [0, 1, 2].map((k) => Math.max(-40, Math.min(40, (b[p + k] - a[p + k]) / dt))), q = _q.set(b[p + 4], b[p + 5], b[p + 6], b[p + 7]), bulk = size[0] * size[1] * size[2], half = size.map((k) => k / 2);
         if (m === MADE.glass) this.bits.burst(Math.round(10 + 22 * Math.min(3, size[0] * size[1])), [x, y, z], half, q, v.map((k) => 0.6 * k), 1 + 0.2 * speed, 0.085, 0.1, m, this.#floor(x, z, y), at);
@@ -548,15 +557,48 @@ export class Wreck {
 
   /** Sets some of the wood around a spot on fire. */
   #ignite([x, y, z], reach, n) {
+    if (this.film) return; // the tape knows
     const P = this.newer, L = this.blocks.look.image.data, at = this.#t1;
     for (let k = 0; k < 400 && n > 0; k++) {
       const i = 2 + Math.floor(Math.random() * (this.#count - 2)), o = 8 * i, m = L[16 * i + 3];
       if (P[o + 3] > 0.75 || (m !== MADE.wood && m !== MADE.plastic) || Math.hypot(P[o] - x, P[o + 1] - y, P[o + 2] - z) > reach) continue;
-      this.#fires.push({ i, from: at, until: at + 9 + 22 * Math.random(), r: 0.35 + 0.5 * Math.random() });
-      n--;
+      if (this.blaze.light(i, L, at)) n--;
     }
-    if (this.#fires.length > 40) this.#fires.splice(0, this.#fires.length - 40);
   }
+
+  /** The fire goes on, see blaze.js: what caught it, what is gone, and what turned black. */
+  #spread(t) {
+    const { blaze, newer: P } = this, L = this.blocks.look.image.data, had = blaze.burning.size;
+    for (const [id, i] of this.#single) { // a flare sets fire to what it lies on
+      const ball = id > 0 && this.#balls.get(id);
+      if (!ball?.arm.flare) continue;
+      ball.lit ??= { from: t, next: t + 0.25 };
+      if (!ball.lit.seen) { ball.lit.seen = true; this.#fires.push({ i, from: t - 1, until: t + 14, r: 0.3 }); }
+      if (t > ball.lit.next && t < ball.lit.from + 13) { ball.lit.next = t + 0.3; this.#ignite([P[8 * i], P[8 * i + 1], P[8 * i + 2]], 1.15, 1); }
+    }
+    if (!had && !blaze.burning.size) return;
+    const d = blaze.tick(t, { built: this.built, now: P, look: L, wind: this.wind, wet: this.wet }), on = blaze.burning.size > 0;
+    for (const f of blaze.lit.splice(0)) { this.#fires.push({ i: f.i, from: f.from, until: f.until, r: 0.35 + 0.6 * f.big }); this.tape.note(this.clock, 'burn', f.i, f.until - f.from, 0.35 + 0.6 * f.big); }
+    if (d && (d.ash.length || d.burst.length || on !== this.burnt)) {
+      this.burnt = on;
+      for (const i of d.ash) { this.#ashes.add(i); this.fire.embers.burst(3, [P[8 * i], P[8 * i + 1], P[8 * i + 2]], 0.3, [0, 1.6, 0], 1.1, 0.8, 0.03, 3.5, this.#floor(P[8 * i], P[8 * i + 2], P[8 * i + 1]), t, 0.8); }
+      if (this.#ashes.size > 4000) this.#ashes.clear();
+      this.worker.postMessage({ do: 'burnt', on, ids: [...d.ash, ...d.burst] });
+    }
+    if (on) this.moving = true;
+  }
+
+  /** What burns turns black after a moment. */
+  #char(i) {
+    if (this.#charred.has(i)) return;
+    this.#charred.add(i);
+    const L = this.blocks.look.image.data, o = 16 * i, dark = 0x15120f;
+    if (L[o + 7] >= WALL) L[o + 7] -= WALL; // it does not wear the color of the house anymore
+    L[o + 14] = dark;
+    if (L[o + 15] > 0) L[o + 15] = 0x1c1815;
+    this.#sooty = true;
+  }
+  #sooty = false;
 
   /** What falls drags air and dust along, what burns gives off flames and smoke. Once per step. */
   #stir(dt) {
@@ -572,8 +614,11 @@ export class Wreck {
       smoke.add([b[o], b[o + 1], b[o + 2]], 0.35 + 0.6 * Math.cbrt(bulk), { v: v.map((x) => 0.4 * x), dust: DUSTY.has(m) ? 0.14 : 0.05, tone: m === MADE.brick ? 0.85 : m === MADE.wood ? 0.35 : 0.05 });
     }
     smoke.wild = smoke.wild > 0.02 ? smoke.wild * Math.exp(-dt / 0.7) : 0;
-    for (const f of this.#fires) { const o = 8 * f.i, k = Math.min(1, (at - f.from) * 2, (f.until - at) * 0.35); if (b[o + 3] < 0.75 && k > 0) smoke.add([b[o] + (Math.random() - 0.5) * f.r, b[o + 1] + 0.15 + 0.3 * Math.random(), b[o + 2] + (Math.random() - 0.5) * f.r], f.r * (0.7 + 0.5 * Math.random()), { heat: 9 * dt * k * (0.6 + 0.8 * Math.random()), soot: 0.9 * dt * k, v: [0, 6 * dt, 0] }); }
-    this.#fires = this.#fires.filter((f) => at < f.until);
+    const all = this.#fires.length, few = Math.min(64, all), more = Math.min(4.5, all / Math.max(1, few)) ** 0.8, first = Math.floor(Math.random() * all); // a house has hundreds of flames: every time some of them speak for all
+    for (let q = 0; q < few; q++) { const f = this.#fires[(first + Math.floor(q * all / few)) % all], o = 8 * f.i, k = Math.min(1, (at - f.from) * 0.5, (f.until - at) * 0.35) * more; if (b[o + 3] < 0.75 && b[o + 1] > -4000 && k > 0) smoke.add([b[o] + (Math.random() - 0.5) * f.r, b[o + 1] + 0.15 + 0.3 * Math.random(), b[o + 2] + (Math.random() - 0.5) * f.r], f.r * (0.7 + 0.5 * Math.random()), { heat: 9 * dt * k * (0.6 + 0.8 * Math.random()), soot: 0.9 * dt * k, v: [0, 6 * dt, 0] }); }
+    for (let q = 0; q < all / 26; q++) { const f = this.#fires[Math.floor(Math.random() * all)], o = 8 * f.i; if (Math.random() < 0.5 && b[o + 3] < 0.75 && b[o + 1] > -4000) this.fire.embers.one([b[o] + f.r * (Math.random() - 0.5), b[o + 1] + 0.3, b[o + 2] + f.r * (Math.random() - 0.5)], [0.6 * (Math.random() - 0.5) + 0.35 * this.wind[0], 2.4 + 2.5 * Math.random(), 0.6 * (Math.random() - 0.5) + 0.35 * this.wind[1]], 0.02 + 0.02 * Math.random(), 2.5 + 4 * Math.random(), this.#floor(b[o], b[o + 2], b[o + 1]), at); }
+    this.#fires = this.#fires.filter((f) => { if (at > f.from + 2.2) this.#char(f.i); return at < f.until && b[8 * f.i + 3] < 0.95; });
+    if (this.#sooty && performance.now() - this.#blackened > 350) { this.#sooty = false; this.#blackened = performance.now(); this.blocks.look.needsUpdate = true; }
   }
 
   /** Ground that is burnt or covered with dust from now on. The oldest goes when there are too many. */
@@ -616,8 +661,8 @@ export class Wreck {
     if (!best && this.#fires.length) { // the fires together, flickering
       const P = this.newer, p = [0, 0, 0], t = this.clock;
       for (const f of this.#fires) for (let k = 0; k < 3; k++) p[k] += P[8 * f.i + k] / this.#fires.length;
-      best = { p: [p[0], p[1] + 0.8, p[2]], r: 1.6 };
-      most = Math.min(3, 0.35 * this.#fires.length) * (0.8 + 0.12 * Math.sin(t * 23) + 0.08 * Math.sin(t * 37 + 2));
+      best = { p: [p[0], p[1] + 0.8, p[2]], r: 1.6 + Math.min(3, this.#fires.length / 60) };
+      most = Math.min(3, 0.35 * this.#fires.length) * (1 + Math.min(2.6, this.#fires.length / 90)) * (0.8 + 0.12 * Math.sin(t * 23) + 0.08 * Math.sin(t * 37 + 2));
     }
     if (!best) { flashLight.value.set(0, 0, 0); return; }
     const at = this.#out(_v.fromArray(best.p));
@@ -1850,6 +1895,10 @@ export class Wreck {
     this.tape.clear(null, this.marks);
     this.sums.clear();
     this.bill.clear();
+    this.blaze.clear();
+    this.#charred.clear();
+    this.#ashes.clear();
+    this.burnt = false;
     this.#billed = -1;
   }
 
@@ -2139,7 +2188,7 @@ export class Wreck {
 
   /** What is written down beside the physics. */
   #noted({ t, what, with: w }) {
-    if (what === 'air') this.#box(...w); else if (what === 'comet') this.fire.comet(...w, t); else this.#says[what]?.(...w);
+    if (what === 'burn') { if (t + w[1] > this.clock) this.#fires.push({ i: w[0], from: t, until: t + w[1], r: w[2] }); else this.#char(w[0]); } else if (what === 'air') this.#box(...w); else if (what === 'comet') this.fire.comet(...w, t); else this.#says[what]?.(...w);
   }
 
   /** Goes to another moment: from the beginning, and quickly through all that happened until then. The dust of the last second or two is really blown up, so the air is not clean there. */
@@ -2152,6 +2201,7 @@ export class Wreck {
     for (const x of [this.dust, this.bits, this.fire, this.smoke]) x.clear();
     this.marks = tape.marks.map((m) => ({ ...m }));
     this.#fires = [];
+    this.#charred.clear();
     this.#flashes = [];
     this.wave = null;
     this.#blown = new Set();
@@ -2170,7 +2220,7 @@ export class Wreck {
     if (air) this.#noted(air);
     while (film.k < to) this.#onward(film.k < dusty, to);
     for (let i = 0; i < 12 && to >= 0; i++) this.#holes(film.pose, 4);
-    while (film.note < tape.notes.length && tape.notes[film.note].t < t) film.note++;
+    for (; film.note < tape.notes.length && tape.notes[film.note].t < t; film.note++) { const n = tape.notes[film.note]; if (n.what === 'burn') { if (t - n.t > 2.2) this.#char(n.with[0]); if (n.t + n.with[1] > t) this.#fires.push({ i: n.with[0], from: n.t, until: n.t + n.with[1], r: n.with[2] }); } }
     film.quiet = false;
     blocks.still(this.#padded(film.pose));
     this.#t0 = this.#t1 = Math.min(t, tape.frames[to + 1]?.time ?? t);

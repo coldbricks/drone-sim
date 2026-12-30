@@ -16,20 +16,23 @@ const SOFT = { need: 2.6, lasts: 1.6, then: 'ash' }; // furniture: foam, cloth a
 
 export class Blaze {
   burning = new Map(); // place among the things -> { i, from, until, big, k: how strong right now }
-  black = new Set(); // what has burned or is burning: the picture paints it black
+  black = new Set(); // what has burned or is burning
+  lit = []; // what caught fire since somebody looked, for the picture and the tape: the same as in burning
   #heat = new Map(); // what is warm already
   #due = 0;
   #cells = new Map();
   #sorted = -9;
 
-  clear() { this.burning.clear(); this.black.clear(); this.#heat.clear(); this.#cells.clear(); this.#due = 0; this.#sorted = -9; }
+  clear() { this.lit.length = 0; this.burning.clear(); this.black.clear(); this.#heat.clear(); this.#cells.clear(); this.#due = 0; this.#sorted = -9; }
 
   /** Sets fire to one of the pieces, if it can burn at all. */
   light(i, look, t, big = null) {
     const o = 16 * i, stuff = this.#stuff(look, o);
     if (!(stuff.need < NO) || stuff.lasts === 0 || this.burning.has(i) || this.black.has(i)) return false;
     const s = [look[o], look[o + 1], look[o + 2]].sort((a, b) => a - b), thick = Math.max(1, Math.min(14, 100 * s[0]));
-    this.burning.set(i, { i, from: t, until: t + 7 + stuff.lasts * thick * (0.8 + 0.4 * ((i * 0.618) % 1)), big: big ?? Math.max(0.28, Math.min(1.15, 0.62 * Math.sqrt(s[1] * s[2]) + 0.12)), k: 0, then: stuff.then });
+    const f = { i, from: t, until: t + 7 + stuff.lasts * thick * (0.8 + 0.4 * ((i * 0.618) % 1)), big: big ?? Math.max(0.28, Math.min(1.15, 0.62 * Math.sqrt(s[1] * s[2]) + 0.12)), k: 0, then: stuff.then };
+    this.burning.set(i, f);
+    this.lit.push(f);
     this.black.add(i);
     this.#heat.delete(i);
     return true;
@@ -64,7 +67,7 @@ export class Blaze {
           const p = 8 * q, l = 16 * q, dx = now[p] - x, dy = now[p + 1] - y, dz = now[p + 2] - z, far = Math.hypot(dx, dy, dz) + 0.05, size = 0.36 * (Math.max(look[l], look[l + 1], look[l + 2]) + f.big), gap = Math.max(0, far - size);
           if (gap > (dy > 0 ? up : out)) continue;
           const climbs = dy > 0 ? 1 + 2.4 * dy / far : 1 + 0.72 * dy / far, blows = fast > 0.5 ? Math.max(0.4, 1 + 0.09 * (dx * wind[0] + dz * wind[1]) / far) : 1;
-          got.set(q, (got.get(q) ?? 0) + f.k * f.big * climbs * blows / (1 + (gap / 0.42) ** 2));
+          got.set(q, (got.get(q) ?? 0) + f.k * f.big * climbs * blows / (1 + (gap / 0.5) ** 2));
         }
       }
     }

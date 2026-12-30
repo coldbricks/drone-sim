@@ -133,7 +133,7 @@ class Check:
         self.js("()=>{T.take(0);sim.setLight(17*60+25,{quiet:true});sim.setPlay('wreck',true);T.over(38)}")
         self.wait("[...sim.wreck.town.homes.values()].filter(h=>h.b.scan).length>20", 60)
         time.sleep(3)
-        for name, arm, far, high, sec in (("real house, 36 t", 2, 40, 14, 2.6), ("real house, BOMB", 4, 60, 22, 3.5), ("real houses, METEOR", 5, 118, 52, 4.5), ("real houses, earthquake", 6, 60, 30, 3)):
+        for name, arm, far, high, sec in (("real house, 36 t", 2, 40, 14, 2.6), ("real house, BOMB", 5, 60, 22, 3.5), ("real houses, METEOR", 6, 118, 52, 4.5), ("real houses, earthquake", 7, 60, 30, 3)):
             self.js("([d,u])=>T.face('f15034018',d,u,3,200)", [far, high])
             time.sleep(3.5)
             self.js("(arm)=>{T.start();T.throwAt(arm)}", arm)
@@ -164,7 +164,7 @@ class Check:
         self.js("()=>{T.take(0);sim.setLight(17*60+25,{quiet:true});sim.setPlay('wreck',true);T.over(38)}")
         self.wait("[...sim.wreck.town.homes.values()].filter(h=>h.b.scan).length>20", 60)
         time.sleep(2)
-        for name, arm, far, high, side in (("36 t", 2, 40, 14, 200), ("METEOR", 5, 90, 60, 60)):
+        for name, arm, far, high, side in (("36 t", 2, 40, 14, 200), ("METEOR", 6, 90, 60, 60)):
             self.js("()=>sim.wreck.clear()")
             self.js("([d,u,s])=>T.face('f15034018',d,u,3,s)", [far, high, side])
             time.sleep(2.5)
