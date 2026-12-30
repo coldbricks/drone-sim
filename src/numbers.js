@@ -144,8 +144,8 @@ export class Numbers {
         [`WIND ${blows}`, Math.abs(t) < 0.5 ? 'NO HELP' : `${t > 0 ? 'TAIL' : 'HEAD'} ${speed(Math.abs(t))}`], ['DENSITY ALT', high(f.air.thin)],
         ['TURN', Math.abs(f.turn) < 0.5 ? 'NONE' : `${Math.abs(f.turn).toFixed(1)}°/S ${f.turn > 0 ? 'R' : 'L'}`], ['RADIUS', f.radius && f.radius < 5000 && Math.abs(f.turn) >= 0.5 ? high(f.radius) : 'STRAIGHT'],
       ];
-      this.quits = f.landed ? 'ON THE GROUND' : `${f.fall.t.toFixed(1)} S, HITS AT ${speed(f.fall.v)}, ${metric ? large(f.fall.energy, 'J') : `${three(e)} FT-LB`}`;
-      this.over = f.landed || f.fall.energy < 11 * FOOTPOUND ? null : f.fall.energy < 25 * FOOTPOUND ? 'OVER THE FAA\'S 11 FT-LB FOR CATEGORY 2 OVER PEOPLE' : 'OVER THE FAA\'S 25 FT-LB FOR CATEGORY 3 OVER PEOPLE';
+      this.quits = f.landed ? 'ON THE GROUND' : f.deep === null ? 'NO GROUND IN SIGHT' : `${f.fall.t.toFixed(1)} S, HITS AT ${speed(f.fall.v)}, ${metric ? large(f.fall.energy, 'J') : `${three(e)} FT-LB`}`;
+      this.over = f.landed || f.deep === null || f.fall.energy < 11 * FOOTPOUND ? null : f.fall.energy < 25 * FOOTPOUND ? 'OVER THE FAA\'S 11 FT-LB FOR CATEGORY 2 OVER PEOPLE' : 'OVER THE FAA\'S 25 FT-LB FOR CATEGORY 3 OVER PEOPLE';
     }
     this.#rows(pen, 262, this.#said);
     const y = 262 + Math.ceil(this.#said.length / 2) * 18 + 4;

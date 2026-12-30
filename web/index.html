@@ -97,6 +97,7 @@ path.limit{stroke:var(--caution);stroke-width:2;stroke-dasharray:6 4}text.limit{
 .homebug path{fill:var(--bright)}.homebug text{font-size:12px;text-anchor:middle;fill:var(--bright)}
 .ringbug path{fill:var(--second)}
 .gone{display:none}
+#needles{position:fixed;left:50%;top:50%;width:min(420px,52vh);aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none}#ways{flex-wrap:wrap}
 #near{position:fixed;left:50%;top:50%;width:380px;transform:translate(-50%,-50%);pointer-events:none}
 .arc path{fill:none;stroke:var(--text);stroke-width:5}
 .arc text{font-size:14px;font-weight:700;text-anchor:middle;fill:var(--text);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
@@ -116,7 +117,7 @@ body:not(.smash) #aim,.smash :is(#foot,.heading){display:none}.smash #view{curso
 .arc.bad path{stroke:var(--alarm);stroke-width:9}.arc.bad text{fill:var(--bright)}
 
 .line,#say{position:fixed;left:50%;transform:translateX(-50%);margin:0;padding:4px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 88%,transparent);color:var(--bright);font-size:15px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.line{top:130px}#say{top:170px}
+.line{top:130px}#say{top:170px;box-sizing:border-box;width:max-content;max-width:calc(100vw - 40px);white-space:normal;text-align:center;text-wrap:balance}
 #wreck{bottom:30px;left:50%;transform:translateX(-50%);gap:8px}#wreck .group{gap:3px}#wreck .group kbd:only-child{margin:0}.smash #say{top:122px}
 kbd{display:inline-block;font:inherit;font-size:12px;line-height:18px;min-width:20px;padding:0 5px;border:1px solid currentColor;border-radius:6px;text-align:center;color:var(--muted)}kbd:empty,kbd:not(:empty)+i{display:none}button i{font-style:normal;color:var(--muted)}
 button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{color:inherit}
@@ -292,6 +293,7 @@ const coldbricksThemes = (() => {
 <div class="tapeBox left screen"><svg viewBox="0 0 90 300" role="img" aria-label="Speed"><g id="spdTape" class="tape"></g><path class="box" d="M2 134h70l12 16l-12 16h-70z"/><text class="now" id="spdNow" x="68" y="158" text-anchor="end">0</text></svg><span class="small" id="spdUnit"></span></div>
 <div class="tapeBox right screen"><svg viewBox="0 0 96 300" role="img" aria-label="Height over home"><g id="altGround"><rect class="ground" width="96" height="900"/></g><g id="altLimit"><path class="limit" d="M0 0h96"/><text class="limit" x="92" y="-4" text-anchor="end">400 AGL</text></g><g id="altTape" class="tape"></g><path class="box" d="M94 134h-80l-12 16l12 16h80z"/><text class="now" id="altNow" x="90" y="158" text-anchor="end">0</text></svg><span class="small"><span id="altUnit"></span> <span id="vs">LEVEL</span></span></div>
 
+<canvas id="needles" hidden></canvas>
 <svg id="near" viewBox="-190 -190 380 380" role="img" aria-label="Obstacles close by">
  <g id="n_front" class="arc gone"><path d="M-77 -106A131 131 0 0 1 77 -106"/><text id="t_front" y="-142"></text></g>
  <g id="n_back" class="arc gone"><path d="M-77 106A131 131 0 0 0 77 106"/><text id="t_back" y="155"></text></g>
@@ -397,6 +399,9 @@ const coldbricksThemes = (() => {
  <h2>THE AIR HERE</h2>
  <p id="skyNow"></p>
  <p class="small" id="skyReport"></p>
+ <h2>LAND ON THE NEEDLES</h2>
+ <div class="row" id="ways"></div>
+ <div class="row"><button data-act="lowClouds" id="lowClouds">CLOUDS DOWN TO 200 FT</button><button data-act="autoland" id="autoland">AUTOLAND</button></div>
  <h2>UP THERE RIGHT NOW</h2>
  <p class="small" id="skyWho"></p>
  <ul id="skyList"></ul>
@@ -502,6 +507,7 @@ const coldbricksThemes = (() => {
  <tr><td>Earlier, later in the day</td><td></td><td>, .</td></tr>
  <tr><td>Sky: real planes, airspace, weather</td><td></td><td>/</td></tr>
  <tr><td>Radar, with charts under it</td><td></td><td>\</td></tr>
+ <tr><td>Land on the needles, through low clouds</td><td></td><td>;</td></tr>
  <tr><td>Newton's page: forces, power, how hard a hit was</td><td></td><td>'</td></tr>
  <tr><td>Areas</td><td>Menu, then D-pad and A</td><td>Tab</td></tr>
  <tr><td>Close, or cancel coming home</td><td>B</td><td>Esc</td></tr>

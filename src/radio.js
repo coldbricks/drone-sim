@@ -17,14 +17,14 @@ export class Radio {
   /** ears: for the click, and because it is quiet when they are off. */
   constructor(ears) { this.ears = ears; this.synth = globalThis.speechSynthesis; }
 
-  /** Says it, unless somebody is still talking. */
-  say(text) {
+  /** Says it, unless somebody is still talking. plane: the calm voice in the cockpit, which waits until the radio is quiet. */
+  say(text, plane = false) {
     const { synth, ears } = this, now = performance.now();
-    if (!ears.on || !synth || (synth.speaking && now - this.#last < 15000)) return false;
-    this.#last = now;
-    synth.cancel();
+    if (!ears.on || !synth || (!plane && synth.speaking && now - this.#last < 15000)) return false;
+    if (!plane) { this.#last = now; synth.cancel(); }
     const u = new SpeechSynthesisUtterance(spoken(text).toLowerCase()), all = synth.getVoices().filter((v) => /^en[-_]US/i.test(v.lang));
     Object.assign(u, { voice: all.find((v) => /guy|davis|andrew|mark|david/i.test(v.name)) ?? all[0] ?? null, rate: 1.22, pitch: 0.92, volume: 0.9, onend: () => ears.click(), onerror: () => {} });
+    if (plane) { Object.assign(u, { voice: all.find((v) => /zira|aria|jenny|michelle|samantha/i.test(v.name)) ?? u.voice, rate: 1.05, pitch: 1, onend: null }); synth.speak(u); return true; }
     ears.click();
     setTimeout(() => synth.speak(u), 90);
     return true;

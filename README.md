@@ -11,7 +11,7 @@
 ![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
 [![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
 
-[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
+[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Real sky](#the-real-sky) · [Landing](#land-on-the-needles) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
 
 <img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
@@ -135,6 +135,20 @@ throw ever hits them.
 Airspace and grid are there for the United States, planes for the whole world. All of it can be late or wrong. It is for fun, never for a real flight. And nobody learns where you fly: adsb.lol is only asked for a spot rounded to about
 seven miles, the FAA for a square of half a degree.
 
+## Land on the needles
+
+<img src="docs/clouds.jpg" width="100%" alt="Left: a sea of clouds at sunset, seen from above. Right: 150 feet over the ground, the approach lights of a runway come out of the gray">
+
+Press `;`, and you are a few miles from the closest real airport, above a closed layer of clouds, and a controller clears you for the approach. Two magenta diamonds show where the way down is: fly toward them. Then everything turns white.
+At 200 feet the clouds end. If you did it right, the lights of the runway are straight ahead. If you see nothing by then, climb away and try again: that is what the voice that says *minimums* is for.
+
+- **A real path.** Three degrees, over the threshold at 50 feet, and to the sides as narrow as a real localizer. Runways and heights come from the FAA, the wind from the weather report, and you get the runway that faces it. **SKY** has all the others.
+  The FAA's list does not say who has an ILS, so everybody is cleared for the RNAV approach
+- **Headings are magnetic**, like in every cockpit, worked out from NOAA's World Magnetic Model
+- **AUTOLAND** flies it for you, in any drone. Touch a stick, and it is yours
+- **Clouds one can fly into.** You dip into the crests before the rest swallows you. Look down with the sun behind you: the rings of color around your own shadow are called a glory, and pilots see them all the time
+- **How good was it?** Afterwards you get that in dots, the way airlines measure it
+
 ## Newton's page
 
 Press **NEWTON**, or `'`, and the sim shows its work. In the air: thrust, weight and drag as arrows, to scale and live; what it costs to stay up at every speed, with the speed that keeps you up longest and the one that takes you farthest; how
@@ -155,7 +169,7 @@ computer draws both eyes, nothing gets installed on the headset. **X** takes you
   look elsewhere, the screen tells you on which side it is.
 - **As a giant.** 40 times your size, over the rooftops.
 
-The radar hangs to the left of your seat if you want it (**Y**, SKY), Newton's page to the right (**Y**, VIEW).
+The radar hangs to the left of your seat if you want it (**Y**, SKY), Newton's page to the right (**Y**, VIEW). Landing through the clouds is on the SKY page, too, and nothing in here is better in a headset.
 
 | | Left hand | Right hand |
 |---|---|---|
@@ -221,6 +235,7 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Back to the start | View button | R |
 | Start at 3,500 feet | Hold View button | 4 |
 | Sky, radar, Newton's page | | / \\ ' |
+| Land on the needles, again from the start | | ; |
 | Areas | Menu button, then D-pad and A | Tab |
 | Animal rescue | Hold Menu button | 0 |
 | Wreck | A or B | X |
@@ -324,6 +339,8 @@ No game engine. A page in [three.js](https://threejs.org), a small Python server
 - **The physics.** Up to 32,000 blocks on the graphics card, in WebGPU, beside the picture. Joints give a little and then tear, glass shatters, wood splinters. It follows
   [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). Three things are not real: the drone hits like something thousands of times heavier,
   it carries balls of any weight, and the buildings are weaker than real ones, or they would not fall.
+- **The clouds.** For every pixel the graphics card walks along the line of sight through hills of cloud, with long steps outside of them and short ones inside, and asks at each how much sun still gets there. Half a millisecond per picture.
+  What lies under them is not drawn at all
 - **The dust and fire.** Air in a box of a million cells. It flows, swirls and rises where it is hot, and the sun shines into it. Embers, burning pieces and the
   wave of the blast come on top, and what burnt leaves a mark on the ground.
 - **Watching it again.** Every step of the physics is written on a tape, only what moved, some 100 megabytes for a whole house. A replay runs that tape through the same code that drew it live, so dust, fire, holes and
@@ -388,7 +405,7 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
-**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL), airspace, runways, charts and the drone grid from the FAA, weather reports from the National Weather Service. The planes themselves were made and given away (CC BY 4.0) by
+**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL), airspace, runways, charts and the drone grid from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
 Dave Love, helijah, car66254, CityJet Training, Teemu_D and Muhamad Mirza Arrafi: [who made which](web/planes/CREDITS.txt).
 **Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan

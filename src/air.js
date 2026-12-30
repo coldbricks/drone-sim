@@ -123,7 +123,7 @@ export const AIR_PARS = /* glsl */`
     vec3 day = texture2D(airSky, vec2(a, max(sqrt(e), .5 / ${H}.))).rgb * airGain;
     float m = max(day.r, max(day.g, day.b)) + 1e-5; // near a low sun the haze shines so brightly that it would be one white spot: held back, so the glow keeps its shape
     day *= (m < .6 ? m : .6 + .5 * (1. - exp((.6 - m) / 1.5))) / m;
-    return mix(day + airNight * mix(airNightLow, airNightTop, 1. - pow(1. - max(d.y, 0.), 3.5)), airCloud * (.88 + .24 * max(d.y, 0.)), airClouds);
+    return mix(day + airNight * mix(airNightLow, airNightTop, 1. - pow(1. - max(d.y, 0.), 3.5)), airCloud * (.9 + .22 * max(d.y, 0.)), airClouds);
   }
   vec3 airBetween(vec3 color, vec3 way) { // way: from the eye to the thing, in meters
     float far = length(way); vec3 T = exp(-airLoss * far), d = way / max(far, 1e-3);

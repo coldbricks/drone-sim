@@ -6,6 +6,7 @@ import { Traffic, alert, conflict } from './traffic.js';
 import { Planes } from './planes.js';
 import { COLORS, Walls } from './walls.js';
 import { Letters } from './letters.js';
+import { declination } from './magnet.js';
 import { Places, STYLES, lines } from './tags.js';
 
 export const CALL = 'COLDBRICKS 1';
@@ -17,6 +18,9 @@ export class Skies {
   traffic = new Traffic();
   watch = null;
   weather = null;
+  east = 0; // how far compasses point to the east of north here, in degrees
+  #turned = null;
+  cleared = false; // somebody asked first, and may be there
   danger = null; // the plane that comes too close
   lost = null; // why there are no planes, if there are none
   wants = false; // somebody else needs the planes, too: the scope
@@ -84,6 +88,7 @@ export class Skies {
   tick(dt, { drone, earth, agl, flying, camera, size, high, dot, night = 0, clear = false, plain = false }) {
     const now = performance.now() / 1000, { set, sky, traffic, letters, planes, world } = this, space = set.space && !clear, on = set.planes, sea = sky.sea ?? 0;
     sky.look(earth);
+    if (!this.#turned || Math.abs(earth.lat - this.#turned.lat) + Math.abs(earth.lon - this.#turned.lon) > 0.2) { this.#turned = earth; this.east = declination(earth.lat, earth.lon, earth.h); }
     this.#fetch(earth, now);
     traffic.step(dt, now);
     const list = on ? [...traffic.planes.values()] : [];
@@ -93,7 +98,7 @@ export class Skies {
     // who complains
     this.watch.on = set.watch;
     const said = sky.sea === null ? null : this.watch.step(dt, { lat: earth.lat, lon: earth.lon, msl: earth.h - sea, agl, flying });
-    if (said) { const text = brasher(said, CALL); this.told.say(text, 'warn', 12); this.told.voice(text); }
+    if (said && !this.cleared) { const text = brasher(said, CALL); this.told.say(text, 'warn', 12); this.told.voice(text); }
     const c = flying && (on || this.wants) ? conflict(traffic.planes.values(), { lat: earth.lat, lon: earth.lon, h: earth.h, way: (drone.yaw * 180 / Math.PI + 360) % 360, vel: [drone.vel.x, -drone.vel.z, drone.vel.y] }) : null;
     this.danger = c?.plane ?? null;
     if (c && set.watch && !(now - (this.#told.get(c.plane.hex) ?? -1e9) < 60)) { this.#told.set(c.plane.hex, now); const text = alert(c, CALL, sea); this.told.say(text, 'bad', 9); this.told.voice(text); this.told.alarm(); }

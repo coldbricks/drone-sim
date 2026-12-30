@@ -43,14 +43,15 @@ export function finish(position, uv, index, { frame = null, up = null, deep }) {
     up = up.map((v) => v / l);
   }
   const { from, normal, index: ix } = normals(position, index, { up, deep }), n = from.length, p = new Float32Array(n * 3), t = new Float32Array(n * 2);
-  let far = 0;
+  let far = 0, peak = -Infinity;
   for (let i = 0; i < n; i++) {
     const f = from[i], x = p[3 * i] = position[3 * f], y = p[3 * i + 1] = position[3 * f + 1], z = p[3 * i + 2] = position[3 * f + 2];
     t[2 * i] = uv[2 * f];
     t[2 * i + 1] = uv[2 * f + 1];
     far = Math.max(far, (x - mid[0]) ** 2 + (y - mid[1]) ** 2 + (z - mid[2]) ** 2);
+    peak = Math.max(peak, (x - mid[0]) * up[0] + (y - mid[1]) * up[1] + (z - mid[2]) * up[2]);
   }
-  return { position: p, index: n < 65536 ? Uint16Array.from(ix) : ix, ball: [...mid, Math.sqrt(far)], packed: pack(p, t, normal, ix) };
+  return { position: p, index: n < 65536 ? Uint16Array.from(ix) : ix, ball: [...mid, Math.sqrt(far)], packed: { ...pack(p, t, normal, ix), peak } }; // peak: how far its highest spot is above the middle of that ball
 }
 
 /** The whole tile. turn: from the file to Google's own frame. picture(bytes, type): decodes a photo. Resolves to { copyright, parts } or null. */

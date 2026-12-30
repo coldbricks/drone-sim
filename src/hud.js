@@ -28,6 +28,7 @@ export class Hud {
     }).join('');
   }
 
+  turn = 0; // how far a compass points to the east of north here: headings are magnetic, like in every cockpit
   get u() { return UNITS[this.name]; }
 
   /** The fastest it will have to show, in m/s. */
@@ -98,7 +99,7 @@ export class Hud {
     const up = d.vel.y * height[0] * (this.name === 'METRIC' ? 1 : 60);
     put('vs', Math.abs(d.vel.y) < 0.05 ? 'LEVEL' : `${up > 0 ? '▲' : '▼'} ${this.name === 'METRIC' ? Math.abs(up).toFixed(1) : Math.round(Math.abs(up) / 10) * 10}`);
 
-    const hdg = ((d.yaw * DEG) % 360 + 360) % 360, px = (b) => { const o = ((b - hdg + 540) % 360) - 180; return Math.max(-248, Math.min(248, o * 5)); };
+    const hdg = ((d.yaw * DEG - this.turn) % 360 + 360) % 360, px = (b) => { const o = ((b - this.turn - hdg + 900) % 360) - 180; return Math.max(-248, Math.min(248, o * 5)); };
     move('hdgTape', `translate(${(260 - hdg * 5).toFixed(1)} 0)`);
     put('hdgNow', String(Math.round(hdg) % 360 || 360).padStart(3, '0'));
     move('hdgHome', `translate(${(260 + px(home.bearing)).toFixed(1)} 0)`);

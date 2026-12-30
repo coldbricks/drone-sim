@@ -70,7 +70,7 @@ export class Radar {
 
   /** Everything that stays where it is: chart, rings, airspace, runways, fixes. */
   #map(w, look) {
-    const { range, chart, skies: { sky } } = this, here = this.here(), R = w / 2, k = R / (range * MILE), step = 1.2 / k / 111000, key = [w, range, chart, sky.version, this.fresh, look.field, look.text, Math.round(here.lat / step), Math.round(here.lon / step)].join();
+    const { range, chart, skies: { sky } } = this, here = this.here(), R = w / 2, k = R / (range * MILE), step = 1.2 / k / 111000, key = [w, range, chart, sky.version, this.fresh, Math.round(this.skies.east ?? 0), look.field, look.text, Math.round(here.lat / step), Math.round(here.lon / step)].join();
     let m = this.#maps.get(w);
     if (m?.key === key) return m.canvas;
     if (!m) this.#maps.set(w, m = { canvas: Object.assign(document.createElement('canvas'), { width: w, height: w }) });
@@ -92,8 +92,8 @@ export class Radar {
     for (let r = RINGS[range]; r <= range; r += RINGS[range]) { c.beginPath(); c.arc(R, R, r * MILE * k, 0, 7); c.stroke(); }
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    for (let a = 0; a < 360; a += 10) { // the compass around it
-      const s = Math.sin(a * RAD), o = Math.cos(a * RAD), long = a % 30 ? 5 : 9;
+    for (let a = 0; a < 360; a += 10) { // the compass around it, magnetic as on every chart
+      const t = (a + (this.skies.east ?? 0)) * RAD, s = Math.sin(t), o = Math.cos(t), long = a % 30 ? 5 : 9;
       c.strokeStyle = look.dim;
       c.beginPath(); c.moveTo(R + s * (R - 2 * px), R - o * (R - 2 * px)); c.lineTo(R + s * (R - (2 + long) * px), R - o * (R - (2 + long) * px)); c.stroke();
       if (!(a % 30)) say(String(a || 360).padStart(3, '0'), R + s * (R - 20 * px), R - o * (R - 20 * px), look.dim, 9);

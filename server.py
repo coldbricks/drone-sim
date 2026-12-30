@@ -630,7 +630,7 @@ class Page(BaseHTTPRequestHandler):
             if isinstance(e, TimeoutError):
                 self.send(504, {"error": "The search did not answer. Try again."})
         except urllib.error.URLError as e:
-            self.send(502, {"error": f"The search is not reachable: {getattr(e, 'reason', e)}"})
+            self.send(502, {"error": "Too many are asking that service right now, the next try comes soon." if getattr(e, "code", 0) == 429 else f"The service is not reachable: {getattr(e, 'reason', e)}"})
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             self.send(400, {"error": f"Not understood: {e}"})
 

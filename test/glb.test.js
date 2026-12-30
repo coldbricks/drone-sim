@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { loosen } from '../src/corners.js';
-import { open, tile } from '../src/glb.js';
+import { finish, open, tile } from '../src/glb.js';
 
 /** A tile the way Google sends them: a roof of n by n squares, somewhere on Earth, with two photos if need be. */
 function file({ n = 6, at = [1313823.13, 4299040.37, 4511049.94], more = {}, twice = false } = {}) {
@@ -52,4 +52,13 @@ test('makes a finished tile of it: same triangles, same photo, and everything fa
   });
   const [x, y, z, r] = p.ball;
   for (let i = 0; i < n; i++) assert.ok(Math.hypot(p.position[3 * i] - x, p.position[3 * i + 1] - y, p.position[3 * i + 2] - z) <= r + 1e-6);
+});
+
+test('knows how high a tile reaches, whichever way is up in it', () => {
+  const f = file(), p = Float32Array.from(f.position), uv = Float32Array.from(f.uv);
+  for (const up of [[0, 0, 1], [0.6, 0, 0.8], [0, -1, 0]]) {
+    const { ball, packed } = finish(p, uv, f.index, { up, deep: 1 }), over = [];
+    for (let i = 0; i < p.length; i += 3) over.push((p[i] - ball[0]) * up[0] + (p[i + 1] - ball[1]) * up[1] + (p[i + 2] - ball[2]) * up[2]);
+    assert.ok(Math.abs(packed.peak - Math.max(...over)) < 1e-4, `${up}`);
+  }
 });

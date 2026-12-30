@@ -28,6 +28,7 @@ export class Cabin {
   #tag = new Board(420, 120, 0.42, 7); // hangs over the drone when it is far away
   #radar = new Board(640, 640, 0.6, 9); // a scope to the left of the seat, when one wants it, and Newton's page to the right
   #newton = new Board(660, 636, 0.6, 9);
+  #needles = new Board(800, 800, 1.1, 9); // of an instrument approach, in the middle of the view
   #keys = { left: new Board(480, 330, 0.115, 11), right: new Board(480, 330, 0.115, 11) };
   #tiles = [];
   #over = -1;
@@ -35,7 +36,7 @@ export class Cabin {
   #skin = 0;
   #turn = 0;
 
-  constructor(vr) { this.vr = vr; vr.room.add(this.#screen, this.#glass, this.#menu, this.#tag, this.#radar, this.#newton, this.#keys.left, this.#keys.right); }
+  constructor(vr) { this.vr = vr; vr.room.add(this.#screen, this.#glass, this.#menu, this.#tag, this.#radar, this.#newton, this.#needles, this.#keys.left, this.#keys.right); }
 
   colors(css) { for (const c of COLORS) this.ink[c] = css(`--${c}`); this.#skin++; }
 
@@ -102,6 +103,9 @@ export class Cabin {
     }
     a.visible = Boolean(now.tag);
     if (a.visible) { a.position.copy(now.tag.way).multiplyScalar(3.2).add(head.p).addScaledVector(UP, 0.24); this.#toward(a, head.p); a.show(JSON.stringify([this.#skin, now.tag.text]), (p, w) => { box(p, 60, 8, w - 120, 66, 20, `${this.ink.bg}a8`); write(p, now.tag.text, w / 2, 42, 40, this.ink.bright, { at: 'center', wide: w - 150 }); write(p, '▼', w / 2, 96, 34, this.ink.bright, { at: 'center' }); }); }
+    const i = this.#needles;
+    i.visible = Boolean(now.needles) && !now.load && !this.page;
+    if (i.visible) { seat.ahead(2.2, -3, 0, i.position); this.#toward(i, seat.ahead(0, 0, 0, _p)); i.show(now.needles.key, now.needles.draw); }
     g.visible = glass || Boolean(now.load);
     if (g.visible) { seat.ahead(1.9, now.load ? 4 : 27, 0, g.position); this.#toward(g, seat.ahead(0, 0, 0, _p)); g.fade = now.load ? 1 : 1 - seen; } // the same numbers once are enough
     this.#point(right, pages);

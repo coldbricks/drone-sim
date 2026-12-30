@@ -53,6 +53,9 @@ export class OneDraw {
   #shown = new Uint8Array(ROOM);
   #rows = new Rows(HIGH);
   #places = new Float32Array(12 * ROOM);
+  #tops = new Float64Array(ROOM); // per slot: how high its highest spot is, in the scene,
+  #roofs = new Float64Array(ROOM); // how low the clouds over it reach,
+  #asked = new Float64Array(ROOM).fill(-1e9); // and when that was
   #balls = new Float64Array(4 * ROOM); // per slot: the middle and the size of a ball around it, in the scene
   #key = new Float64Array(ROOM);
   #order = [];
@@ -106,6 +109,10 @@ export class OneDraw {
 
   // ------------------------------------------------ what is drawn
 
+  cover = null; // clouds under the eye: how low their tops reach over a piece of ground (x, z, half its width). What stays below them cannot be seen
+  sight = Infinity; // and nothing farther away than this, in fog and falling snow
+  gentle = false; // for a headset: each tile that goes onto the graphics card takes a third of a millisecond there, and a picture that comes late is felt
+
   /** The closest first, in two goes: the plain ones, then those that change or have holes. Anything else that is drawn with them (shadows, heights) gets all in one, in any order. */
   #list(camera, material, turn) {
     const { light, mesh } = this, which = material === light.stack ? 0 : material === light.stackSoft ? 1 : 2, starts = mesh._multiDrawStarts, counts = mesh._multiDrawCounts, shown = this.#shown, grade = this.#grade, held = this.#held, balls = this.#balls, key = this.#key, order = this.#order;
@@ -113,21 +120,30 @@ export class OneDraw {
     if (which === 2 && turn) return;
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
     const { x: ex, y: ey, z: ez } = _v.setFromMatrixPosition(camera.matrixWorld), hole = which < 2 && light.gapped ? light.gap?.ball(_s) ?? null : null, hx = hole?.center.x, hy = hole?.center.y, hz = hole?.center.z, hr = hole?.radius, P = _f.planes;
+    const now = this.cover === null ? 0 : performance.now();
     order.length = 0;
     for (let id = 0; id < ROOM; id++) {
       if (!shown[id]) continue;
       const o = 4 * id, cx = balls[o], cy = balls[o + 1], cz = balls[o + 2], r = balls[o + 3];
       if (which < 2) { const special = grade[id] !== 1 || (hole !== null && (cx - hx) ** 2 + (cy - hy) ** 2 + (cz - hz) ** 2 < (r + hr) ** 2); if (special !== (which === 1)) continue; }
-      let out = false;
+      let out = which < 2 && this.cover !== null && this.#covered(id, now);
       for (let k = 0; k < 6 && !out; k++) { const { normal: q, constant } = P[k]; out = q.x * cx + q.y * cy + q.z * cz + constant < -r; }
       if (out) continue;
       key[id] = Math.hypot(cx - ex, cy - ey, cz - ez) - r;
+      if (which < 2 && key[id] > this.sight) continue;
       order.push(id);
     }
     if (which < 2) order.sort((a, b) => key[a] - key[b]);
     let n = 0;
     for (const id of order) { starts[n] = held[id].at * ROW; counts[n++] = held[id].count; }
     mesh._multiDrawCount = n;
+  }
+
+  /** Whether clouds hide all of a tile. They drift slowly, so it is asked twice a second. */
+  #covered(id, now) {
+    const o = 4 * id, balls = this.#balls;
+    if (now - this.#asked[id] > 500) { this.#asked[id] = now - 60 * (id % 5); this.#roofs[id] = this.cover(balls[o], balls[o + 2], balls[o + 3]); }
+    return this.#tops[id] < this.#roofs[id];
   }
 
   // ------------------------------------------------ slots
@@ -145,10 +161,12 @@ export class OneDraw {
 
   /** Where a slot stands in the scene. */
   #place(id) {
-    const { earth, packed: { low, step }, ball } = this.#held[id], e = _m.multiplyMatrices(this.tiles.group.matrixWorld, earth).elements, o = 12 * id, out = this.#places;
+    const { earth, packed: { low, step, peak }, ball } = this.#held[id], e = _m.multiplyMatrices(this.tiles.group.matrixWorld, earth).elements, o = 12 * id, out = this.#places;
     for (let r = 0; r < 3; r++) { for (let c = 0; c < 3; c++) out[o + 4 * r + c] = e[4 * c + r] * step; out[o + 4 * r + 3] = e[r] * low[0] + e[4 + r] * low[1] + e[8 + r] * low[2] + e[12 + r]; }
     _s.copy(ball).applyMatrix4(_m);
     this.#balls.set([_s.center.x, _s.center.y, _s.center.z, _s.radius], 4 * id);
+    this.#tops[id] = _s.center.y + (peak ?? _s.radius);
+    this.#asked[id] = -1e9;
     this.mesh._matricesTexture.needsUpdate = true;
   }
 
@@ -249,10 +267,16 @@ export class OneDraw {
   /** Before every picture: puts on the graphics card what this camera sees and is not there yet, then as much as there is time for (ms) of what will soon be in the picture. */
   serve(camera, ms) {
     const many = this.#late.size > RUSH, end = performance.now() + (many ? 2.5 : 1) * ms, { visibleTiles, group } = this.tiles;
-    let left = many ? 9 : 6; // the clock alone does not do: the graphics card gets to most of it later
+    let left = this.gentle ? (many ? 4 : 2) : many ? 9 : 6; // the clock alone does not do: the graphics card gets to most of it later
     if (this.#late.size) {
       _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld), camera.coordinateSystem, camera.reversedDepth);
-      const now = () => [...this.#late].filter((tile) => { if (this.swaps.covered(tile)) return false; tile.engineData.boundingVolume.getSphere(_s); return _f.intersectsSphere(_s); });
+      const eye = _v.setFromMatrixPosition(camera.matrixWorld), now = () => [...this.#late].filter((tile) => {
+        if (this.swaps.covered(tile)) return false;
+        tile.engineData.boundingVolume.getSphere(_s);
+        if (!_f.intersectsSphere(_s)) return false;
+        _s.applyMatrix4(group.matrixWorld);
+        return (this.cover === null || _s.center.y + _s.radius > this.cover(_s.center.x, _s.center.z, _s.radius)) && _s.center.distanceTo(eye) - _s.radius < this.sight; // behind a cloud there is no hurry
+      });
       let need = now();
       if (need.length > RUSH && this.swaps.soft && this.#standIn(need)) need = now();
       for (const tile of need) { this.#serve(tile); left--; }

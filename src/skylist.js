@@ -13,9 +13,23 @@ export function around(planes, here, most = 14) {
 
 export class SkyList {
   #due = 0;
+  #key = '';
 
-  /** here(): { lat, lon }, look(p): turns the camera to a plane. */
-  constructor({ skies, here, look }) { Object.assign(this, { skies, here, look }); }
+  /** here(): { lat, lon }, look(p): turns the camera to a plane, landing: see landing.js. */
+  constructor({ skies, here, look, landing }) { Object.assign(this, { skies, here, look, landing }); }
+
+  /** The runways one can land on without seeing them. */
+  #ways() {
+    const { landing } = this, list = landing.choices(this.here()), key = `${list.map((e) => e.field.id + e.name)}`, on = landing.final?.name;
+    if (key !== this.#key) {
+      this.#key = key;
+      $('ways').replaceChildren(...list.slice(0, 8).map((e) => Object.assign(document.createElement('button'), { textContent: `${e.field.id} ${e.name}`, onclick: (x) => { x.target.blur(); landing.start(e); } })));
+    }
+    for (const b of $('ways').children) b.setAttribute('aria-pressed', b.textContent === on);
+    $('ways').hidden = !list.length;
+    $('lowClouds').setAttribute('aria-pressed', landing.clouds);
+    $('autoland').setAttribute('aria-pressed', landing.auto);
+  }
 
   /** Once a second is enough. */
   tick(t) { if ($('skies').hidden || t < this.#due) return; this.#due = t + 1000; this.draw(); }
@@ -27,6 +41,7 @@ export class SkyList {
     put('skyNow', skies.sky.lost ? `The FAA does not answer: ${skies.sky.lost}` : line ? `${line.text}${line.over ? ', AND YOU ARE HIGHER' : ''}` : `Nobody controls the air here. A drone may go up to 400 ft.${up && up.by < 3000 ? ` ${/[PR]/.test(up.space.class) ? up.space.name : `Class ${up.space.class} ${town(up.space.name)}`} begins ${(Math.round(up.by / FOOT / 50) * 50).toLocaleString('en-US')} ft over you.` : ''}`);
     $('skyNow').className = line?.over ? 'late' : '';
     put('skyReport', weather?.raw ?? '');
+    this.#ways();
     const list = set.planes || skies.wants ? around(traffic.planes.values(), here()) : [];
     put('skyWho', !set.planes ? 'Switched off.' : lost ? `No answer: ${lost}` : list.length ? '' : traffic.heard > 0 ? 'Nobody within 40 miles.' : 'Listening...');
     $('skyWho').hidden = !$('skyWho').textContent;
