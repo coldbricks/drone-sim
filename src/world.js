@@ -1,4 +1,5 @@
 // Google's 3D world around the drone: which part is loaded, where up is, and what can be bumped into.
+import { Session } from './session.js';
 import { Group, Matrix4, PerspectiveCamera, Quaternion, Ray, Raycaster, Sphere, Vector3 } from 'three';
 import { CAMERA_FRAME, TilesRenderer } from '3d-tiles-renderer';
 import { GoogleCloudAuthPlugin, LoadRegionPlugin, RayRegion, SphereRegion } from '3d-tiles-renderer/plugins';
@@ -93,7 +94,9 @@ export class World extends Touch {
     tiles.addEventListener('needs-update', () => { this.#changed = true; });
     // One Google session lasts three hours. A new one is asked for only then: the library's own way would ask again on every
     // failed tile, and each of those counts as a load.
-    setInterval(async () => { if (await renew()) google.auth.refreshToken().catch((err) => { this.error = err; }); }, 170 * 60 * 1000);
+    this.session = new Session({ renew, refresh: () => google.auth.refreshToken(), failed: (err) => { this.error = err; } });
+    setInterval(() => this.session.check(), 60000);
+    globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) this.session.check(); });
     this.geo.matrixAutoUpdate = false;
     scene.add(tiles.group, this.geo);
   }

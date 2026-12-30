@@ -148,18 +148,21 @@ export class Smash {
     if (first + n > MOST || k0 + m > BONDS) return -1;
     this.ranges.push([first, n, k0, m]);
     this.last = k0; // where its bonds begin
-    const thing = pack.thing.slice(0), pose = pack.pose.slice(), f = new Float32Array(thing), u = new Uint32Array(thing), [x0, y0, z0] = to?.at ?? [0, 0, 0], a = to?.turn ?? 0, c = Math.cos(a), s = Math.sin(a), qy = Math.sin(a / 2), qw = Math.cos(a / 2);
+    const thing = pack.thing.slice(0), pose = pack.pose.slice(), f = new Float32Array(thing), u = new Uint32Array(thing), [x0, y0, z0] = to?.at ?? [0, 0, 0], a = to?.turn ?? 0, [qx, qy, qz, qw] = to?.q ?? [0, Math.sin(a / 2), 0, Math.cos(a / 2)], turned = Boolean(to?.q || a), v = to?.v;
+    const R = [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw), 2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw), 2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)];
     if (to) for (let i = 0, o = 0, t = 0; i < n; i++, o += 8, t += 16) {
-      const x = pose[o], z = pose[o + 2], q0 = pose[o + 4], q1 = pose[o + 5], q2 = pose[o + 6], q3 = pose[o + 7];
-      pose[o] = x0 + x * c + z * s; pose[o + 1] += y0; pose[o + 2] = z0 - x * s + z * c;
-      pose[o + 4] = qw * q0 + qy * q2; pose[o + 5] = qw * q1 + qy * q3; pose[o + 6] = qw * q2 - qy * q0; pose[o + 7] = qw * q3 - qy * q1;
+      const x = pose[o], y = pose[o + 1], z = pose[o + 2], q0 = pose[o + 4], q1 = pose[o + 5], q2 = pose[o + 6], q3 = pose[o + 7];
+      pose[o] = x0 + R[0] * x + R[1] * y + R[2] * z; pose[o + 1] = y0 + R[3] * x + R[4] * y + R[5] * z; pose[o + 2] = z0 + R[6] * x + R[7] * y + R[8] * z;
+      pose[o + 4] = qw * q0 + qx * q3 + qy * q2 - qz * q1; pose[o + 5] = qw * q1 - qx * q2 + qy * q3 + qz * q0; pose[o + 6] = qw * q2 + qx * q1 - qy * q0 + qz * q3; pose[o + 7] = qw * q3 - qx * q0 - qy * q1 - qz * q2;
       f[t + 8] = pose[o]; f[t + 9] = pose[o + 1]; f[t + 10] = pose[o + 2];
       u[t + 11] = (u[t + 11] & ~0xff00) | ((to.group ?? 0) << 8);
     }
+    let motion = pack.motion;
+    if (v) { motion = motion.slice(); for (let i = 0; i < 8 * n; i += 8) { const [a, b, c] = to.w ?? [0, 0, 0], x = pose[i] - x0, y = pose[i + 1] - y0, z = pose[i + 2] - z0; motion[i] = v[0] + b * z - c * y; motion[i + 1] = motion[i + 3] = v[1] + c * x - a * z; motion[i + 2] = v[2] + a * y - b * x; motion[i + 4] = a; motion[i + 5] = b; motion[i + 6] = c; } } // it comes along with a speed of its own
     for (const i of pack.big) this.#big(first + i);
     queue.writeBuffer(b.things, first * 64, thing);
     queue.writeBuffer(b.pose, first * 32, pose);
-    queue.writeBuffer(b.motion, first * 32, pack.motion);
+    queue.writeBuffer(b.motion, first * 32, motion);
     queue.writeBuffer(b.marks, (MOST + first) * 4, pack.mark);
     for (const k of [2, 3]) queue.writeBuffer(b.marks, (k * MOST + first) * 4, new Uint32Array(n));
     if (m) {
@@ -168,15 +171,15 @@ export class Smash {
       if (to) glue = glue.slice();
       for (let k = 0; k < m; k++) {
         const o = 76 * k, i = hu[o], ground = hu[o + 1] === NONE;
-        if (to && ground) for (let g = 36 * k + 20, x = 0; x < 4; x++, g += 4) { const lx = glue[g], lz = glue[g + 2]; glue[g] = x0 + lx * c + lz * s; glue[g + 1] += y0; glue[g + 2] = z0 - lx * s + lz * c; } // where it holds on to the ground
-        if (a) { // what its points carry is written along the direction of the bond and across it: that turns along
+        if (to && ground) for (let g = 36 * k + 20, x = 0; x < 4; x++, g += 4) { const lx = glue[g], ly = glue[g + 1], lz = glue[g + 2]; glue[g] = x0 + R[0] * lx + R[1] * ly + R[2] * lz; glue[g + 1] = y0 + R[3] * lx + R[4] * ly + R[5] * lz; glue[g + 2] = z0 + R[6] * lx + R[7] * ly + R[8] * lz; } // where it holds on to the ground
+        if (turned) { // what its points carry is written along the direction of the bond and across it: that turns along
           const p = 8 * i, q0 = P[p + 4], q1 = P[p + 5], q2 = P[p + 6], q3 = P[p + 7], nx = hf[o + 4], ny = hf[o + 5], nz = hf[o + 6], tx = 2 * (q1 * nz - q2 * ny), ty = 2 * (q2 * nx - q0 * nz), tz = 2 * (q0 * ny - q1 * nx);
-          const ax = nx + q3 * tx + q1 * tz - q2 * ty, ay = ny + q3 * ty + q2 * tx - q0 * tz, az = nz + q3 * tz + q0 * ty - q1 * tx, bx = ax * c + az * s, bz = az * c - ax * s; // its direction before, and now
+          const ax = nx + q3 * tx + q1 * tz - q2 * ty, ay = ny + q3 * ty + q2 * tx - q0 * tz, az = nz + q3 * tz + q0 * ty - q1 * tx, bx = R[0] * ax + R[1] * ay + R[2] * az, by = R[3] * ax + R[4] * ay + R[5] * az, bz = R[6] * ax + R[7] * ay + R[8] * az; // its direction before, and now
           const g0 = az >= 0 ? 1 : -1, h0 = -1 / (g0 + az), sx = 1 + g0 * ax * ax * h0, sy = g0 * ax * ay * h0, sz = -g0 * ax, ux = ay * sz - az * sy, uy = az * sx - ax * sz, uz = ax * sy - ay * sx; // the same two directions across as in smash.wgsl.js
-          const g1 = bz >= 0 ? 1 : -1, h1 = -1 / (g1 + bz), vx = 1 + g1 * bx * bx * h1, vy = g1 * bx * ay * h1, vz = -g1 * bx, wx = ay * vz - bz * vy, wy = bz * vx - bx * vz, wz = bx * vy - ay * vx;
+          const g1 = bz >= 0 ? 1 : -1, h1 = -1 / (g1 + bz), vx = 1 + g1 * bx * bx * h1, vy = g1 * bx * by * h1, vz = -g1 * bx, wx = by * vz - bz * vy, wy = bz * vx - bx * vz, wz = bx * vy - by * vx;
           for (let x = 0, r = o + 20; x < hu[o + 2]; x++, r += 16) {
-            const f0 = hf[r], f1 = hf[r + 1], f2 = hf[r + 2], X = ax * f0 + sx * f1 + ux * f2, Y = ay * f0 + sy * f1 + uy * f2, Z = az * f0 + sz * f1 + uz * f2, Q = X * c + Z * s, R = Z * c - X * s;
-            hf[r] = Q * bx + Y * ay + R * bz; hf[r + 1] = Q * vx + Y * vy + R * vz; hf[r + 2] = Q * wx + Y * wy + R * wz;
+            const f0 = hf[r], f1 = hf[r + 1], f2 = hf[r + 2], X = ax * f0 + sx * f1 + ux * f2, Y = ay * f0 + sy * f1 + uy * f2, Z = az * f0 + sz * f1 + uz * f2, Q = R[0] * X + R[1] * Y + R[2] * Z, S = R[3] * X + R[4] * Y + R[5] * Z, T = R[6] * X + R[7] * Y + R[8] * Z;
+            hf[r] = Q * bx + S * by + T * bz; hf[r + 1] = Q * vx + S * vy + T * vz; hf[r + 2] = Q * wx + S * wy + T * wz;
           }
         }
         hu[o] = first + i;

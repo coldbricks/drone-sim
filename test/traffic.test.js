@@ -1,6 +1,7 @@
 // Real planes between two reports: smooth, on time, and never a jump.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { plain } from '../src/phrases.js';
 import { away } from '../src/sky.js';
 import { KEEP, Traffic, alert, called, conflict, onward, shape, tail } from '../src/traffic.js';
 
@@ -68,6 +69,6 @@ test('a traffic alert in time, in the words of the book, and none for who passes
   t.take({ planes: [plane({ lat: 40, lon: -90 + 4000 / 85277, high: 1060, way: 270, speed: 120, rate: 0 }), plane({ hex: 'up', lat: 40.01, high: 9000, rate: 0 })] }, 5); t.step(0.02, 5);
   const c = conflict(t.planes.values(), own);
   assert.equal(c.plane.hex, 'abc'); assert.equal(c.clock, 3); near(c.miles, 2.16, 0.05); near(c.in, 32, 3);
-  assert.equal(alert(c, 'COLDBRICKS 1', -31), 'TRAFFIC ALERT, COLDBRICKS 1. 3 O\'CLOCK, 2 MILES, WESTBOUND, 3,600, BOEING 737. DESCEND IMMEDIATELY.');
+  assert.equal(plain(alert(c, 'COLDBRICKS 1', -31)), 'TRAFFIC ALERT, COLDBRICKS 1. 3 O\'CLOCK, 2 MILES, WESTBOUND, 3,600, BOEING 737. DESCEND IMMEDIATELY.');
   assert.equal(conflict(t.planes.values(), { ...own, h: 3000 }), null);
 });

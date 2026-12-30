@@ -1,6 +1,7 @@
 // Airspace and the one who watches it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { plain } from '../src/phrases.js';
 import { FOOT, Sky, Watch, away, bearing, brasher, covers, town } from '../src/sky.js';
 
 const box = (x, y, r) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]], ft = (v) => v * FOOT;
@@ -44,7 +45,7 @@ test('whoever climbs into a Class C hears about it once, and again only after a 
   assert.ok(!w.now.over && w.now.may === 100 && w.now.space.class === 'C');
   const [e] = fly(w, 1, high).concat(fly(w, 20, high));
   assert.equal(e.what, 'deviation');
-  assert.match(brasher(e, 'COLDBRICKS 1'), /^COLDBRICKS 1, POSSIBLE PILOT DEVIATION\. ADVISE YOU CONTACT SPRINGFIELD APPROACH AT 555-01\d\d\.$/);
+  assert.match(plain(brasher(e, 'COLDBRICKS 1')), /^COLDBRICKS 1, POSSIBLE PILOT DEVIATION\. ADVISE YOU CONTACT SPRINGFIELD APPROACH AT 555-01\d\d\.$/);
   assert.equal(w.deviations, 1);
   assert.equal(fly(w, 10, off).length, 0);
   assert.equal(fly(w, 10, high).length, 0, 'it was only gone for a moment');

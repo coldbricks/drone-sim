@@ -7,6 +7,8 @@ await build({ ...common, entryPoints: ['src/bvh-worker.js'], outfile: 'web/bvh-w
 await build({ ...common, entryPoints: ['src/wreck-worker.js'], outfile: 'web/wreck-worker.js' });
 await build({ ...common, entryPoints: ['src/cook-worker.js'], outfile: 'web/cook-worker.js' });
 await build({ ...common, entryPoints: ['src/scan-worker.js'], outfile: 'web/scan-worker.js' });
+await build({ ...common, entryPoints: ['src/roads-worker.js'], outfile: 'web/roads-worker.js' });
+await build({ ...common, entryPoints: ['src/voice-page.js'], outfile: 'web/voice-page.js' }); // voice.html
 cpSync('node_modules/laz-perf/lib/worker/laz-perf.wasm', 'web/laz-perf.wasm'); // reads laser scans
 cpSync('node_modules/three/examples/jsm/libs/draco/gltf', 'web/draco', { recursive: true });
 console.log('built');

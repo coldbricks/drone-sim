@@ -111,4 +111,4 @@ export function conflict(planes, own, { side = 0.75 * MILE, tall = 500 * FOOT, a
 
 const far = (m) => (m < 0.75 ? 'LESS THAN A MILE' : `${Math.round(m)} MILE${Math.round(m) === 1 ? '' : 'S'}`);
 /** FAA Order JO 7110.65, 2-1-6: the words for that. */
-export function alert(c, call, sea = 0) { const feet = Math.round((c.plane.at.h - sea) / FOOT / 100) * 100; return `TRAFFIC ALERT, ${call}. ${c.clock} O'CLOCK, ${far(c.miles)}, ${c.bound}, ${feet.toLocaleString('en-US')}, ${called(c.plane)}. ${c.up > 0 ? 'DESCEND' : 'CLIMB'} IMMEDIATELY.`; }
+export function alert(c, call, sea = 0) { const feet = Math.round((c.plane.at.h - sea) / FOOT / 100) * 100; return `TRAFFIC ALERT, ${call}. ${c.clock} O'CLOCK, ${far(c.miles)}, ${c.bound}, ${feet.toLocaleString('en-US')}, {${called(c.plane)}|TYPE UNKNOWN}. ${c.up > 0 ? 'DESCEND' : 'CLIMB'} IMMEDIATELY.`; }

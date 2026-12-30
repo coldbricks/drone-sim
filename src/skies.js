@@ -1,5 +1,6 @@
 // The sky over the place, all of it together: who flies there right now (traffic.js, planes.js, tags.js), whose air it is (sky.js, walls.js), who complains about it (radio.js), and what the weather report says. main.js tells it once per picture where the
 // drone is, and has it laid over the picture at the end.
+import { plain as words } from './phrases.js';
 import { Vector3 } from 'three';
 import { FOOT, Sky, Watch, away, brasher, town } from './sky.js';
 import { Traffic, alert, conflict } from './traffic.js';
@@ -98,10 +99,10 @@ export class Skies {
     // who complains
     this.watch.on = set.watch;
     const said = sky.sea === null ? null : this.watch.step(dt, { lat: earth.lat, lon: earth.lon, msl: earth.h - sea, agl, flying });
-    if (said && !this.cleared) { const text = brasher(said, CALL); this.told.say(text, 'warn', 12); this.told.voice(text); }
+    if (said && !this.cleared) { const text = brasher(said, CALL); this.told.say(words(text), 'warn', 12); this.told.voice(text); }
     const c = flying && (on || this.wants) ? conflict(traffic.planes.values(), { lat: earth.lat, lon: earth.lon, h: earth.h, way: (drone.yaw * 180 / Math.PI + 360) % 360, vel: [drone.vel.x, -drone.vel.z, drone.vel.y] }) : null;
     this.danger = c?.plane ?? null;
-    if (c && set.watch && !(now - (this.#told.get(c.plane.hex) ?? -1e9) < 60)) { this.#told.set(c.plane.hex, now); const text = alert(c, CALL, sea); this.told.say(text, 'bad', 9); this.told.voice(text); this.told.alarm(); }
+    if (c && set.watch && !(now - (this.#told.get(c.plane.hex) ?? -1e9) < 60)) { this.#told.set(c.plane.hex, now); const text = alert(c, CALL, sea); this.told.say(words(text), 'bad', 9); this.told.voice(text); this.told.alarm(); }
 
     // the walls, and what is written into the air
     if (space) this.walls.set(sky, earth);

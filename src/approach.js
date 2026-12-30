@@ -87,7 +87,7 @@ export class Final {
     if (Math.abs(s.loc) < 1) this.#once('on it', () => { this.caught = true; });
     if (s.miles < Math.max(1.2, 0.62 * this.start.miles)) this.#once('tower', () => {
       const w = !report || !report.wind ? 'WIND CALM' : report.from === null ? `WIND VARIABLE AT ${Math.round(report.wind / 0.514444)}` : `WIND ${three(Math.round((report.from - this.turn) / 10) * 10)} AT ${Math.round(report.wind / 0.514444)}`;
-      this.say(`${this.call}, ${this.place} TOWER, ${w}, RUNWAY ${runway(this.approach.name)}, CLEARED TO LAND.`, 'tower');
+      this.say(`${this.call}, {${this.place} TOWER|TOWER}, ${w}, RUNWAY ${runway(this.approach.name)}, CLEARED TO LAND.`, 'tower');
     });
     if (this.caught && s.up > MINIMUMS && s.out > 0) { sum.n += dt; sum.loc += Math.abs(s.loc) * dt; sum.gs += Math.abs(s.gs) * dt; }
     if (s.out > 0) for (const [feet, text] of [[1000, 'ONE THOUSAND'], [500, 'FIVE HUNDRED'], [300, 'APPROACHING MINIMUMS'], [200, 'MINIMUMS']]) if (was.up > feet * FOOT && s.up <= feet * FOOT) this.#once(text, () => { this.say(text, 'plane'); if (feet === 200) this.decided = { ...s }; });

@@ -4,6 +4,7 @@ import { Approach, Final, MINIMUMS, best, ends, three } from './approach.js';
 import { Beacons, lamps } from './beacons.js';
 import { declination } from './magnet.js';
 import { needles } from './needles.js';
+import { plain } from './phrases.js';
 import { Soup } from './soup.js';
 
 const RAD = Math.PI / 180, STORE = 'drone_landing', _v = new Vector3();
@@ -28,8 +29,8 @@ export class Landing {
   #seen = null;
 
   /** go(area): takes everybody there, speak(text, who), tell(text, level, seconds), relight(gray), see soup.js, free(): ends every other game, sport(): for slow drones, or it takes all day. */
-  constructor({ world, scene, light, air, skies, drone, call, go, speak, tell, relight, free, sport }) {
-    Object.assign(this, { world, light, skies, drone, call, go, speak, tell, free, sport, soup: new Soup({ scene, light, air, relight }), beacons: new Beacons(light) });
+  constructor({ world, scene, light, air, skies, drone, call, go, speak, tell, relight, free, sport, nice }) {
+    Object.assign(this, { world, light, skies, drone, call, go, speak, tell, free, sport, nice, soup: new Soup({ scene, light, air, relight }), beacons: new Beacons(light) });
     scene.add(this.beacons);
     try { const k = JSON.parse(localStorage.getItem(STORE) ?? '{}'); this.clouds = k.clouds ?? true; this.auto = k.auto ?? false; } catch { /* then as usual */ }
   }
@@ -116,7 +117,7 @@ export class Landing {
     if (tell) this.tell('Approach canceled. The sky is clear again.', '', 3);
   }
 
-  #say(text, who) { if (who !== 'plane') this.tell(text, 'warn', 11); this.speak(text, who); }
+  #say(text, who) { if (who !== 'plane') this.tell(plain(text), 'warn', 11); this.speak(text, who); }
 
   /** Once per picture, when everybody knows where the eye is. */
   tick(dt, { eye, now, dot, sun }) {
@@ -131,6 +132,7 @@ export class Landing {
     if (final.over && !this.#news) {
       this.#news = true;
       const [what, how] = final.verdict();
+      if (final.over === 'landed') this.nice?.();
       this.tell(`${what} ${how}`, final.over === 'landed' ? 'good' : final.over === 'crashed' ? 'bad' : '', 12);
       if (final.over === 'left') this.stop(false);
     }

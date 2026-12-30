@@ -21,8 +21,8 @@ const begin = Smash.create().then((s) => { S = s; S.singles = 160; S.clear(); })
 const pack = (kind, made = 0) => (packs.get(kind)?.made >= made ? packs.get(kind) : new Promise((ok) => { waiting.set(kind, [...(waiting.get(kind) ?? []), ok]); }));
 
 /** Puts a finished building on the ground. */
-function raise(c, [x, y, z], a, group) {
-  const { pack: p, kind, box } = c, first = S.place(p, { at: [x, y, z], turn: a, group }), bond = S.last;
+function raise(c, [x, y, z], a, group, more = {}) {
+  const { pack: p, kind, box } = c, first = S.place(p, { at: [x, y, z], turn: a, group, ...more }), bond = S.last;
   if (first < 0) return null;
   const co = Math.cos(a), si = Math.sin(a), put = (u, v, w) => [x + u * co + w * si, y + v, z - u * si + w * co], b = { kind, first, n: p.n, bond, bonds: p.m, stamp: ++stamp, glass: c.glass.map((i) => [first + i, put(...p.pose.subarray(8 * i, 8 * i + 3))]) };
   built.push(b);
@@ -74,11 +74,13 @@ const jobs = {
     S.ground(y, x - half, z - half, cell, which);
     land[which] = { x, z, half };
   },
-  async build({ kind, made, at, turn: a, run: from }) {
+  /** q, v: for a vehicle that comes out of the traffic: how it lies on the road, and how fast it is. */
+  async build({ kind, made, at, turn: a, run: from, q, v, w }) {
     const c = await pack(kind, made), f = new Float32Array(c.pack.thing);
     if (from !== run) return { built: null };
-    const b = raise(c, at, a, groups = groups % 250 + 1);
-    return { built: b ? { first: b.first, n: b.n, stamp: b.stamp, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } : { no: 'full' } };
+    const b = raise(c, at, a, groups = groups % 250 + 1, v && { q, v, w });
+    if (b && v) wake();
+    return { built: b ? { first: b.first, n: b.n, stamp: b.stamp, time: S.time, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } : { no: 'full' } };
   },
   ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, at: stamp }); },
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },

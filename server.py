@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import roads
 import sky
 
 HERE = Path(__file__).resolve().parent
@@ -210,6 +211,53 @@ def put_model(name, body):
         name = f"{stem[:70]} ({n}).glb"
     (folder / name).write_bytes(body)
     return {"file": name}
+
+
+# ---------------------------------------------------------------- somebody's own voice for the radio
+
+LINE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+
+def voices():
+    """Which lines somebody has read on voice.html, and when."""
+    return {f.stem: int(f.stat().st_mtime) for f in (DATA / "voice").glob("*.wav")}
+
+
+def voice(name):
+    if not LINE.fullmatch(name) or len(name) > 80:
+        raise Refused(400, "No such line")
+    return DATA / "voice" / f"{name}.wav"
+
+
+def hear(body):
+    """What is said in a long recording, if this computer has a listener: data\\whisper.path holds the path of a Python with openai-whisper. See tools\\hear.py."""
+    f = DATA / "whisper.path"
+    python = Path(f.read_text(encoding="utf-8").strip()) if f.exists() else None
+    if not python or not python.is_file():
+        raise Refused(501, "There is no listener on this computer")
+    DATA.mkdir(parents=True, exist_ok=True)
+    question = DATA / f"hear_{os.getpid()}_{threading.get_ident()}.bin"
+    try:
+        question.write_bytes(body)
+        r = subprocess.run([str(python), "-I", str(HERE / "tools" / "hear.py"), str(question)], capture_output=True, timeout=240, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired:
+        raise Refused(504, "Listening took too long") from None
+    finally:
+        question.unlink(missing_ok=True)
+    if r.returncode:
+        raise Refused(500, "The listener failed: " + r.stderr.decode(errors="replace").strip().splitlines()[-1][:200])
+    return json.loads(r.stdout)
+
+
+def put_voice(name, body):
+    f = voice(name)
+    if body[:4] != b"RIFF" or body[8:12] != b"WAVE" or not 1000 < len(body) < 3_000_000:
+        raise Refused(400, "That is not a line somebody has read")
+    f.parent.mkdir(parents=True, exist_ok=True)
+    new = f.with_suffix(".new")
+    new.write_bytes(body)
+    new.replace(f)
+    return {"voice": voices()}
 
 
 # ---------------------------------------------------------------- finding a place
@@ -664,6 +712,12 @@ class Page(BaseHTTPRequestHandler):
                 return (put_drones(json.loads(body)),)
             case "POST", "/api/models":
                 return (put_model(ask.get("name", ""), body),)
+            case "GET", "/api/voice":
+                return (voice(ask["name"]).read_bytes(), "audio/wav") if "name" in ask else ({"voice": voices(), "rooms": [n for n in ("cab", "tracon") if (ROOTS["/"] / "sounds" / f"{n}.mp3").exists()]},)
+            case "POST", "/api/voice":
+                return (put_voice(ask.get("name", ""), body),)
+            case "POST", "/api/hear":
+                return (hear(body),)
             case "GET", "/api/find":
                 return (find(ask.get("q", ""), [float(x) for x in ask["near"].split(",")] if "near" in ask else None),)
             case "GET", "/api/sky":
@@ -674,6 +728,10 @@ class Page(BaseHTTPRequestHandler):
                 return (sky.planes(float(ask["lat"]), float(ask["lon"]), get),)
             case "GET", "/api/chart":
                 return sky.chart(ask["kind"], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "sky" / "charts"), "image/jpeg", "max-age=86400"
+            case "GET", "/api/roads":
+                return (roads.square(int(ask["row"]), int(ask["col"]), get, load, save),)
+            case "GET", "/api/ground":
+                return roads.ground(int(ask["row"]), int(ask["col"]), get, DATA / "roads" / "ground"), "application/octet-stream"
             case "GET", "/api/buildings":
                 return (buildings(float(ask["lat"]), float(ask["lon"])),)
             case "GET", "/api/square":

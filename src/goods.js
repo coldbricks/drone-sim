@@ -4,6 +4,7 @@ import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute
 import { HIGH, LESS, SEEN, TREES, WIDE } from './grow.js';
 import { GOODS, PIECES, SKIN } from './kit.js';
 import { shape } from './scans.js';
+import { VEHICLES } from './vehicles.js';
 
 const MOST = 256; // so many of each kind at most
 const FAR = [0.022, 0.065]; // from where on a tree is one with fewer twigs: when a dot of the picture covers so many meters there
@@ -109,7 +110,7 @@ export class Goods {
     who.setUsage(DynamicDrawUsage);
     g.setAttribute('who', who);
     g.instanceCount = 0;
-    const seen = new Mesh(g, this.#lit(c, n, m, from.userData.gray ?? 0.33, what === 'car' ? 0 : 1)), dark = new Mesh(g, this.#only('void main() { gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }));
+    const seen = new Mesh(g, this.#lit(c, n, m, from.userData.gray ?? 0.33, what === 'car' || VEHICLES[what] ? 0 : 1)), dark = new Mesh(g, this.#only('void main() { gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }));
     dark.userData = { shade: dark.material, high: this.#only('uniform vec4 blockPlan; varying float y; void main() { gl_FragColor = vec4(max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: this.light.uniforms.blockPlan } }) };
     for (const x of [seen, dark]) x.frustumCulled = x.visible = false;
     seen.renderOrder = -2;

@@ -3,7 +3,7 @@
 import { outside } from './front.js';
 import { TREES, grow, packed } from './grow.js';
 import { MADE, PIECES, SKIN, WALL, form, grove } from './kit.js';
-import { PLANS } from './plans.js';
+import { PLANS, RIDES } from './plans.js';
 import { measured, openings, raise } from './real.js';
 import { settle } from './settle.js';
 import { Smash } from './smash.js';
@@ -37,7 +37,7 @@ async function breathe() {
 /** real: { plan, part } of one that stands on the map (town.js), or one of the plans. */
 async function cook(kind, real = null) {
   now = kind;
-  const plan = PLANS[kind], shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true } : {})), breathe }), { at, n } = c;
+  const plan = PLANS[kind] ?? RIDES[kind], shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true } : {})), breathe }), { at, n } = c;
   if (real?.trees) { // they found their rest on level ground, each of them stands as high as the ground is there
     blocks.forEach((b, i) => { at[8 * i + 1] += b.up; });
     for (const b of c.bonds) if (b.b < 0) b.lb = b.lb.map(([x, y, z]) => [x, y + blocks[b.a].up, z]);

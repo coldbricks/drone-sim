@@ -11,6 +11,8 @@ web/bvh-worker.js
 web/wreck-worker.js
 web/cook-worker.js
 web/scan-worker.js
+web/roads-worker.js
+web/voice-page.js
 web/laz-perf.wasm
 web/draco/
 

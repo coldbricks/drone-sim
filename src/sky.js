@@ -108,8 +108,8 @@ export class Watch {
 }
 const name = (s) => `${s.class}${s.id ?? s.name}`; // all shelves of one Class C are one airspace
 
-/** The words. who: the callsign. */
+/** The words. call: who is meant. {this|that}: see phrases.js. */
 export function brasher({ space, office: who, phone }, call) {
-  if (space.class === 'P' || space.class === 'R') return `${call}, YOU ARE IN ${space.name}. SOMEBODY IS ALREADY ON THE WAY.`;
-  return `${call}, POSSIBLE PILOT DEVIATION. ADVISE YOU CONTACT ${who} AT ${phone}.`;
+  if (space.class === 'P' || space.class === 'R') return `${call}, YOU ARE IN {${space.name}|RESTRICTED AIRSPACE}. SOMEBODY IS ALREADY ON THE WAY.`;
+  return `${call}, POSSIBLE PILOT DEVIATION. ADVISE YOU CONTACT {${who}|${/APPROACH$/.test(who) ? 'APPROACH' : 'THE TOWER'}} AT ${phone}.`;
 }

@@ -15,6 +15,12 @@ const WHO = {
   tv: (i) => (i === 3 ? ['THE TV', 3] : ['THE TV STAND', 1.2]),
   dresser: (i) => (i % 4 ? ['A SOCK DRAWER', 1.7] : ['THE DRESSER', 1.8]),
   desk: (i) => ({ 0: ['THE DESK', 1.6], 5: ['THE COMPUTER SCREEN', 2], 6: ['THE KEYBOARD', 1.8], 7: ['THE HOMEWORK', 1.6], 8: ['THE MOUSE', 1.7] })[i] ?? ['A PIECE OF THE DESK', 0.9],
+  suv: (i) => (i > 11 ? ['A BUMPER', 2.2] : i > 7 ? ['A CAR WHEEL', 3] : i > 5 ? ['THE ROOF OF THE SUV', 2.6] : i > 2 ? ['A CAR WINDOW', 1.2] : ['THE SUV', 3.4]),
+  pickup: (i) => (i === 3 ? ['THE TAILGATE', 2.8] : i > 13 ? ['A BUMPER', 2.2] : i > 9 ? ['A TRUCK WHEEL', 3] : i === 9 ? ['THE ROOF OF THE PICKUP', 2.6] : i > 6 ? ['A TRUCK WINDOW', 1.2] : ['THE PICKUP', 3.5]),
+  boxtruck: (i) => (i === 19 ? ['A BUMPER', 2.2] : i > 14 ? ['A TRUCK WHEEL', 3.1] : i > 11 ? ['THE CAB OF THE TRUCK', 3.3] : i === 11 ? ['THE BACK DOOR OF THE TRUCK', 2.4] : i > 3 ? ['A SIDE OF THE TRUCK', 2] : ['THE BOX TRUCK', 3.6]),
+  tractor: (i) => (i > 13 ? ['A TRUCK WHEEL', 3.1] : i > 11 ? ['A FUEL TANK', 2.9] : i > 9 ? ['AN EXHAUST STACK', 2.8] : i === 9 ? ['A BUMPER', 2.2] : i === 8 ? ['THE HOOD OF THE SEMI', 3] : ['THE SEMI', 3.7]),
+  schoolbus: (i) => (i === 25 ? ['A BUMPER', 2.2] : i > 20 ? ['A BUS WHEEL', 3.1] : i === 20 ? ['THE HOOD OF THE SCHOOL BUS', 3] : i === 18 ? ['THE BACK DOOR OF THE SCHOOL BUS', 2.8] : [5, 11, 17].includes(i) ? ['THE ROOF OF THE SCHOOL BUS', 3] : ['THE SCHOOL BUS', 3.8]),
+  trailer: (i) => (i > 18 && i < 23 ? ['A TRAILER WHEEL', 3.1] : i === 17 ? ['THE TRAILER DOORS', 2.6] : [3, 7, 11, 15].includes(i) ? ['THE ROOF OF THE TRAILER', 2.6] : ['THE TRAILER', 3.3]),
   car: (i) => (i > 6 && i < 11 ? ['A CAR WHEEL', 3] : i > 10 ? ['A BUMPER', 2.2] : i === 6 ? ['THE CAR ROOF', 2.6] : i > 2 && i < 5 ? ['A CAR WINDOW', 1.2] : ['THE CAR', 3.4]),
 };
 const LEAST = 5, SEEN = 2.5, INSIDE = 0.25; // so many meters it has to go to be worth a look, so far it is out of the crowd, and what one that never leaves the house counts: there one sees nothing but rubble
