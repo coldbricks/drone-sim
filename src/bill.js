@@ -74,7 +74,7 @@ export class Bill {
   #of(b, look) {
     const had = this.#items.get(b);
     if (had && had.first === b.first) return had;
-    const cost = prices(look.subarray(16 * b.first, 16 * (b.first + b.n)), b.n, b.home ? REST[b.home.b?.kind] ?? REST.house : MADE_UP), pane = new Uint8Array(b.n), stars = [];
+    const cost = prices(look.subarray(16 * b.first, 16 * (b.first + b.n)), b.n, b.home ? b.home.plan?.own?.rest ?? REST[b.home.b?.kind] ?? REST.house : MADE_UP), pane = new Uint8Array(b.n), stars = [];
     let panes = 0;
     for (let k = 0; k < b.n; k++) {
       const style = look[16 * (b.first + k) + 13] >> 10, what = style >= PIECES && style % PIECES === 0 ? GOODS[style / PIECES - 1] : null;

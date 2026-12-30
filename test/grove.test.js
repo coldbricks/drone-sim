@@ -1,7 +1,8 @@
 // Trees of our own in place of Google's waxy ones: which ones are planted, where the wax goes, and what the ground under them is.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RIM, bed, between2, footprints, hedge, holes, lined, plant, rim } from '../src/grove.js';
+import { dice } from '../src/house.js';
+import { RIM, bed, between2, deck, footprints, hedge, holes, lined, plant, rim } from '../src/grove.js';
 
 const HOUSE = [[-6, 5], [6, 5], [6, -5], [-6, -5]], lump = (x, z, n) => 0.45 * Math.sin(2.3 * x + n) * Math.cos(1.9 * z - n);
 /** Google's picture of a lawn on a slope with a house, an extension of it nobody has on a list, and waxy trees that lie half a meter beside the ones of the scan. */
@@ -99,4 +100,27 @@ test('what is closer to a tree that stays Google\'s stays with it', async () => 
   for (let i = 0; i < 24; i++) for (let k = 0; k < 24; k++) { const x = i - 12 + 0.5, z = k - 12 + 0.5, far = Math.max(0, Math.hypot(x, z) - 3); if (far < 3.4) cells.push({ i, k, x, z, far, in: Math.hypot(x, z) / 3 }); }
   const here = { raw: () => 10, bare: () => 1, house: { top: () => null } }, all = await holes(cells, here), cut = await holes(cells, { ...here, foreign }), xs = (l) => Array.from({ length: l.length / 4 }, (_, k) => l[4 * k] - 11.5);
   assert.ok(Math.max(...xs(all)) > 5 && Math.max(...xs(cut)) < 5 && Math.min(...xs(cut)) === Math.min(...xs(all)));
+});
+
+test('a tree that the lists have a step beside its crown goes there, and one that is gone does not grow next to the others', async () => {
+  const seen = [tree(12, 10, 9, 3.2), tree(-14, -10, 8, 3), tree(20, -6, 9, 3), tree(-20, 8, 8, 3.1), tree(-8, 18, 9, 3)], w = await world(seen), list = seen.map((t, i) => (i ? t : { ...t, x: t.x - 2, z: t.z + 2 })), gone = tree(16.6, 13.4, 9, 3); // the first one is off by itself, and next to it one was cut down
+  const near = [...list, gone].map((t) => ({ ...t, x: t.x + 0.7, far: Math.hypot(t.x, t.z) })), out = await plant(near, w), one = out.filter((t) => Math.hypot(t.x - 12.7, t.z - 10) < 3.5);
+  assert.equal(out.length, 5);
+  assert.equal(one.length, 1);
+  assert.ok(Math.hypot(one[0].x - 12.7, one[0].z - 10) < 1.6, `${one[0].x} ${one[0].z}`);
+});
+
+test('a tree on a deck stands on the deck, and one in a wood on the ground', () => {
+  const n = 256, cell = 0.25, at = (x, z) => { const i = Math.floor(x / cell) + n / 2, j = Math.floor(z / cell) + n / 2; return i < 4 || j < 4 || i > n - 5 || j > n - 5 ? -1 : (n - 1 - j) * n + i; }, luck = dice(5);
+  const map = (high) => { const px = new Float32Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) px[(n - 1 - j) * n + i] = 5000 + high((i + 0.5 - n / 2) * cell, (j + 0.5 - n / 2) * cell); return px; };
+  const crowns = (list, top, ground) => (x, z) => { const t = list.find(([a, b, r]) => Math.hypot(x - a, z - b) < r); return t ? ground(x, z) + top + 1.5 * luck() - 0.4 * Math.hypot(x - t[0], z - t[1]) : ground(x, z) + 0.06 * luck(); };
+  const plaza = map(crowns([[0, 0, 3], [8, 0, 3], [-8, 0, 3], [16, 0, 3]], 6, (x, z) => (z < 14 ? 20 : 0))); // a row of them on a deck that ends at z = 14
+  assert.ok(Math.abs(deck(plaza, n, at, { x: 0, z: 0, r: 3 }, 5000) - 5020) < 0.3);
+  assert.ok(Math.abs(deck(plaza, n, at, { x: 8, z: 0, r: 3 }, 5000) - 5020) < 0.3, 'also between two others');
+  assert.equal(deck(plaza, n, at, { x: 0, z: 0, r: 3 }, 5019.8), null, 'the maps know that deck: then it is the ground');
+  assert.equal(deck(map(crowns([[0, 0, 3], [8, 0, 3]], 6, () => 0)), n, at, { x: 0, z: 0, r: 3 }, 5000), null, 'a street with trees');
+  const wood = map((x, z) => 11 + 3 * Math.sin(x * 1.3) * Math.cos(z * 1.1) + 1.4 * luck());
+  assert.equal(deck(wood, n, at, { x: 0, z: 0, r: 3 }, 5000), null, 'nobody sees the ground in a wood, but it is not flat up there');
+  const yard = map((x, z) => (z > 4.5 ? 9 : Math.hypot(x, z) < 3 ? 7 + luck() : 0.05 * luck()));
+  assert.equal(deck(yard, n, at, { x: 0, z: 0, r: 3 }, 5000), null, 'a tree next to a flat roof');
 });

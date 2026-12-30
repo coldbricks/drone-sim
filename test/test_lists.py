@@ -1,5 +1,5 @@
 """The lists of buildings, the laser scans and the photos, without the net: what the public services answer is made up here."""
-import base64, json, os, struct, sys, tempfile, unittest
+import base64, json, math, os, struct, sys, tempfile, unittest, urllib.parse
 from pathlib import Path
 
 TMP = tempfile.TemporaryDirectory()
@@ -13,7 +13,13 @@ geo = lambda ring: [{"lon": x, "lat": y} for x, y in ring]
 
 
 def way(id, ring, **tags):  # building_levels: a tag with a colon
-    return {"type": "way", "id": id, "geometry": geo(ring), "tags": {k if k == "min_height" else k.replace("_", ":"): v for k, v in tags.items()}}
+    return {"type": "way", "id": id, "geometry": geo(ring), "tags": {k if k in ("min_height", "start_date") else k.replace("_", ":"): v for k, v in tags.items()}}
+
+
+def ring(id, outer, *inner, **tags):
+    """A building around courtyards, as OpenStreetMap has it. outer: a line, or a list of pieces of one."""
+    lines = outer if isinstance(outer[0][0], list) else [outer]
+    return {"type": "relation", "id": id, "members": [{"type": "way", "role": role, "geometry": geo(line)} for role, all_of in (("outer", lines), ("inner", inner)) for line in all_of], "tags": {k.replace("_", ":"): v for k, v in tags.items()}}
 
 
 def structure(id, ring, cls, use, height=None):
@@ -22,10 +28,11 @@ def structure(id, ring, cls, use, height=None):
 
 class Lists(unittest.TestCase):
     def setUp(self):
-        self.asked, self.answers, self.get = [], {}, server.get
+        self.asked, self.asks, self.answers, self.get = [], [], {}, server.get
 
         def get(url, limit=0, data=None, patience=0):
             self.asked.append(url)
+            self.asks += [urllib.parse.unquote_plus(data.decode())] if data else []
             for start, answer in self.answers.items():
                 if url.startswith(start):
                     if isinstance(answer, Exception):
@@ -64,6 +71,65 @@ class Lists(unittest.TestCase):
         (b,) = server.square(ROW, COL)
         self.assertEqual([(p["from"], p["to"]) for p in b["parts"]], [(12, 90)])
         self.assertEqual(b["h"], 90)
+
+    def test_a_building_around_a_courtyard_is_there_and_the_courtyard_stays_open(self):
+        whole, yard, far = box(LON, LAT, .0012, .0008), box(LON + .0004, LAT + .0002, .0003, .0003), box(LON + .0009, LAT + .0003, .0002, .0002)
+        self.answers = {server.OSM: {"elements": [ring(7, [whole[:3], whole[2:]], yard, far, building="public", name="Capitol", height="40")]}, server.FEMA: {"features": []}}
+        (b,) = server.square(ROW, COL)
+        self.assertIn("relation", self.asks[0])
+        self.assertNotRegex(self.asks[0], r"relation[^;]*;\)*;?out tags geom;$", "that way it comes without its shape")
+        self.assertEqual((b["id"], b["name"], b["h"], len(b["ring"])), ("r7", "Capitol", 40, 4))
+        self.assertAlmostEqual(b["open"], server.area_of(yard[:-1]) + server.area_of(far[:-1]), delta=1)
+        self.assertEqual(len(b["parts"]), 3)
+        self.assertAlmostEqual(sum(server.area_of(p["ring"]) for p in b["parts"]), server.area_of(whole[:-1]) - b["open"], delta=5)
+        for x, y, inside in ((LON + .0001, LAT + .0004, 1), (LON + .00055, LAT + .0006, 1), (LON + .00055, LAT + .0001, 1), (LON + .0008, LAT + .0004, 1), (LON + .00055, LAT + .00035, 0), (LON + .001, LAT + .0004, 0)):
+            self.assertEqual(sum(server.inside(x, y, p["ring"]) for p in b["parts"]), inside, (x - LON, y - LAT))
+
+    def test_what_is_old_is_known_to_be(self):
+        for tags, old in (({"start_date": "1899"}, True), ({"start_date": "~1912-05"}, True), ({"start_date": "1973", "historic": "yes"}, False), ({"historic": "building"}, True), ({"historic": "no"}, False), ({"heritage": "2"}, True), ({}, False)):
+            self.assertEqual(server.aged(tags), old, tags)
+        self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="office", start_date="1883"), way(2, box(LON + .001, LAT), building="office")]}, server.FEMA: {"features": []}}
+        self.assertEqual([b.get("old", False) for b in server.square(ROW, COL)], [True, False])
+
+    def test_a_shape_like_an_h_around_two_yards(self):
+        x, y = lambda v: LON + v * 1e-5, lambda v: LAT + v * 1e-5
+        house = [[x(a), y(b)] for a, b in ((0, 0), (80, 0), (80, 30), (60, 30), (60, 50), (80, 50), (80, 90), (0, 90), (0, 50), (20, 50), (20, 30), (0, 30))]
+        two = server.wings(house, [[[x(a), y(b)] for a, b in q] for q in (((30, 10), (50, 10), (50, 20), (30, 20)), ((30, 60), (50, 60), (55, 75), (30, 75)))])
+        self.assertEqual(len(two), 3)
+        self.assertAlmostEqual(sum(map(server.area_of, two)), server.area_of(house) - 200 * server.area_of([[x(0), y(0)], [x(1), y(0)], [x(1), y(1)], [x(0), y(1)]]) - 337.5 * server.area_of([[x(0), y(0)], [x(1), y(0)], [x(1), y(1)], [x(0), y(1)]]), delta=5)
+
+    def test_a_list_from_before_is_completed_and_kept_when_nobody_answers(self):
+        name, old = f"buildings/{ROW}_{COL}.json", [{"id": "w1", "ring": box(LON, LAT)[:-1], "kind": "house", "h": None, "floors": None, "from": 0}]
+        server.save(name, old)
+        server.save(f"buildings/{ROW}_{COL}.scan.json", {"version": server.SCAN_VERSION, "w1": {"x": 1}, "trees": ""})
+        server.WAIT.clear()
+        self.assertEqual(server.square(ROW, COL), old)  # no net
+        asked = len(self.asked)
+        self.assertEqual(server.square(ROW, COL), old)
+        self.assertEqual(len(self.asked), asked, "not again right away")
+        server.WAIT.clear()
+        self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), ring(7, box(LON + .001, LAT, .0008, .0008), building="hospital")]}, server.FEMA: {"features": []}}
+        self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1", "r7"])
+        scans = server.load(f"buildings/{ROW}_{COL}.scan.json", None)
+        self.assertEqual((scans["version"], scans["w1"]), (0, {"x": 1}), "its roofs were taken for trees, so the laser scan is read again, and what is known stays until then")
+        asked = len(self.asked)
+        server.square(ROW, COL)
+        self.assertEqual(len(self.asked), asked)
+
+    def test_nothing_stands_twice_at_the_border_of_two_squares(self):
+        edge = COL / 100 + .01  # the next square begins here
+        here, there = box(edge - .0005, LAT, .00049, .0004), box(edge - .00048, LAT + .00001, .0005, .0004)
+
+        def get(url, limit=0, data=None, patience=0):
+            east = f"{edge:.2f}" in urllib.parse.unquote(data.decode() if data else url).split(",")[1 if data else 0]
+            return url, json.dumps({"elements": [] if east else [way(1, here, building="office")]} if data else {"features": [structure("9", there, "Commercial", "Office")] if east else []}).encode()
+        server.get = get
+        self.assertEqual([b["id"] for b in server.buildings(LAT, edge - .0002)["buildings"]], ["w1"])
+
+    def test_what_only_the_government_knows_counts_when_it_is_large(self):
+        houses = [box(LON + .0003 * k, LAT) for k in range(8)]
+        self.answers = {server.OSM: {"elements": [way(k, r, building="house") for k, r in enumerate(houses)]}, server.FEMA: {"features": [*(structure(k, r, "Residential", "Single Family Dwelling") for k, r in enumerate(houses)), structure("tree", box(LON, LAT + .0004), "Residential", "Single Family Dwelling"), structure("hall", box(LON + .001, LAT + .0004, .0004, .0004), "Government", "Hall")]}}
+        self.assertEqual({b["id"] for b in server.square(ROW, COL)} - {f"w{k}" for k in range(8)}, {"fhall"})
 
     def test_the_newest_scan_that_covers_the_spot(self):
         square = [box(LON - .1, LAT - .1, .2, .2)]
@@ -121,6 +187,32 @@ class Lists(unittest.TestCase):
         for bad in (wood[:-4], "<script>", 7, wood + "!"):
             server.put_scan({"row": ROW, "col": COL, "homes": {}, "trees": bad})
             self.assertEqual(server.buildings(LAT, LON)["trees"], [])
+
+    def test_parking_and_what_else_stands_around(self):
+        node = lambda id, x, y, **tags: {"type": "node", "id": id, "lon": x, "lat": y, "tags": {k.replace("_", ":") if k == "generator_source" else k: v for k, v in tags.items()}}
+        line = [[LON - 0.001, LAT], [LON, LAT], [LON + 0.001, LAT]]
+        self.answers = {server.OSM: {"elements": [
+            way(1, box(LON, LAT), building="yes"),
+            {"type": "way", "id": 2, "geometry": geo(box(LON + 0.0003, LAT, 0.0006, 0.0004)), "tags": {"amenity": "parking"}},
+            {"type": "way", "id": 3, "geometry": geo(box(LON - 0.0009, LAT, 0.0006, 0.0004)), "tags": {"amenity": "parking", "parking": "underground"}},
+            {"type": "way", "id": 4, "geometry": geo([[LON + 0.0004, LAT + 0.0002], [LON + 0.0008, LAT + 0.0002]]), "tags": {"service": "parking_aisle"}},
+            {"type": "way", "id": 5, "geometry": geo(line), "tags": {"power": "line"}},
+            {"type": "way", "id": 6, "geometry": geo(box(LON + 0.0011, LAT + 0.0002, 0.0002, 0.00015)), "tags": {"man_made": "water_tower", "height": "41 m"}},
+            node(7, LON, LAT, power="tower", height="38"), node(8, LON + 0.0005, LAT - 0.0004, power="pole"), node(9, LON, LAT + 0.0007, man_made="flagpole"),
+            node(10, LON + 0.0002, LAT - 0.0006, highway="crossing"), node(11, LON - 0.0004, LAT - 0.0006, generator_source="wind"), node(12, LON + 0.0011, LAT, man_made="storage_tank", location="underground")]}, server.FEMA: {"features": []}}
+        r = server.buildings(LAT, LON)
+        self.assertEqual([b["id"] for b in r["buildings"]], ["w1"])
+        self.assertEqual(len(r["lots"]), 1, "nobody sees the cars below the ground")
+        self.assertEqual(len(r["lots"][0]["ring"]), 4)
+        self.assertEqual(r["lots"][0]["aisles"], [[[round(LON + 0.0004, 7), round(LAT + 0.0002, 7)], [round(LON + 0.0008, 7), round(LAT + 0.0002, 7)]]])
+        by = {x["kind"]: x for x in r["things"]}
+        self.assertEqual(sorted(by), ["flagpole", "pole", "pylon", "turbine", "water"])
+        self.assertEqual((by["pylon"]["h"], by["pylon"]["way"]), (38, 90), "its arms stand across the line, and that goes east")
+        self.assertEqual(by["water"]["h"], 41)
+        self.assertAlmostEqual(by["water"]["r"], math.sqrt(16.4 * 16.6 / math.pi), delta=0.4)
+        self.assertNotIn("way", by["pole"])
+        self.assertEqual(server.buildings(LAT, LON)["things"], r["things"], "the second time they come from here")
+        self.assertEqual(sum(u.startswith(server.OSM) for u in self.asked), 1)
 
 
 if __name__ == "__main__":

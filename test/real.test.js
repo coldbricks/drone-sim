@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glueUp } from '../src/glue.js';
-import { SKIN, hold } from '../src/kit.js';
-import { areaOf, beside, measured, openings, raise, survey, within } from '../src/real.js';
+import { MADE, SKIN, hold } from '../src/kit.js';
+import { areaOf, beside, measured, openings, outer, raise, survey, within } from '../src/real.js';
 import { over } from '../src/roof.js';
 import { lookDown } from './above.js';
 
@@ -62,6 +62,31 @@ test('without a scan it builds what is usual, and a scan from before the house w
   assert.equal(measured(survey({ id: 'w8', kind: 'house', scan: grid(L, () => 0.1, () => [90, 90, 90]) }, L)).wings, undefined);
 });
 
+test('what is old is made of stone or old brick, not of glass', () => {
+  const box = [[0, 0], [40, 0], [40, 30], [0, 30]], walls = (b) => { const r = survey(b, box), n = new Map(); for (const p of raise(r)) if (p.out === 4 && Math.min(...p.s) > 0.1) n.set(p.skin, (n.get(p.skin) ?? 0) + 1); return [...n].sort((x, y) => y[1] - x[1])[0][0]; };
+  for (let i = 0; i < 6; i++) { // whatever the dice say
+    assert.equal(walls({ id: 'old' + i, kind: 'office', h: 16, old: true }), SKIN.ashlar);
+    assert.equal(walls({ id: 'mill' + i, kind: 'flats', h: 14, old: true }), SKIN.oldbrick);
+    assert.ok(raise(survey({ id: 'tall' + i, kind: 'office', h: 60, old: true }, box)).every((p) => p.skin !== SKIN.front || (p.style === 2 && p.m === 6)), 'cut stone up to the top');
+    assert.notEqual(walls({ id: 'new' + i, kind: 'office', h: 16 }), SKIN.ashlar);
+  }
+});
+
+test('around a courtyard there are wings, and in the courtyard there is nothing', () => {
+  const [W, D, u, v] = [60, 44, 18, 13], west = [[0, 0], [W / 2, 0], [W / 2, v], [u, v], [u, D - v], [W / 2, D - v], [W / 2, D], [0, D]], east = west.map(([x, z]) => [W - x, z]).reverse(), wings = [west, east].map((q) => ({ ring: turned(q, 0.4), from: 0, to: null }));
+  for (const [kind, h] of [['school', 7.5], ['office', 40], ['parking', 13]]) {
+    const r = survey({ id: 'yard' + kind, kind, h, floors: null, open: (W - 2 * u) * (D - 2 * v) }, turned([[0, 0], [W, 0], [W, D], [0, D]], 0.4), wings);
+    assert.equal(r.layers?.length, 2, kind);
+    assert.ok(r.layers.every((q) => Math.abs(q.y1 - r.floors * r.H) < 0.01 && q.y0 === 0), 'as high as the house');
+    assert.ok(Math.abs(r.floors * r.H - h) < 1, `${kind}: ${r.floors * r.H} m`);
+    const blocks = r.parts.flatMap((_, n) => raise(r, n)), c = Math.cos(r.turn), s = Math.sin(r.turn), turn = ([x, z]) => { const a = x * Math.cos(0.4) - z * Math.sin(0.4), b = x * Math.sin(0.4) + z * Math.cos(0.4); return [a * c - b * s, a * s + b * c]; };
+    const inYard = blocks.filter((b) => { const [x, z] = turn([b.p[0], b.p[2]]).map(Math.abs); return x < W / 2 - u - 1.5 && z < D / 2 - v - 1.5; }), wing = (f) => blocks.filter((b) => f(...turn([b.p[0], b.p[2]]))).length;
+    assert.ok(blocks.length > 400);
+    assert.equal(inYard.length, 0, `${kind}: ${inYard.length} of ${blocks.length} in the courtyard`);
+    for (const f of [(x) => x < -W / 2 + u - 1, (x) => x > W / 2 - u + 1, (x, z) => z < -D / 2 + v - 1, (x, z) => z > D / 2 - v + 1]) assert.ok(wing(f) > 0.1 * blocks.length, `${kind}: every wing stands`);
+  }
+});
+
 test('a tall house in parts gets them, each carried by what is under it', () => {
   const box = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]], r = survey({ id: 'w9', kind: 'office', h: 80 }, box(0, 0, 40, 40), [{ ring: box(0, 0, 40, 40), from: 0, to: 16 }, { ring: box(8, 8, 30, 30), from: 16, to: 80 }]);
   assert.equal(r.layers.length, 2);
@@ -84,4 +109,18 @@ test('every kind of roof is made of wood, shingles and siding, and closes', () =
     if (process.env.OPEN) console.log('OPEN', kind, way, String(shut), (100 * open / all).toFixed(2) + '%');
     else assert.ok(open < 0.004 * all, `${kind} ${way} ${shut}: ${(100 * open / all).toFixed(1)}% of the roof is open`);
   }
+});
+
+test('the outside of a large building gets the color it has in the picture, and nothing else does', () => {
+  const box = (w, d) => [[0, 0], [w, 0], [w, d], [0, d]];
+  for (const [kind, h, w, d, more] of [['office', 14, 30, 18, { made: 'brick' }], ['office', 60, 30, 30, { made: 'concrete' }], ['office', 24, 40, 20, { old: true }], ['flats', 12, 30, 14, { made: 'brick' }], ['works', 9, 40, 24, {}], ['church', 14, 30, 14, {}]]) {
+    const r = survey({ id: `x${kind}${h}`, kind, h, ...more }, box(w, d)), blocks = raise(r), face = blocks.filter((b) => outer(b, false)), size = (b) => b.s[0] * b.s[1];
+    const X = r.poly.map((p) => p[0]), Z = r.poly.map((p) => p[1]), lo = [Math.min(...X), Math.min(...Z)], hi = [Math.max(...X), Math.max(...Z)];
+    assert.ok(face.length > 20, `${kind} ${h}: ${face.length}`);
+    for (const b of face) assert.ok(Math.min(b.p[0] - lo[0], hi[0] - b.p[0], b.p[2] - lo[1], hi[1] - b.p[2]) < 0.8, `${kind} ${h}: something at ${b.p} is not outside`);
+    const wall = 2 * (hi[0] - lo[0] + hi[1] - lo[1]) * r.floors * r.H; // windows do not count
+    assert.ok(face.reduce((s, b) => s + size(b), 0) > 0.3 * wall, `${kind} ${h}: ${(100 * face.reduce((s, b) => s + size(b), 0) / wall).toFixed(0)} % of the walls`);
+  }
+  const glass = raise(survey({ id: 'x1', kind: 'office', h: 60, made: 'glass' }, box(30, 30)));
+  assert.ok(glass.every((b) => !outer(b, false) || b.m !== MADE.sheet), 'a front of glass stays glass');
 });

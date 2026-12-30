@@ -116,12 +116,12 @@ window.aside = async (kind) => {
   const first = S.place(pack, { at: [12, 0, -9], turn: 0.6, group: 3 }), ball = S.put({ p: [12 + 14, Math.max(1.5, high), -9 + 14], // at the height of most of its weight
     ball: 1, mass: 32660, made: MADE.steel, grip: 0.5, v: [-26, 2, -26] });
   let r, broke = 0;
-  for (let k = 0; k < 60; k++) { S.steps(20); r = await S.report(); broke += r.broken; if (k > 12 && r.fast < 0.5) break; }
+  for (let k = 0; k < 60; k++) { S.late = Math.max(0, Math.min(1, (k / 6 - 4) / 3)); S.steps(20); r = await S.report(); broke += r.broken; if (k > 12 && r.fast < 0.5) break; } // late: like in the wreck-worker, or a wheel would swing on and on
+  const still = r.fast;
   S.remove([ball]);
   const was = r.pose.slice(8 * first, 8 * (first + n)), { down } = r, out = await S.lift(first, pack), holds = (p) => { const h = new Uint32Array(p.hold); let c = 0; for (let k = 0; k < p.m; k++) if (h[76 * k + 2]) c++; return c; };
   let alone = 0, goes = 0;
   for (let k = 0; k < 12; k++) { S.steps(10); r = await S.report(); alone = Math.max(alone, r.fast); goes += r.broken; } // what it does when nobody takes it out
-  const falls = r.down - down;
   S.clear();
   S.add(Array.from({ length: 5 }, (_, i) => ({ p: [80 + 3 * i, 0.5, 80], s: [1, 1, 1], mass: 400, made: MADE.wood, grip: 0.5 }))); // so it gets other numbers
   const again = S.place(out);
@@ -130,7 +130,7 @@ window.aside = async (kind) => {
   const same = Math.max(...was.map((v, i) => (i % 8 !== 3 ? Math.abs(v - r.pose[8 * again + i]) : 0)));
   S.rest();
   r = await S.report();
-  const start = r.pose.slice();
+  const start = r.pose.slice(), downs = r.down; // before anything moves: a wheel that hangs by its last bolts may come down some more, with or without being set aside
   let jump = 0, more = 0, was2 = start, fell = 0;
   for (let k = 0; k < 12; k++) { // faster than something that falls: then it was pushed
     S.steps(10);
@@ -146,7 +146,8 @@ window.aside = async (kind) => {
     was2 = r.pose.slice();
   }
   const back = await S.lift(again, out);
-  return { kind, moved: again - first, same, broke, held: holds(out), of: out.m, after: holds(back), down, downs: r.down, falls, jump, alone, more, goes, tipped: fell, sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) };
+  S.late = 0;
+  return { kind, still, moved: again - first, same, broke, held: holds(out), of: out.m, after: holds(back), down, downs, jump, alone, more, goes, tipped: fell, sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) };
 };
 
 /** Once the worst is over (late): the heap of a house that blew up has to come to rest, and what loses its posts has to fall all the same. low: up to which height all of it is taken away. */
@@ -156,9 +157,10 @@ window.later = async (kind, low) => {
   let first = S.place(pack), r;
   S.steps(1, { dry: true });
   for (const p of [[-3, 1.4, 1], [3, 1.6, -1], [0, 4, 0]]) { S.burst(p, 8, [0, 6, 0], 21); S.steps(1); await go(36); }
-  const before = (await go(960)).moving;
+  const before = (await go(960)).moving, falls = [];
   S.late = 1;
-  const after = (await go(600)).moving, falls = [];
+  let after = before, took = 0;
+  while (after >= 3 + 0.002 * n && took < 20) { after = (await go(60)).moving; took += 0.5; } // the wreck-worker lets it sleep from there on
   for (const late of [0, 1]) {
     S.clear();
     first = S.place(pack);
@@ -172,5 +174,5 @@ window.later = async (kind, low) => {
     falls.push(y0 - high());
   }
   S.late = 0;
-  return { kind, n, before, after, falls, sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) };
+  return { kind, n, before, after, took, falls, starts: Math.sqrt(2 * falls[0] / 9.81) - Math.sqrt(2 * Math.max(0, falls[1]) / 9.81), sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) };
 };

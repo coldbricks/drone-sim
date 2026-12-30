@@ -37,11 +37,13 @@ export async function plant(near, { raw, bare, house, reach = REACH, most = MOST
     const r0 = rest();
     if (r0) await r0;
     let { x: px, z: pz } = t;
-    if (t.r < 2.6) { // a slim one stands right under its tip
+    const leaves = (x, z) => SPOTS.reduce((n, [c, d]) => n + ((over(x + 0.6 * c * t.r, z + 0.6 * d * t.r) ?? 0) > Math.max(1.2, 0.3 * t.h)), 0), slim = t.r < 2.6, far = slim ? 1.5 : leaves(px, pz) < 4 ? 3 : 0; // under how much of its crown there is one in the picture
+    if (far) { // a slim one stands right under its tip, and another one that is not where the lists have it a step beside that
       let good = -Infinity, u = 0, v = 0;
-      for (let b = -1.5; b <= 1.5; b += 0.5) for (let a = -1.5; a <= 1.5; a += 0.5) { const m = SPOTS.reduce((s, [c, d]) => s + (over(px + a + 0.6 * c * t.r, pz + b + 0.6 * d * t.r) ?? -9), 0) / 5 - 0.5 * Math.hypot(a, b); if (m > good) { good = m; u = a; v = b; } }
+      for (let b = -far; b <= far; b += far / 3) for (let a = -far; a <= far; a += far / 3) { const m = SPOTS.reduce((s, [c, d]) => s + Math.min(1.1 * t.h, over(px + a + 0.6 * c * t.r, pz + b + 0.6 * d * t.r) ?? -9), 0) / 5 - 0.5 * Math.hypot(a, b); if (m > good) { good = m; u = a; v = b; } }
       px += u;
       pz += v;
+      if (!slim && (leaves(px, pz) < 3 || [...out, ...near].some((o) => o !== t && Math.hypot(o.x - px, o.z - pz) < 1.1 * Math.max(o.r, t.r)))) continue; // it is not there anymore, only the ones next to it
     }
     const y = bare(px, pz);
     if (y === null || house.is(px, pz, 0.3) || out.some((o) => Math.hypot(o.x - px, o.z - pz) < 0.8)) continue; // it is a part of a house, or stands there already
@@ -95,6 +97,23 @@ export function plane(px, n, o, R, off, steep) {
   for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const q = px[o + v * n + u], h = q - h0; if (!(q > 0) || h > 3 || h < -3) return null; sh += h; uh += u * h; vh += v * h; hh += h * h; }
   const a = uh / uu, b = vh / uu;
   return Math.hypot(a, b) < steep && Math.sqrt(Math.max(0, hh - sh * sh / m - a * uh - b * vh) / m) < off ? [h0 + sh / m, a, b] : null;
+}
+
+/** Trees on a deck, or on the roof of a garage: the maps only know the street down there. Around those it is flat, far over that, and nowhere as low as the street. raw: heights, n in a row, at(x, z): which of them is at a spot, or -1. ground: how high it
+ *  is there by the maps. Gives how high the deck is, or null for a tree that stands on the ground like all the others. */
+export function deck(raw, n, at, { x, z, r }, ground) {
+  const flat = [];
+  let all = 0, low = 0;
+  for (const far of [r + 0.8, r + 2, r + 3.2]) for (let k = 0; k < 16; k++) {
+    const a = k * Math.PI / 8 + far, o = at(x + far * Math.cos(a), z + far * Math.sin(a)), h = o < 0 ? 0 : raw[o];
+    if (!(h > 0)) continue;
+    all++;
+    if (h < ground + 1.5) low++; else if (h > ground + 2.5) { const p = plane(raw, n, o, 3, 0.12, 0.06); if (p) flat.push(p[0]); }
+  }
+  if (all < 24 || low > 0.1 * all || flat.length < 6) return null;
+  flat.sort((a, b) => a - b);
+  const i = flat.findIndex((h, k) => flat[k + 5] < h + 0.6); // the lowest height where several of them are together
+  return i < 0 ? null : flat[i + 2];
 }
 
 /** Where Google's picture has to go: under the crowns, and around them as far as the same wax goes on. cells: from Gap.rounds. house: see footprints. Gives the columns for Gap.column, each from what height on: down into the ground, or next to

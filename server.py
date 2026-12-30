@@ -378,11 +378,11 @@ def inside(x, y, ring):
     return hit
 
 
-def rings(e):
-    """The outer lines of a building in OpenStreetMap; some come in pieces."""
+def rings(e, role="outer"):
+    """The outer lines of a building in OpenStreetMap, or those around its courtyards ("inner"); some come in pieces."""
     if e["type"] == "way":
-        return [[[p["lon"], p["lat"]] for p in e.get("geometry", [])]]
-    parts, out = [[[p["lon"], p["lat"]] for p in m.get("geometry", [])] for m in e.get("members", []) if m.get("role") == "outer"], []
+        return [[[p["lon"], p["lat"]] for p in e.get("geometry", [])]] if role == "outer" else []
+    parts, out = [[[p["lon"], p["lat"]] for p in m.get("geometry", [])] for m in e.get("members", []) if m.get("role") == role], []
     while parts:
         line = parts.pop()
         while line and line[0] != line[-1]:
@@ -395,12 +395,105 @@ def rings(e):
     return out
 
 
-def from_osm(south, west, north, east):
-    box = f"({south:.2f},{west:.2f},{north:.2f},{east:.2f})"
-    ask = f'[out:json][timeout:20];(way["building"]{box};relation["building"]{box};way["building:part"]{box};relation["building:part"]{box};);out tags geom;'
-    out, parts = [], []
-    for e in json.loads(get(OSM, 60_000_000, urllib.parse.urlencode({"data": ask}).encode(), 25)[1])["elements"]:
+def turned(ring):
+    """The same line, counterclockwise."""
+    return ring if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) > 0 else ring[::-1]
+
+
+def halves(ring, yard, k, part=.5):
+    """A house around a courtyard, cut in two through that one: along a line from south to north (k = 0) or from west to east (k = 1). part: how far across the courtyard. None if that does not work out."""
+    swap = lambda line: [[p[1], p[0]] for p in line] if k else line
+    out, hole = turned(swap(ring)), turned(swap(yard))[::-1]  # so both have the house on their left
+    at = min(p[0] for p in hole) * (1 - part) + max(p[0] for p in hole) * part + 1e-9
+    meets = lambda line: [(a[1] + (b[1] - a[1]) * (at - a[0]) / (b[0] - a[0]), i) for i, (a, b) in enumerate(zip(line, line[1:] + line[:1])) if (a[0] > at) != (b[0] > at)]
+    inner, outer = meets(hole), meets(out)
+    if not inner:
+        return None
+    (low, i), (high, j) = min(inner), max(inner)
+    over, under = [m for m in outer if m[0] > high], [m for m in outer if m[0] < low]
+    if not over or not under:
+        return None
+    (top, t), (bottom, b) = min(over), max(under)
+    along = lambda line, a, z: [line[(a + 1 + n) % len(line)] for n in range((z - a) % len(line))]  # its corners from one place to the other
+    west = [[at, top], *along(out, t, b), [at, bottom], [at, low], *along(hole, i, j), [at, high]]
+    east = [[at, bottom], *along(out, b, t), [at, top], [at, high], *along(hole, j, i), [at, low]]
+    if abs(area_of(swap(west)) + area_of(swap(east)) + area_of(yard) - area_of(ring)) > 0.02 * area_of(ring):
+        return None  # another corner of the house was in the way
+    return [[[round(x, 7), round(y, 7)] for x, y in swap(p)] for p in (west, east)]
+
+
+def wings(ring, yards):
+    """The same house in pieces without a hole in them. A courtyard that cannot be cut open is left out."""
+    out, left = [ring], sorted(yards, key=lambda y: -area_of(y))
+    holds = lambda piece, yard: all(inside(*p, piece) for p in yard)
+    while left:
+        yard = left.pop(0)
+        for n, piece in enumerate(out):
+            if not holds(piece, yard):
+                continue
+            others = [y for y in left if holds(piece, y)]
+            cuts = (halves(piece, yard, k, part) for part in (.5, .3, .7, .1, .9) for k in (0, 1))
+            if two := next((c for c in cuts if c and all(any(holds(half, y) for half in c) for y in others)), None):  # not through another courtyard
+                out[n:n + 1] = two
+            break
+    return out
+
+
+def aged(t):
+    """Was it built when walls were still made of stone and brick?"""
+    year = re.search(r"\d{4}", t.get("start_date") or t.get("building:start_date") or "")
+    return int(year[0]) < 1935 if year else t.get("historic", "no") != "no" or t.get("heritage", "no") != "no"
+
+
+# What else stands around, by its tags in OpenStreetMap
+THINGS = {"power": {"tower": "pylon", "portal": "pylon", "pole": "pole"}, "advertising": {"billboard": "billboard"}, "highway": {"street_lamp": "lamp"}, "generator:source": {"wind": "turbine"},
+          "man_made": {"tower": "mast", "communications_tower": "mast", "mast": "mast", "water_tower": "water", "chimney": "chimney", "storage_tank": "tank", "silo": "silo", "flagpole": "flagpole", "crane": "crane"}}
+
+
+def thing(e, ways):
+    """Something that is no building: { kind, at: [lon, lat], h: how high, r: half as wide, way: which way the power line goes there, in degrees from north }. None if it is something else."""
+    t = e.get("tags", {})
+    kind = next((names[t[key]] for key, names in THINGS.items() if t.get(key) in names), None)
+    if not kind or t.get("building") or t.get("location") in ("underground", "roof", "rooftop"):
+        return None
+    ring = [[p["lon"], p["lat"]] for p in e.get("geometry", [])]
+    at = [sum(p[k] for p in ring[1:]) / len(ring[1:]) for k in (0, 1)] if len(ring) > 3 else [e.get("lon"), e.get("lat")]
+    if at[0] is None:
+        return None
+    wide = number(t.get("diameter")) / 2 if number(t.get("diameter")) else math.sqrt(area_of(ring) / math.pi) if len(ring) > 3 else None
+    at = [round(v, 7) for v in at]
+    return {"kind": kind, "at": at, **({"h": number(t["height"])} if number(t.get("height")) else {}), **({"r": round(wide, 1)} if wide else {}), **({"way": ways[tuple(at)]} if tuple(at) in ways else {})}
+
+
+def courses(e):
+    """Which way a power line goes at each of its towers, in degrees from north."""
+    line = [(round(p["lon"], 7), round(p["lat"], 7)) for p in e.get("geometry", [])]
+    for i, p in enumerate(line):
+        a, b = line[max(0, i - 1)], line[min(len(line) - 1, i + 1)]
+        yield p, round(math.degrees(math.atan2((b[0] - a[0]) * math.cos(math.radians(p[1])), b[1] - a[1])) % 180)
+
+
+def from_osm(south, west, north, east, patience=25):
+    """{ homes: the buildings, lots: where cars are parked, things: what else stands around }"""
+    box, made = f"({south:.2f},{west:.2f},{north:.2f},{east:.2f})", "|".join(THINGS["man_made"])
+    ask = (f'[out:json][timeout:20];(way["building"]{box};way["building:part"]{box};way["amenity"="parking"]{box};way["service"="parking_aisle"]{box};way["man_made"~"^({made})$"]{box};way["power"~"^(line|minor_line)$"]{box};);out tags geom;'
+           f'(relation["building"]{box};relation["building:part"]{box};);out body geom;'  # with "tags" a relation would come without its shape
+           f'(node["power"~"^(tower|portal|pole)$"]{box};node["man_made"~"^({made})$"]{box};node["advertising"="billboard"]{box};node["highway"="street_lamp"]{box};node["generator:source"="wind"]{box};);out;')
+    out, parts, lots, aisles, ways, others = [], [], [], [], {}, []
+    for e in json.loads(get(OSM, 60_000_000, urllib.parse.urlencode({"data": ask}).encode(), patience)[1])["elements"]:
         t = e.get("tags", {})
+        if "building" not in t and "building:part" not in t:
+            line = [[round(p["lon"], 7), round(p["lat"], 7)] for p in e.get("geometry", [])]
+            if t.get("amenity") == "parking":
+                if len(line) > 3 and line[0] == line[-1] and t.get("parking", "surface") in ("surface", "street_side", "lane", "layby", "yes") and area_of(line[:-1]) > 40:
+                    lots.append({"ring": line[:-1]})
+            elif t.get("service") == "parking_aisle":
+                aisles.append(line)
+            elif t.get("power") in ("line", "minor_line"):
+                ways.update(courses(e))
+            else:
+                others.append(e)
+            continue
         if "building" not in t:  # a tall house is often drawn in parts: a base, a tower on it, wings that are lower
             high, low = number(t.get("height")) or (number(t.get("building:levels")) or 0) * 3.9 + (number(t.get("min_height")) or 0), number(t.get("min_height")) or (number(t.get("building:min_level")) or 0) * 3.9
             for ring in rings(e):
@@ -414,8 +507,9 @@ def from_osm(south, west, north, east):
             ring = [[round(x, 7), round(y, 7)] for x, y in (ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring)]
             if len(ring) < 3 or area_of(ring) < 12:
                 continue
-            out.append({"id": f"{e['type'][0]}{e['id']}" + (f"-{i}" if i else ""), "ring": ring, "kind": KIND.get(t.get("building"), ""), "h": number(t.get("height")) or None, "floors": number(t.get("building:levels")) or None, "from": number(t.get("min_height")) or 0,
-                        **({"name": t["name"][:60]} if t.get("name") else {}), **({"made": t["building:material"][:20]} if t.get("building:material") else {}), **({"roof": t["roof:shape"][:20]} if t.get("roof:shape") else {})})
+            yards = [y for y in ([[round(x, 7), round(y, 7)] for x, y in (line[:-1] if line and line[0] == line[-1] else line)] for line in rings(e, "inner")) if len(y) >= 3 and area_of(y) >= 40 and all(inside(*p, ring) for p in y)]
+            out.append({**({"yards": yards} if yards else {}), "id": f"{e['type'][0]}{e['id']}" + (f"-{i}" if i else ""), "ring": ring, "kind": KIND.get(t.get("building"), ""), "h": number(t.get("height")) or None, "floors": number(t.get("building:levels")) or None, "from": number(t.get("min_height")) or 0,
+                        **({"name": t["name"][:60]} if t.get("name") else {}), **({"made": t["building:material"][:20]} if t.get("building:material") else {}), **({"roof": t["roof:shape"][:20]} if t.get("roof:shape") else {}), **({"old": True} if aged(t) else {})})
     for p in parts:
         n = len(p["ring"])
         x, y = sum(q[0] for q in p["ring"]) / n, sum(q[1] for q in p["ring"]) / n
@@ -426,13 +520,19 @@ def from_osm(south, west, north, east):
         if "parts" in b:
             b["parts"] = sorted(b["parts"], key=lambda p: -area_of(p["ring"]))[:12]
             b["h"] = b["h"] or max(p["to"] for p in b["parts"])
-    return out
+        yards = b.pop("yards", [])
+        if yards and "parts" not in b and len(all_of := wings(b["ring"], yards)) > 1:
+            b["parts"], b["open"] = [{"ring": p, "from": 0, "to": None} for p in all_of], round(sum(map(area_of, yards)))  # to: as high as the whole house
+    for lot in lots:
+        if here := [line for line in aisles if any(inside(*p, lot["ring"]) for p in line)]:
+            lot["aisles"] = here
+    return {"homes": out, "lots": lots, "things": [x for e in others if (x := thing(e, ways)) and south <= x["at"][1] < north and west <= x["at"][0] < east]}
 
 
-def from_fema(south, west, north, east):
+def from_fema(south, west, north, east, patience=25):
     ask = {"where": "1=1", "geometry": f"{west:.2f},{south:.2f},{east:.2f},{north:.2f}", "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outFields": "BUILD_ID,HEIGHT,OCC_CLS,PRIM_OCC", "returnGeometry": "true", "outSR": 4326, "f": "geojson"}
     out = []
-    for f in json.loads(get(FEMA + "?" + urllib.parse.urlencode(ask), 60_000_000, None, 25)[1]).get("features", []):
+    for f in json.loads(get(FEMA + "?" + urllib.parse.urlencode(ask), 60_000_000, None, patience)[1]).get("features", []):
         p, g = f["properties"], f.get("geometry") or {}
         cls, use = str(p.get("OCC_CLS") or ""), str(p.get("PRIM_OCC") or "")
         kind = {"Education": "school", "Industrial": "works", "Government": "office", "Agriculture": "shed", "Utility and Misc": "works", "Assembly": "church" if "Relig" in use else "office",
@@ -444,25 +544,39 @@ def from_fema(south, west, north, east):
     return out
 
 
+LIST_VERSION = 2  # goes up when more is found in the public lists: then every square is asked for again when somebody comes by
+WAIT = {}  # squares that did not answer a moment ago
+
+
+def listed(row, col):
+    """What is known of a square, and whether that is all of it."""
+    known = load(f"buildings/{row}_{col}.json", None)
+    return (known["homes"], known.get("version") == LIST_VERSION) if isinstance(known, dict) else (known, False)
+
+
 def square(row, col):
     """All buildings of one square, from both lists: an outline from OpenStreetMap where there is one, with what FEMA knows about it."""
     name = f"buildings/{row}_{col}.json"
     with SQUARES:
-        if (known := load(name, None)) is not None:
+        known, whole = listed(row, col)
+        if whole or known is not None and time.time() < WAIT.get(name, 0):
             return known
         box = (row / 100, col / 100, (row + 1) / 100, (col + 1) / 100)
         with ThreadPoolExecutor(2) as pool:
-            jobs, found, lost = [pool.submit(f, *box) for f in (from_osm, from_fema)], [], []
+            jobs, found, lost = [pool.submit(f, *box, 25 if known is None else 6) for f in (from_osm, from_fema)], [], []  # who has an old list does not wait long for the new one
             for job in jobs:
                 try:
                     found.append(job.result())
                 except (OSError, ValueError, KeyError) as e:
                     found.append([])
                     lost.append(e)
+        if lost and known is not None:  # better the old one than half a new one
+            WAIT[name] = time.time() + 600
+            return known
         if len(lost) == 2:
             raise Refused(502, "The lists of buildings do not answer")
-        osm, fema = found
-        cells = {}
+        about, fema = found[0] or {"homes": []}, found[1]
+        osm, cells = about["homes"], {}
         for b in osm:  # to find quickly what stands where
             xs, ys = [p[0] for p in b["ring"]], [p[1] for p in b["ring"]]
             for i in range(math.floor(min(xs) * 2000), math.floor(max(xs) * 2000) + 1):
@@ -488,14 +602,17 @@ def square(row, col):
         for f in more:  # where nearly every house is in both lists, what only this one has is a tree, or a house that is drawn next to where it stands
             i, j = math.floor(f["ring"][0][0] * 400), math.floor(f["ring"][0][1] * 400)
             around = [hit for di in (-1, 0, 1) for dj in (-1, 0, 1) for hit in both.get((i + di, j + dj), [])]
-            if sum(around) < 0.7 * len(around):
+            if sum(around) < 0.7 * len(around) or area_of(f["ring"]) > 400:  # no tree is that large
                 osm.append(f)
         for b in osm:
             kind, h = b.pop("use", ("", None))
             b["kind"], b["h"] = b["kind"] or kind, b["h"] or (h if not b.get("floors") else None)
         if not lost:
             (DATA / "buildings").mkdir(parents=True, exist_ok=True)
-            save(name, osm)
+            save(name, {**about, "version": LIST_VERSION, "homes": osm})
+            old, scans = {b["id"] for b in known or []}, load(f"buildings/{row}_{col}.scan.json", None)
+            if known is not None and scans and any(b["id"] not in old and area_of(b["ring"]) > 60 for b in osm):  # their roofs were taken for trees: the laser scan has to be read again
+                save(f"buildings/{row}_{col}.scan.json", {**scans, "version": 0})
         return osm
 
 
@@ -598,7 +715,7 @@ def put_scan(d):
     """What the page found out about the houses of a square, on a grid for each: how high the roof is over the ground (h), what color it has (p), and how high the bare ground is around it (g)."""
     row, col = int(d["row"]), int(d["col"])
     known_square(row, col)
-    ids, out = {b["id"] for b in load(f"buildings/{row}_{col}.json", [])}, {"version": SCAN_VERSION}
+    ids, out = {b["id"] for b in listed(row, col)[0] or []}, {"version": SCAN_VERSION}
     for id, s in d["homes"].items():
         one = {}
         if id in ids and isinstance(s, dict):
@@ -636,10 +753,14 @@ def buildings(lat, lon, reach=180):
     if not (-85 <= lat <= 85 and -180 <= lon <= 180):
         raise Refused(400, "Those coordinates are not on Earth")
     dy, dx = reach / 110_950, reach / 111_320 / math.cos(math.radians(lat))
-    out, new, wood = {}, [], []
+    out, new, wood, lots, things = {}, [], [], {}, {}
+    near = lambda x, y: abs(x - lon) < dx and abs(y - lat) < dy
     for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
         for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1):
-            homes, scans = square(row, col), load(f"buildings/{row}_{col}.scan.json", None)
+            homes, scans, about = square(row, col), load(f"buildings/{row}_{col}.scan.json", None), load(f"buildings/{row}_{col}.json", None)
+            if isinstance(about, dict):
+                lots.update((str(x["ring"][0]), x) for x in about.get("lots", []) if any(near(*p) for p in x["ring"]) or inside(lon, lat, x["ring"]))
+                things.update((str(x["at"]), x) for x in about.get("things", []) if near(*x["at"]))
             if (scans or {}).get("version") != SCAN_VERSION and homes:
                 new.append([row, col])
             if (scans or {}).get("trees"):
@@ -647,13 +768,17 @@ def buildings(lat, lon, reach=180):
             for b in homes:
                 if scans and b["id"] in scans:
                     b["scan"] = scans[b["id"]]
-                if any(abs(x - lon) < dx and abs(y - lat) < dy for x, y in b["ring"]) or inside(lon, lat, b["ring"]):
+                if any(near(*p) for p in b["ring"]) or inside(lon, lat, b["ring"]):
                     if (was := out.get(b["id"])) and "parts" in was:  # it stands in two squares, and each knows some of its parts
                         b = {**b, "parts": was["parts"] + [p for p in b.get("parts", []) if p not in was["parts"]], "h": max(was["h"] or 0, b["h"] or 0) or None}
                     if was and "scan" in was and "scan" not in b:
                         b = {**b, "scan": was["scan"]}
                     out[b["id"]] = b
-    return {"buildings": list(out.values()), "trees": wood, "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
+    drawn = [b for b in out.values() if b["id"][0] != "f"]
+    for id, f in list(out.items()):  # one that stands on the border of two squares is in both lists there, but nobody could compare them
+        if id[0] == "f" and any(inside(sum(p[0] for p in f["ring"]) / len(f["ring"]), sum(p[1] for p in f["ring"]) / len(f["ring"]), b["ring"]) for b in drawn):
+            del out[id]
+    return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 
 def page_file(path):

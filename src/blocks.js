@@ -308,7 +308,7 @@ export class Blocks {
             else if (skin == 11) { k = P_RIBS; much = tint.r > 0. ? .9 : 0.; }
             else if (skin == 12) { k = P_TILES; much = 0.; }
             else if (skin == 13 || skin == 14) { k = P_METAL; much = 1.; glossy = 1.3; if (skin == 13) tint = hex(vPaint.w); }
-            else if (skin == 15) k = P_OLDBRICK; else if (skin == 16) { k = P_PALEBRICK; much = tint.r > 0. ? .5 : 0.; }
+            else if (skin == 15) { k = P_OLDBRICK; much = tint.r > 0. ? .85 : 0.; } else if (skin == 16) { k = P_PALEBRICK; much = vWall.a > .5 ? .9 : tint.r > 0. ? .5 : 0.; }
             else if (skin == 17) { k = P_LUMBER; much = tint.r > 0. ? .9 : 0.; } else if (skin == 18) k = P_OSB; else if (skin == 19) { k = P_CARPET; much = 1.; } else if (skin == 20) { k = P_CEILING; much = 1.; }
             else if (skin == 21) { k = P_FLOOR; } else if (skin == 22) { k = P_BITUMEN; much = tint.r > 0. ? .9 : 0.; } else if (skin == 23) k = P_RUST; else if (skin == 24) { k = P_FORMED; much = tint.r > 0. ? .9 : 0.; } else if (skin == 25) { k = P_STONES; much = tint.r > 0. ? .8 : 0.; }
             else if (skin == 27) { k = made0 == 0 ? P_BRICK : made0 == 1 || made0 == 6 ? P_CONCRETE : P_METAL; much = tint.r > 0. ? .95 : 0.; }

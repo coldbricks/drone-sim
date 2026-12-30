@@ -97,7 +97,7 @@ export class Town {
   rise(h, x, z) { const g = this.lies(h); return g ? g(x - h.corner[0], z - h.corner[1]) + (h.sink ?? 0) : null; }
 
   /** The ground around it by the laser scan, see yard.js, or 0. */
-  lies(h) { return h.lies ??= ground(h.b.scan?.g) ?? 0; }
+  lies(h) { return h.lies ??= (h.plan?.own ? null : ground(h.b.scan?.g)) ?? 0; }
 
   /** The houses within reach of a spot, the closest first: { home, far }. far is 0 inside of one. */
   near(x, z, reach) {

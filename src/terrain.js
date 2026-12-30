@@ -117,7 +117,7 @@ export class Terrain {
     return target;
   }
 
-  /** What the things there are like without any light, through some camera. For the graphics card only. */
+  /** What the walls there are like without any light, through some camera: whatever stands upright, so a white roof does not count as a white wall. For the graphics card only. */
   plain(target, cam, light) { this.#draw(target, light.bare({ level: new Vector4(), only: 2, size: 1 }), cam); }
 
   /** How to get from a spot of the scene to its height in a frame. */

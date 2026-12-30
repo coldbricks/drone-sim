@@ -2,6 +2,7 @@
 // from outside: floors, columns, stairs, rooms, and walls in the way such houses are built. Google's picture stays in front of it until something
 // breaks. Nothing in here comes from Google: only the outlines (OpenStreetMap, FEMA's USA Structures) and what is usual for a building of that kind.
 import { doors, dug, lies, spot } from './doors.js';
+import { LANDMARKS, egg, facesOut, landmark } from './landmarks.js';
 import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
 import { Kit, MADE, SKIN, kit } from './kit.js';
 import { joined, level, over, paints, roofs, spots, strips } from './roof.js';
@@ -142,7 +143,9 @@ const WALLS = 0.151, GATES = [0xc9c6bb, 0xb9b7ae, 0xa9a394, 0xcfcdc6, 0x8d8a82, 
 const STOREY = { house: 2.75, flats: 3.05, office: 3.9, school: 4, shop: 4.6, church: 9, works: 7.5, shed: 2.7, parking: 3.1 };
 
 /** A building in its own measure. ring: its outline in the frame of the smashing, [x, z] in meters. Gives where it stands, how it is turned, and what the parts of it need to be built. */
-export function survey(b, ring, pieces = []) { // pieces: the parts of a tall house, { ring, from, to }, when it is not the same all the way up
+export function survey(b, ring, pieces = []) { // pieces: the parts of a tall house, { ring, from, to }, when it is not the same all the way up, or the wings around a courtyard, all as high as the house (to: null)
+  if (LANDMARKS[b.id]) return landmark(b, ring);
+  const yard = pieces.length > 0 && pieces.every((q) => q.to === null);
   let p = tidy(ring);
   if (p.length < 3 || Math.abs(areaOf(p)) < 9) return null;
   if (areaOf(p) > 0) p.reverse(); // from now on inside is to the right of the way
@@ -153,7 +156,7 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
   const size = Math.abs(areaOf(p)), seed = chance(b.id), roll = dice(seed);
   let seen = b.scan?.h ? spots(b.scan).map(([x, z, h]) => [...own([x, z]), h]) : null; // how high the laser saw it
   if (seen && level(seen, 0.6) < 1.6) seen = null; // it was not there yet
-  if (seen) b = { ...b, h: b.floors > 5 || pieces.length ? b.h : level(seen, 0.85) + (b.from || 0), floors: b.floors > 5 ? b.floors : null };
+  if (seen) b = { ...b, h: b.floors > 5 || (pieces.length && !yard) ? b.h : level(seen, 0.85) + (b.from || 0), floors: b.floors > 5 ? b.floors : null };
   let kind = b.kind || (size < 45 ? 'shed' : size < 330 && !(b.h > 13) && !(b.floors > 3) ? 'house' : size > 2500 && !(b.h > 14) ? 'works' : 'office');
   if (kind === 'flats' && (seen ? size < 420 && b.h < 13.5 : size < 320 && !(b.h > 10.5)) && !(b.floors > 3)) kind = 'house';
   if (kind === 'house' && (size > 520 || b.h > 14.5 || b.floors > 4)) kind = 'flats';
@@ -170,15 +173,16 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
     else if (floors > 12) H *= 1.03;
   }
   let layers = null;
+  if (yard) pieces = pieces.map((q) => ({ ...q, from: b.from || 0, to: (b.from || 0) + floors * H }));
   const base = b.from || (pieces.length ? Math.min(...pieces.map((q) => q.from)) : 0), top = Math.max(...pieces.map((q) => q.to));
-  if (pieces.length && !['house', 'shed', 'church', 'works', 'parking'].includes(kind) && top - base > 7) {
+  if (pieces.length && !['house', 'shed', 'church', 'works', ...(yard ? [] : ['parking'])].includes(kind) && (yard || top - base > 7)) {
     layers = pieces.map((q) => { let o = tidy(q.ring); if (areaOf(o) > 0) o.reverse(); o = tidy(square(o.map(own)), 0.5, 0.12); return { poly: inset(o, 0.12), y0: Math.max(0, q.from - base), y1: q.to - base, a: Math.abs(areaOf(o)) }; }).filter((q) => q.poly.length > 2 && q.a > 40).sort((x, y) => y.a - x.a);
     layers = layers.filter((q, i) => !layers.some((o, j) => j < i && o.y0 <= q.y0 + 1 && o.y1 >= q.y1 - 1 && q.poly.every(([x, z]) => within(o.poly, x, z) || beside(o.poly, x, z) < 0.5))); // none inside of another
-    if (tiles(p, 4).reduce((sum, [x, z, w, d]) => sum + (layers.some((q) => within(q.poly, x, z)) ? w * d : 0), 0) < 0.55 * size) layers = null; // they do not make up the whole of it
+    if (tiles(p, 4).reduce((sum, [x, z, w, d]) => sum + (layers.some((q) => within(q.poly, x, z)) ? w * d : 0), 0) < 0.55 * (size - (b.open ?? 0))) layers = null; // they do not make up the whole of it
     else { floors = Math.max(1, Math.round((top - base) / H)); H = (top - base) / floors; layers = stacked(layers, H, floors); }
   }
   p = inset(p, kind === 'house' ? 0.4 : kind === 'shed' ? 0.25 : 0.12); // outlines are drawn along the roof
-  return { id: b.id, name: b.name, kind, at: mid, turn: -a, poly: p, floors, H, rise, tall: floors * H + rise + (rise ? 0.4 : 0.8), base: 0.25, dye: b.scan?.p ? { x: b.scan.x, z: b.scan.z, s: b.scan.s, nx: b.scan.nx, nz: b.scan.nz, p: b.scan.p } : null, seen: seen && (kind === 'house' || kind === 'shed') ? seen : null, size, seed, made: b.made ?? '', layers, firm: kind === 'house' || kind === 'shed' ? 2 : 1, parts: parts(p, kind, floors, size) };
+  return { id: b.id, name: b.name, kind, at: mid, turn: -a, poly: p, floors, H, rise, tall: floors * H + rise + (rise ? 0.4 : 0.8), base: 0.25, dye: b.scan?.p ? { x: b.scan.x, z: b.scan.z, s: b.scan.s, nx: b.scan.nx, nz: b.scan.nz, p: b.scan.p } : null, seen: seen && (kind === 'house' || kind === 'shed') ? seen : null, size, seed, made: b.made ?? '', old: Boolean(b.old), layers, firm: kind === 'house' || kind === 'shed' ? 2 : 1, parts: parts(p, kind, floors, size) };
 }
 
 /** The same building with the roofs the laser saw. This takes some milliseconds, so it is only done for a house that is about to be opened. */
@@ -303,6 +307,7 @@ export function openings(r, blocks) {
     const q = b.q, h = b.s.map((x) => x / 2), e = q ? [0, 1, 2].map((k) => { const [x, y, z, w] = q, m = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]][k]; return Math.abs(m[0]) * h[0] + Math.abs(m[1]) * h[1] + Math.abs(m[2]) * h[2]; }) : h;
     const lo = b.p.map((x, k) => x - e[k] - 0.35), hi = b.p.map((x, k) => x + e[k] + 0.35);
     let near = 0;
+    if (r.own) { near = facesOut(b, lo, hi); out.set([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, (hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2, near], 7 * i); return; }
     for (const { a, u, l, y0, y1 } of line) { // how far it is from every wall
       if (b.p[1] < y0 || b.p[1] > y1) continue;
       const x = b.p[0] - a[0], z = b.p[2] - a[1], along = x * u[0] + z * u[1], reach = Math.abs(u[0]) * e[0] + Math.abs(u[1]) * e[2], deep = x * u[1] - z * u[0] - Math.abs(u[1]) * e[0] - Math.abs(u[0]) * e[2];
@@ -316,9 +321,14 @@ export function openings(r, blocks) {
   return out;
 }
 
+const BOARDS = new Set([SKIN.siding, SKIN.brick, SKIN.stucco]), FACES = new Set([SKIN.brick, SKIN.oldbrick, SKIN.palebrick, SKIN.panels, SKIN.stucco, SKIN.ashlar, SKIN.fieldstone, SKIN.ribs, SKIN.front]);
+/** Does this piece get the color the walls of its building have in Google's picture, see hues.js? The last layer of a wooden house, and the front of everything larger, unless that is of glass. */
+export const outer = (b, house) => (house ? b.lay === 2 && BOARDS.has(b.skin) : b.dress ?? (b.out === 4 && FACES.has(b.skin) && !(b.skin === SKIN.front && b.m === sheet)));
+
 /** The blocks of one part, as fine as there is room for. */
 export function raise(r, part = 0) {
   if (r.kind === 'house' || r.kind === 'shed') return painted(fit(kit((k) => home(k, r))()), r);
+  if (r.kind === 'egg') return kit((k) => egg(k, r, { tiles }))(); // every piece of it fits already
   let last = null;
   for (const c of [1.15, 1.5, 2, 2.7, 3.6, 4.6, 5.35]) {
     if (r.size * r.floors / (r.parts.length * c * c) > BUDGET * 0.7 && c < 5) continue;
@@ -560,12 +570,14 @@ function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wing
 const STYLES = {
   flats: [['brick', 0], ['oldbrick', 0], ['palebrick', 0], ['brick', 0x7a4a38]], office: [['panels', 0xa9a69c], ['bands', 0xb4b0a4], ['brick', 0], ['glass', 0x20282d], ['panels', 0x8f8c84], ['palebrick', 0]], school: [['brick', 0], ['palebrick', 0], ['brick', 0x8a5a42]], shop: [['brick', 0], ['stucco', 0xa8a294], ['palebrick', 0]], parking: [['panels', 0x9c998f]],
 };
-const SKINS = { brick: [brick, SKIN.brick], oldbrick: [brick, SKIN.oldbrick], palebrick: [brick, SKIN.palebrick], panels: [concrete, SKIN.panels], stucco: [brick, SKIN.stucco], bands: [concrete, SKIN.panels], glass: [concrete, SKIN.panels], fins: [stone, SKIN.panels] };
+const SKINS = { brick: [brick, SKIN.brick], oldbrick: [brick, SKIN.oldbrick], palebrick: [brick, SKIN.palebrick], panels: [concrete, SKIN.panels], stucco: [brick, SKIN.stucco], bands: [concrete, SKIN.panels], glass: [concrete, SKIN.panels], fins: [stone, SKIN.panels], ashlar: [stone, SKIN.ashlar] };
 
-function storeys(k, { poly: p, floors, H, seed, kind, made, layers }, box, c) {
+function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, c) {
   const roll = dice(seed), tower = floors > 8, list = STYLES[kind] ?? STYLES.office; // the same dice for every part, so they match
   let [style, tint] = tower && kind !== 'flats' ? [['fins', 0xd9d6cc], ['glass', 0x20282d], ['bands', 0xb8b4aa], ['fins', 0xcfc8b8]][Math.floor(roll() * 4)] : list[Math.floor(roll() * list.length)];
-  if (/brick/i.test(made)) style = 'brick'; else if (/glass/i.test(made)) style = 'glass'; else if (/stone|marble|granite/i.test(made)) style = 'fins';
+  const cut0 = /stone|marble|granite/i.test(made);
+  if (/brick/i.test(made)) style = old ? 'oldbrick' : 'brick'; else if (/glass/i.test(made)) style = 'glass'; else if (cut0) style = 'fins';
+  if (old && kind !== 'parking' && !/glass|brick/i.test(made)) [style, tint] = cut0 || kind === 'office' || tower ? ['ashlar', [0xc9c0ab, 0xb9ae98, 0xc4bcae][Math.floor(roll() * 3)]] : ['oldbrick', 0]; // the state house of 1899 is no tower of glass
   const [m, skin] = SKINS[style], open = kind === 'parking', slab = tower ? 0.28 : 0.22, t = m === brick ? 0.3 : 0.2, cut = Math.min(5.5, Math.max(1, c)), high0 = c > 2.6 && floors > 5 && !open, rowH = m === brick ? Math.min(1.3, Math.max(0.5, c * 0.42)) : Math.min(2, Math.max(0.8, c * 0.6));
   const frame = paint(style === 'glass' ? 0x2b3034 : 0x6d7074, steel, { firm: 0.35 }), inside = { inner: SKIN.paint, innerTint: 0xa8a69c }, wall = { m, skin, tint, ...inside }, bare = { ...wall, inner: undefined, innerTint: undefined, out: 6 };
   const cover = open ? { skin: SKIN.formed } : { skin: [SKIN.carpet, SKIN.floor, SKIN.tile][Math.floor(roll() * 3)], tint: [0x4f5760, 0x5a5348, 0x46505a][Math.floor(roll() * 3)], inner: SKIN.ceiling, innerTint: 0xaeaca4 };
