@@ -900,6 +900,8 @@ class Page(BaseHTTPRequestHandler):
                 return sky.chart(ask["kind"], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "sky" / "charts"), "image/jpeg", "max-age=86400"
             case "GET", "/api/roads":
                 return (roads.square(int(ask["row"]), int(ask["col"]), get, load, save),)
+            case "GET", "/api/spans":
+                return ([w for w in roads.square(int(ask["row"]), int(ask["col"]), get, load, save)["ways"] if w.get("bridge") and not w.get("tunnel")],)
             case "GET", "/api/ground":
                 return roads.ground(int(ask["row"]), int(ask["col"]), get, DATA / "roads" / "ground"), "application/octet-stream"
             case "GET", "/api/buildings":

@@ -217,7 +217,7 @@ export class Roadway {
   }
 
   /** What lies on the road: see walls() in commute.js, in the frame of the group. */
-  walls(m, move = []) { if (!m.on) this.walled = this.shut = 0; this.#worker?.postMessage({ do: 'walls', ...m }, move); }
+  walls(m, move = []) { if (!m.grids) this.walled = this.shut = 0; this.#worker?.postMessage({ do: 'walls', ...m }, move); }
 
   #gone = new Map(); // id -> the last moment that still has them
   /** One of them is not a driver anymore, and from now on not on the picture either. */

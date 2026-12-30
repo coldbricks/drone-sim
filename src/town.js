@@ -3,6 +3,7 @@
 import { land } from './doors.js';
 import { beside, survey, within } from './real.js';
 import { rest } from './slices.js';
+import { home as bridge } from './spans.js';
 import { ground } from './yard.js';
 
 const TILE = 60; // meters: a large parking lot is done piece by piece
@@ -19,17 +20,20 @@ export class Town {
 
   #reading = null;
 
-  /** ask(lat, lon): the list around a spot. read(row, col): has the laser scan of a square read (scan.js). changed(ids): what is known about these houses is better now. */
-  constructor(ask, { read = async () => false, changed = () => {} } = {}) { this.ask = ask; this.read = read; this.changed = changed; }
+  /** ask(lat, lon): the list around a spot. read(row, col): has the laser scan of a square read (scan.js). changed(ids): what is known about these houses is better now. over(lat, lon): the bridges around it, see spans.js. */
+  constructor(ask, { read = async () => false, changed = () => {}, over = async () => [] } = {}) { this.ask = ask; this.read = read; this.changed = changed; this.over = over; }
 
   /** Finds out what stands around a spot on Earth. Does nothing as long as it is still close to the last one. */
   look({ lat, lon }) {
     if (this.#asking || (this.#at && Math.hypot((lat - this.#at.lat) * north, (lon - this.#at.lon) * east(lat)) < FAR) || performance.now() < (this.again ?? 0)) return this.#asking;
-    const at = { lat, lon };
-    return this.#asking = this.ask(lat, lon).then(({ buildings, trees = [], lots = [], new: more = [] }) => {
+    const at = { lat, lon }, over = this.over(lat, lon).catch(() => []), soon = Promise.race([over, new Promise((ok) => { setTimeout(ok, 1500, null); })]); // the houses do not wait for the bridges
+    return this.#asking = Promise.all([this.ask(lat, lon), soon]).then(([{ buildings, trees = [], lots = [], new: more = [] }, bridges]) => {
       this.#at = at;
+      if (!bridges) over.then((l) => { if (l.length && this.#at === at) this.#at = null; }); // and are asked for again once they are there
       const now = new Map(), better = [];
       for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g)) && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
+      for (const s of bridges ?? []) now.set(s.id, this.homes.get(s.id) ?? bridge(s));
+      if (!bridges) for (const h of this.homes.values()) if (h.b.kind === 'bridge') now.set(h.id, h);
       this.homes = now;
       this.trees = trees;
       this.lots = lots;
@@ -76,7 +80,7 @@ export class Town {
 
   /** The lists and Google's pictures lie a meter or two beside each other, in a whole neighborhood by about the same. This moves a house, as it is, by the small step with which its walls stand where the ground drops. high(x, z): how high it is there, or null. */
   async align(home, high, map) {
-    const N = 7, W = 2 * N + 1, STEP = 0.5, around = [...this.homes.values()].filter((h) => this.put(h).out.length && Math.hypot(h.x - home.x, h.z - home.z) < Math.max(55, home.r + 20)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
+    const N = 7, W = 2 * N + 1, STEP = 0.5, around = [...this.homes.values()].filter((h) => h.b.kind !== 'bridge' && this.put(h).out.length && Math.hypot(h.x - home.x, h.z - home.z) < Math.max(55, home.r + 20)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
     for (const h of around) {
       if (h.map === map) continue;
       const r = rest();
@@ -115,7 +119,20 @@ export class Town {
   }
 
   /** The trees within reach of a spot, in the frame. */
-  wood(x, z, reach) { return this.trees.flatMap(([lon, lat, h, r, base, kind]) => { const [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
+  wood(x, z, reach) { return this.trees.flatMap(([lon, lat, h, r, base, kind]) => { const [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach && !this.#bridged(lat, lon) ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
+
+  /** Is there a bridge at a spot on Earth? The laser takes its lamps, its signs and its piers for trees. */
+  #bridged(lat, lon) {
+    if (this.#spans?.of !== this.homes) { // every few meters a point of it, in boxes of 12 meters
+      const { homes } = this, boxes = new Map(), [first] = homes.values(), wide = first ? east(first.lat) : 1;
+      for (const h of homes.values()) if (h.b.kind === 'bridge' && h.plan) for (const [u, v] of h.plan.line) { const x = h.lon * wide + u, y = v - h.lat * north, key = Math.floor(x / 12) + ',' + Math.floor(y / 12); boxes.set(key, [...boxes.get(key) ?? [], [x, y, h.plan.half + 1.5]]); }
+      this.#spans = { of: homes, boxes, wide };
+    }
+    const { boxes, wide } = this.#spans, x = lon * wide, y = -lat * north, i = Math.floor(x / 12), j = Math.floor(y / 12);
+    if (boxes.size) for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const [u, v, r] of boxes.get(a + ',' + b) ?? []) if ((u - x) ** 2 + (v - y) ** 2 < r * r) return true;
+    return false;
+  }
+  #spans = null;
 
   /** Pieces of parking lots within reach of a spot, in the frame, the closest first: { id, ring and aisles of the whole lot, mid: the middle of the piece, box: its corners, mine(x, z): does a spot belong to it }. */
   yards(x, z, reach) {

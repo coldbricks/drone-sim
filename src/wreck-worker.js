@@ -3,6 +3,7 @@ import { MADE } from './kit.js';
 import { STEP, Smash } from './smash.js';
 import { SIZES } from './smash.wgsl.js';
 
+const DEEP = 5; // how far the bottom of a lake or a river lies under the water, in meters
 const GRID = SIZES.grid, CALM = 0.05; // slower than this counts as standing still, in m/s
 let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null, burns = false, doze = false; // doze: something burns, but nothing moves. The time goes on, and nobody has to work for it
 const CALMED = 7; // so many seconds after the worst everything goes by the calm rules (smash.js, late). What still trembles three seconds later is held tight, until something new happens
@@ -101,13 +102,14 @@ const jobs = {
   /** Real ones nobody looks at anymore. */
   forget({ kinds }) { for (const k of kinds) if (!built.some((b) => b.kind === k)) packs.delete(k); },
   port({ port }) { cook = port; port.onmessage = ({ data }) => { packs.set(data.kind, data); for (const ok of waiting.get(data.kind) ?? []) ok(data); waiting.delete(data.kind); }; },
-  /** Heights as the graphics card read them back: rows from south to north, 5000 added, 0 for nothing. pads: the concrete under buildings, { x, z, w, d, turn, top }. */
-  ground({ px, x, z, half, pads, which }) {
+  /** Heights as the graphics card read them back: rows from south to north, 5000 added, 0 for nothing. pads: the concrete under buildings, { x, z, w, d, turn, top }. wet: where there is water, in the same order, sea: how high it stands. */
+  ground({ px, x, z, half, pads, which, wet = null, sea = null }) {
     const y = new Float32Array(GRID * GRID), hard = new Uint8Array(GRID * GRID), cell = 2 * half / GRID; // hard: concrete, nothing digs there
     let low = Infinity;
     for (let i = 0; i < px.length; i++) if (px[i] > 0 && px[i] < low) low = px[i];
     if (low === Infinity) { S.noGround(which); land[which] = null; return; } // nothing of the ground is there yet
-    for (let j = 0; j < GRID; j++) for (let i = 0, a = (GRID - 1 - j) * GRID, b = j * GRID; i < GRID; i++) { const h = px[a + i]; y[b + i] = (h > 0 ? h : low) - 5000; }
+    for (let j = 0; j < GRID; j++) for (let i = 0, a = (GRID - 1 - j) * GRID, b = j * GRID; i < GRID; i++) { const h = px[a + i]; y[b + i] = (h > 0 ? h : low) - 5000; if (wet?.[a + i] && Math.abs(y[b + i] - sea) < 1) y[b + i] -= DEEP; }
+    if (!which) S.sea = wet ? sea : null;
     for (const p of pads) {
       const c = Math.cos(p.turn), s = Math.sin(p.turn), r = Math.hypot(p.w, p.d) / 2 + cell, i0 = Math.max(0, Math.floor((p.x - r - x + half) / cell)), i1 = Math.min(GRID - 1, Math.ceil((p.x + r - x + half) / cell)), j0 = Math.max(0, Math.floor((p.z - r - z + half) / cell)), j1 = Math.min(GRID - 1, Math.ceil((p.z + r - z + half) / cell));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const u = x - half + (i + 0.5) * cell - p.x, v = z - half + (j + 0.5) * cell - p.z; if (Math.abs(u * c - v * s) < p.w / 2 && Math.abs(u * s + v * c) < p.d / 2) { y[j * GRID + i] = p.top; hard[j * GRID + i] = 1; } }
@@ -132,7 +134,7 @@ const jobs = {
     if (b && v) wake();
     return { built: b ? { first: b.first, n: b.n, stamp: b.stamp, time: S.time, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } : { no: 'full' } };
   },
-  ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, at: stamp }); },
+  ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, at: stamp, thrown: true }); },
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },
   parts({ list }) { for (const t of list) put(t.id, { ...t, mass: Math.max(0.03, t.s[0] * t.s[1] * t.s[2] * 420), made: MADE.plastic, grip: 0.5, part: true }); },
   /** These blow up in a while, wherever they are by then. list: { i: place among the things, in: seconds, reach, out }. */
@@ -174,7 +176,7 @@ const jobs = {
     pressed += ((now - Math.max(began, done)) / (1000 * steps * STEP) - pressed) * 0.15;
     done = now;
     if (bombs.size) {
-      for (let i = 0; i < r.hits.length; i += 7) if (r.hits[i + 4] & 0x200 && bombs.has(r.hits[i + 6]) && !bombs.get(r.hits[i + 6]).through) blow(r.hits[i + 6], [...r.hits.subarray(i, i + 3)]);
+      for (let i = 0; i < r.hits.length; i += 7) if (bombs.has(r.hits[i + 6]) && (r.hits[i + 4] & 0x400 ? bombs.get(r.hits[i + 6]).thrown : r.hits[i + 4] & 0x200 && !bombs.get(r.hits[i + 6]).through)) blow(r.hits[i + 6], [...r.hits.subarray(i, i + 3)]); // on the water a bomb goes off, too. What is in a house does not
       for (const [i, b] of bombs) { // what was thrown goes off when something stops it. through: a tree or a house does not
         if (b.at > seen) continue;
         const q = [...r.pose.subarray(8 * i, 8 * i + 3)], u = b.p && q.map((x, k) => (x - b.p[k]) / (steps * STEP));

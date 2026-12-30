@@ -82,7 +82,7 @@ export const FLASH = /* glsl */`
 /** What an explosion or a house that came down leaves behind: a burnt spot, blackest in the middle and drawn outward in rays, a gray one full of dust, or white foam on a lake. */
 const MARKS = 8;
 export const STAINS = /* glsl */`
-  uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down), how many there are, and how hot the burnt ones still are
+  uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; uniform vec4 lake; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down), how many there are, and how hot the burnt ones still are
   vec3 stains(vec3 p, vec3 n) { // how black it is, how dusty, and how much foam there is
     vec3 all = vec3(0.);
     for (int i = 0; i < ${MARKS}; i++) {
@@ -222,8 +222,10 @@ const FRAGMENT = /* glsl */`
     clear = mix(smoothstep(.15, .85, clear), clear, step(.5, wild)); // the sun is small, so the edge of a shadow is sharper than its map
     if (drone.w > 0. && clear > 0.) { vec3 q = drone.xyz - p; float along = dot(q, airSun); clear *= along > 0. ? smoothstep(.06 + along * .003, .2 + along * .006, length(q - airSun * along)) : 1.; } // the drone's own shadow
     float same = smoothstep(.9994, .99996, dot(photoSun, airSun)); // under the sun of the pictures their own shadows stay as they are
+    float calm = 0.;
     #ifdef GAP
-    same *= 1. - smoothstep(.55, .95, clear - free); // what threw this shadow is gone, so the sun gets here now
+    float freed = smoothstep(.55, .95, clear - free); same *= 1. - freed; // what threw this shadow is gone, so the sun gets here now
+    calm = freed * smoothstep(.8, .4, abs(dot(p, lake.xyz) - lake.w)) * step(.9, n.y); get *= 1. - .76 * calm; // a lake mirrors the sky, in the shade as well: the sun changes less there
     #endif
     float built = sunLight.g > 0. ? blocks(p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1))) : 1.;
     float sunny = mix(get * clear, hit * lit, same) * built, free0 = roomy(p, n), white0 = snowed(p, n, tree, wild); vec3 dirty0 = marked > .5 ? stains(p, n) : vec3(0.);
@@ -240,7 +242,7 @@ const FRAGMENT = /* glsl */`
     if (marked > .5) c = stained(c, dirty0, .3183);
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
     now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n); // a camera set for daylight, with the light that bounces between houses
-    c *= now * expose;
+    c *= now * expose * mix(vec3(1.), vec3(.95, .93, 1.2), calm);
     c = airBetween(c, way);
     float grain = 0.;
     #ifdef FADE
@@ -422,7 +424,7 @@ export class Light {
   constructor(renderer, air, size = 2048) {
     this.renderer = renderer;
     this.air = air;
-    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 } };
+    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 }, lake: { value: new Vector4(0, 0, 0, 1e9) } };
     this.sun = new Shade(renderer, 'sun', u, size);
     this.photo = new Shade(renderer, 'photo', u, size);
     this.caster = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, vertexShader: VERTEX, fragmentShader: CASTER, uniforms: {}, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2 });
@@ -467,6 +469,9 @@ export class Light {
     renderer.compile(new Mesh(g, this.caster), eye, scene);
     renderer.setRenderTarget(null);
   }
+
+  /** Where the water stands, or null: a frame, and how high it is there. */
+  lake(frame, y = 0) { const { value } = this.uniforms.lake; if (!frame) value.set(0, 0, 0, 1e9); else { const e = frame.elements; value.set(e[4], e[5], e[6], e[4] * (e[4] * y + e[12]) + e[5] * (e[5] * y + e[13]) + e[6] * (e[6] * y + e[14])); } }
 
   /** Burnt and dusty spots, and foam. list: [{ at: a Vector3 in the scene, r, k: how strong, burnt above 0, dusty below, foam from -1 to -2 }], warm: by how many degrees the burnt ones are warmer than what is around them. */
   mark(list, warm = 0) {

@@ -19,6 +19,7 @@ export class Smash {
   big = [1]; // what is too large for the cells: the drone, balls, long beams
   rope = null; // { i, length }
   push = [0, -9.81, 0];
+  sea = null; // how high the water stands, if there is any: whatever lies more than 3.5 meters under that is under water
   late = 0; // 0 to 1: is the worst over? Then it goes by these rules, and things come to rest sooner. Up to 2: boards that are stuck in each other tremble, and are held tighter and tighter
   later = { stiff: 16, fade: 0.995, learn: 1, rub: 8 }; // rub: how hard wood rubs on wood, see the shader. A stronger calm on top of that would hold a floor in the air whose posts are gone
   flies = null; // where the drone is, and how large
@@ -340,6 +341,7 @@ export class Smash {
     u.set(room, 64);
     f[80] = later.rub * Math.min(1, late);
     f[81] = Math.max(0, late - 1);
+    f[82] = this.sea ?? 0; f[83] = this.sea === null ? 0 : 1;
     f.set([tune.start, tune.top, tune.hold, to('learn'), tune.apart, tune.firm, tune.quick, tune.touch], 56);
     this.device.queue.writeBuffer(this.b.now, 0, this.#now);
   }

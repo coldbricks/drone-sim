@@ -5,7 +5,7 @@ const FINE = 2; // the same where one crosses a junction
 const RAD = Math.PI / 180, SWAY = 2.6; // m/s^2: so hard one lets a curve push
 const RANK = { motorway: 8, trunk: 7, primary: 6, secondary: 5, tertiary: 4, unclassified: 3, residential: 2, living_street: 1 };
 const LIMIT = { motorway: 29, trunk: 24.6, primary: 17.9, secondary: 15.6, tertiary: 13.4, unclassified: 13.4, residential: 11.2, living_street: 4.5 }; // m/s where no sign is known
-const WIDE = { motorway: 3.65, trunk: 3.6, primary: 3.45, secondary: 3.4, tertiary: 3.3, unclassified: 3.1, residential: 3, living_street: 2.7 };
+export const WIDE = { motorway: 3.65, trunk: 3.6, primary: 3.45, secondary: 3.4, tertiary: 3.3, unclassified: 3.1, residential: 3, living_street: 2.7 };
 const DAILY = { motorway: 13000, trunk: 8500, primary: 5500, secondary: 3600, tertiary: 1900, unclassified: 450, residential: 130, living_street: 30 }; // cars per lane on a day where nobody has counted
 const TURN = { left: -1, slight_left: -1, sharp_left: -1, reverse: -1, right: 1, slight_right: 1, sharp_right: 1, through: 0, none: 0, '': 0, merge_to_left: 0, merge_to_right: 0 };
 

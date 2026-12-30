@@ -138,9 +138,9 @@ export class Gap {
 
   #touch(x0, y0, z0, x1, y1, z1) { const d = this.#dirty ??= [this.n, NY, this.n, -1, -1, -1]; d[0] = Math.min(d[0], x0); d[1] = Math.min(d[1], y0); d[2] = Math.min(d[2], z0); d[3] = Math.max(d[3], x1); d[4] = Math.max(d[4], y1); d[5] = Math.max(d[5], z1); }
 
-  /** What must stay: inside an outline everything above y may go, and up to `rim` meters around it what is higher than ground(x, z, how far from the wall) says. */
+  /** What must stay: inside an outline everything above y may go (a height, or a function of x and z), and up to `rim` meters around it what is higher than ground(x, z, how far from the wall) says. */
   keep(out, y, rim, ground) {
-    this.#cells(out, rim, (i, k, x, z, far) => { const o = i + this.n * k; if (!far) { this.#low[o] = y; this.#own[o] = 1; } else if (!this.#own[o]) this.#low[o] = Math.min(this.#low[o], ground(x, z, far)); });
+    this.#cells(out, rim, (i, k, x, z, far) => { const o = i + this.n * k; if (!far) { this.#low[o] = typeof y === 'function' ? y(x, z) : y; this.#own[o] = 1; } else if (!this.#own[o]) this.#low[o] = Math.min(this.#low[o], ground(x, z, far)); });
   }
 
   #cells(out, rim, f) {

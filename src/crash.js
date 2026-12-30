@@ -37,7 +37,7 @@ export function push(c, { p, reach, out }) {
 /** What a sign calls it. what: the kinds of things that lie there, see rubble() in wreck.js. */
 export function called(what) {
   const own = [...what].find((k) => PLANS[k] && k !== 'house');
-  return what.has('building') ? 'BUILDING' : what.has('house') ? 'HOUSE' : own ? PLANS[own].name : what.has('crater') ? 'CRATER' : what.has('tree') ? 'TREE' : [...what].some((k) => k !== 'car') ? 'DEBRIS' : null;
+  return what.has('bridge') ? 'BRIDGE' : what.has('building') ? 'BUILDING' : what.has('house') ? 'HOUSE' : own ? PLANS[own].name : what.has('crater') ? 'CRATER' : what.has('tree') ? 'TREE' : [...what].some((k) => k !== 'car') ? 'DEBRIS' : null;
 }
 
 const _m = new Matrix4(), _o = new Vector3(), _d = new Vector3();
@@ -69,7 +69,7 @@ export class Crash {
     const { wreck, roadway } = this, runs = roadway.mode !== 'off' && roadway.cars.ready && roadway.placed;
     if (runs && now > this.#struck) this.#touch(drone, now);
     this.on = Boolean(runs && wreck.on && !wreck.failed);
-    if (!this.on) { this.#blasts = []; if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ on: null }); } return; }
+    if (!this.on) { this.#blasts = []; if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ grids: null }); } return; }
     if (!this.#ready) { this.#ready = true; wreck.garage(); }
     this.#look();
     const { balls, bits } = wreck.threats(), tough = drone.kind.tough && !drone.crashed;
@@ -83,6 +83,7 @@ export class Crash {
       }
       if (bits.length) this.#rain(bits, now);
       for (const b of this.#blasts) { const p = wreck.into(b.at); for (const c of this.near) { const hit = push(c, { p, reach: b.reach, out: b.out }); if (hit) this.#over(c, now, hit); } }
+      if (wreck.gapes) for (const c of this.near) if (wreck.sinks(c.p, c.h)) this.#over(c, now); // the deck goes down under them, or they brake too late
       for (const id of roadway.crashed.splice(0)) { const c = this.near.find((o) => o.id === id); if (c) this.#over(c, now); }
     }
     this.#blasts = [];
@@ -136,12 +137,12 @@ export class Crash {
 
   /** What lies on the road goes to the drivers. */
   #walls() {
-    const { wreck, roadway } = this, r = wreck.rubble(1);
-    if (!r) { if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ on: null }); } return; }
+    const { wreck, roadway } = this, here = wreck.rubble(1), far = wreck.left?.() ?? [];
+    if (!here && !far.length) { if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ grids: null }); } return; }
     this.#walled = true;
-    this.what = r.what;
-    const mid = _o.set((r.box[0] + r.box[2]) / 2, 0, (r.box[1] + r.box[3]) / 2).applyMatrix4(wreck.group.matrixWorld).applyMatrix4(_m.copy(roadway.group.matrixWorld).invert()), h = (r.box[2] - r.box[0]) / 2;
-    roadway.walls({ box: [mid.x - h, mid.z - h, mid.x + h, mid.z + h], cell: r.cell, n: r.n, on: r.on }, [r.on.buffer]);
+    this.what = new Set([...(here?.what ?? []), ...far.map((r) => r.what)]);
+    const back = _m.copy(roadway.group.matrixWorld).invert().multiply(wreck.group.matrixWorld), grids = [...(here ? [here] : []), ...far.map((r) => ({ ...r, on: r.on.slice() }))].map(({ box, cell, n, on }) => { const mid = _o.set((box[0] + box[2]) / 2, 0, (box[1] + box[3]) / 2).applyMatrix4(back), h = (box[2] - box[0]) / 2; return { box: [mid.x - h, mid.z - h, mid.x + h, mid.z + h], cell, n, on }; }); // from the frame of the smashing to that of the traffic
+    roadway.walls({ grids }, grids.map((g) => g.on.buffer));
   }
 
   /** What is written over the road: what lies on it, and how many lanes are closed by cars. */

@@ -22,7 +22,7 @@ struct Now { // the same for all steps of one go
   tune: vec4f, // stiffness to begin with and at most, how much force is remembered, how fast forces learn
   apart: vec4f, // of an overlap: which part of it goes in one step, how stiff, how fast at most, how much may stay
   room: array<vec4u, 4>, // for how many things of each color there is time
-  late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that
+  late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that. z: how high the water stands, if w is above 0
 }
 struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
@@ -103,6 +103,9 @@ fn wayOut(p: vec3f) -> Out {
   return o;
 }
 
+/** Is it in a lake or a river? The ground lies far under the water there (wreck-worker.js), so a cellar right beside it stays dry. */
+fn soaked(p: vec3f, tall: f32) -> bool { return now.late.w > 0. && p.y - tall < now.late.z && height(p.x, p.z) < now.late.z - 3.5; }
+
 // ------------------------------------------------ what is close to what
 
 @compute @workgroup_size(64) fn predict(@builtin(global_invocation_id) id: vec3u) {
@@ -110,7 +113,12 @@ fn wayOut(p: vec3f) -> Out {
   if (i >= now.n) { return; }
   atomicStore(&marks[i], links[FIRST + i].x); // contacts come in front of the bonds
   if (i == 0u || !alive(i)) { go[i] = Step(vec4f(0.), vec4f(0.)); boxes[i] = Box(vec3f(1e9), 0., vec3f(-1e9), 0.); return; }
-  let t = things[i]; let x = pose[i]; var m = motion[i]; let h = now.h;
+  let t = things[i]; let x = pose[i]; var m = motion[i]; let h = now.h; let a = axes(x.q); let tall = select(abs(a[0].y) * t.half.x + abs(a[1].y) * t.half.y + abs(a[2].y) * t.half.z, t.ball, t.ball > 0.);
+  if (i > 1u && soaked(x.p.xyz, tall)) { // water carries it, more or less, and slows it down. What is hollow fills up
+    let bulk = select(8. * t.half.x * t.half.y * t.half.z, 4.19 * t.ball * t.ball * t.ball, t.ball > 0.); let made = t.kind & 0xffu; let dense = max(t.mass / max(1000. * bulk, 1e-6), select(.3, 1.25, made == 3u || made == GLASS || made == 8u));
+    let part = clamp((now.late.z - x.p.y + tall) / (2. * tall), 0., 1.); let less = exp(-h * part * (.7 + .55 * length(m.l.xyz) / (dense * max(tall, .05))));
+    m = Motion(vec4f(m.l.xyz * less + vec3f(0., h * 9.81 * part / dense, 0.), m.l.w), vec4f(m.a.xyz * exp(-h * part * 2.2), m.a.w)); motion[i] = m;
+  }
   let quick = max(length(m.l.xyz) + length(m.a.xyz) * length(t.half), 0.);
   if (now.blast[0].w > 0. && i > 1u) { // something burst here: it throws everything around it out of the way
     let d = x.p.xyz - now.blast[0].xyz; let far = length(d); let k = 1. - far / now.blast[0].w;
@@ -119,7 +127,7 @@ fn wayOut(p: vec3f) -> Out {
   atomicStore(&marks[4u * THINGS + i], bitcast<u32>(max(quick, length(m.l.xyz))));
   let fall = clamp(-(m.l.y - m.l.w) / h / 9.81, 0., 1.); // what is held does not fall: starting from there it needs fewer rounds
   go[i] = Step(vec4f(h * m.l.xyz + select(h * h * fall * now.push.xyz, vec3f(0.), i == 1u), 0.), vec4f(h * m.a.xyz, 0.));
-  let a = axes(x.q); let e = select(abs(a[0]) * t.half.x + abs(a[1]) * t.half.y + abs(a[2]) * t.half.z, vec3f(t.ball), t.ball > 0.) + .02 + h * length(m.a.xyz) * .5 * length(t.half);
+  let e = select(abs(a[0]) * t.half.x + abs(a[1]) * t.half.y + abs(a[2]) * t.half.z, vec3f(t.ball), t.ball > 0.) + .02 + h * length(m.a.xyz) * .5 * length(t.half);
   let far = h * m.l.xyz; boxes[i] = Box(x.p.xyz - e + min(far, vec3f(0.)), select(0., 1., t.ball > 0. || max(t.half.x, max(t.half.y, t.half.z)) > 2.8), x.p.xyz + e + max(far, vec3f(0.)), 0.);
 }
 
@@ -298,7 +306,7 @@ fn touching(a: u32, b: u32, n: vec3f) {
 
 fn face(h: vec3f) -> f32 { return max(h.x * h.y, max(h.y * h.z, h.x * h.z)); } // the largest side of a box, as a part of the same for all
 
-/** For the ears, and for dust. what: the material, 0x100: a joint broke, 0x200: the whole thing went to pieces. */
+/** For the ears, and for dust. what: the material, 0x100: a joint broke, 0x200: the whole thing went to pieces, 0x400: it fell into the water; then energy is its mass. */
 fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
   let k = atomicAdd(&out[C_HITS], 1u); let o = HIT0 + 8u * (k % HITS);
   atomicStore(&out[o], bitcast<u32>(p.x)); atomicStore(&out[o + 1u], bitcast<u32>(p.y)); atomicStore(&out[o + 2u], bitcast<u32>(p.z)); atomicStore(&out[o + 3u], bitcast<u32>(energy)); atomicStore(&out[o + 4u], what); atomicStore(&out[o + 5u], bitcast<u32>(speed)); atomicStore(&out[o + 6u], who);
@@ -461,6 +469,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   let t = things[i];
   if (!alive(i)) { if ((t.kind & 0xff00u) != 0u && (t.kind & 0x100000u) == 0u) { count(C_DOWN); } pose[i].p.w = 1.; return; } // gone: the picture leaves it out
   let g = go[i]; let h = now.h; var m = motion[i];
+  if (i > 1u && now.settle == 0u && now.late.w > 0. && m.l.y < -1.5 && pose[i].p.y > now.late.z && pose[i].p.y + g.l.y <= now.late.z && soaked(pose[i].p.xyz, 1.)) { hit(vec3f(pose[i].p.x, now.late.z, pose[i].p.z), t.mass, (t.kind & 0xffu) | 0x400u, length(m.l.xyz), i); } // it falls in
   if (i > 1u) {
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
     let slow = exp(-h * (t.drag + .02)); let calm = select(1., .9, now.settle > 0u);

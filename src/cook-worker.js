@@ -7,6 +7,7 @@ import { PLANS, RIDES } from './plans.js';
 import { measured, openings, outer, raise } from './real.js';
 import { settle } from './settle.js';
 import { Smash } from './smash.js';
+import { Spans } from './spans.js';
 import { SIZES } from './smash.wgsl.js';
 
 let stage, there = null, busy = 0, full = 0, made = 0, now = ''; // there: the way to the physics; busy, full: until when it needs most of the graphics card, or all of it
@@ -15,6 +16,8 @@ const hurry = new Set(); // what somebody waits for
 let rush = 0; // until when somebody waits for all of it
 let hand = false, turn = null; // hand: a headset is on, and there is only time right after one of its pictures, see go()
 const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
+
+const spans = new Spans(async (row, col) => { const r = await fetch(`/api/spans?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`The bridges: ${r.status}`); return r.json(); });
 
 const plain = (shape) => shape?.kind === 'house' || shape?.kind === 'shed';
 
@@ -64,6 +67,8 @@ const jobs = {
   hurry({ kind, all = 0 }) { if (all) rush = performance.now() + all; else hurry.add(kind); }, // all: everything there is, for so many milliseconds
   port({ port }) { there = port; port.onmessage = ({ data }) => { busy = performance.now() + data.busy; if (data.full) full = busy; }; },
   tree({ n, less }) { return { tree: packed(grow(TREES[n], less)) }; },
+  /** The bridges around a spot. */
+  async spans({ lat, lon }) { return { spans: await spans.near(lat, lon) }; },
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },
   /** Only the outside of a house, for the ones nobody has touched yet. It does not have to find its rest: nothing ever moves it. */
   async front({ real }) {

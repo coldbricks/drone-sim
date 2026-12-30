@@ -2,6 +2,8 @@
 import http.client, json, os, shutil, subprocess, sys, tempfile, time, unittest, urllib.parse
 from pathlib import Path
 
+import roads
+
 HERE, PORT, KEY = Path(__file__).resolve().parent.parent, 8197, "made-up-key-for-the-test"
 OURS = {"X-Drone-Sim": "1"}
 SPOT = {"lat": 42.65, "lon": -73.76, "h": 90, "heading": 32}
@@ -244,6 +246,13 @@ class Server(unittest.TestCase):
         mine = {"file": "mine.glb", "size": .5, "turn": 0, "like": "racer"}
         self.assertEqual(ask("POST", "/api/drones", {"kind": "mach", "drones": [mine]})[1], {"now": None, "kind": "mach", "drones": [mine]})
         self.assertEqual(ask("POST", "/api/drones", {"kind": "<b>", "drones": [{**mine, "like": "../x"}]})[1], {"now": None, "kind": "mini", "drones": [{"file": "mine.glb", "size": .5, "turn": 0}]})
+
+    def test_only_the_bridges_of_a_square(self):
+        ways = [{"id": 1, "kind": "motorway", "pts": [[-73.75, 42.65], [-73.75, 42.651]], "bridge": 1}, {"id": 2, "kind": "primary", "pts": [[-73.75, 42.65], [-73.75, 42.651]]}, {"id": 3, "kind": "primary", "pts": [[-73.75, 42.65], [-73.75, 42.651]], "bridge": 1, "tunnel": 1}]
+        (self.data / "roads").mkdir(parents=True, exist_ok=True)
+        (self.data / "roads" / "2132_-3688.json").write_text(json.dumps({"version": roads.VERSION, "at": round(time.time()), "counted": True, "ways": ways, "signs": []}), encoding="utf-8")
+        self.assertEqual(ask("GET", "/api/spans?row=2132&col=-3688"), (200, ways[:1]))
+        self.assertEqual(ask("GET", "/api/spans?row=nowhere&col=0")[0], 400)
 
     def test_places_without_the_internet(self):
         find = lambda q: ask("GET", "/api/find?q=" + urllib.parse.quote(q, safe=""))

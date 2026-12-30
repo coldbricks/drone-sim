@@ -12,7 +12,7 @@ export const GOODS = ['sofa', 'bed', 'chair', 'shelf', 'fridge', 'bath', 'toilet
 /** Says of these blocks that they are drawn as a model, and which piece of it each one is. dye: what color the gray parts of a piece get. */
 export const modeled = (blocks, what) => { const n = GOODS.indexOf(what); if (n >= 0) blocks.forEach((b, i) => Object.assign(b, { style: PIECES * (n + 1) + i, dye: b.dye ?? 0 })); };
 export const PIECES = 32; // so many at most. The styles below that are for windows
-export const SKIN = { raw: 0, brick: 1, siding: 2, stucco: 3, shingles: 4, planks: 5, panels: 6, paint: 7, ashlar: 8, gravel: 9, bands: 10, ribs: 11, tile: 12, sign: 13, tank: 14, oldbrick: 15, palebrick: 16, lumber: 17, osb: 18, carpet: 19, ceiling: 20, floor: 21, bitumen: 22, rust: 23, formed: 24, fieldstone: 25, wool: 26, front: 27 }; // front: a whole storey of a tall house in one piece, with windows in it
+export const SKIN = { raw: 0, brick: 1, siding: 2, stucco: 3, shingles: 4, planks: 5, panels: 6, paint: 7, ashlar: 8, gravel: 9, bands: 10, ribs: 11, tile: 12, sign: 13, tank: 14, oldbrick: 15, palebrick: 16, lumber: 17, osb: 18, carpet: 19, ceiling: 20, floor: 21, bitumen: 22, rust: 23, formed: 24, fieldstone: 25, wool: 26, front: 27, road: 28 }; // front: a whole storey of a tall house in one piece, with windows in it
 /** What a sign says, and how much wider than high it is. The tint of a sign is its number in here, innerTint the color behind the letters. */
 export const SIGNS = [['GAS', 1.3], ['COLDBRICKS', 6], ['P', 1], ['OPEN 24 HOURS', 3.7], ['DINER', 3], ['EXIT 12', 1.55]];
 //                    brick concrete wood steel plastic glass stone plaster sheet. Steel things are hollow, so they weigh less than solid steel, and cars are mostly air.

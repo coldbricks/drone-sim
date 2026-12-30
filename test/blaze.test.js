@@ -47,6 +47,13 @@ test('what has burned is gone, once, and a wall of brick holds the fire back', (
   assert.equal(f.tick(300, w), null);
 });
 
+test('what falls into the water does not burn on, and is no ash', () => {
+  const w = pieces([board(0, 5), board(9, 0.4)]), f = new Blaze();
+  for (const i of [0, 1]) f.light(i, w.look, 0);
+  const { gone } = burn(f, w, 4, 0, { sea: 0.4 });
+  assert.deepEqual([[...f.burning.keys()], gone], [[0], []]);
+});
+
 test('a house that burns: first the room, then the roof, all of it within minutes, and never too many flames at once', () => {
   const blocks = raise(survey({ id: 'w42', kind: 'house', floors: 2 }, [[0, 0], [12, 0], [12, 8.5], [0, 8.5]])), w = pieces(blocks), sofa = blocks.findIndex((b) => b.style === PIECES * (GOODS.indexOf('sofa') + 1)), f = new Blaze();
   assert.ok(f.light(sofa, w.look, 0));

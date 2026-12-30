@@ -7,6 +7,7 @@ import { LANDMARKS, egg, facesOut, landmark } from './landmarks.js';
 import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
 import { Kit, MADE, SKIN, kit } from './kit.js';
 import { joined, level, over, paints, roofs, spots, strips } from './roof.js';
+import { span } from './spans.js';
 
 const { concrete, wood, steel, glass, brick, plaster, sheet, stone } = MADE;
 const BUDGET = 9000; // so many pieces at most per part of a building
@@ -337,6 +338,7 @@ export const outer = (b, house) => (house ? b.lay === 2 && BOARDS.has(b.skin) : 
 export function raise(r, part = 0) {
   if (r.kind === 'house' || r.kind === 'shed') return painted(fit(kit((k) => home(k, r))()), r);
   if (r.kind === 'egg') return kit((k) => egg(k, r, { tiles }))(); // every piece of it fits already
+  if (r.kind === 'bridge') return kit((k) => span(k, r))();
   let last = null;
   for (const c of [1.15, 1.5, 2, 2.7, 3.6, 4.6, 5.35]) {
     if (r.size * r.floors / (r.parts.length * c * c) > BUDGET * 0.7 && c < 5) continue;

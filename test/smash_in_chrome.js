@@ -44,6 +44,21 @@ window.alone = async () => {
   await look('over a hole', over, (q) => Math.abs(q[1] + 2 - 0.31) < 0.12);
   await look('beside a hole', beside, (q) => Math.abs(q[1] - 0.31) < 0.05);
   S.ground(new Float32Array(N * N), -128, -128, 0.25);
+  // a river beside a bank: concrete goes down in it, a beam of wood swims, steel plate goes down slowly, and beside it nothing changes
+  S.clear();
+  const bed = new Float32Array(N * N);
+  for (let z = 0; z < N; z++) for (let x = 0; x < 512; x++) bed[z * N + x] = -5;
+  S.ground(bed, -128, -128, 0.25);
+  S.sea = 0;
+  const box = (x, m, dense, s = [1, 0.5, 1]) => S.put({ p: [x, 4, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], s, mass: 1000 * dense * s[0] * s[1] * s[2], made: m, grip: 0.6 }), fell = [box(-20, MADE.concrete, 2.4), box(-14, MADE.wood, 0.5), box(-8, MADE.sheet, 0.4), box(20, MADE.concrete, 2.4)], went = [];
+  for (let k = 0; k < 60; k++) { S.steps(12); const { hits } = await S.report(); for (let i = 0; i < hits.length; i += 7) if (hits[i + 4] & 0x400) went.push(fell.indexOf(hits[i + 6])); if (k === 14) await look('steel plate goes down slowly', fell[2], (q) => q[1] < -0.2 && q[1] > -4.4); }
+  await look('concrete in a river', fell[0], (q) => Math.abs(q[1] + 4.75) < 0.1);
+  await look('wood in a river', fell[1], (q) => Math.abs(q[1]) < 0.12);
+  await look('steel plate in a river', fell[2], (q) => q[1] < -4);
+  await look('concrete beside it', fell[3], (q) => Math.abs(q[1] - 0.25) < 0.05);
+  if (went.sort().join() !== '0,1,2') wrong.push(`into the river fell ${went.join()}`);
+  S.sea = null;
+  S.ground(new Float32Array(N * N), -128, -128, 0.25);
   // after everything was cleared away the drone still pushes, and the ground does not go on shaking
   const push = async () => { const k = S.put({ ...ball, ball: 0.31, mass: 5, p: [3, 0.31, 0], v: [0, 0, 0] }); for (let s = 0, x = 0; s < 60; s++) { x += 0.1; S.fly([x, 0.4, 0], [12, 0, 0], 0.5); S.steps(1); } const [x] = await S.read('pose', 32 * k, 32); return x; };
   S.clear();

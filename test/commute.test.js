@@ -156,14 +156,14 @@ test('the roads seen from above: as high as the lanes, as wide as the road, and 
 test('what lies on the road stops everybody, and when it is gone they go on', async () => {
   const { c, lane, x, z } = await driven(), n = 64, on = new Uint8Array(n * n);
   for (let j = 30; j < 34; j++) on.fill(1, j * n, j * n + n); // straight across
-  const { reply } = c.walls({ box: [x - 32, z - 32, x + 32, z + 32], cell: 1, n, on });
+  const { reply } = c.walls({ grids: [{ box: [x - 32, z - 32, x + 32, z + 32], cell: 1, n, on }] });
   assert.ok(reply.walled >= 1 && lane.walls?.length, `${reply.walled} lanes`);
   const { link } = lane.edge, all = c.net.edges.filter((e) => e.link === link).reduce((m, e) => m + e.n, 0);
   assert.equal(reply.closed, all, 'nobody gets through, in both directions');
   on.fill(0);
   for (let j = 30; j < 34; j++) on[j * n + 32] = 1; // only one lane
-  const one = c.walls({ box: [x - 32, z - 32, x + 32, z + 32], cell: 1, n, on }).reply;
+  const one = c.walls({ grids: [{ box: [x - 32, z - 32, x + 32, z + 32], cell: 1, n, on }] }).reply;
   assert.ok(one.walled >= 1 && one.closed < all, `${one.closed} of ${all}`);
-  assert.equal(c.walls({ on: null }).reply.walled, 0);
+  assert.equal(c.walls({ grids: null }).reply.walled, 0);
   assert.ok(c.net.tracks.every((t) => !t.walls));
 });

@@ -53,7 +53,7 @@ test('something falls onto the highway: they stop in front of it, the end of the
   const d = make(highway([75000, 2000, 2000, 0.1, 0.5, 1], { long: 4000 })), on = d.net.edges.find((e) => e.lanes[0].x[0] < 100);
   run(d, 200);
   const box = [3000, -30, 3010, 30];
-  d.walls((x, z) => x > box[0] && x < box[2] && z > box[1] && z < box[3], box);
+  d.walls((x, z) => x > box[0] && x < box[2] && z > box[1] && z < box[3], [box]);
   const ends = [];
   run(d, 170, (t) => { if (t > 60 && Math.abs(t % 10) < 0.05) { const still = d.cars.filter((c) => c.v < 0.5).map((c) => c.t.x[0] + c.s); if (still.length) ends.push([t, Math.min(...still)]); } });
   const front = Math.max(...d.cars.filter((c) => (c.t.x[0] + c.s) < 3006).map((c) => c.t.x[0] + c.s));
@@ -62,7 +62,7 @@ test('something falls onto the highway: they stop in front of it, the end of the
   assert.ok(roll < -1.5 && roll > -9, `the end of the jam moves at ${roll.toFixed(1)} m/s`);
   assert.ok(on && inside(d) < 0.6);
   const held = d.cars.filter((c) => c.v < 1).length;
-  d.walls(() => false, box);
+  d.walls(() => false, [box]);
   const start = d.cars.filter((c) => c.v < 0.5).map((c) => [c, c.t.x[0] + c.s]).sort((a, b) => b[1] - a[1]), at = new Map();
   run(d, 90, (t) => { for (const [c] of start) if (!at.has(c) && c.v > 1) at.set(c, t); });
   const [a, b] = [start[5], start[Math.min(start.length - 1, 75)]], wave = (b[1] - a[1]) / (at.get(b[0]) - at.get(a[0]));
@@ -74,7 +74,7 @@ test('what comes down right in front of somebody is hit', () => {
   const d = make(highway([60000, 100, 0, 0.1, 0.5, 1], { long: 2000 }));
   run(d, 60);
   const c = d.cars.find((x) => x.v > 15 && x.t.x[0] + x.s > 600 && x.t.x[0] + x.s < 1500), x = c.t.x[0] + c.s, z = c.t.z[0];
-  d.walls((p, q) => p > x + 2 && p < x + 6 && Math.abs(q - z) < 1.5, [x - 5, z - 5, x + 12, z + 5]);
+  d.walls((p, q) => p > x + 2 && p < x + 6 && Math.abs(q - z) < 1.5, [[x - 5, z - 5, x + 12, z + 5]]);
   run(d, 1);
   assert.ok(d.crashed.includes(c), 'whoever smashes things takes it over');
   assert.ok(!d.cars.includes(c) || c.v < 1);

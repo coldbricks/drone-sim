@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Canopy, KINDS } from '../src/canopy.js';
 import { fitting, grow, LESS, packed, TREES } from '../src/grow.js';
 import { GOODS, LEAF, PIECES, grove } from '../src/kit.js';
+import { sections } from '../src/spans.js';
 import { Town } from '../src/town.js';
 
 const dice = (n) => () => { n = (n * 16807) % 2147483647; return n / 2147483647; }, sum = (list) => list.reduce((a, b) => a + b, 0);
@@ -103,4 +104,12 @@ test('the town knows which trees stand near a spot', async () => {
   assert.equal(more.length, 0);
   assert.ok(Math.hypot(one.x, one.z) < 0.01);
   assert.deepEqual([one.h, one.r, one.base, one.kind], [9, 3, 1.5, 0]);
+});
+
+test('the lamps and signs of a bridge are no trees', async () => {
+  const way = { id: 7, kind: 'primary', pts: [[-73.802, 42.66], [-73.798, 42.66]], nodes: [1, 2], lanes: 4, one: true, bridge: true, layer: 1, name: 'X' }, tree = (lat) => [-73.8, lat, 9, 3, 1.5, 0];
+  const t = new Town(async () => ({ buildings: [], trees: [tree(42.66003), tree(42.6602)] }), { over: async () => sections([way]) });
+  await t.look({ lat: 42.66, lon: -73.8 });
+  t.settle((lat, lon) => [(lon + 73.8) * 81800, (42.66 - lat) * 110950]);
+  assert.deepEqual(t.wood(0, 0, 60).map((w) => Math.round(w.z)), [-22], 'three meters from the middle it is a lamp, twenty meters away it is a tree');
 });

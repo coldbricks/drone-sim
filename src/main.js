@@ -401,8 +401,8 @@ function tip() {
   else if (play !== 'wreck' || busy || wreck.building || slewing) line = [];
   else if (drone.crashed) line = ['a', 'next drone'];
   else if (wreck.picking) line = known.build > 4 ? [] : wreck.kind === 'cable' ? ['a', 'hangs it under the drone', 'pick', 'something else'] : wreck.site ? ['a', 'puts it there', 'pick', 'something else', 'b', 'never mind'] : ['', 'NO LEVEL GROUND THERE'];
-  else if (wreck.opening) line = ['', wreck.aimed?.home.b.name ? `Getting ${wreck.aimed.home.b.name} ready` : 'Getting that building ready'];
-  else if (wreck.aimed && !wreck.thrown) line = known.throw > 6 ? [] : ['throw', `breaks ${wreck.aimed.home.b.name || 'that building'}`, 'arm', 'something else to throw', 'a', `builds a ${nameOf(wreck.kind)}`];
+  else if (wreck.opening) line = ['', wreck.aimed?.home.b.name ? `Getting ${wreck.aimed.home.b.name} ready` : wreck.aimed?.home.b.kind === 'bridge' ? 'Getting that bridge ready' : 'Getting that building ready'];
+  else if (wreck.aimed && !wreck.thrown) line = known.throw > 6 ? [] : ['throw', `breaks ${wreck.aimed.home.b.name || (wreck.aimed.home.b.kind === 'bridge' ? 'that bridge' : 'that building')}`, 'arm', 'something else to throw', 'a', `builds a ${nameOf(wreck.kind)}`];
   else if (!wreck.any && wreck.town.homes.size) line = known.throw > 6 ? [] : ['', 'Put the cross on any building', ...(far ? [] : ['a', `builds a ${nameOf(wreck.kind)}`])];
   else if (!wreck.any) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
   else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : wreck.arm.row ? 'calls in a plane with nine bombs' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];

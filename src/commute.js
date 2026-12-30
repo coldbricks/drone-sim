@@ -157,7 +157,7 @@ export class Commute {
     return { reply: { paved: out, id }, move: [out.buffer] };
   }
   /** What lies on the road: { box, cell, n, on: 1 for every cell something lies in }. */
-  walls({ box = [-Infinity, -Infinity, Infinity, Infinity], cell, n, on }) { const walled = this.drivers?.walls(on ? (x, z) => { const i = Math.floor((x - box[0]) / cell), j = Math.floor((z - box[1]) / cell); return i >= 0 && j >= 0 && i < n && j < n && on[j * n + i] > 0; } : () => false, box) ?? 0; return { reply: { walled, closed: this.drivers?.closed ?? 0 } }; }
+  walls({ grids }) { const walled = this.drivers?.walls((x, z) => Boolean(grids?.some(({ box, cell, n, on }) => { const i = Math.floor((x - box[0]) / cell), j = Math.floor((z - box[1]) / cell); return i >= 0 && j >= 0 && i < n && j < n && on[j * n + i] > 0; })), grids?.map((g) => g.box) ?? []) ?? 0; return { reply: { walled, closed: this.drivers?.closed ?? 0 } }; }
 
   /** Which road an operator looks at: the busiest one close to a spot. null: none. */
   watch({ x, z } = {}) {

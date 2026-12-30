@@ -303,7 +303,7 @@ export class Blocks {
             else if (skin == 6) { k = P_CONCRETE; much = .95; glossy = 1.15; }
             else if (skin == 7) { if (made0 == 3 || made0 == 8 || made0 == 4) { k = P_METAL; much = 1.; glossy = 1.2; } else { k = P_PLASTER; much = 1.; } }
             else if (skin == 8) { k = P_SANDSTONE; much = .95; }
-            else if (skin == 9) { k = P_BROKEN; much = .95; glossy = 1.25; }
+            else if (skin == 9 || skin == 28) { k = P_BROKEN; much = .95; glossy = 1.25; }
             else if (skin == 10) { k = made0 == 0 ? P_BRICK : P_METAL; much = 1.; tint = mod(floor(P.y / 7.), 2.) < .5 ? (tint.r > 0. ? tint : vec3(.52, .07, .017)) : vec3(.52, .51, .485); glossy = made0 == 0 ? .6 : 1.2; }
             else if (skin == 11) { k = P_RIBS; much = tint.r > 0. ? .9 : 0.; }
             else if (skin == 12) { k = P_TILES; much = 0.; }
@@ -330,6 +330,9 @@ export class Blocks {
             else if (skin == 13) { // a sign: white letters on a color
               vec2 w = side < 2 ? vec2(way.x > 0. ? -inBlock.z / vSize.z : inBlock.z / vSize.z, inBlock.y / vSize.y) : vec2(way.z > 0. ? inBlock.x / vSize.x : -inBlock.x / vSize.x, inBlock.y / vSize.y); vec4 s = texture2D(signs, vec2(w.x + .5, (w.y + .5 + vPaint.z) / ${SIGNS.length}.));
               worn.color = mix(worn.color, vec3(.82), s.r); worn.rough = .45;
+            } else if (skin == 28 && side == outer && (both >> 10) > 0) { // a road: the line in the middle of this piece. 1 and 2 are white, 3 is yellow, 4 are two yellow ones
+              int line = both >> 10; float z0 = abs(inPlain.z), d0 = line == 4 ? abs(z0 - .11) - .052 : z0 - .062, ink = (1. - smoothstep(-px, px, d0)) * (.55 + .45 * smoothstep(.25, .6, grain(P * 5.))) * (.75 + .25 * mid);
+              worn.color = mix(worn.color, line > 2 ? vec3(.50, .31, .045) : vec3(.56, .56, .53), ink * .92); worn.rough = mix(worn.rough, .6, ink); worn.shut = mix(worn.shut, 1., ink * .7);
             } else if (skin == 14) { // a tank: welded plates, rust that runs down from the seams, and a name on two sides of it
               float seam = min(rim.x, rim.y), rusty = grain(vec3(P.x * 5., P.y * .45, P.z * 5.)) * grain(P * 1.3 + 7.);
               worn.color = mix(worn.color * (1. - .35 * (1. - smoothstep(.0, .02 + px, seam))), vec3(.20, .075, .03), .75 * smoothstep(.30, .62, rusty)); worn.rough = .55;

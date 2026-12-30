@@ -40,16 +40,16 @@ export class Blaze {
 
   #stuff(look, o) { return look[o + 13] >> 10 >= PIECES && look[o + 3] !== MADE.sheet && look[o + 3] !== MADE.steel && look[o + 3] !== MADE.stone ? SOFT : STUFF[look[o + 3]] ?? STUFF[0]; }
 
-  /** Once per report of the physics. built: what stands there, now: where everything is (8 numbers each), look: 16 each, wind: [x, z] in m/s, wet: 0 to 1, rain or snow. Gives back { ash: what is gone now, burst: what breaks from the heat }, or null when nothing burns. */
-  tick(t, { built, now, look, wind = [0, 0], wet = 0 }) {
+  /** Once per report of the physics. built: what stands there, now: where everything is (8 numbers each), look: 16 each, wind: [x, z] in m/s, wet: 0 to 1, rain or snow, sea: how high a lake or a river stands there, if there is one. Gives back { ash: what is gone now, burst: what breaks from the heat }, or null when nothing burns. */
+  tick(t, { built, now, look, wind = [0, 0], wet = 0, sea = null }) {
     if (!this.burning.size) return null;
     const ash = [], burst = [];
     for (const f of this.burning.values()) {
       f.k = Math.min(1, (t - f.from) / 3.5) * Math.min(1, Math.max(0, f.until - t) / 5);
-      const gone = now[8 * f.i + 1] < -4000 || now[8 * f.i + 3] > 0.75;
-      if (t < f.until && !gone) continue;
+      const gone = now[8 * f.i + 1] < -4000 || now[8 * f.i + 3] > 0.75, out = sea !== null && now[8 * f.i + 1] < sea + 0.06;
+      if (t < f.until && !gone && !out) continue;
       this.burning.delete(f.i);
-      if (!gone && f.then === 'ash') ash.push(f.i);
+      if (!gone && !out && f.then === 'ash') ash.push(f.i);
     }
     if (t < this.#due) return { ash, burst };
     const dt = Math.min(1, this.#due ? t - this.#due + WALKS : WALKS);
