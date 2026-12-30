@@ -193,6 +193,16 @@ export function dice(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b7
 /** Hiss as a receiver makes it. */
 export function hiss(seconds, rate, seed = 7) { const r = dice(seed), x = new Float32Array(Math.round(seconds * rate)); for (let i = 0; i < x.length; i++) x[i] = r() + r() + r() - 1.5; run(x, ...high(500, rate), ...low(3800, rate)); const g = 1 / Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length); for (let i = 0; i < x.length; i++) x[i] *= g; return x; }
 
+/** What is behind a pilot: air that goes by, and something that turns. Loops, and is as loud as hiss(). */
+export function cockpit(seconds, rate, seed = 23) {
+  const x = hiss(seconds, rate, seed), y = hiss(seconds, rate, seed + 1), n = x.length, end = Math.round(rate * 0.05), turns = Math.round(87 * seconds) / seconds; // a whole number of turns, so that nobody hears where it begins again
+  run(x, ...low(900, rate));
+  const g = 1 / (Math.sqrt(x.reduce((s, v) => s + v * v, 0) / n) || 1);
+  for (let i = 0; i < n; i++) { const w = 2 * Math.PI * turns * i / rate; x[i] = 0.75 * g * x[i] + 0.16 * y[i] + 0.3 * (Math.sin(4 * w) + 0.7 * Math.sin(5 * w + 1) + 0.5 * Math.sin(7 * w + 2)) * (1 + 0.25 * Math.sin(w / 29)); }
+  for (let i = 0; i < end; i++) { const f = i / end; x[i] = x[i] * f + x[n - end + i] * (1 - f); }
+  return x.slice(0, n - end);
+}
+
 /** A tower cab or a radar room, as it gets into the microphone while somebody presses the key: the air conditioning, others who talk to their own airplanes, keys, a strip printer, a line that rings once. The voices are lines somebody has read, lower and higher, dull, over one another and with the echo of the room, so that nobody understands a word. Loops. lines: [samples], loudness 1 = as loud as hiss(). */
 export function cab(lines, seconds, rate, seed = 11) {
   const r = dice(seed), n = Math.round(seconds * rate), talk = new Float32Array(n), rest = new Float32Array(n), add = (to, at, v) => { to[((at % n) + n) % n] += v; };

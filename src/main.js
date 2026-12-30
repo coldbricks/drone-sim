@@ -291,7 +291,7 @@ const actions = {
   road: () => { desked = !desked; localStorage.setItem('drone_desk', desked ? 'on' : 'off'); $('traffic').hidden = !desked; $('trafficOn').setAttribute('aria-pressed', desked); deskDue = 0; watchedAt = null; if (desked && roadway.mode === 'off') drive('clock'); }, roadOff: () => drive('off'), roadClock: () => drive('clock'), roadRush: () => drive('rush'), roadNext: () => drive({ off: 'clock', clock: 'rush', rush: 'off' }[roadway.mode]),
   approach: () => { if (landing.on) toStart(); else landing.start(); }, lowClouds: () => { landing.turn('clouds'); skyList.draw(); }, autoland: () => { landing.turn('auto'); skyList.draw(); say(landing.auto ? 'AUTOLAND: hands off. Any stick takes over.' : 'You fly it.', '', 3); },
   glass: () => { say(`HEAD-UP DISPLAY: ${glass.turn()}`, '', 1.6); worn(); }, voice: () => open('voice.html', 'voice'),
-  sky: () => panel('skies'), ...Object.fromEntries(Object.entries({ traffic: 'planes', tags: 'tags', airspace: 'space', grid: 'grid', watched: 'watch' }).map(([k, what]) => [k, () => { skies.turn(what); skyList.draw(); }])),
+  sky: () => panel('skies'), ...Object.fromEntries(Object.entries({ traffic: 'planes', tags: 'tags', airspace: 'space', grid: 'grid', watched: 'watch', listen: 'listen' }).map(([k, what]) => [k, () => { skies.turn(what); skyList.draw(); }])),
   areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
   prev: () => listed().step(-1), next: () => listed().step(1), pick: () => { const { chosen: b } = listed(); if (b) { panel('areas', false); b.click(); } },
   winter: () => { const next = !climate.snow ? [1, 0.5] : climate.falling ? [1, 0] : [0, 0]; sim.setWinter(...next); say(next[1] ? 'It snows' : next[0] ? 'Snow and a clear sky' : 'No snow', '', 2); }, // falling, lying, gone
@@ -591,19 +591,22 @@ function dared() {
 
 /** The controller, and with whose voice: whatever somebody has read on voice.html. Again when there is something new. */
 let radio = null, heard = {}, stored = null;
+const manned = new Map(); // which pilots have a voice, and when it was made
 async function hear() {
   try {
-    const { voice, rooms, bank } = await api('voice'), get = async (path) => { const r = await fetch(path, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.arrayBuffer(); }, fresh = Object.keys(voice).filter((id) => voice[id] !== heard[id]), first = !Object.keys(heard).length;
+    const { voice, rooms, bank, crew } = await api('voice'), get = async (path) => { const r = await fetch(path, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.arrayBuffer(); }, fresh = Object.keys(voice).filter((id) => voice[id] !== heard[id]), first = !Object.keys(heard).length;
     for (const id of fresh) radio.forget(id);
     heard = voice;
     radio.talks = localStorage.getItem('drone_talks') ?? 'all';
     if (bank && bank !== stored) { radio.store(JSON.parse(new TextDecoder().decode(await get('api/voice?bank=1'))), (a, b) => get(`api/voice?from=${a}&to=${b}`)); stored = bank; if (radar) radar.by = radio.by; }
+    for (const [name, made] of Object.entries(crew ?? {})) if (manned.get(name) !== made) { manned.set(name, made); radio.join(name, JSON.parse(new TextDecoder().decode(await get(`api/voice?bank=1&who=${name}`))), (a, b) => get(`api/voice?from=${a}&to=${b}&who=${name}`)); }
     if (first && fresh.length) await radio.rooms(rooms, (name) => get(`sounds/${name}.mp3`));
     await radio.learnAll(fresh, async (id) => new Uint8Array(await get(`api/voice?name=${id}`)));
   } catch (err) { console.warn('the voice of the controller', err); }
 }
 /** Something happened that the controller may want to say something about, a moment later. */
-const aside2 = (what, wait = 1400, rest) => setTimeout(() => radio?.moment(what, rest), wait);
+const CAB = new Set('land option number enter closed extend base wait go hold wake exit around uas free'.split(' ')); // who works in the tower says these, and everything else comes out of the room with the radars
+const aside2 = (what, wait = 1400, rest) => setTimeout(() => { if (!(skies?.set.listen && Math.random() < 0.5 && skies.made.gossip(what))) radio?.moment(what, rest); }, wait); // now and then somebody up there has seen it
 /** What is worth a word and has no place of its own: looked at a few times a second. */
 let blocked = null, burnt = false, still = 0, noticed = 0;
 function notice(dt, idle) {
@@ -1127,6 +1130,7 @@ function filmBar(t = 0) {
 $('reel').oninput = () => { dragged = true; replay.playing = false; replay.seek($('reel').value / 1000); filmBar(); };
 $('reel').onchange = () => { dragged = false; $('reel').blur(); };
 $('skyFrom').onchange = (e) => { skies.turn('from', e.target.value); e.target.blur(); skyList.draw(); };
+$('skyBusy').onchange = (e) => { skies.turn('busy', e.target.value); e.target.blur(); skyList.draw(); };
 
 const breath = new MessageChannel(), waiting = [];
 breath.port1.onmessage = () => waiting.shift()?.();
@@ -1340,7 +1344,7 @@ const pages = {
     { name: 'HEAD-UP DISPLAY', value: NAMES[glass.mode], act: actions.glass }, { name: 'NEWTON\'S PAGE', value: paged ? 'ON YOUR RIGHT' : 'OFF', act: actions.newton }, { name: 'AS IT WAS', off: wishes.usual, act: () => wishes.reset() }, BACK,
   ] }),
   sky: () => ({ title: 'SKY', items: [
-    { name: 'LIVE PLANES', value: skies.set.planes ? 'ON' : 'OFF', act: actions.traffic }, { name: 'LABELS', value: { radar: 'LIKE ON RADAR', plain: 'IN PLAIN WORDS', off: 'OFF' }[skies.set.tags], act: actions.tags }, { name: 'AIRSPACE', value: skies.set.space ? 'ON' : 'OFF', act: actions.airspace },
+    { name: 'PLANES', value: skies.set.planes ? 'ON' : 'OFF', act: actions.traffic }, { name: 'WHERE THEY ARE FROM', value: skies.set.from === 'sim' ? 'SIMULATED' : skies.invents ? 'SIMULATED FOR NOW' : 'THE REAL SKY', off: !skies.set.planes, act: () => skies.turn('from', skies.set.from === 'sim' ? 'lol' : 'sim') }, { name: 'THE OTHERS ON THE RADIO', value: skies.set.listen ? 'YOU HEAR THEM' : 'OFF', off: !skies.invents, act: actions.listen }, { name: 'LABELS', value: { radar: 'LIKE ON RADAR', plain: 'IN PLAIN WORDS', off: 'OFF' }[skies.set.tags], act: actions.tags }, { name: 'AIRSPACE', value: skies.set.space ? 'ON' : 'OFF', act: actions.airspace },
     { name: 'DRONE GRID', value: skies.set.grid ? 'ON' : 'OFF', act: actions.grid }, { name: 'A CONTROLLER WATCHES', value: skies.set.watch ? 'YES' : 'NO', act: actions.watched }, { name: 'RADAR', value: scoped ? 'ON YOUR LEFT' : 'OFF', act: actions.radar }, { name: 'RADAR SHOWS', value: `${radar.range} MILES`, off: !scoped, act: () => { if (radar.range === 40) radar.zoom(-9); else radar.zoom(1); } }, { name: 'CHART UNDER IT', value: { vfr: 'VFR', ifr: 'IFR LOW' }[radar.chart] ?? 'NONE', off: !scoped, act: () => radar.under({ vfr: 'ifr', ifr: 'ifr' }[radar.chart] ?? 'vfr') },
     { name: 'TRAFFIC', value: { off: 'NONE', clock: 'AS MUCH AS THERE IS', rush: 'RUSH HOUR' }[roadway.mode], act: actions.roadNext }, { name: 'THE ROAD\'S PAGE', value: desked ? 'ON YOUR RIGHT' : 'OFF', act: actions.road },
     { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter },
@@ -1494,7 +1498,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     radio = new Radio(ears);
     hear();
     addEventListener('visibilitychange', () => { if (!document.hidden) hear(); }); // somebody comes back from reading
-    skies = new Skies({ world, light, finish, depth: DEPTH, ask: (what, lat, lon) => api(`${what}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${what === 'planes' ? `&from=${skies.set.from}` : ''}`), told: { say, voice: (text) => radio.say(text), alarm: () => ears.chime('careful'), near: () => aside2('near', 5000, 90), enter: () => aside2('enter', 1200, 180) } });
+    skies = new Skies({ world, light, finish, depth: DEPTH, ask: (what, lat, lon) => api(`${what}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${what === 'planes' ? `&from=${skies.set.from}` : ''}`), told: { say, voice: (text) => radio.say(text), radio: (p) => radio.chat(p.say, p.p?.one ?? null, CAB.has(p.kind) ? 'tower' : ''), taken: () => radio.taken, can: (text, one) => radio.can(text, one), alarm: () => ears.chime('careful'), near: () => aside2('near', 5000, 90), enter: () => aside2('enter', 1200, 180) } });
     skies.colors(css);
     scene.add(skies.planes.group);
     landing = new Landing({ world, scene, light, air, skies, drone, call: CALL, go, speak: (text, who) => radio.say(text, who === 'plane', who), nice: () => aside2('landed', 2500), tell: say, free: () => sim.setPlay('free', true), sport: () => mode('S'), relight: (gray, quick) => {

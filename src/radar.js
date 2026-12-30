@@ -50,7 +50,7 @@ export class Radar {
       const known = this.#blips.get(hex);
       if (known && !swept(from, to, bearing(...away(here, p.at)))) continue;
       const trail = known ? [[known.lat, known.lon], ...known.trail].slice(0, HISTORY) : [];
-      this.#blips.set(hex, { hex, lat: p.at.lat, lon: p.at.lon, ft: feet(p, sea), kt: p.speed / KNOT, way: p.at.way, call: p.call, type: p.type, squawk: p.squawk, down: p.down, trouble: p.trouble, trail });
+      this.#blips.set(hex, { hex, lat: p.at.lat, lon: p.at.lon, ft: feet(p, sea), kt: p.speed / KNOT, way: p.at.track ?? p.at.way, call: p.call, type: p.type, squawk: p.squawk, down: p.down, trouble: p.trouble, trail });
     }
     for (const hex of this.#blips.keys()) if (!planes.has(hex)) this.#blips.delete(hex);
   }
@@ -175,8 +175,8 @@ export class Radar {
     }
 
     const z = new Date(), two = (n) => String(n).padStart(2, '0'), inches = weather?.pressure ? (weather.pressure * 0.02953).toFixed(2) : '--.--', { space, over } = skies.watch.now; // what stands in the corner
-    const corner = [`${two(z.getUTCHours())}${two(z.getUTCMinutes())}/${two(z.getUTCSeconds())} ${inches}`, weather ? `${weather.id?.slice(1) ?? ''} ${weather.from === null ? 'VRB' : String(weather.from).padStart(3, '0')}${two(Math.round(weather.wind / KNOT))}KT` : '', `RNG ${range} RR ${RINGS[range]}${this.by ? ` ${this.by}` : ''}`, !set.planes && !skies.wants ? 'NO PLANES' : skies.lost ? 'NO DATA' : ''];
-    corner.filter(Boolean).forEach((l, i) => say(l, 8 * px, (12 + 13 * i) * px, l.startsWith('NO') ? look.near : look.ok));
+    const corner = [`${two(z.getUTCHours())}${two(z.getUTCMinutes())}/${two(z.getUTCSeconds())} ${inches}`, weather ? `${weather.id?.slice(1) ?? ''} ${weather.from === null ? 'VRB' : String(weather.from).padStart(3, '0')}${two(Math.round(weather.wind / KNOT))}KT` : '', `RNG ${range} RR ${RINGS[range]}${this.by ? ` ${this.by}` : ''}`, !set.planes && !skies.wants ? 'NO PLANES' : skies.invents ? `SIMULATED${skies.made.name ? ` ${skies.made.name}` : ''}` : skies.lost ? 'NO DATA' : ''];
+    corner.filter(Boolean).forEach((l, i) => say(l, 8 * px, (12 + 13 * i) * px, l.startsWith('NO ') ? look.near : l.startsWith('SIM') ? look.dim : look.ok));
     if (space && over && blink) say('DEVIATION', 8 * px, w - 14 * px, look.near, true);
   }
 

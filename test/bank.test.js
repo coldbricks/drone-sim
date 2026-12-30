@@ -58,7 +58,8 @@ test('it does not always sound the same, and stories stay whole', () => {
 test('every tower of the FAA list can be written and said', () => {
   const all = JSON.parse(readFileSync(new URL('../web/towers.json', import.meta.url)));
   assert.ok(Object.keys(all).length > 500);
-  assert.deepEqual(all.JFK, ['KENNEDY', 'NEW YORK', '119.1', '125.7']);
+  assert.deepEqual(all.JFK.slice(0, 4), ['KENNEDY', 'NEW YORK', '119.1', '125.7']);
+  assert.deepEqual([all.ALB[6], all.ISP[6], all.SWF[6]], ['BOSTON', 'NEW YORK', 'NEW YORK'], 'the Center that is responsible, and that is not always the one with the nearest antenna');
   assert.deepEqual(all.DCA.slice(0, 3), ['WASHINGTON', 'POTOMAC', '119.1']);
   for (const [id, [tower, room, a, b]] of Object.entries(all)) {
     assert.match(id, /^[A-Z0-9]{3,4}$/);

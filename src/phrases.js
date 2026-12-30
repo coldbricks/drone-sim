@@ -1,5 +1,5 @@
 // What a controller says, cut into pieces that somebody can read aloud once, so that the radio has a real voice: which lines there are, how a sentence is said digit by digit (FAA Order JO 7110.65, 2-4-17), and which pieces make one.
-const DIGITS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINER'], HOURS = ['', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'ELEVEN', 'TWELVE'];
+export const DIGITS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINER'], HOURS = ['', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'ELEVEN', 'TWELVE'];
 const each = (n) => [...String(n)].map((d) => DIGITS[d]).join(' ');
 
 /** 5,800 is FIVE THOUSAND EIGHT HUNDRED, 12 O'CLOCK is TWELVE, and a 9 is a NINER. */
@@ -12,7 +12,7 @@ export function spoken(text) {
     .replace(/\d+/g, each);
 }
 
-const TEENS = ['TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN'], TENS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
+export const TEENS = ['TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN'], TENS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
 /** 37 is THIRTY-SEVEN, the way a type of plane is said. */
 const group = (n) => (n < 10 ? HOURS[n] : n < 20 ? TEENS[n - 10] : `${TENS[Math.floor(n / 10)]}${n % 10 ? `-${HOURS[n % 10]}` : ''}`);
 /** The same as spoken(), as fluently as somebody says it who does nothing else all day: BOEING 737 is BOEING SEVEN THIRTY-SEVEN, 119.5 is ONE ONE NINER POINT FIVE. */
@@ -20,7 +20,7 @@ export function aloud(text) {
   return spoken(text.replace(/\bBOEING 777\b/g, 'BOEING TRIPLE SEVEN').replace(/\bBOEING 707\b/g, 'BOEING SEVEN OH SEVEN').replace(/\bBEECH 1900\b/g, 'BEECH NINETEEN HUNDRED').replace(/\b(AIRBUS )A300\b/g, '$1THREE HUNDRED')
     .replace(/\b(BOEING |AIRBUS A?|EMBRAER |CESSNA )(\d)(\d\d)\b/g, (_, who, a, b) => `${who.replace(/A$/, '')}${HOURS[a]} ${group(Number(b))}`)
     .replace(/\b([A-Z])([A-Z]?)-(\d)?(\d\d)\b/g, (_, a, b, c, d) => `${a}${b && ` ${b}`} ${c ? `${HOURS[c]} ` : ''}${group(Number(d))}`)
-    .replace(/\b(\d{3})\.(\d{1,3})\b/g, (_, a, b) => `${each(a)} POINT ${each(b)}`).replace(/\bRNAV\b/g, 'R-NAV'));
+    .replace(/\b(\d{3})\.(\d{1,3})\b/g, (_, a, b) => `${each(a)} POINT ${each(b)}`).replace(/\bRNAV\b/g, 'R-NAV').replace(/\bILS\b/g, 'I-L-S').replace(/\bUAS\b/g, 'U-A-S'));
 }
 
 /** A sentence can say {ALBANY TOWER|TOWER}: the first if somebody has read it, or the next one. On the screen it is always the first. */

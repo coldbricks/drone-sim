@@ -28,6 +28,16 @@ test('both ends of a runway, and the one that is into the wind', () => {
   assert.deepEqual([runway('01'), runway('19L'), runway('28R'), three(0), three(4.4), three(359.8)], ['1', '19 LEFT', '28 RIGHT', '360', '004', '360']);
 });
 
+test('where the first part of a runway is not for landing, one lands behind it', () => {
+  RADIO[field.id] = ['SOME', '', '', '', '', '', '', '', '', '', '01:300'];
+  try {
+    const [one, other] = ends(field), whole = 2596;
+    assert.ok(Math.abs(away({ lon: one.pavement[0], lat: one.pavement[1] }, { lon: one.from[0], lat: one.from[1] })[1] - 300) < 3 && Math.abs(one.long - whole + 300) < 5, JSON.stringify(one));
+    assert.deepEqual([other.from, other.pavement], [field.runways[0].ends[1], field.runways[0].ends[1]]);
+    assert.ok(new Approach(one).begin(40).miles > 1, 'and one can still begin there');
+  } finally { delete RADIO[field.id]; }
+});
+
 test('the needles say what they have to', () => {
   const a = new Approach(ends(field)[0]), on = (out, side, up) => a.at({ ...a.spot(out, side), msl: 100 + up });
   const mile = on(1852, 0, a.high(1852) - 100);
@@ -64,9 +74,15 @@ function fly(steer, start = 40) { // an autopilot that follows the needles, or n
 test('approach control hands over to the tower, under the name it has on the radio, on its frequency', () => {
   RADIO[field.id] = ['KENNEDY', 'NEW YORK', '119.1', '125.7'];
   try {
-    const { said } = fly((p, f) => ({ way: f.caught ? -p.loc * 9 : 25, speed: p.up < 12 ? 8 : 40, sink: p.gs < -0.4 && !f.down ? 0 : (f.down = true, p.up < 6 ? 0.8 : 40 * Math.tan(3 * Math.PI / 180) * (1 + p.gs * 0.6)) })), words = said.map(([who, t]) => `${who}: ${plain(t)}`), hand = words.indexOf('approach: COLDBRICKS 1, CONTACT KENNEDY TOWER, 119.1.'), land = words.findIndex((w) => w.startsWith('tower: COLDBRICKS 1, KENNEDY TOWER, WIND 290 AT 8,'));
+    const { said } = fly((p, f) => ({ way: f.caught ? -p.loc * 9 : 25, speed: p.up < 12 ? 8 : 40, sink: p.gs < -0.4 && !f.down ? 0 : (f.down = true, p.up < 6 ? 0.8 : 40 * Math.tan(3 * Math.PI / 180) * (1 + p.gs * 0.6)) })), words = said.map(([who, t]) => `${who}: ${plain(t)}`), hand = words.indexOf('approach: COLDBRICKS 1, CONTACT KENNEDY TOWER, 119.1.'), land = words.findIndex((w) => w === 'tower: COLDBRICKS 1, KENNEDY TOWER, RUNWAY 1, WIND 290 AT 8, CLEARED TO LAND.');
     assert.ok(hand > 0 && land > hand, words.join(' | '));
   } finally { delete RADIO[field.id]; }
+});
+
+test('an ILS where the list has one', () => {
+  const one = (ils) => { RADIO[field.id] = ['SOME', 'SOME', '', '', '', '', '', '', ils, '', '']; const said = [], a = new Approach(ends(field)[0]); new Final(a, { call: 'X', say: (t) => said.push(t), start: a.begin(40) }).clear(); delete RADIO[field.id]; return said[0]; };
+  assert.match(one('01 19'), /UNTIL ESTABLISHED ON THE LOCALIZER, CLEARED ILS RUNWAY 1 APPROACH\.$/);
+  assert.match(one('19'), /UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 1 APPROACH\.$/);
 });
 
 test('flown well: cleared, established, minimums, landed', () => {
@@ -74,12 +90,18 @@ test('flown well: cleared, established, minimums, landed', () => {
   assert.equal(f.over, 'landed', said.map((s) => s[1]).join(' | '));
   const words = said.map(([, t]) => plain(t));
   assert.match(words[0], /^COLDBRICKS 1, 2 MILES FROM THE RUNWAY, FLY HEADING 040, MAINTAIN 1?,?\d00 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 1 APPROACH\.$/);
-  assert.ok(words.includes('COLDBRICKS 1, SOME TOWER, WIND 290 AT 8, RUNWAY 1, CLEARED TO LAND.'), words.join(' | '));
+  assert.ok(words.includes('COLDBRICKS 1, SOME TOWER, RUNWAY 1, WIND 290 AT 8, CLEARED TO LAND.'), words.join(' | '));
   assert.ok(!words.some((t) => t.includes('CONTACT')), 'nobody knows its frequency');
   assert.deepEqual(words.filter((w) => /MINIMUMS|HUNDRED|THOUSAND$/.test(w)), ['FIVE HUNDRED', 'APPROACHING MINIMUMS', 'MINIMUMS']);
   assert.ok(Math.abs(f.touch.side) < 8 && f.touch.past > 0 && f.touch.past < 700, JSON.stringify(f.touch));
   assert.match(f.verdict()[0], /^LANDED, \d+ FT past the threshold/);
   assert.match(f.verdict()[1], /That is how it is done|Good enough/);
+});
+
+test('not alone on the final: it hears who is before it', () => {
+  const said = [], a = new Approach(ends(field)[0]), s = a.begin(40), f = new Final(a, { call: 'COLDBRICKS 1', say: (t) => said.push(plain(t)), start: s, before: () => ({ type: 'AIRBUS A321', miles: 1, number: 2 }) });
+  for (let out = s.miles * 1852; out > 1200; out -= 100) f.tick({ ...a.spot(out), msl: a.high(out) }, { dt: 2 });
+  assert.ok(said.includes('COLDBRICKS 1, SOME TOWER, NUMBER 2, FOLLOW THE AIRBUS A321 ON A 1 MILE FINAL, RUNWAY 1, WIND CALM, CLEARED TO LAND.'), said.join(' | '));
 });
 
 test('flown badly: sent around, and what is above minimums again went around by itself', () => {

@@ -36,6 +36,18 @@ export class SkyList {
   /** Once a second is enough. */
   tick(t) { if ($('skies').hidden || t < this.#due) return; this.#due = t + 1000; this.draw(); }
 
+  /** What was said on the radio. */
+  #radio() {
+    const { made, set } = this.skies, last = made.log.slice(-6), key = `${made.log.length} ${last.at(-1)?.t}`;
+    $('skyListen').setAttribute('aria-pressed', set.listen);
+    $('skyBusy').value = set.busy;
+    put('skyField', `${made.tracon.field.name ?? made.tracon.field.id}, RUNWAY ${made.tracon.end.name}`);
+    if (key === this.#said) return;
+    this.#said = key;
+    $('skyLog').replaceChildren(...last.map((l) => Object.assign(document.createElement('li'), { textContent: l.show, className: l.pilot ? 'pilot' : 'atc' })));
+  }
+  #said = '';
+
   draw() {
     const { skies, here } = this, { set, line, weather, traffic, lost } = skies, press = (id, on) => $(id).setAttribute('aria-pressed', on), sea = skies.sky.sea ?? 0, { up } = skies.watch.now;
     press('skyPlanes', set.planes); press('skySpace', set.space); press('skyGrid', set.grid); press('skyWatch', set.watch); press('skyTags', set.tags !== 'off');
@@ -45,10 +57,12 @@ export class SkyList {
     put('skyReport', weather?.raw ?? '');
     this.#ways();
     const list = set.planes || skies.wants ? around(traffic.planes.values(), here()) : [];
-    put('skyWho', !set.planes ? 'Switched off.' : lost ? (skies.again > Date.now() ? `${lost}. It goes on ${soon(skies.again)}.` : `No answer: ${lost}`) : list.length ? '' : traffic.heard > 0 ? 'Nobody within 40 miles.' : 'Listening...');
+    put('skyWho', !set.planes ? 'Switched off.' : lost && set.from !== 'sim' ? `${skies.again > Date.now() ? `${lost}. It goes on ${soon(skies.again)}` : `No answer: ${lost}`}. Until then these planes are simulated.` : list.length ? '' : traffic.heard > 0 ? 'Nobody within 40 miles.' : 'Listening...');
     $('skyWho').hidden = !$('skyWho').textContent;
     $('skyFrom').value = set.from;
-    put('skyHow', skies.from === 'own' ? 'Heard by your own receiver.' : set.from === 'fi' ? 'New every 3 seconds. For personal use only: whoever picks it agrees to its terms.' : `It answers 500 times a day, so there is something new every ${traffic.every} seconds. Few left: more slowly.`);
+    $('skyRadio').hidden = !(skies.invents && skies.made.name);
+    if (!$('skyRadio').hidden) this.#radio();
+    put('skyHow', set.from === 'sim' ? 'Nobody of them is really there. They fly to a real airport, on the runway into the real wind, and a controller works them by the book.' : skies.from === 'own' ? 'Heard by your own receiver.' : set.from === 'fi' ? 'New every 3 seconds. For personal use only: whoever picks it agrees to its terms.' : `It answers 500 times a day, so there is something new every ${traffic.every} seconds. Few left: more slowly.`);
     const had = $('skyList').children;
     list.forEach(({ p, far, way }, i) => {
       const li = had[i] ?? $('skyList').appendChild(Object.assign(document.createElement('li'), { className: 'row', innerHTML: '<button class="wide"></button><span class="small"></span>' })), h = feet(p, sea);

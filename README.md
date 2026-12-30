@@ -142,6 +142,16 @@ throw ever hits them.
 - **Radar.** Press **RADAR**, or `\`: a scope like the ones under a tower. The antenna turns once in 4.8 seconds, and every target moves on when it was just looked at. Five dots behind each show where it was, a line where it will be in a
   minute. 3 to 40 miles, with the FAA's VFR sectional or IFR low altitude chart under it if you like. A click on a target turns the camera to the plane. You are `CBRICK1`
 
+**Or a made-up sky.** Pick **SIMULATED** in **SKY**, or run out of questions (see below), and the closest airport with a tower gets traffic of its own, on the runway that faces the real wind. Airliners come from four corners, small ones enter the pattern, others
+wait at the hold short line. And somebody works them by the book, FAA Order JO 7110.65: three miles between two on the final, up to eight behind a heavy, two when one takes off in front of the next, on the final before the approach gate and under the glide path. No plane
+does anything the controller has not said, and you hear and read every word: *Southwest 38, 6 miles from the runway, turn left heading 220, maintain 2,500 until established on the localizer, cleared ILS runway 19 approach.*
+
+- **Get in the way,** and they are told: *UAS activity, 12 o'clock, less than a mile, quadcopter.* Stay on the final, and they go around: *drone on the final*
+- **[Land on the needles](#land-on-the-needles),** and you are one of them. The airport turns around for you, and the one behind you hears *number 2, follow the drone on a 2 mile final*
+- **They have windows.** *Did a house just fall down over there?*
+
+In the last check it worked 153 hours at 64 real airports, from Atlanta to Aspen: 1,854 landings, three of them only after going around, and once two planes passed each other with 889 feet between them instead of 1,000.
+
 Airspace and grid are there for the United States, planes for the whole world. All of it can be late or wrong. It is for fun, never for a real flight. And nobody learns where you fly: the planes are only asked for around a spot rounded to about
 seven miles, the FAA for a square of half a degree.
 
@@ -157,7 +167,7 @@ Press `;`, and you are a few miles from the closest real airport, above a closed
 At 200 feet the clouds end. If you did it right, the lights of the runway are straight ahead. If you see nothing by then, climb away and try again: that is what the voice that says *minimums* is for.
 
 - **A real path.** Three degrees, over the threshold at 50 feet, and to the sides as narrow as a real localizer. Runways and heights come from the FAA, the wind from the weather report, and you get the runway that faces it. **SKY** has all the others.
-  The FAA's list does not say who has an ILS, so everybody is cleared for the RNAV approach
+  Where the FAA has an ILS you are cleared for that, everywhere else for the RNAV approach
 - **Headings are magnetic**, like in every cockpit, worked out from NOAA's World Magnetic Model
 - **AUTOLAND** flies it for you, in any drone. Touch a stick, and it is yours
 - **Clouds one can fly into.** You dip into the crests before the rest swallows you. Look down with the sun behind you: the rings of color around your own shadow are called a glory, and pilots see them all the time
@@ -413,7 +423,7 @@ smaller shadow maps.
 | VR without a headset | `python test/vr_in_chrome.py`, on Windows, with Microsoft's C++ compiler. It builds a headset that is not there, puts it on, and tries everything |
 | Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
 | Real sounds | Everything one hears is made from tones and noise on the spot. If you have better ones, put them into `web/sounds`: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
-| A store of sentences | For a controller who never sounds like cut together: some hundred whole sentences of one voice, read by somebody or by a speech service you may use for that. `python tools/voice_times.py times.json text.txt=voice.wav` finds every word in them, `node tools/voice_store.mjs times.json` makes the store. New sentences are put together from the longest pieces that are there, cut where one takes a breath. `--stories` adds what is said when something happens. All of it stays in `data`. Only use a voice that is yours, or whose owner said yes |
+| A store of sentences | For a controller who never sounds like cut together: some hundred whole sentences of one voice, read by somebody or by a speech service you may use for that. `python tools/voice_times.py times.json text.txt=voice.wav` finds every word in them, `node tools/voice_store.mjs times.json` makes the store. New sentences are put together from the longest pieces that are there, cut where one takes a breath. `--stories` adds what is said when something happens. The pilots of a made-up sky get theirs the same way, each in a folder of its own: `--out data/voice_bank/pilot-1`, and so on. Everyone flies the callsigns they can say. All of it stays in `data`. Only use a voice that is yours, or whose owner said yes |
 | Your own furniture | `node tools/goods.mjs sofa.glb sofa` cuts a model along the boxes the physics knows it by (`THINGS` in `src/house.js`) and puts it into `web/goods` |
 | Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY`. Or one line in `data/key.path` that says where your key lies |
 
@@ -424,7 +434,7 @@ smaller shadow maps.
 | VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on, `wishes.js` how one likes to see it, `slices.js` work on the side, only when there is time for it |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
-| The sky | `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `voice.js` and `phrases.js` yours, `bank.js` new sentences out of old ones, `glass.js` the head-up display, `skylist.js` the window. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
+| The sky | `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `voice.js` and `phrases.js` yours, `bank.js` new sentences out of old ones, `glass.js` the head-up display, `skylist.js` the window. `made.js` makes a sky up, `tracon.js` is the controller who works it, `wings.js` how the planes fly, `roster.js` who they are, `clearances.js` what is said. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
 | Traffic | `roads.py` asks for the maps and counts, `roads.js` makes lanes and lights of them, `drivers.js` who drives and how, `commute.js` and `roads-worker.js` their thread, `cars.js` draws them, `roadway.js` holds it together, `operator.js` the page of whoever watches, `crash.js` where a car becomes a heap of parts |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
 | Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |

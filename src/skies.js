@@ -4,6 +4,7 @@ import { plain as words } from './phrases.js';
 import { Vector3 } from 'three';
 import { FOOT, Sky, Watch, away, brasher, town } from './sky.js';
 import { Traffic, advisory, alert, conflict } from './traffic.js';
+import { MadeUp } from './made.js';
 import { Planes } from './planes.js';
 import { COLORS, Walls } from './walls.js';
 import { Letters } from './letters.js';
@@ -12,7 +13,7 @@ import { Places, STYLES, lines } from './tags.js';
 
 export const CALL = 'COLDBRICKS 1';
 const STORE = 'drone_sky', EVERY = 2.5, REPORT = 300, SEEN = 60000, _v = new Vector3(), _w = new Vector3();
-const USUAL = { planes: true, from: 'lol', tags: 'radar', space: true, grid: false, watch: true };
+const USUAL = { planes: true, from: 'lol', busy: 'normal', listen: true, tags: 'radar', space: true, grid: false, watch: true };
 const hex = (css, name, or) => { const v = css(name).trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v : or; };
 
 export class Skies {
@@ -25,7 +26,7 @@ export class Skies {
   danger = null; // the plane that comes too close
   lost = null; // why there are no planes, if there are none
   wants = false; // somebody else needs the planes, too: the scope
-  from = ''; // who told of the planes: 'lol', 'fi', or 'own', somebody's own receiver
+  from = ''; // who told of the planes: 'lol', 'fi', 'own', somebody's own receiver, or 'sim': nobody, they are made up
   again = 0; // when the service that has had enough of us can be asked again, as Date.now()
   #places = new Places();
   #next = -Infinity;
@@ -42,6 +43,8 @@ export class Skies {
     Object.assign(this, { world, ask, told, store, set: { ...USUAL, ...kept } });
     this.sky = new Sky((lat, lon) => ask('sky', lat, lon));
     this.watch = new Watch(this.sky);
+    this.made = new MadeUp({ sky: this.sky, speak: (part) => (this.set.listen ? told.radio?.(part) ?? null : null), taken: () => told.taken?.() ?? false, can: (text, one) => told.can?.(text, one) ?? true, height: (lat, lon) => world.surface(lat, lon) });
+    this.made.busy = this.set.busy;
     this.planes = new Planes(light);
     this.walls = new Walls(world, { DEPTH: depth, u: finish.u });
     this.letters = new Letters();
@@ -56,18 +59,23 @@ export class Skies {
   turn(what, value = what === 'tags' ? STYLES[(STYLES.indexOf(this.set.tags) + 1) % STYLES.length] : !this.set[what]) {
     this.set[what] = value;
     this.store.setItem(STORE, JSON.stringify(this.set));
-    if (what === 'planes' || what === 'from') { this.again = 0; this.lost = null; this.#next = -Infinity; this.#wait = EVERY; if (!value && !this.wants) this.traffic.planes.clear(); }
+    if (what === 'busy') { this.made.busy = value; this.made.stop(this.traffic); }
+    if (what === 'planes' || what === 'from') { this.made.stop(this.traffic); this.again = 0; this.lost = null; this.#next = -Infinity; this.#wait = EVERY; if (!value && !this.wants) this.traffic.planes.clear(); }
     return value;
   }
 
+  /** Are the planes made up right now? When somebody wants it like that, or for as long as nobody tells where the real ones are. */
+  get invents() { return (this.set.planes || this.wants) && (this.set.from === 'sim' || (this.lost !== null && (this.again > Date.now() || performance.now() - this.#gone > 25000))); } // once is not enough
+  #gone = 0;
+
   /** Somewhere else: nobody there knows of anything that happened. */
-  fresh() { this.watch.fresh(); this.#told.clear(); this.traffic.planes.clear(); this.#next = this.#report = -Infinity; this.weather = null; }
+  fresh() { this.watch.fresh(); this.#told.clear(); this.made.stop(this.traffic); this.traffic.planes.clear(); this.#next = this.#report = -Infinity; this.weather = null; }
 
   #fetch({ lat, lon }, now) {
     if (now > this.#report) { this.#report = now + REPORT; this.ask('weather', lat, lon).then((w) => { this.weather = w.id ? w : null; }, () => { this.#report = now + 60; }); }
-    if (this.#asking || now < this.#next || !(this.set.planes || this.wants)) return;
+    if (this.#asking || now < this.#next || !(this.set.planes || this.wants) || this.set.from === 'sim') return;
     this.#asking = true;
-    this.ask('planes', lat, lon).then((d) => { this.traffic.take(d, performance.now() / 1000, { sea: this.sky.sea, pressure: this.weather?.pressure }); this.lost = null; this.again = 0; this.from = d.from; this.#wait = d.every ?? EVERY; }, (err) => { this.lost = err.message; this.again = err.again ? Date.now() + 1000 * err.again : 0; this.#wait = err.again ? Math.min(600, err.again) : Math.min(60, this.#wait * 2); })
+    this.ask('planes', lat, lon).then((d) => { if (this.made.on) this.made.stop(this.traffic); this.traffic.take(d, performance.now() / 1000, { sea: this.sky.sea, pressure: this.weather?.pressure }); this.lost = null; this.again = 0; this.from = d.from; this.#wait = d.every ?? EVERY; }, (err) => { if (this.lost === null) this.#gone = performance.now(); this.lost = err.message; this.again = err.again ? Date.now() + 1000 * err.again : 0; this.#wait = err.again ? Math.min(600, err.again) : Math.min(60, this.#wait * 2); })
       .finally(() => { this.#asking = false; this.#next = performance.now() / 1000 + this.#wait; });
   }
 
@@ -97,6 +105,12 @@ export class Skies {
     if (!this.#turned || Math.abs(earth.lat - this.#turned.lat) + Math.abs(earth.lon - this.#turned.lon) > 0.2) { this.#turned = earth; this.east = declination(earth.lat, earth.lon, earth.h); }
     this.#fetch(earth, now);
     traffic.step(dt, now);
+    if (this.invents) {
+      const up = flying && (agl === null || agl > 25);
+      this.from = 'sim';
+      this.made.tick(dt, earth, { weather: this.weather, east: this.east, night, sea, drone: { lat: earth.lat, lon: earth.lon, msl: earth.h - sea, vel: [drone.vel.x, -drone.vel.z, drone.vel.y], down: !up, landed: !flying } }, traffic, now);
+      if (this.made.ready) for (const [id, p] of traffic.planes) if (!p.made) traffic.planes.delete(id); // the last real ones, whom nobody has heard of since
+    } else if (this.made.on) this.made.stop(traffic);
     const list = on ? [...traffic.planes.values()] : [];
     planes.group.visible = on && list.length > 0;
     if (planes.group.visible) planes.tick(list, { world, camera, dot, night, clock: now, floor: (p) => this.#under(p, now, drone).floor, low: (p) => { const { field } = this.#under(p, now, drone); return field === null || p.at.h === null ? null : p.at.h - field; } });

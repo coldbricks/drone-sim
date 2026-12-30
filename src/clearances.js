@@ -1,0 +1,100 @@
+// What controllers and pilots say to each other when the traffic is made up: a controller in the words of FAA Order JO 7110.65 (the paragraph stands next to each), a pilot the way pilots read it back. Every one takes c, how the plane is called, and what
+// is needed for the rest. Knows nothing of the screen.
+import { runway } from './approach.js';
+
+const feet = (n) => Math.round(n).toLocaleString('en-US'), miles = (n) => `${n} ${n === 1 ? 'MILE' : 'MILES'}`, way = (l) => (l === 'L' ? 'LEFT' : 'RIGHT');
+/** ALBANY TOWER, or only TOWER where nobody has a voice for that name or the list has none. */
+const on = (name, what) => (name ? `{${name} ${what}|${what}}` : what);
+const kind = (a) => (a.ils ? 'ILS' : 'RNAV'), wind = (w) => (!w ? '' : w.calm ? 'WIND CALM, ' : `WIND ${w.from} AT ${w.at}${w.gust ? ` GUSTS ${w.gust}` : ''}, `);
+
+/** The controller. a: { name, tower: how both are called, runway: '19', freq }, x: what this one is about. */
+export const ATC = {
+  // 5-6-2, 4-5-7, 2-7-2
+  hello: (c, a, x) => `${c}, ${on(a.name, 'APPROACH')}, FLY HEADING ${x.heading}, VECTOR ${x.visual ? 'FOR VISUAL APPROACH' : `TO ${kind(a)}`} RUNWAY ${runway(a.runway)}${x.visual ? '' : ' FINAL APPROACH COURSE'}. DESCEND AND MAINTAIN ${feet(x.high)}, ALTIMETER ${a.altimeter}.`,
+  lower: (c, a, x) => `${c}, DESCEND AND MAINTAIN ${feet(x.high)}.`,
+  higher: (c, a, x) => `${c}, CLIMB AND MAINTAIN ${feet(x.high)}.`,
+  turn: (c, a, x) => `${c}, TURN ${way(x.by)} HEADING ${x.heading}${x.high ? `, DESCEND AND MAINTAIN ${feet(x.high)}` : ''}.`,
+  slow: (c, a, x) => `${c}, REDUCE SPEED TO ${x.speed}.`, // 5-7-2
+  clear: (c, a, x) => `${c}, ${miles(x.miles)} FROM THE RUNWAY, TURN ${way(x.by)} HEADING ${x.heading}, MAINTAIN ${feet(x.high)} UNTIL ESTABLISHED ON THE ${a.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)} APPROACH.`, // 5-9-4
+  look: (c, a, x) => `${c}, THE AIRPORT IS AT ${x.clock} O'CLOCK, ${miles(x.miles)}. REPORT IT IN SIGHT.`, // 7-4-3
+  visual: (c, a) => `${c}, CLEARED VISUAL APPROACH RUNWAY ${runway(a.runway)}.`,
+  follow: (c, a, x) => `${c}, FOLLOW THE ${x.type}, ${miles(x.miles)} AHEAD, CLEARED VISUAL APPROACH RUNWAY ${runway(a.runway)}${x.wake ? '. CAUTION WAKE TURBULENCE' : ''}.`, // 7-4-3, 2-1-20
+  tower: (c, a) => `${c}, CONTACT ${on(a.tower, 'TOWER')}, ${a.freq.tower}.`, // 2-1-17
+  // the tower: 3-10-5, 3-8-1, 3-9-4, 3-9-10, 3-10-9
+  land: (c, a, x) => `${c}, ${on(a.tower, 'TOWER')}, ${x.after ? `NUMBER ${x.number}, FOLLOW THE ${x.after} ON A ${x.miles} MILE FINAL, ` : ''}RUNWAY ${runway(a.runway)}, ${wind(x.wind)}CLEARED TO LAND.`,
+  option: (c, a, x) => `${c}, ${x.after ? `NUMBER ${x.number}, FOLLOW THE ${x.after} ON A ${x.miles} MILE FINAL, ${x.wake ? 'CAUTION WAKE TURBULENCE, ' : ''}` : ''}RUNWAY ${runway(a.runway)}, CLEARED FOR THE OPTION.`,
+  number: (c, a, x) => `${c}, ${x.after ? `NUMBER ${x.number}, FOLLOW THE ${x.after} ON A ${x.miles} MILE FINAL, ${x.wake ? 'CAUTION WAKE TURBULENCE, ' : ''}` : ''}RUNWAY ${runway(a.runway)}, CLEARED TO LAND.`,
+  enter: (c, a, x) => `${c}, ${on(a.tower, 'TOWER')}, ENTER ${way(x.by)} DOWNWIND RUNWAY ${runway(a.runway)}, ALTIMETER ${a.altimeter}.`, // 3-10-1
+  closed: (c, a, x) => `${c}, ${way(x.by)} CLOSED TRAFFIC APPROVED, RUNWAY ${runway(a.leave)}, CLEARED FOR TAKEOFF.`, // 3-10-11
+  free: (c) => `${c}, FREQUENCY CHANGE APPROVED.`,
+  stop: (c, a, x) => `${c}, MAINTAIN ${feet(x.high)}.`,
+  extend: (c) => `${c}, EXTEND DOWNWIND, I'LL CALL YOUR BASE.`,
+  base: (c) => `${c}, TURN BASE.`,
+  wait: (c, a, x) => `${c}, RUNWAY ${runway(a.leave)}, LINE UP AND WAIT${x.traffic ? `. TRAFFIC, ${x.traffic} MILE FINAL` : ''}.`,
+  go: (c, a, x) => `${c}, FLY RUNWAY HEADING, ${wind(x.wind)}RUNWAY ${runway(a.leave)}, CLEARED FOR TAKEOFF.`,
+  hold: (c, a, x) => `${c}, HOLD SHORT OF RUNWAY ${runway(a.leave)}${x.traffic ? `. TRAFFIC, ${x.traffic} MILE FINAL` : ''}.`,
+  wake: (c) => `${c}, HOLD FOR WAKE TURBULENCE.`,
+  exit: (c, a, x) => `${c}, TURN ${way(x.by)} NEXT TAXIWAY, CONTACT GROUND${a.freq.ground ? `, ${/^121\.\d$/.test(a.freq.ground) ? `POINT ${a.freq.ground.slice(4)}` : a.freq.ground}` : ''}.`,
+  around: (c, a, x) => `${c}, GO AROUND${x.drone ? `, DRONE ON THE ${x.drone}` : ''}. FLY RUNWAY HEADING, CLIMB AND MAINTAIN ${feet(x.high)}.`,
+  uas: (c, a, x) => `${c}, UAS ACTIVITY, ${x.clock} O'CLOCK, ${x.miles < 1 ? 'LESS THAN A MILE' : miles(x.miles)}, QUAD COPTER, ${feet(x.high)}.`, // 2-1-22: that is you
+  // departure control: 5-3-7, 5-8-2
+  departure: (c) => `${c}, CONTACT DEPARTURE.`,
+  met: (c, a, x) => `${c}, ${on(a.name, 'DEPARTURE')}, RADAR CONTACT.${x.high ? ` CLIMB AND MAINTAIN ${feet(x.high)}.` : ''}`,
+  center: (c, a) => `${c}, CONTACT ${on(a.center, 'CENTER')}${a.freq.center ? `, ${a.freq.center}` : ''}.`,
+  back: (c, a, x) => `${c}, TURN ${way(x.by)} HEADING ${x.heading}, VECTOR TO FINAL APPROACH COURSE.`,
+};
+
+/** The pilot. pick(list): one of them. */
+export const PILOT = {
+  hello: (c, a, x, pick) => `${on(a.name, 'APPROACH')}, ${c}, ${feet(x.now)}, INFORMATION ${a.letter}.`,
+  helloBack: (c, a, x) => `HEADING ${x.heading}, DOWN TO ${feet(x.high)}, ${c}.`,
+  lower: (c, a, x, pick) => pick([`DOWN TO ${feet(x.high)}, ${c}.`, `${feet(x.high)}, ${c}.`, `LEAVING ${feet(x.now)} FOR ${feet(x.high)}, ${c}.`]),
+  higher: (c, a, x, pick) => pick([`UP TO ${feet(x.high)}, ${c}.`, `CLIMB TO ${feet(x.high)}, ${c}.`]),
+  turn: (c, a, x) => `${way(x.by)} HEADING ${x.heading}${x.high ? `, DOWN TO ${feet(x.high)}` : ''}, ${c}.`,
+  slow: (c, a, x) => `SLOWING TO ${x.speed}, ${c}.`,
+  clear: (c, a, x) => `HEADING ${x.heading}, ${feet(x.high)} UNTIL ESTABLISHED, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)}, ${c}.`,
+  look: (c, a, x, pick) => pick([`FIELD IN SIGHT, ${c}.`, `WE HAVE THE FIELD, ${c}.`, `${c}, AIRPORT IN SIGHT.`]),
+  visual: (c, a) => `CLEARED VISUAL RUNWAY ${runway(a.runway)}, ${c}.`,
+  follow: (c, a) => `TRAFFIC IN SIGHT, CLEARED VISUAL RUNWAY ${runway(a.runway)}, ${c}.`,
+  tower: (c, a, x, pick) => pick([`OVER TO TOWER, ${c}.`, `TOWER, ${c}, ${x.night ? 'GOOD NIGHT' : 'GOOD DAY'}.`, `GOING TO TOWER, ${c}, {SEE YA|GOOD DAY}.`]),
+  landHello: (c, a, x) => `${on(a.tower, 'TOWER')}, ${c}, ${x.visual ? 'VISUAL ' : ''}RUNWAY ${runway(a.runway)}.`,
+  land: (c, a) => `CLEARED TO LAND RUNWAY ${runway(a.runway)}, ${c}.`,
+  option: (c, a) => `CLEARED FOR THE OPTION RUNWAY ${runway(a.runway)}, ${c}.`,
+  number: (c, a) => `CLEARED TO LAND RUNWAY ${runway(a.runway)}, ${c}.`,
+  enterHello: (c, a, x) => `${on(a.tower, 'TOWER')}, ${c}, ${miles(x.miles)} ${x.from}, INBOUND, INFORMATION ${a.letter}.`,
+  enter: (c, a, x) => `${way(x.by)} DOWNWIND RUNWAY ${runway(a.runway)}, ${c}.`,
+  closed: (c, a, x) => `${way(x.by)} CLOSED TRAFFIC, CLEARED FOR TAKEOFF RUNWAY ${runway(a.leave)}, ${c}.`,
+  readyClosed: (c, a) => `${on(a.tower, 'TOWER')}, ${c}, READY RUNWAY ${runway(a.leave)}, STAYING IN THE PATTERN.`,
+  free: (c, a, x, pick) => pick([`GOOD DAY, ${c}.`, `THANKS, ${c}.`]),
+  stop: (c, a, x) => `STOPPING AT ${feet(x.high)}, ${c}.`,
+  extend: (c) => `EXTENDING, ${c}.`,
+  base: (c) => `TURNING BASE, ${c}.`,
+  ready: (c, a) => `${on(a.tower, 'TOWER')}, ${c}, READY RUNWAY ${runway(a.leave)}.`,
+  wait: (c, a) => `LINE UP AND WAIT RUNWAY ${runway(a.leave)}, ${c}.`,
+  go: (c, a) => `RUNWAY HEADING, CLEARED FOR TAKEOFF RUNWAY ${runway(a.leave)}, ${c}.`,
+  hold: (c, a) => `HOLD SHORT RUNWAY ${runway(a.leave)}, ${c}.`,
+  wake: (c) => `HOLDING, ${c}.`,
+  exit: (c, a, x, pick) => pick([`${way(x.by)} TURN, GOING TO GROUND, ${c}.`, `OVER TO GROUND, ${c}.`]),
+  around: (c) => `GOING AROUND, ${c}.`,
+  uas: (c, a, x, pick) => pick([`LOOKING, ${c}.`, `WE HAVE IT IN SIGHT, ${c}.`, `UH, ROGER, ${c}.`]),
+  departure: (c, a, x, pick) => pick([`OVER TO DEPARTURE, ${c}.`, `DEPARTURE, ${c}, {SEE YA|GOOD DAY}.`]),
+  metHello: (c, a, x) => `${on(a.name, 'DEPARTURE')}, ${c}, ${feet(x.now)} CLIMBING ${feet(x.to)}.`,
+  met: (c, a, x, pick) => (x.high ? `UP TO ${feet(x.high)}, ${c}.` : `ROGER, ${c}.`),
+  center: (c, a, x, pick) => pick([`OVER TO CENTER, ${c}. ${x.night ? 'GOOD NIGHT' : 'GOOD DAY'}.`, `GOING TO CENTER, ${c}, {SEE YA|GOOD DAY}.`]),
+  back: (c, a, x) => `${way(x.by)} HEADING ${x.heading}, ${c}.`,
+  pattern: (c, a, x) => `${on(a.tower, 'TOWER')}, ${c}, ${way(x.by)} DOWNWIND RUNWAY ${runway(a.runway)}, TOUCH AND GO.`,
+};
+
+/** What a pilot has to say about what somebody does down there, and what the controller makes of that: [the pilot, the controller]. */
+export const GOSSIP = {
+  house: [['DID A HOUSE JUST FALL DOWN OVER THERE?', 'AFFIRMATIVE. THAT WAS COLDBRICKS ONE.'], ['THERE WAS A HOUSE THERE A MINUTE AGO.', 'THERE WAS. CONTINUE.'], ['WE ARE MISSING A HOUSE DOWN THERE.', 'SO IS THE OWNER.']],
+  fire: [["THERE'S A PRETTY GOOD FIRE DOWN THERE.", 'ROGER. WE KNOW WHO DID IT.'], ['WE HAVE SMOKE, LOOKS LIKE A HOUSE.', 'IT WAS A HOUSE. THANKS.']],
+  road: [['IS THAT A HOUSE ON THE INTERSTATE?', 'AFFIRMATIVE. EXPECT DELAYS.'], ['LOOKS LIKE A PARKING LOT DOWN THERE.', "THAT'S THE INTERSTATE."]],
+  big: [['SOMETHING JUST CAME OUT OF THE SKY.', "THAT WASN'T ONE OF MINE."], ['WE FELT THAT ONE UP HERE.', 'WE FELT IT DOWN HERE.']],
+  crash: [['YOUR DRONE JUST HIT THE GROUND.', "THAT'S THE BEST NEWS ALL DAY."], ['WE JUST LOST SIGHT OF THAT DRONE.', 'SO DID EVERYBODY.']],
+  fast: [['SOMETHING JUST PASSED US LIKE WE WERE STANDING STILL.', "THAT'S A DRONE. DON'T ASK."]],
+  high: [['WE HAVE A DRONE UP HERE WITH US.', "IT WON'T BE THERE LONG."]],
+  around: [['WHAT WAS THE REASON FOR THE GO-AROUND?', 'A DRONE. YES, REALLY.']],
+  rescue: [['WHAT IS THAT DRONE LOOKING FOR?', 'A DOG.']],
+  landed: [['THAT DRONE LANDED BETTER THAN WE DID.', 'I SAW.']],
+};

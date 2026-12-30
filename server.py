@@ -229,24 +229,35 @@ def voice(name):
     return DATA / "voice" / f"{name}.wav"
 
 
-def bank():
+def bank(who=""):
     """When the store of whole sentences was made, if there is one."""
-    f = DATA / "voice_bank" / "index.json"
+    f = DATA / "voice_bank" / who / "index.json"
     return int(f.stat().st_mtime) if f.exists() else None
 
 
-def stored(name):
-    f = DATA / "voice_bank" / name
+PILOT = re.compile(r"pilot-\d{1,2}")
+
+
+def crew():
+    """The voices of pilots: the same kind of store, one folder each."""
+    d = DATA / "voice_bank"
+    return {f.name: bank(f.name) for f in sorted(d.iterdir()) if PILOT.fullmatch(f.name) and bank(f.name)} if d.is_dir() else {}
+
+
+def stored(name, who=""):
+    if who and not PILOT.fullmatch(who):
+        raise Refused(400, "No such voice")
+    f = DATA / "voice_bank" / who / name
     if not f.is_file():
         raise Refused(404, "There is no store of sentences. See tools/voice_store.mjs")
     return f
 
 
-def cut(a, b):
+def cut(a, b, who=""):
     """A piece of it, two bytes a sample."""
     if not 0 <= a < b <= a + 600_000:
         raise Refused(400, "No such piece")
-    with stored("voice.raw").open("rb") as f:
+    with stored("voice.raw", who).open("rb") as f:
         f.seek(2 * a)
         return f.read(2 * (b - a))
 
@@ -743,11 +754,11 @@ class Page(BaseHTTPRequestHandler):
             case "POST", "/api/models":
                 return (put_model(ask.get("name", ""), body),)
             case "GET", "/api/voice" if "from" in ask:
-                return cut(int(ask["from"]), int(ask["to"])), "application/octet-stream"
+                return cut(int(ask["from"]), int(ask["to"]), ask.get("who", "")), "application/octet-stream"
             case "GET", "/api/voice" if "bank" in ask:
-                return stored("index.json").read_bytes(), "application/json"
+                return stored("index.json", ask.get("who", "")).read_bytes(), "application/json"
             case "GET", "/api/voice":
-                return (voice(ask["name"]).read_bytes(), "audio/wav") if "name" in ask else ({"voice": voices(), "bank": bank(), "rooms": [n for n in ("cab", "tracon") if (ROOTS["/"] / "sounds" / f"{n}.mp3").exists()]},)
+                return (voice(ask["name"]).read_bytes(), "audio/wav") if "name" in ask else ({"voice": voices(), "bank": bank(), "crew": crew(), "rooms": [n for n in ("cab", "tracon") if (ROOTS["/"] / "sounds" / f"{n}.mp3").exists()]},)
             case "POST", "/api/voice":
                 return (put_voice(ask.get("name", ""), body),)
             case "POST", "/api/hear":

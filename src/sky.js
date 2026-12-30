@@ -77,7 +77,8 @@ export class Sky {
 }
 
 /** Who you have to call. */
-/** What they are called on the radio, by the name of the airport: { ALB: [tower, approach control, frequency of the tower, of the approach control] }, from the FAA (web/towers.json). */
+/** What they are called on the radio, by the name of the airport, from the FAA (web/towers.json): { ALB: [tower, approach control, frequency of the tower, of approach control, of the ground, of departure control, the Center that is responsible, its frequency,
+ *  the ends of runways with an ILS: '01 19', the ones where the pattern goes to the right, and where one lands behind the beginning of the pavement: '28:363', in meters] }. */
 export const RADIO = {};
 export const tower = ({ id, name }) => RADIO[id]?.[0] ?? town(name);
 function office({ class: kind, id, name }) { return kind === 'P' || kind === 'R' ? null : kind === 'B' || kind === 'C' ? `${RADIO[id]?.[1] || town(name)} APPROACH` : `${tower({ id, name })} TOWER`; }

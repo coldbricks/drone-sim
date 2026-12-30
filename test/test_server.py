@@ -1,5 +1,5 @@
 """The server, tried from outside: a copy of its own on another port, with a made-up key and an empty data folder.  python -m unittest discover test"""
-import http.client, json, os, subprocess, sys, tempfile, time, unittest, urllib.parse
+import http.client, json, os, shutil, subprocess, sys, tempfile, time, unittest, urllib.parse
 from pathlib import Path
 
 HERE, PORT, KEY = Path(__file__).resolve().parent.parent, 8197, "made-up-key-for-the-test"
@@ -58,6 +58,25 @@ class Server(unittest.TestCase):
         for bad in ("from=-1&to=4", "from=6&to=3", "from=0&to=99999999", "from=x&to=3", "from=0"):
             self.assertEqual(ask("GET", f"/api/voice?{bad}")[0], 400, bad)
         self.assertEqual(ask("GET", "/api/voice?bank=1", headers={})[0], 403)
+
+    def test_voices_of_pilots(self):
+        """More voices: one folder each, by a name that is a name and not a way to somewhere else."""
+        self.assertEqual(ask("GET", "/api/voice")[1]["crew"], {})
+        for name, n in (("pilot-1", 1), ("pilot-12", 2), ("somebody", 3)):
+            store = self.data / "voice_bank" / name
+            store.mkdir(parents=True)
+            (store / "index.json").write_text('{"rate": 12000, "said": [%d]}' % n, encoding="utf-8")
+            (store / "voice.raw").write_bytes(bytes([n]) * 40)
+        (self.data / "voice_bank" / "pilot-3").mkdir()  # nothing in it
+        crew = ask("GET", "/api/voice")[1]["crew"]
+        self.assertEqual(list(crew), ["pilot-1", "pilot-12"])
+        self.assertTrue(all(isinstance(t, int) for t in crew.values()))
+        self.assertEqual(ask("GET", "/api/voice?bank=1&who=pilot-12"), (200, {"rate": 12000, "said": [2]}))
+        self.assertEqual(ask("GET", "/api/voice?from=1&to=3&who=pilot-1"), (200, bytes([1]) * 4))
+        for bad in ("somebody", "..", "pilot-1/..", "pilot-1%2f..", "pilot-123", "PILOT-1", "pilot-3"):
+            for what in ("bank=1", "from=0&to=4"):
+                self.assertIn(ask("GET", f"/api/voice?{what}&who={bad}")[0], (400, 404), bad)
+        shutil.rmtree(self.data / "voice_bank")  # the next one begins without any
 
     def test_the_key_only_goes_to_our_own_page(self):
         self.assertEqual(ask("POST", "/api/session", headers={})[0], 403)  # another website cannot send this header without being asked first

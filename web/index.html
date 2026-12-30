@@ -413,7 +413,7 @@ const coldbricksThemes = (() => {
 <aside class="window" id="traffic" hidden><div class="title"><span>TRAFFIC</span><span class="group"><button data-act="roadOff" id="roadOff">OFF</button><button data-act="roadClock" id="roadClock" title="As many cars as there are at this time of day">BY THE CLOCK</button><button data-act="roadRush" id="roadRush">RUSH HOUR</button></span><button data-act="road" title="`">×</button></div><canvas id="trafficView"></canvas><p class="small">Roads: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. Vehicle counts: FHWA, HPMS. Heights: USGS, 3DEP.</p></aside>
 
 <aside class="window" id="skies" hidden><div class="title"><span>SKY</span><button data-act="back" title="Esc">×</button></div><div class="body">
- <div class="row"><button data-act="traffic" id="skyPlanes">LIVE PLANES</button><button data-act="tags" id="skyTags"></button></div>
+ <div class="row"><button data-act="traffic" id="skyPlanes">PLANES</button><select id="skyFrom" aria-label="Where the planes are from"><option value="lol">REAL, FROM ADSB.LOL</option><option value="fi">REAL, FROM ADSB.FI</option><option value="sim">SIMULATED</option></select><button data-act="tags" id="skyTags"></button></div>
  <div class="row"><button data-act="airspace" id="skySpace">AIRSPACE</button><button data-act="grid" id="skyGrid">DRONE GRID</button><button data-act="watched" id="skyWatch">A CONTROLLER WATCHES</button><button data-act="voice" title="Read what the controller says, and hear it in the simulator">WITH YOUR VOICE</button></div>
  <h2>THE AIR HERE</h2>
  <p id="skyNow"></p>
@@ -421,12 +421,17 @@ const coldbricksThemes = (() => {
  <h2>LAND ON THE NEEDLES</h2>
  <div class="row" id="ways"></div>
  <div class="row"><button data-act="lowClouds" id="lowClouds">CLOUDS DOWN TO 200 FT</button><button data-act="autoland" id="autoland">AUTOLAND</button></div>
+ <div id="skyRadio" hidden>
+  <h2>ON THE RADIO</h2>
+  <p class="small" id="skyField"></p>
+  <ul id="skyLog"></ul>
+  <div class="row"><button data-act="listen" id="skyListen">LISTEN</button><label for="skyBusy">HOW BUSY</label><select id="skyBusy"><option value="quiet">QUIET</option><option value="normal">NORMAL</option><option value="push">A PUSH</option></select></div>
+ </div>
  <h2>UP THERE RIGHT NOW</h2>
  <p class="small" id="skyWho"></p>
  <ul id="skyList"></ul>
- <div class="row"><label for="skyFrom">PLANES FROM</label><select id="skyFrom"><option value="lol">ADSB.LOL</option><option value="fi">ADSB.FI</option></select><a class="small" href="https://github.com/adsbfi/opendata" target="_blank" rel="noopener">terms of adsb.fi</a></div>
  <p class="small" id="skyHow"></p>
- <p class="small">Real planes, as their antennas report them. A click turns the camera to one. Planes: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, open data (ODbL), or <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a>. Airspace: FAA. Weather: National Weather Service. For fun, never for a real flight.</p>
+ <p class="small">Real planes, as their antennas report them, or simulated ones. A click turns the camera to one. Planes: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, open data (ODbL), or <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a> (<a href="https://github.com/adsbfi/opendata" target="_blank" rel="noopener">its terms</a>). Airspace: FAA. Weather: National Weather Service. For fun, never for a real flight.</p>
 </div></aside>
 
 <aside class="window" id="keys" hidden><div class="title"><span>CONTROLS</span><button data-act="back" title="Esc">×</button></div><div class="body">

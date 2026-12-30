@@ -66,7 +66,9 @@ export class Landing {
 
   #begin(a) {
     const { outset: start, end, skies: { weather } } = this;
-    this.final = new Final(a, { call: this.call, say: (text, who) => this.#say(text, who), turn: declination(start.lat, start.lon, start.msl), report: weather, start });
+    this.final = new Final(a, { call: this.call, say: (text, who) => this.#say(text, who), turn: declination(start.lat, start.lon, start.msl), report: weather, start, before: () => this.skies.made?.before ?? null });
+    const most = this.drone.gear.h, fast = Math.min(62, (most < 25 ? 0.95 : 0.82) * most);
+    this.skies.made?.land(end, start.miles * 1852 / (0.85 * fast) + 22); // where the traffic is made up, it is one of them now
     this.#news = false;
     this.#seen = null;
     this.#weather();
@@ -111,6 +113,7 @@ export class Landing {
   stop(tell = true) {
     if (!this.on && !this.soup.now) return;
     this.final = null;
+    this.skies.made?.land();
     this.rise = 0;
     this.beacons.visible = false;
     this.soup.set(null);
@@ -132,7 +135,7 @@ export class Landing {
     if (final.over && !this.#news) {
       this.#news = true;
       const [what, how] = final.verdict();
-      if (final.over === 'landed') this.nice?.();
+      if (final.over === 'landed') this.nice?.(); else this.skies.made?.land();
       this.tell(`${what} ${how}`, final.over === 'landed' ? 'good' : final.over === 'crashed' ? 'bad' : '', 12);
       if (final.over === 'left') this.stop(false);
     }

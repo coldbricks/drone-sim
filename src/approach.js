@@ -10,11 +10,12 @@ export const runway = (name) => name.replace(/^0/, '').replace(/L$/, ' LEFT').re
 /** A direction as it is said: three digits, and north is 360. */
 export const three = (deg) => String((Math.round(deg) % 360 + 359) % 360 + 1).padStart(3, '0');
 
-/** Every end of a runway one can come in on: [{ field, name, from, to, long, course }]. from: where it begins, [lon, lat]. */
+/** Every end of a runway one can come in on: [{ field, name, from, to, long, course }]. from: where one may land, [lon, lat], pavement: where it begins, which is not always the same. */
 export const ends = (field, short = 700) => field.runways.flatMap(({ name, ends: [a, b] }) => {
   const [e, n] = away({ lon: a[0], lat: a[1] }, { lon: b[0], lat: b[1] }), long = Math.hypot(e, n);
   if (long < short || name.length !== 2) return [];
-  return [{ field, name: name[0], from: a, to: b, long, course: bearing(e, n) }, { field, name: name[1], from: b, to: a, long, course: bearing(-e, -n) }];
+  const late = new Map((RADIO[field.id]?.[10] ?? '').split(' ').filter(Boolean).map((x) => x.split(':'))), one = (name, pavement, to, course) => { const cut = Math.min(0.5 * long, Number(late.get(name) ?? 0)), k = cut / long; return { field, name, from: k ? pavement.map((v, i) => v + (to[i] - v) * k) : pavement, pavement, to, long: long - cut, course }; }; // some begin before the spot where one may land
+  return [one(name[0], a, b, bearing(e, n)), one(name[1], b, a, bearing(-e, -n))];
 });
 
 /** Where one would land right now: the closest real airport, and there into the wind, on the longest runway if there is none. wind: { from, wind } as in the weather report. */
@@ -65,16 +66,18 @@ export class Final {
   #said = new Set();
   #sum = { n: 0, loc: 0, gs: 0, worst: 0 };
 
-  /** call: who flies, say(text, who): 'approach', 'tower', or 'plane' for the voice in the cockpit, turn: how far compasses point to the east here. */
-  constructor(approach, { call, say, turn = 0, report = null, start }) { Object.assign(this, { approach, call, say, turn, report, start }); }
+  /** call: who flies, say(text, who): 'approach', 'tower', or 'plane' for the voice in the cockpit, turn: how far compasses point to the east here, before(): who lands right before it: { type, miles, number }, or null. */
+  constructor(approach, { call, say, turn = 0, report = null, start, before = null }) { Object.assign(this, { approach, call, say, turn, report, start, before }); }
 
   get place() { return tower(this.approach.field); }
   get name() { return `${this.approach.field.id} ${this.approach.name}`; }
+  /** Does this end of the runway have an instrument landing system? */
+  get ils() { return (RADIO[this.approach.field.id]?.[8] ?? '').split(' ').includes(this.approach.name); }
 
   /** The clearance, in the order of the book: position, turn, altitude, clearance (FAA Order JO 7110.65, 5-9-4). */
   clear() {
     const { approach: a, call, start, turn } = this;
-    this.say(`${call}, ${Math.round(start.miles)} ${Math.round(start.miles) === 1 ? 'MILE' : 'MILES'} FROM THE RUNWAY, FLY HEADING ${three(Math.round((start.way - turn) / 5) * 5)}, MAINTAIN ${start.feet.toLocaleString('en-US')} UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY ${runway(a.name)} APPROACH.`, 'approach');
+    this.say(`${call}, ${Math.round(start.miles)} ${Math.round(start.miles) === 1 ? 'MILE' : 'MILES'} FROM THE RUNWAY, FLY HEADING ${three(Math.round((start.way - turn) / 5) * 5)}, MAINTAIN ${start.feet.toLocaleString('en-US')} UNTIL ESTABLISHED ON THE ${this.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${this.ils ? 'ILS' : 'RNAV'} RUNWAY ${runway(a.name)} APPROACH.`, 'approach');
   }
 
   #once(what, f) { if (this.#said.has(what)) return; this.#said.add(what); f(); }
@@ -89,7 +92,8 @@ export class Final {
     if (call && s.miles < 0.86 * this.start.miles && s.miles > 1.6) this.#once('hand', () => this.say(`${this.call}, CONTACT {${this.place} TOWER|TOWER}, ${call}.`, 'approach')); // 2-1-17
     if (s.miles < Math.max(1.2, 0.62 * this.start.miles)) this.#once('tower', () => {
       const w = !report || !report.wind ? 'WIND CALM' : report.from === null ? `WIND VARIABLE AT ${Math.round(report.wind / 0.514444)}` : `WIND ${three(Math.round((report.from - this.turn) / 10) * 10)} AT ${Math.round(report.wind / 0.514444)}`;
-      this.say(`${this.call}, {${this.place} TOWER|TOWER}, ${w}, RUNWAY ${runway(this.approach.name)}, CLEARED TO LAND.`, 'tower');
+      const q = this.before?.();
+      this.say(`${this.call}, {${this.place} TOWER|TOWER}, ${q ? `NUMBER ${q.number}, FOLLOW THE ${q.type} ON A ${q.miles} MILE FINAL, ` : ''}RUNWAY ${runway(this.approach.name)}, ${w}, CLEARED TO LAND.`, 'tower'); // the runway first, the clearance last: 3-10-5
     });
     if (this.caught && s.up > MINIMUMS && s.out > 0) { sum.n += dt; sum.loc += Math.abs(s.loc) * dt; sum.gs += Math.abs(s.gs) * dt; }
     if (s.out > 0) for (const [feet, text] of [[1000, 'ONE THOUSAND'], [500, 'FIVE HUNDRED'], [300, 'APPROACHING MINIMUMS'], [200, 'MINIMUMS']]) if (was.up > feet * FOOT && s.up <= feet * FOOT) this.#once(text, () => { this.say(text, 'plane'); if (feet === 200) this.decided = { ...s }; });

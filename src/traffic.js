@@ -34,6 +34,7 @@ export const tail = (call, or = 0xb8bcc0) => { const who = call?.slice(0, 3); re
 
 /** What a controller calls it: how it is written, and how it is said (FAA Order JO 7110.65, 2-4-21). */
 export const NAMES = [
+  [/^QUAD$/, 'DRONE'],
   [/^B7([0-9])[0-9MWXL]?$/, 'BOEING 7$17'], [/^B3[789X]M$/, 'BOEING 737'], [/^A3(10|18|19|20|21)$/, 'AIRBUS A3$1'], [/^A3([03458])\w$/, 'AIRBUS A3$10'], [/^A(19|20|21)N$/, 'AIRBUS A3$1'], [/^BCS\d$/, 'AIRBUS A220'],
   [/^E75|^E170/, 'EMBRAER 175'], [/^E(19|29)/, 'EMBRAER 190'], [/^E(135|145|45X)/, 'EMBRAER 145'], [/^E(35L|545|550)$/, 'LEGACY'], [/^E5[05]P/, 'PHENOM'], [/^CRJ/, 'REGIONAL JET'], [/^MD11/, 'MD-11'], [/^MD[89]/, 'MD-80'],
   [/^C(130|30J)$/, 'HERCULES'], [/^C17$/, 'GLOBEMASTER'], [/^C5M?$/, 'GALAXY'], [/^K35/, 'KC-135'], [/^K46/, 'KC-46'], [/^F(15|16|18|35)/, 'F-$1'], [/^A10/, 'A-10'], [/^T38/, 'T-38'], [/^(T6|TEX2)$/, 'TEXAN'],
@@ -93,14 +94,16 @@ export class Traffic {
   step(dt, now) {
     const k = Math.exp(-dt / Math.max(FADE, this.every / 5)), keep = Math.max(KEEP, 2.6 * this.every);
     for (const [hex, p] of this.planes) {
+      if (p.made) { if (now - p.dot >= DOT && p.at) this.#mark(p, now); continue; } // made.js moves these
       if (now - p.t > keep) { this.planes.delete(hex); continue; }
       for (let i = 0; i < 3; i++) p.off[i] *= k;
       const at = this.#where(p, now);
       if (p.at) at.bank = p.at.bank + (at.bank - p.at.bank) * (1 - Math.exp(-dt / 1.5)); // nobody rolls into a turn at once
       p.at = at;
-      if (now - p.dot >= DOT) { p.dot = now; p.trail.unshift({ lat: at.lat, lon: at.lon }); p.trail.length = Math.min(p.trail.length, 6); }
+      if (now - p.dot >= DOT) this.#mark(p, now);
     }
   }
+  #mark(p, now) { p.dot = now; p.trail.unshift({ lat: p.at.lat, lon: p.at.lon }); p.trail.length = Math.min(p.trail.length, 6); }
 }
 
 const WINDS = ['NORTH', 'NORTHEAST', 'EAST', 'SOUTHEAST', 'SOUTH', 'SOUTHWEST', 'WEST', 'NORTHWEST'];
@@ -111,7 +114,7 @@ export function conflict(planes, own, { side = 0.75 * MILE, tall = 500 * FOOT, a
     if (!p.at || p.at.h === null || p.down) continue;
     const [e, n] = away(own, p.at), far = Math.hypot(e, n);
     if (far > 12 * MILE) continue;
-    const u = p.at.h - own.h, a = p.at.way * RAD, dv = [p.speed * Math.sin(a) - own.vel[0], p.speed * Math.cos(a) - own.vel[1], p.rate - own.vel[2]], q = dv[0] ** 2 + dv[1] ** 2, t = q > 1 ? Math.max(0, Math.min(ahead, -(e * dv[0] + n * dv[1]) / q)) : 0;
+    const u = p.at.h - own.h, a = (p.at.track ?? p.at.way) * RAD, dv = [p.speed * Math.sin(a) - own.vel[0], p.speed * Math.cos(a) - own.vel[1], p.rate - own.vel[2]], q = dv[0] ** 2 + dv[1] ** 2, t = q > 1 ? Math.max(0, Math.min(ahead, -(e * dv[0] + n * dv[1]) / q)) : 0;
     const miss = Math.hypot(e + dv[0] * t, n + dv[1] * t), high = Math.abs(u + dv[2] * t);
     if (miss > side || high > tall || (worst && worst.in <= t)) continue;
     const off = turned(own.way, bearing(e, n)), clock = ((Math.round(off / 30) % 12) + 12) % 12 || 12;
