@@ -100,8 +100,8 @@ aim at it, from public sources:
   bookcase with real books. Sofas lose their cushions one by one and show their foam, dressers their drawers, fridges their doors
 - **The trees** from the same laser points: where each one stands, how high it is, how wide, which kind. From close by Google's look like melted wax, so around the house real ones grow in their
   place, up to 96 of them, with scanned leaves in the color the tree has in Google's picture. Branches tear off, trunks snap, and a felled maple lies down on the roof
-- **The street around it.** Up close Google's houses look like photos that melted. So as soon as you look at one, the ones next to it become ours, too, up to 24 of them: sharp walls, roofs and
-  windows, in the color the walls have in Google's picture. The garage is where the aerial photo shows the end of the driveway, the front door looks to the street, and where the ground is lower there
+- **The street around it.** Up close Google's houses look like photos that melted. So while you aim at one, the ones next to it get ready, up to 24 of them, and nothing changes yet. When the blow rolls
+  through the street, one after the other becomes ours in its dust: sharp walls, roofs and windows, in the color the walls have in Google's picture. The garage is where the aerial photo shows the end of the driveway, the front door looks to the street, and where the ground is lower there
   are steps. On a slope the cellar sits half in the ground, like it does out there. Behind the windows is nothing but darkness, until something hits the house: then all of it is there
 
 <img src="docs/home.avif" width="100%" alt="A furnished living room without walls, and what is left of it after a steel ball">
@@ -142,9 +142,16 @@ computer draws both eyes, nothing gets installed on the headset. **X** takes you
 
 Labels next to your hands say what the buttons do right now. The horizon stays level whatever the drone does, nothing shakes, and in turns it gets dark at the sides (the menu can switch that off).
 
-**Where it stands:** tested with the real Chrome on a real graphics card (RTX 5090 laptop), but so far against a headset made of nothing (`test/headset.cpp`), not on somebody's head. There it draws both eyes
-90 times a second, up to 2457 × 2573 each. Set to 144 Hz, it is 120 to 140 times, a little less finely. A meteor strike costs up to 40 percent of that for a few seconds. When it cannot keep up, the picture gets
-a little coarser for a while.
+**VIEW** in the menu is for your eyes: how far ahead the drone flies and how high you sit, how large the world is (real size down to a model on the table), how strong the 3D is, and whether you want the screen
+in your hands and the labels.
+
+**Where it stands:** flown on a Quest 3 over Virtual Desktop, on an RTX 5090 laptop. Measured with a headset made of nothing that asks for as much (`test/headset.cpp`, 3072 × 3264 for each eye): 90 pictures a
+second, also while a meteor comes down on something of ours. In a street full of houses one in ten comes late for two or three seconds after a hit. Something heavy on its way makes the picture a little coarser
+until it is over.
+
+**NO HEADSET, although it is on?** Start Chrome after the headset is connected. And with Virtual Desktop press **VR** twice (the next time once): its driver does not work inside the sandbox where Chrome keeps such
+drivers (seen with Chrome 159 and Virtual Desktop 1.34), so that opens a second window without one, only for Drone Sim, with an empty profile of its own (`pythonw server.py --vr` does the same).
+Without the sandbox nothing in that window is held back from the rest of the computer. It shows only this page and Google's tiles; use it for nothing else.
 
 ## Controls
 
@@ -329,7 +336,7 @@ smaller shadow maps.
 |---|---|
 | Flying | `drone.js` flight model, `fleet.js` the eight drones, `frames.js` and `scans.js` what they look like, `touch.js` ground, sensors and bumps, `input.js` sticks and keys, `rc2.js` DJI controller, `awake.js` keeps the screen on, `body.js` the drone and its parts, `design.js` finds the parts of your own |
 | World | `world.js` Google's tiles, `around.js` which ones are needed, `swaps.js` how they change, `onedraw.js` draws them in one go, `pace.js` an even pace |
-| VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on |
+| VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on, `wishes.js` how one likes to see it, `slices.js` work on the side, only when there is time for it |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |

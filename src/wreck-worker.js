@@ -91,7 +91,7 @@ const jobs = {
   sweep({ balls, parts }) { sweep((id) => (id > 0 ? balls : parts)); },
   clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = 0; hung = -1; run = n; broken = 0; awake = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
   /** n steps. back: memory that can be used again. The next question may come while this one is still being worked on. */
-  async tick({ n, p, v, wide, back }) {
+  async tick({ n, p, v, wide, back, single: one = false }) {
     if (back) spare.push(back);
     if (p && !there) there = true;
     if (p && !awake) { const far = 1.5 + wide + 0.15 * Math.hypot(...v), in1 = (q) => p.every((x, i) => x > q[i] - far && x < q[i + 3] + far); if ((bounds && in1(bounds)) || built.some((b) => b.crowns?.some(in1))) wake(); }
@@ -104,7 +104,7 @@ const jobs = {
     if (bang) { S.burst(bang.p, bang.reach, [0, 0.3 * bang.out, 0], bang.out); S.steps(1); n--; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
     if (cracks.length) { const now = cracks.filter((c) => c.at <= S.time + n * STEP).map((c) => c.i); if (now.length) { S.smash(now); cracks.splice(0, cracks.length, ...cracks.filter((c) => !now.includes(c.i))); } still = 0; }
-    if (n) S.steps(n);
+    if (n) S.steps(n, { single: one });
     const seen = stamp, r = await S.report(spare.pop()), now = performance.now();
     if (mine !== run) return { time: r.time, pose: r.pose, hits: r.hits, n: r.n, awake }; // everything was cleared away in the meantime: nothing of this counts
     pressed += ((now - Math.max(began, done)) / (1000 * steps * STEP) - pressed) * 0.15;

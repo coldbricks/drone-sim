@@ -121,3 +121,17 @@ test('and it is high up: far enough away to see it without looking straight up',
   const to = d.pos.clone().sub(s.at), up = Math.atan2(to.y, Math.hypot(to.x, to.z)) / RAD;
   assert.ok(up > 20 && up < 45, `${up} degrees`);
 });
+
+test('as a model the world is smaller, and one sits farther away or higher when one likes that', () => {
+  const s = new Seat(), d = fly({ yaw: 0.7 }), far = (how) => { s.sit(BEHIND); s.follow(0.01, d, { ...open, ...how }); return s.at.clone().sub(d.pos); };
+  s.straighten(new Vector3(0, 1.6, 0), turned(0));
+  const usual = far({}), away = far({ far: 3 }), above = far({ high: 4 });
+  assert.ok(Math.abs(away.length() / usual.length() - 2) < 1e-6, 'twice as far');
+  assert.ok(above.y > 3.9 * usual.y && Math.abs(Math.hypot(above.x, above.z) - Math.hypot(usual.x, usual.z)) < 0.02, 'higher, and not farther away');
+  s.small = 5;
+  s.sit(BEHIND);
+  far({});
+  near(s.place(new Vector3(0.1, 1.6, 0)).sub(s.at), s.way(new Vector3(0.5, 0, 0))); // ten centimeters to the side are half a meter out there
+  s.sit(GIANT);
+  assert.equal(s.big, 40);
+});

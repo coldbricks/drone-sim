@@ -15,6 +15,7 @@ export function heading(q) {
 export class Seat {
   view = BEHIND;
   big = 1; // so many meters of the scene are one meter in the room
+  small = 1; // the same for everybody but the giant, when one likes the world as a model
   at = new Vector3(); // where the head is in the scene when one sits straight
   around = new Quaternion(); // how the room is turned in the scene
   #zero = new Vector3(0, 1.6, 0); // where the head is in the room then
@@ -27,15 +28,15 @@ export class Seat {
   straighten(p, q) { this.#zero.copy(p); this.#ahead = heading(q); this.#new = true; }
 
   /** Another seat. */
-  sit(view) { this.view = view; this.big = view === GIANT ? HUGE : 1; this.#new = true; }
+  sit(view) { this.view = view; this.big = view === GIANT ? HUGE : this.small; this.#new = true; }
 
   /** On the ground and as a giant one can go somewhere else. p: a spot on the ground. */
   stand(p) { this.at.copy(p); this.at.y += TALL * this.big * (this.big > 1 ? 0.7 : 1); }
 
   #face(turn) { this.#turn = turn - this.#ahead; this.around.setFromAxisAngle(UP, this.#turn); }
 
-  /** Once per picture. far: how far behind it one likes to be, ground: the height of the ground under a spot, or null. free(from, way, most): how far one can go before something is in the way. */
-  follow(dt, drone, { far, ground, free }) {
+  /** Once per picture. far: how far behind it one likes to be, high: how far over it, as a part of the usual, ground: the height of the ground under a spot, or null. free(from, way, most): how far one can go before something is in the way. */
+  follow(dt, drone, { far, high = 1, ground, free }) {
     const { at } = this, ahead = _w.set(Math.sin(drone.yaw), 0, -Math.cos(drone.yaw)), fresh = this.#new;
     this.#new = false;
     if (drone.crashed) { // one stays where one is and watches. Who was in it is a few steps away all of a sudden: a jump makes nobody sick, a ride does
@@ -46,7 +47,7 @@ export class Seat {
       this.#face(Math.atan2(back.x, back.z));
       drone.crashed.seen = true;
     } else if (this.view === BEHIND) {
-      const back = 0.75 * far, up = 0.2 * far, l = Math.hypot(back, up), room = free(drone.pos, _v.set(-ahead.x * back, up, -ahead.z * back).divideScalar(l), l + 0.3) - 0.3;
+      const back = 0.75 * far, up = 0.2 * far * high, l = Math.hypot(back, up), room = free(drone.pos, _v.set(-ahead.x * back, up, -ahead.z * back).divideScalar(l), l + 0.3) - 0.3;
       this.#room = fresh ? room : room < this.#room ? this.#room + (room - this.#room) * (1 - Math.exp(-dt / 0.08)) : Math.min(room, this.#room + 0.8 * far * dt); // a wall behind it: closer at once, and slowly back
       at.copy(drone.pos).addScaledVector(_v, Math.max(0.35, Math.min(l, this.#room)));
       at.sub(_v.copy(drone.vel).multiplyScalar(0.03).clampLength(0, 0.3 * back)); // it is a little ahead when it is fast

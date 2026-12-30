@@ -48,6 +48,9 @@ export class Vr {
   took = 0; // milliseconds from the beginning of a picture until it was drawn, with the graphics card if it waits for that
   sharp = SHARP.length - 1; // how finely it is drawn, one of the steps above
   most = 12.6e6; // so many pixels the headset's picture has at most, both eyes together. Many ask for far more, and then handing it over alone takes a good part of the time
+  braced = false; // something heavy is on its way: it is drawn coarser before that, not after the first pictures came late, see brace()
+  #calm = 0; // how fine it was before
+  depth = 1; // how far apart the eyes are, times as far as they really are
   strained = false; // it asks for 120 or 144 pictures a second, and that is too much here
   /** Does it wait for the graphics card itself, right after drawing? Chrome does so anyway on Windows before it hands a picture to the headset, but it asks over and over, and NVIDIA's driver takes a nap at each
    *  question. In a process with the coarse clock of Windows such a nap lasts up to 15.6 ms, and then half of all pictures come too late. Reading one pixel waits to the point, and after that nothing is left to ask for. */
@@ -102,7 +105,8 @@ export class Vr {
     if (!xr) throw new Error('This browser has no VR. Chrome and Edge on the computer have it.');
     let session;
     try { session = await xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] }); } catch (err) { // has to be the first thing after the click
-      throw new Error(await xr.isSessionSupported('immersive-vr').catch(() => false) ? `The headset does not start: ${err.message}` : 'NO HEADSET. Put it on, connect it to this computer (Virtual Desktop, Link, SteamVR), then press VR again.');
+      const there = await xr.isSessionSupported('immersive-vr').catch(() => false);
+      throw Object.assign(new Error(there ? `The headset does not start: ${err.message}` : 'NO HEADSET. Put it on, connect it to this computer (Virtual Desktop, Link, SteamVR), then press VR again.'), { none: !there });
     }
     try {
       this.asking = true;
@@ -126,8 +130,8 @@ export class Vr {
     this.asks = 90;
     this.#maybe = 0;
     this.#half = false;
-    this.sharp = SHARP.length - 1;
-    this.strained = false;
+    this.sharp = SHARP.length - 3; // the first seconds are the hardest, everything is still on its way. It gets finer by itself
+    this.strained = this.braced = false;
     this.anew();
     this.#hands().catch(() => {}); // without them it is the beam and the boards alone
     this.on = true;
@@ -135,6 +139,21 @@ export class Vr {
   }
 
   stop() { this.#session?.end().catch(() => {}); }
+
+  /** Milliseconds until the next picture begins, a little less to be sure. */
+  get spare() { return this.beat - 1 - (performance.now() - this.#begin); }
+
+  /** on: the physics needs the graphics card as well for a while. Two steps coarser at once, and as fine as before when that is over. True when it changed. */
+  brace(on) {
+    if (on === this.braced) return false;
+    this.braced = on;
+    const was = this.sharp;
+    if (on) { this.#calm = was; this.sharp = Math.max(Math.min(was, 2), was - 2); } else { this.sharp = Math.max(was, Math.min(this.#calm, was + 2)); this.#up = 0; }
+    this.#since = performance.now();
+    this.#cost = [];
+    this.#seen = this.#late = 0;
+    return was !== this.sharp;
+  }
 
   #end() {
     this.on = false;
@@ -225,7 +244,7 @@ export class Vr {
     let wide = 0, tall = 0;
     for (const e of this.eyes) {
       const l = e.lens, m = e.camera;
-      seat.place(e.p, m.position);
+      seat.place(_p.copy(e.p).sub(this.head.p).multiplyScalar(this.depth).add(this.head.p), m.position);
       seat.turned(e.q, m.quaternion);
       m.projectionMatrix.set(l[0], 0, l[8], 0, 0, l[5], l[9], 0, 0, 0, c, d, 0, 0, -1, 0);
       m.projectionMatrixInverse.copy(m.projectionMatrix).invert();
@@ -325,7 +344,7 @@ export class Vr {
       this.#limit = Math.min(this.#limit, most);
       this.#wait = this.#up ? Math.min(60000, 2 * this.#wait) : 1500;
       this.#up = 0;
-    } else if (was < SHARP.length - 1 && late < (quick ? 0.05 : 0.03) && now - this.#since > this.#wait && (!waits || most * (1 + this.#share * ((SHARP[was + 1] / SHARP[was]) ** 2 - 1)) < 0.97 * this.#limit)) {
+    } else if (!this.braced && was < SHARP.length - 1 && late < (quick ? 0.05 : 0.03) && now - this.#since > this.#wait && (!waits || most * (1 + this.#share * ((SHARP[was + 1] / SHARP[was]) ** 2 - 1)) < 0.97 * this.#limit)) {
       this.sharp++;
       this.#up = now;
     } else { if (from) from.ms = NaN; return false; }

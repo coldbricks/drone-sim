@@ -12,6 +12,7 @@ import { SIZES } from './smash.wgsl.js';
 let stage, there = null, busy = 0, full = 0, made = 0, now = ''; // there: the way to the physics; busy, full: until when it needs most of the graphics card, or all of it
 let line = Promise.resolve(); // one building at a time
 const hurry = new Set(); // what somebody waits for
+let hand = false, turn = null; // hand: a headset is on, and there is only time right after one of its pictures, see go()
 const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
 
 const DRESSED = new Set([SKIN.siding, SKIN.brick, SKIN.stucco]), plain = (shape) => shape?.kind === 'house' || shape?.kind === 'shed';
@@ -26,6 +27,7 @@ function looks(blocks, at, house = false) {
 /** While something falls it only sips from the graphics card: one step, and then a pause, or a long one while the physics falls behind. Unless somebody waits for this one. */
 async function breathe() {
   const nap = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+  if (hand) return new Promise((ok) => { turn = ok; setTimeout(ok, 300, 1); }); // that long only when nobody says anything anymore
   while (performance.now() < full && !hurry.has(now)) await nap(40);
   if (performance.now() >= busy || hurry.has(now)) return 3;
   await nap(13);
@@ -54,9 +56,12 @@ async function cook(kind, real = null) {
 }
 
 const jobs = {
+  hand({ on }) { hand = on; if (!on) { turn?.(1); turn = null; } },
+  /** The card is free for a moment: enough for n steps. */
+  go({ n }) { turn?.(n); turn = null; },
   hurry({ kind }) { hurry.add(kind); },
   port({ port }) { there = port; port.onmessage = ({ data }) => { busy = performance.now() + data.busy; if (data.full) full = busy; }; },
-  tree({ n }) { return { tree: packed(grow(TREES[n])) }; },
+  tree({ n, less }) { return { tree: packed(grow(TREES[n], less)) }; },
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },
   /** Only the outside of a house, for the ones nobody has touched yet. It does not have to find its rest: nothing ever moves it. */
   async front({ real }) {

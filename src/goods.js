@@ -1,11 +1,12 @@
 // Real furniture instead of plain boxes. The physics knows a sofa as a few boxes (THINGS in house.js); what one sees is a model out of web/goods that tools/goods.mjs
 // has cut along those boxes, and every piece goes where its box goes. So it stands there in one piece, and comes apart with its stuffing showing.
 import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, ShaderMaterial, TextureLoader, Vector4 } from 'three';
-import { HIGH, SEEN, TREES, WIDE } from './grow.js';
+import { HIGH, LESS, SEEN, TREES, WIDE } from './grow.js';
 import { GOODS, PIECES, SKIN } from './kit.js';
 import { shape } from './scans.js';
 
 const MOST = 256; // so many of each kind at most
+const FAR = [0.022, 0.065]; // from where on a tree is one with fewer twigs: when a dot of the picture covers so many meters there
 
 /** All the models there are, and which of them stand where. */
 export class Goods {
@@ -23,13 +24,15 @@ export class Goods {
     this.loaded = Promise.all([...all, this.#forest().catch((err) => console.warn(`No trees: ${err.message}`))]);
   }
 
-  /** The trees, see grow.js. All of them wear the same leaves and the same bark. */
+  /** The trees, see grow.js. All of them wear the same leaves and the same bark. Of each there are three: the farther away it is, the fewer twigs it has. */
   async #forest() {
     const get = (k, color) => new TextureLoader().loadAsync(`goods/leaves_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, wrapT: RepeatWrapping, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
     const [c, n] = await Promise.all([get('c', true), get('n')]), leaf = this.#leafy(c, n), wood = { map: { value: c } }, cut = 'uniform sampler2D map; varying vec2 vLeaf; void cut() { if (vLeaf.x > .22 && texture2D(map, vLeaf).a < .4) discard; }';
     const thin = (body, more = {}) => this.#only(`${cut} ${body}`, { ...more, uniforms: { ...more.uniforms, ...wood } }, true);
     for (let i = 0; i < TREES.length; i++) {
-      const t = await this.tree(i), g = new InstancedBufferGeometry();
+      const kind = this.#kinds[GOODS.length + i] = { levels: [], first: [], at: new Map() };
+      for (const less of LESS) {
+      const t = await this.tree(i, less), g = new InstancedBufferGeometry();
       for (const [name, a] of [['position', new BufferAttribute(t.position, 3)], ['normal', new BufferAttribute(t.normal, 4, true)], ['uv', new BufferAttribute(t.uv, 2)], ['more', new BufferAttribute(t.more, 4)]]) g.setAttribute(name, a);
       g.setIndex(new BufferAttribute(t.index, 1));
       const who = new InstancedBufferAttribute(new Float32Array(MOST), 1);
@@ -43,7 +46,8 @@ export class Goods {
       first.renderOrder = -3;
       this.things.add(seen, first);
       this.shade.add(dark);
-      this.#kinds[GOODS.length + i] = { g, drawn: [seen, first, dark], first: [] };
+      kind.levels.push({ g, drawn: [seen, first, dark] });
+      }
     }
   }
 
@@ -159,7 +163,7 @@ export class Goods {
   /** Pictures onto the graphics card one by one, and then the shaders, so that nothing stalls when the first house opens. work: what has them translated. */
   async warm(renderer, work) {
     await this.loaded;
-    for (const t of new Set(this.#kinds.flatMap((k) => (k ? ['map', 'normalMap', 'roughnessMap'].map((t) => k.drawn[0].material[t]) : [])))) if (t) { renderer.initTexture(t); await new Promise(requestAnimationFrame); }
+    for (const t of new Set(this.#kinds.flatMap((k) => (k ? ['map', 'normalMap', 'roughnessMap'].map((t) => (k.levels?.[0] ?? k).drawn[0].material[t]) : [])))) if (t) { renderer.initTexture(t); await new Promise(requestAnimationFrame); }
     this.sample();
     await work();
     this.clear();
@@ -176,9 +180,26 @@ export class Goods {
   flush() { for (const k of this.#kinds) if (k) this.#count(k, k.first); }
 
   /** One of each, so that the graphics card translates everything before it is needed. */
-  sample() { for (const k of this.#kinds) if (k) this.#count(k, [0]); }
+  sample() { for (const k of this.#kinds) for (const l of k?.levels ?? [k]) if (l) this.#put(l, [0]); }
 
-  #count({ g, drawn }, list) {
+  /** Which trees are close and which are far away. pose: where everything is, eye: in the same frame, dot: how many meters a dot of the picture covers a meter away. */
+  look(pose, eye, dot) { Object.assign(this, { pose, eye, dot }); for (const k of this.#kinds) if (k?.levels && k.first.length) this.#count(k, k.first); }
+
+  #count(k, list) {
+    if (!k.levels) return this.#put(k, list);
+    const { pose, eye, dot = 5e-4 } = this, lists = k.levels.map(() => []), at = new Map();
+    for (const i of list) {
+      const d = pose ? Math.hypot(pose[8 * i] - eye[0], pose[8 * i + 1] - eye[1], pose[8 * i + 2] - eye[2]) * dot : 0, was = k.at.get(i) ?? 0;
+      let l = 0;
+      while (l < FAR.length && d > FAR[l] * (was > l ? 0.93 : 1.07)) l++; // one right at the limit does not go to and fro
+      at.set(i, l);
+      lists[l].push(i);
+    }
+    k.at = at;
+    k.levels.forEach((x, l) => { const { array } = x.g.attributes.who; if (x.g.instanceCount !== lists[l].length || lists[l].some((i, q) => array[q] !== i)) this.#put(x, lists[l]); });
+  }
+
+  #put({ g, drawn }, list) {
     const { who } = g.attributes;
     who.array.set(list);
     who.needsUpdate = true;

@@ -2,6 +2,7 @@
 
   pythonw server.py --open     start it, or find it running, and open the page in Chrome ("Drone Sim" shortcut does this)
   python  server.py            the same without a window being opened
+  pythonw server.py --vr       the same, in a window for headsets on Virtual Desktop (see show)
 
 Google key: read anew every time from the file it is in (see key_file), handed to our own page only, and never logged. Google counts one page load
 as one billable "root tileset request", good for three hours of flying; the first 1,000 a month are free, then $6 per 1,000
@@ -11,6 +12,8 @@ import base64, json, math, os, re, struct, subprocess, sys, threading, time, url
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import sky
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("DRONE_SIM_PORT", 8107))
@@ -35,8 +38,8 @@ def load(name, default):
 
 
 def save(name, value):
-    DATA.mkdir(parents=True, exist_ok=True)
     tmp = DATA / (name + ".tmp")
+    tmp.parent.mkdir(parents=True, exist_ok=True)
     tmp.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, DATA / name)
 
@@ -641,6 +644,11 @@ class Page(BaseHTTPRequestHandler):
                 return ({"app": "drone-sim"},)
             case "POST", "/api/session":
                 return (session(),)
+            case "POST", "/api/vr":
+                if sys.platform != "win32":
+                    raise Refused(501, "Only Windows needs that")
+                show(vr=True)
+                return ({"ok": True},)
             case "POST", "/api/key":
                 return (put_key(json.loads(body)),)
             case "GET", "/api/areas":
@@ -658,6 +666,12 @@ class Page(BaseHTTPRequestHandler):
                 return (put_model(ask.get("name", ""), body),)
             case "GET", "/api/find":
                 return (find(ask.get("q", ""), [float(x) for x in ask["near"].split(",")] if "near" in ask else None),)
+            case "GET", "/api/sky":
+                return (sky.around(float(ask["lat"]), float(ask["lon"]), get, load, save),)
+            case "GET", "/api/weather":
+                return (sky.weather(float(ask["lat"]), float(ask["lon"]), get),)
+            case "GET", "/api/planes":
+                return (sky.planes(float(ask["lat"]), float(ask["lon"]), get),)
             case "GET", "/api/buildings":
                 return (buildings(float(ask["lat"]), float(ask["lon"])),)
             case "GET", "/api/square":
@@ -683,9 +697,11 @@ def running():
         return False
 
 
-def show():
-    """Chrome, or else Edge, in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it."""
-    url = f"http://127.0.0.1:{PORT}/"
+def show(vr=False):
+    """Chrome, or else Edge, in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it.
+    vr: for headsets on Virtual Desktop. Its driver does not work inside of the sandbox where Chrome keeps such drivers, so this window has none. It has a profile of its own, without passwords and without other pages, and the
+    rules of our page (CSP) let it talk to nobody but this server and Google's tiles. Still: use it for nothing else."""
+    url, more = f"http://127.0.0.1:{PORT}/{'?vr' if vr else ''}", ["--no-sandbox", f"--user-data-dir={DATA / 'chrome-vr'}", "--no-first-run", "--no-default-browser-check"] if vr else []
     if sys.platform != "win32":
         return webbrowser.open(url)
     import winreg
@@ -693,7 +709,7 @@ def show():
         for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
             try:
                 exe = winreg.QueryValue(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{name}")
-                subprocess.Popen([exe, f"--app={url}", "--start-maximized"])
+                subprocess.Popen([exe, *more, f"--app={url}", "--start-maximized"])
                 return
             except OSError:
                 pass
@@ -702,10 +718,10 @@ def show():
 
 if __name__ == "__main__":
     if running():
-        if "--open" in sys.argv:
-            show()
+        if "--open" in sys.argv or "--vr" in sys.argv:
+            show("--vr" in sys.argv)
         sys.exit()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Page)
-    if "--open" in sys.argv:
-        threading.Timer(0.2, show).start()
+    if "--open" in sys.argv or "--vr" in sys.argv:
+        threading.Timer(0.2, show, ["--vr" in sys.argv]).start()
     server.serve_forever()

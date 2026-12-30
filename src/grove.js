@@ -57,7 +57,8 @@ export async function plant(near, { raw, bare, house, reach = REACH, most = MOST
  *  flat, and wax is not. A shed that is on no list counts, too. land: { raw, bare, x, z, half }, see wreck.js, homes: outlines, trees: from lined(). Gives { is(x, z, room), top(x, z, room): how high it is there, or null }. */
 export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees = []) {
   const n = Math.sqrt(raw.length), cell = 2 * half / n, mask = new Uint8Array(n * n), WIDE = Math.round(1.5 / cell), SMALL = Math.round(1 / cell), col = (v, m) => Math.max(WIDE, Math.min(n - 1 - WIDE, Math.floor((v - m + half) / cell)));
-  const tip = (x, z) => trees.some((t) => Math.hypot(t.x - x, t.z - z) < 0.55 * t.r); // that is flat as well
+  const tips = new Uint8Array(n * n); // the tops of the crowns: they are flat as well
+  for (const { x, z, r } of trees) { const R = 0.55 * r; for (let j = col(z - R, z0); j <= col(z + R, z0); j++) for (let i = col(x - R, x0); i <= col(x + R, x0); i++) if (Math.hypot(x0 - half + (i + 0.5) * cell - x, z0 - half + (j + 0.5) * cell - z) < R) tips[(n - 1 - j) * n + i] = 1; }
   const lies = (o, R, floor, [h, a, b]) => { for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const q = o + v * n + u; if (raw[q] > floor && Math.abs(raw[q] - h - a * u - b * v) < 0.3) mask[q] = 2; } };
   const over = async (x1, z1, x2, z2, step, f) => { let k = 0; for (let j = col(z1, z0); j <= col(z2, z0); j += step) for (let i = col(x1, x0); i <= col(x2, x0); i += step) { if (k++ % 64 === 0) { const r = rest(); if (r) await r; } f((n - 1 - j) * n + i, x0 - half + (i + 0.5) * cell, z0 - half + (j + 0.5) * cell, i, j); } };
   for (const out of homes) {
@@ -66,19 +67,19 @@ export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees
       const own = within(out, x, z);
       if (own && raw[o] > 0) inside.push(o);
       if (!own && bare[o] > 0) low.push(bare[o]);
-      if (i % 2 && j % 2 && raw[o] > 0 && (own || beside(out, x, z) < ROOM)) next.push([o, x, z]);
+      if (i % 2 && j % 2 && raw[o] > 0 && (own || beside(out, x, z) < ROOM)) next.push([o]);
     });
     if (inside.length < 40) continue;
     const high = inside.map((o) => raw[o]).sort((a, b) => a - b), ridge = high[Math.floor(0.85 * high.length)] + 1.2, floor = (low.length ? low.sort((a, b) => a - b)[low.length >> 1] : high[0]) + 1.8;
     for (const o of inside) if (!mask[o] && raw[o] > floor && raw[o] < ridge) mask[o] = 1;
-    for (const [k, [o, x, z]] of next.entries()) {
+    for (const [k, [o]] of next.entries()) {
       if (k % 32 === 0) { const r = rest(); if (r) await r; }
-      const p = raw[o] > floor && raw[o] < ridge && !tip(x, z) && plane(raw, n, o, SMALL, 0.14, cell);
+      const p = raw[o] > floor && raw[o] < ridge && !tips[o] && plane(raw, n, o, SMALL, 0.14, cell);
       if (p) lies(o, SMALL, floor, p);
     }
   }
-  for (const t of trees) await over(t.x - t.r - RIM, t.z - t.r - RIM, t.x + t.r + RIM, t.z + t.r + RIM, 2, (o, x, z) => {
-    const p = bare[o] > 0 && raw[o] > bare[o] + 1.8 && !tip(x, z) && plane(raw, n, o, WIDE, 0.16, 0.8 * cell);
+  for (const t of trees) await over(t.x - t.r - RIM, t.z - t.r - RIM, t.x + t.r + RIM, t.z + t.r + RIM, 2, (o) => {
+    const p = bare[o] > 0 && raw[o] > bare[o] + 1.8 && !tips[o] && plane(raw, n, o, WIDE, 0.16, 0.8 * cell);
     if (p) lies(o, WIDE, bare[o] + 1.5, p);
   });
   const top = (x, z, room = 0) => { let h = 0, sure = 0; for (let j = col(z - room, z0); j <= col(z + room, z0); j++) for (let i = col(x - room, x0); i <= col(x + room, x0); i++) { const o = (n - 1 - j) * n + i; if (mask[o]) h = Math.max(h, raw[o]); if (mask[o] > 1) sure = Math.max(sure, raw[o]); } return h ? (sure || h) - 5000 : null; }; // inside of an outline wax may lie on the roof

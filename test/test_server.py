@@ -109,6 +109,26 @@ class Server(unittest.TestCase):
         self.assertEqual(json.loads(use.read_text())[month], 900)
         use.write_text("{}")
 
+    def test_the_window_for_vr(self):
+        self.assertEqual(ask("POST", "/api/vr", headers={})[0], 403)  # no other website can open it. Never ask with our own header here: that opens a real one
+        sys.path.insert(0, str(HERE))
+        import server
+        if sys.platform != "win32":
+            return
+        opened, was = [], server.subprocess.Popen
+        server.subprocess.Popen = lambda args, **k: opened.append(args)
+        try:
+            server.show(vr=True)
+            server.show()
+        finally:
+            server.subprocess.Popen = was
+        if len(opened) == 2:  # else there is neither Chrome nor Edge on this computer
+            vr, plain = opened
+            self.assertIn("--no-sandbox", vr)
+            self.assertTrue(any(a.startswith("--user-data-dir=") and a.endswith("chrome-vr") for a in vr), "a profile of its own")
+            self.assertTrue(any(a.startswith("--app=http://127.0.0.1:") for a in vr), "and only our page")
+            self.assertNotIn("--no-sandbox", plain)
+
     def test_nothing_outside_the_page_can_be_read(self):
         for path in ("/../package.json", "/%2e%2e/package.json", "/..%2fpackage.json", "/..%5cpackage.json", "/scope/../../drone_sim/package.json", "/scope/%2e%2e/%2e%2e/drone_sim/package.json",
                      "/models/..%2f..%2fkey.txt", "/models/../areas.json", "/C:/Windows/win.ini", "//C:/Windows/System32/drivers/etc/hosts", "/data/usage.json", "/server.py", "/%00", "/web/index.html"):

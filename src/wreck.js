@@ -31,6 +31,7 @@ const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
 export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36 } }, { name: 'EARTHQUAKE', quake: true }];
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
+const BLOW = 75; // how fast the blow goes through the street, in m/s
 const HOMES = 8, FADE = 0.45; // so many real houses stand open at once, and how long Google's trees take to go, in seconds
 const ASKS = 3, BITE = 2; // so many questions are on the way to the physics at once, and so many steps are in one at most
 const WAVE = 38; // how fast the picture of a low house goes, in m/s
@@ -97,6 +98,13 @@ export class Wreck {
   #t1 = 0;
   #time = new Steady();
   #awake = false; // is anything still to come from the physics?
+  dot = 5e-4; // how many meters one dot of the picture covers a meter away
+  #sorted = 0; // when it last looked which trees are far away
+  #beats = 0; // pictures for the headset
+  #hand = false; // it is on
+  #asks = null; // what push() is going to ask for
+  #had = 0; // how many steps the physics was asked for after the last picture
+  #tense = 0; // until when what was thrown should have arrived
   #reports = []; // later than #t1
   #spare = []; // memory the worker can use again
   #single = new Map(); // balls (from 1) and parts of the drone (from -1): where they are among the things
@@ -149,7 +157,8 @@ export class Wreck {
   meadow = { meadow: { value: null }, meadowBox: { value: new Vector4() } }; // Google's ground from above, without its light: what lies under our trees and around our houses has its color from there
   #planting = null; // trees that are on their way
   #eye = new Vector3(); // where the drone is
-  #fronts = new Map(); // id of a house -> { home, top, size, tall, columns, fade, on }: ours in place of Google's, only to look at, see street.js
+  #fronts = new Map(); // id of a house -> { home, top, size, tall, columns, fade, on, since }: ours in place of Google's, only to look at, see street.js. since: the moment it took over, Infinity as long as it waits
+  #blast = null; // the first blow around here: { x, z, r: how far it has come }. Until then Google's picture of the street is left alone
   #rowing = null; // some more of them are on their way
   #row = { home: null, done: true, at: 0 }; // around which house, are all of them there, and when it last looked
   #tried = new Map(); // houses around which there is nothing to plant, or it is done: id -> the list of trees they were compared with
@@ -210,7 +219,7 @@ export class Wreck {
     round.instanceMatrix = this.balls.instanceMatrix;
     round.frustumCulled = false;
     this.shade.add(...this.blocks.shades, ...this.street.blocks.shades, round, this.bits.shade);
-    this.blocks.goods.load(things, this.shade, async (n) => (await this.#ask({ do: 'tree', n }, this.cook)).tree);
+    this.blocks.goods.load(things, this.shade, async (n, less) => (await this.#ask({ do: 'tree', n, less }, this.cook)).tree);
     this.bits.shade.userData = { shade: this.bits.shade.material };
     this.stage.add(this.shade);
     this.worker = new Worker('wreck-worker.js', { type: 'module' });
@@ -402,7 +411,7 @@ export class Wreck {
       if (b.last && b.last.y > y0 + 0.3) { const y = b.last.y; b.last.y -= steps * Math.max(0.5, b.tall / 60); this.gap.column(b.last.columns, b.last.y, y); some = true; }
       if (!some) continue;
       any = true;
-      if (!b.seen) { b.seen = true; this.blocks.add(first, n); const lot = this.#lots.get(b.home.id); if (lot) { this.#shown(lot, true); this.#dig(lot, true); } if (!this.film) this.#later ||= performance.now() + 70; }
+      if (!b.seen) { b.seen = true; if (!this.film) this.#blast ??= { x: x0, z: z0, r: 0 }; this.blocks.add(first, n); const lot = this.#lots.get(b.home.id); if (lot) { this.#shown(lot, true); this.#dig(lot, true); } if (!this.film) this.#later ||= performance.now() + 70; }
     }
     if (any && this.gap.flush()) { this.light.setHoles(true); this.light.opened(); }
     if (!this.film) { this.#felled(pose); this.#falling(pose); }
@@ -876,7 +885,18 @@ export class Wreck {
   /** It goes grain by grain, and ours have been standing in it all the time. */
   #dissolve(dt) {
     for (const b of this.built) if (b.trees && b.first !== undefined && b.fade < 1) { b.fade = Math.min(1, b.fade + dt / FADE); this.#unwax(b, Math.round(255 * b.fade)); }
-    for (const f of this.#fronts.values()) if (f.fade < 1) { f.fade = Math.min(1, f.fade + dt / FADE); this.#open2(f, Math.round(255 * f.fade)); if (this.gap.flush()) { this.light.setHoles(true); if (f.fade === 1) this.light.opened(); } }
+    const blow = this.#blast;
+    if (blow) { // it rolls through the street, and one house after the other becomes ours in its dust
+      blow.r += BLOW * dt * (this.slow ? SLOW : this.pace * (1 - (1 - SLOW) * this.hold));
+      const next = [...this.#fronts.values()].find((f) => f.since === Infinity && Math.hypot(f.home.x - blow.x, f.home.z - blow.z) - f.home.r < blow.r); // one per picture
+      if (next) { next.since = this.clock; for (let q = 0; q < next.columns.length; q += 4 * 14) { const [x, z] = this.gap.spot(next.columns, q / 4); this.#puff(x, next.top + 0.3 + next.tall * Math.random() ** 1.5, z, 0.8 + 0.9 * Math.random(), { dust: 0.13, tone: 0.2, swell: 3 }, 0.6); } }
+    }
+    for (const f of this.#fronts.values()) if (f.since < Infinity && f.fade < 1) { f.fade = Math.min(1, f.fade + dt / FADE); this.#open2(f, Math.round(255 * f.fade)); if (this.gap.flush()) { this.light.setHoles(true); if (f.fade === 1) this.light.opened(); } }
+  }
+
+  /** The same in the replay, by its clock. */
+  #unveil() {
+    for (const f of this.#fronts.values()) { const most = Math.round(255 * Math.max(0, Math.min(1, (this.clock - f.since) / FADE))); if (most > f.open) { f.open = most; this.#open2(f, most); if (this.gap.flush()) { this.light.setHoles(true); if (most === 255) this.light.opened(); } } }
   }
 
   /** Which trees came down, and on what: the house one of them falls on has to stand there before it arrives. */
@@ -1320,10 +1340,8 @@ export class Wreck {
     this.#hollow(top, tall);
     const paint = this.#paint(home, shape, top), lot = this.#lots.get(home.id) ?? await this.#ground(home, top, gone, shape);
     if (!lot || gone() || !this.street.put(home.id, look, [home.x, top, home.z], shape.turn, paint)) return;
-    this.#shown(lot, true);
-    this.#fronts.set(home.id, { home, top, size: Math.min(60, home.r), tall, at: [home.x, top, home.z], columns: this.#shell(home, top, 0), fade: 0, on: true });
-    this.#firm();
-    this.#shaded = '';
+    this.street.show(home.id, false);
+    this.#fronts.set(home.id, { home, top, size: Math.min(60, home.r), tall, at: [home.x, top, home.z], columns: this.#shell(home, top, 0), fade: 0, open: 0, on: false, since: this.#blast ? this.clock : Infinity });
   }
 
   /** Google's picture goes there, as far as most says. */
@@ -1336,9 +1354,10 @@ export class Wreck {
   #fronted() {
     let any = false;
     for (const [id, f] of this.#fronts) {
-      const mine = this.built.filter((b) => b.home?.id === id), on = !mine.some((b) => b.seen) && (mine.length > 0 || !this.#ruins.has(`${id}/0`));
+      const mine = this.built.filter((b) => b.home?.id === id), there = this.film ? this.clock >= f.since : f.since < Infinity, on = there && !mine.some((b) => b.seen) && (mine.length > 0 || !this.#ruins.has(`${id}/0`));
       if (on === f.on) continue;
       any = true;
+      if (on) this.#shown(this.#lots.get(id), true);
       f.on = on;
       this.street.show(id, on);
       this.#dig(this.#lots.get(id), !on);
@@ -1351,6 +1370,7 @@ export class Wreck {
     for (const id of this.#fronts.keys()) this.#unlot(id);
     this.#fronts.clear();
     this.street.clear();
+    this.#blast = null;
     this.#row = { home: null, done: true, at: 0 };
   }
 
@@ -1540,6 +1560,19 @@ export class Wreck {
   /** Seconds since the last block fell out of its place. */
   get calm() { return this.clock - this.#fell; }
 
+  /** on: a headset is on. Its pictures must not wait for the workshop, so from now on that only works when go() says so. */
+  byHand(on) { this.#hand = on; this.cook?.postMessage({ do: 'hand', on }); }
+
+  /** Right after a picture for the headset: the graphics card has a moment for the workshop. A step takes 2 milliseconds, and the physics comes first, unless somebody waits for a house. */
+  go() {
+    this.#beats++;
+    const n = !this.#awake ? 2 : this.#had < 2 && (this.#waking.size || this.#beats % 3 === 0) ? 1 : 0;
+    if (n) this.cook?.postMessage({ do: 'go', n });
+  }
+
+  /** Is something on its way, or falling right now? */
+  get tense() { return this.on && !this.film && (performance.now() < this.#tense || (this.#awake && this.calm < 1.5)); }
+
   /** Has it put up. When there is no room, what was built first is cleared away. */
   async #stand(item, room = true) {
     for (;;) {
@@ -1621,6 +1654,7 @@ export class Wreck {
   async throw(ray, drone) {
     if (this.failed) return;
     this.#still = false;
+    this.#tense = performance.now() + 3000;
     this.thrown++;
     if (this.cut()) return;
     const { arm } = this;
@@ -1760,14 +1794,13 @@ export class Wreck {
     this.worker.postMessage({ do: 'clear', run: ++this.#run });
     this.#since0 = this.#run;
     for (const id of [...this.#lots.keys()]) if (!this.#fronts.has(id)) this.#unlot(id);
-    if (this.gap.on) { this.gap.clear(); if (!this.#fronts.size) { this.light.setHoles(false); this.light.opened(); } }
+    if (this.gap.on) { this.gap.clear(); this.light.setHoles(false); this.light.opened(); }
     this.#ruins.clear();
     this.gap.on = false;
-    if (this.#fronts.size) { // nobody should see Google's come back for a moment
-      for (const [id, f] of this.#fronts) { const lot = this.#lots.get(id); lot.level = false; this.#dig(lot, false); this.#hollow(f.top, f.tall); this.#opens(lot); f.on = true; f.fade = 1; this.street.show(id, true); this.#open2(f); }
+    this.#blast = null;
+    if (this.#fronts.size) { // Google's are back, and ours wait for the next blow
+      for (const [id, f] of this.#fronts) { const lot = this.#lots.get(id); lot.level = false; this.#dig(lot, false); this.#hollow(f.top, f.tall); this.#opens(lot); Object.assign(f, { on: false, fade: 0, open: 0, since: Infinity }); this.street.show(id, false); this.#shown(lot, false); }
       this.#firm();
-      if (this.gap.flush()) this.light.setHoles(true);
-      this.light.opened();
     }
     this.#next = null;
     this.#later = 0;
@@ -1784,7 +1817,7 @@ export class Wreck {
     this.#fires = [];
     this.#blown.clear();
     this.#rattled.clear();
-    this.smoke.clear();
+    for (const x of [this.dust, this.bits, this.fire, this.smoke]) x.clear();
     this.#hung = this.core = this.loud = 0;
     this.all = this.down = 0;
     this.moving = this.#awake = false;
@@ -1954,6 +1987,7 @@ export class Wreck {
     if (film.fresh || film.want < this.clock - 1e-6 || film.want > this.clock + 1) this.#rewind(film.want);
     this.clock = film.want;
     while (this.clock >= this.#t1 && this.#onward());
+    this.#unveil();
     const { notes } = this.tape;
     for (; film.note < notes.length && notes[film.note].t <= this.clock; film.note++) this.#noted(notes[film.note]);
   }
@@ -1979,9 +2013,8 @@ export class Wreck {
     this.#single = new Map();
     this.#before = new Map();
     this.loud = this.#hung = this.down = 0;
-    for (const [id, lot] of this.#lots) this.#shown(lot, this.#fronts.has(id));
-    for (const f of this.#fronts.values()) this.#open2(f);
-    if (this.#fronts.size && gap.flush()) light.setHoles(true);
+    for (const [id, lot] of this.#lots) this.#shown(lot, (this.#fronts.get(id)?.since ?? Infinity) <= t);
+    for (const f of this.#fronts.values()) f.open = 0;
     blocks.clear();
     film.pose.set(tape.start);
     for (let i = 0; i < PADS; i++) B.set(hide, 8 * (PAD0 + i));
@@ -2057,6 +2090,23 @@ export class Wreck {
     return true;
   }
 
+  /** Asks the physics for the next steps. wall: seconds since the last picture, dt: how much of that goes by down there. p, v, wide: where the drone is, how fast, and how large a hole it makes. */
+  #more({ wall, dt, p, v, wide }) {
+    this.#owed = Math.min((this.#hand ? 2 : 3) * STEP, this.#owed + dt);
+    // With fewer than sixty pictures a second a bite is larger, or time could never keep up. Not in a headset: there one late picture meant three steps at once, those made the next one late, and so it went on
+    const n = Math.min(this.#hand ? (this.#had > 1 ? 1 : 2) : wall > BITE * STEP ? BITE + 1 : BITE, Math.floor(this.#owed / STEP + 1e-6));
+    this.#had = n;
+    if (!n || this.#waiting >= ASKS || this.failed) return; // one question is worked on and one lies ready, so the physics never waits for the next picture. If it falls behind, time runs slower instead of piling up
+    const back = this.#spare.pop();
+    this.worker.postMessage({ do: 'tick', n, p, v, wide, back, single: this.single ?? this.#hand }, back ? [back.buffer] : []);
+    this.#waiting++;
+    this.#time.ask(n);
+    this.#owed -= n * STEP;
+  }
+
+  /** For a headset: its picture was just handed over, and now the physics gets its turn, before anything else. A moment earlier the picture would have to wait for it: Chrome asks the card once more whether it is really finished. */
+  push() { const asks = this.#asks; this.#asks = null; if (asks && !this.film) this.#more(asks); }
+
   // ------------------------------------------------ every picture
 
   /** dt: seconds since the last picture. there: whether the drone is in one piece and can hit something. sun: toward it. ray: where one aims. */
@@ -2080,15 +2130,8 @@ export class Wreck {
     if (hand?.kind.tough) this.#clearing(hand); else if (hand) { this.#heading(hand); this.#rattle(hand); }
     this.#share(dt);
     this.load = this.#awake ? dt / wall * (0.12 * (1.9 + this.all / 18000) + 0.1) : 0;
-    this.#owed = Math.min(3 * STEP, this.#owed + dt);
-    const n = Math.min(wall > BITE * STEP ? BITE + 1 : BITE, Math.floor(this.#owed / STEP + 1e-6)); // with fewer than sixty pictures a second a bite is larger, or time could never keep up
-    if (n && this.#waiting < ASKS && !this.failed) { // one question is worked on and one lies ready, so the physics never waits for the next picture. If it falls behind, time runs slower instead of piling up
-      const p = hand && this.#in(hand.pos).toArray(), v = hand && _v.copy(hand.vel).applyQuaternion(_q.setFromRotationMatrix(_inv)).toArray(), back = this.#spare.pop();
-      this.worker.postMessage({ do: 'tick', n, p, v, wide: hand?.kind.hole ?? 0.24, back }, back ? [back.buffer] : []);
-      this.#waiting++;
-      this.#time.ask(n);
-      this.#owed -= n * STEP;
-    }
+    const asks = { wall, dt, p: hand && this.#in(hand.pos).toArray(), v: hand && _v.copy(hand.vel).applyQuaternion(_q.setFromRotationMatrix(_inv)).toArray(), wide: hand?.kind.hole ?? 0.24 };
+    if (this.#hand) this.#asks = asks; else this.#more(asks);
     if (this.#later && now > this.#later) { this.#later = 0; this.#neighbors(); } // not in the same picture in which it breaks
     this.#ticked = performance.now();
     this.#time.tick(wall, dt / wall, this.#awake);
@@ -2100,6 +2143,7 @@ export class Wreck {
     u.between.value = k;
     u.clock.value = now / 1000;
     this.street.tick(u.eyeAt.value, now / 1000);
+    if (now - this.#sorted > 90) { this.#sorted = now; blocks.goods.look(blocks.newer.image.data, blocks.eye, this.dot); }
     this.#fronted();
     if (this.on && !film && !this.#rowing && !this.#still && !this.#row.done && now > this.#row.at) { // some more of the street
       const { home } = this.#row;

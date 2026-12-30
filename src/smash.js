@@ -307,17 +307,19 @@ export class Smash {
     this.device.queue.writeBuffer(this.b.now, 0, this.#now);
   }
 
-  /** Lets n steps pass. settle: a new building finds its rest, nothing breaks. rounds: how often everything is balanced per step. dry: only finds out what touches what, and gives neighbors different colors. */
-  steps(n, { settle = false, rounds = this.tune.rounds, dry = false } = {}) {
+  /** Lets n steps pass. settle: a new building finds its rest, nothing breaks. rounds: how often everything is balanced per step. dry: only finds out what touches what, and gives neighbors different colors. single: each of them goes to the graphics card on its own, so that a picture can go in between. */
+  steps(n, { settle = false, rounds = this.tune.rounds, dry = false, single = false } = {}) {
     const { device, b, groups: [group, balance, learning], programs: { run, solve, apart, learn } } = this, all = Math.ceil(this.n / 64), glue = Math.ceil(this.bonds / 64), holds = Math.ceil((this.bonds + Math.min(CONTACTS, Math.max(Math.ceil(this.contacts * 1.3) + 4096, this.braced ? 6 * this.n : 0))) / 16);
     const room = this.#room(), turn = (p, list) => list.forEach((c, i) => { if (room[i]) { p.setPipeline(c); p.dispatchWorkgroups(this.wide ? room[i] : Math.ceil(room[i] / 64)); } }); // one color after the other
     this.#tell(settle, room);
     this.#gave = { last: room[COLORS - 1], holds: 16 * holds - this.bonds };
     this.#blast = null;
-    const e = device.createCommandEncoder(), pass = (f) => { const p = e.beginComputePass(); p.setBindGroup(0, group); f((name, x) => { p.setPipeline(run[name]); if (x === undefined) return p; p.dispatchWorkgroups(x); return p; }, p); p.end(); };
+    let e = device.createCommandEncoder();
+    const pass = (f) => { const p = e.beginComputePass(); p.setBindGroup(0, group); f((name, x) => { p.setPipeline(run[name]); if (x === undefined) return p; p.dispatchWorkgroups(x); return p; }, p); p.end(); };
     if (this.#told || settle || dry) e.clearBuffer(b.out, 24, 40); // an explosion is a step of its own, and what it broke is told together with the next ones
     this.#told = false;
     for (let s = 0; s < n; s++) {
+      if (s && single) { device.queue.submit([e.finish()]); e = device.createCommandEncoder(); }
       e.clearBuffer(b.out, 0, 24);
       e.clearBuffer(b.out, 128, 64);
       e.clearBuffer(b.cells);

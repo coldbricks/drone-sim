@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Canopy, KINDS } from '../src/canopy.js';
-import { TREES, fitting, grow, packed } from '../src/grow.js';
+import { fitting, grow, LESS, packed, TREES } from '../src/grow.js';
 import { GOODS, LEAF, PIECES, grove } from '../src/kit.js';
 import { Town } from '../src/town.js';
 
@@ -58,6 +58,22 @@ test('the same tree always grows the same way, and fits into small numbers', () 
   const a = grow(TREES[1]), b = grow(TREES[1]), p = packed(a);
   assert.deepEqual(a.at, b.at);
   for (let k = 0; k < a.part.length; k += 97) { const { p: at, s } = a.boxes[a.part[k]]; for (let q = 0; q < 3; q++) assert.ok(Math.abs(at[q] + p.position[3 * k + q] * s[q] - a.at[3 * k + q]) < 1e-3); }
+});
+
+test('from far away the same tree has far fewer triangles, but as many leaves and the same pieces', () => {
+  const area = ({ at, uv, index }) => { let sum = 0; for (let i = 0; i < index.length; i += 3) { const [a, b, c] = [index[i], index[i + 1], index[i + 2]]; if (uv[2 * a] < 0.2188) continue; const u = [0, 1, 2].map((k) => at[3 * b + k] - at[3 * a + k]), v = [0, 1, 2].map((k) => at[3 * c + k] - at[3 * a + k]); sum += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2; } return sum; };
+  const wide = ({ at }) => { let r = 0, top = 0; for (let i = 0; i < at.length; i += 3) { r = Math.max(r, Math.hypot(at[i], at[i + 2])); top = Math.max(top, at[i + 1]); } return [r, top]; };
+  for (const spec of TREES) {
+    const near = grow(spec), leaves = area(near), [r, top] = wide(near);
+    for (const [less, most] of ['spruce', 'slim'].includes(spec.kind) ? [[LESS[1], 0.32], [LESS[2], 0.25]] : [[LESS[1], 0.16], [LESS[2], 0.065]]) {
+      const t = grow(spec, less), name = `${spec.kind} ${spec.h} with ${less} times fewer twigs`, [r2, top2] = wide(t);
+      assert.deepEqual(t.boxes, near.boxes, `${name}: the physics must not notice`);
+      assert.deepEqual(t.joints, near.joints);
+      assert.ok(t.index.length < most * near.index.length, `${name}: ${t.index.length / 3} of ${near.index.length / 3} triangles`);
+      assert.ok(Math.abs(area(t) / leaves - 1) < 0.35, `${name}: ${Math.round(100 * area(t) / leaves)} % of the leaves`);
+      assert.ok(r2 < r + 0.75 && r2 > 0.8 * r && top2 < top + 0.75 && top2 > 0.88 * top, `${name}: ${r2.toFixed(1)} instead of ${r.toFixed(1)} m wide, ${top2.toFixed(1)} instead of ${top.toFixed(1)} m high`);
+    }
+  }
 });
 
 test('what the scan found gets the tree that is closest to it, hardly stretched', () => {

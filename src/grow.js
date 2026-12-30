@@ -15,6 +15,8 @@ export const TREES = [
   { kind: 'slim', h: 5.5, r: 0.85, base: 0.2, leaf: NEEDLES, seed: 6 }, { kind: 'round', h: 2.6, r: 1.35, base: 0.15, leaf: BEECH, seed: 31 },
 ];
 
+export const LESS = [1, 4, 12]; // for farther away: out of so many twigs one is left, and that one is larger
+
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = (a) => Math.hypot(a[0], a[1], a[2]), unit = (a) => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], soft = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 const dice = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -24,11 +26,14 @@ const beside = (d) => unit(cross(d, Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]
 /** What one sees: triangles, and for every corner how it faces the light, how deep in the crown it is (shade), and which piece it belongs to. */
 class Skin {
   at = []; to = []; uv = []; shade = []; part = []; index = [];
+  #cards = 0;
+  constructor(less = 1) { this.less = less; }
   corner(p, n, u, v, shade, part) { this.at.push(...p); this.to.push(...n); this.uv.push(u, v); this.shade.push(shade); this.part.push(part); return this.part.length - 1; }
 
   /** A branch: spots with { p, r, part, shade } one after the other. */
   tube(line) {
-    const thick = line[0].r, n = thick > 0.09 ? 10 : thick > 0.045 ? 7 : thick > 0.02 ? 5 : 3, around = Math.max(1, Math.round(2 * Math.PI * thick / 0.3)), strip = Math.min(1, 2 * Math.PI * thick / around / 0.3) * BARK / WIDE;
+    if (this.less > 1 && line[0].r < (this.less > 4 ? 0.05 : 0.022)) return;
+    const thick = line[0].r, n = this.less > 1 ? (thick > 0.06 && this.less < 5 ? 5 : 3) : thick > 0.09 ? 10 : thick > 0.045 ? 7 : thick > 0.02 ? 5 : 3, around = Math.max(1, Math.round(2 * Math.PI * thick / 0.3)), strip = Math.min(1, 2 * Math.PI * thick / around / 0.3) * BARK / WIDE;
     let side = null, was = null, v = 0;
     line.forEach((s, i) => {
       const d = unit(add(line[Math.min(line.length - 1, i + 1)].p, line[Math.max(0, i - 1)].p, -1)); // the frame goes along without twisting
@@ -46,6 +51,11 @@ class Skin {
 
   /** A twig full of leaves: from, along, across: where its stem is, and its two sides in meters; bend: how far its tip hangs down, as a part of its length. out(p): the way out of the crown. */
   card(from, along, across, cell, part, shade, out, bend = 0.12, steps = 2) {
+    if (this.less > 1) {
+      if (this.#cards++ % this.less) return; // it reaches into the crown, not out of it
+      const k = 0.96 * Math.sqrt(this.less), wide = (v) => v.map((x) => x * k);
+      from = add(from, along, 0.85 * (1 - k)); along = wide(along); across = wide(across); steps = 1;
+    }
     const n = unit(cross(across, along)), u0 = (BARK + CELL * (cell % 2) + 6) / WIDE, u1 = (BARK + CELL * (cell % 2) + CELL - 6) / WIDE, v0 = CELL * (Math.floor(cell / 2) + 0.985) / HIGH, v1 = (CELL * Math.floor(cell / 2) + 3) / HIGH, l = len(along);
     let was = null;
     for (let i = 0; i <= steps; i++) {
@@ -105,8 +115,10 @@ function branches({ kind, h, r, base }, roll) {
 }
 
 /** One of TREES. Gives { at, to, uv, shade, part, index: see Skin; boxes: [{ p, s, mass, leafy }], the trunk first; joints: [{ a, b, at, n, r, hold }]: piece a hangs on b (-1: the ground) at a spot, on wood of radius r that goes that way, and each of its four corners holds so many newtons }. */
-export function grow(spec) {
-  const { kind, h, r, base, leaf, seed } = spec, roll = dice(seed * 7919), skin = new Skin(), pine = kind === 'spruce' || kind === 'slim', high = h - base, mid = base + (kind === 'round' ? 0.45 : 0.4) * high;
+/** less: one of LESS. What the physics knows of it stays the same. */
+export function grow(spec, less = 1) {
+  const { kind, h, r, base, leaf, seed } = spec, roll = dice(seed * 7919), pine = kind === 'spruce' || kind === 'slim', skin = new Skin(pine ? Math.ceil(less / 3) : less), // a fir has few twigs, and they are large already
+     high = h - base, mid = base + (kind === 'round' ? 0.45 : 0.4) * high;
   const out = (p) => unit([p[0] / r, 0.35 + (p[1] - mid) / (0.62 * high), p[2] / r]), wide = PROFILE[kind];
   const deep = (p) => { const t = Math.max(0, Math.min(1, (p[1] - base) / high)), w = Math.max(0.12, wide(t)) * r; return Math.hypot(p[0], p[2]) / w; }; // 0 at the trunk, 1 where the leaves end
   const shade = (p) => { const t = (p[1] - base) / high; return Math.min(1, (0.3 + 0.7 * soft(0.3, 1, Math.max(deep(p), 1.25 * t - 0.25))) * (0.78 + 0.22 * soft(0, 0.6, t))); };

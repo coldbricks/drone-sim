@@ -12,6 +12,7 @@ export class Cabin {
   ink = {};
   looked = 0; // 0 to 1: does one look at the screen in the hands?
   live = null; // what the drone's own camera sees: then that is on it
+  wants = { screen: true, labels: true }; // see wishes.js
   #screen = new Board(1024, 600, 0.25, 10);
   #glass = new Board(1400, 300, 1.15, 8);
   #menu = new Board(W, H, 0.68, 12);
@@ -60,7 +61,7 @@ export class Cabin {
     // the screen sits on top of the hands, however they are held. With one hand it sits on that one
     const s = this.#screen, both = left.there && right.there && left.p.distanceTo(right.p) < 0.6;
     let seen = 0;
-    s.visible = left.there || right.there;
+    s.visible = (left.there || right.there) && (this.wants.screen || Boolean(this.live)); // without it one could not see at all where the drone looks
     if (s.visible) {
       s.position.copy(both ? left.p : left.there ? left.p : right.p);
       if (both) s.position.add(right.p).multiplyScalar(0.5);
@@ -74,7 +75,7 @@ export class Cabin {
     }
     for (const [name, h, to] of [['left', left, -1], ['right', right, 1]]) {
       const b = this.#keys[name];
-      b.visible = h.there && now.keys[name].length > 0;
+      b.visible = h.there && now.keys[name].length > 0 && (this.wants.labels || Boolean(this.page));
       if (!b.visible) continue;
       b.position.copy(h.p).addScaledVector(side, 0.105 * to).addScaledVector(UP, 0.015);
       this.#toward(b, head.p, side);
