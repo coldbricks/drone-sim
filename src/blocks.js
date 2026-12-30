@@ -124,9 +124,10 @@ const PLACE = /* glsl */`
         cut[k] = clamp(rip(b.rest.xyz + spin(b.restQ, f), D * sg, made, along) * sg, -most, most) * smoothstep(.2, 1., w[k]) * b.hurt;
       }
     }
-    if ((int(b.paint.y) & 31) == 26 && i < ${PAD0}) { vec3 at = b.rest.xyz + spin(b.restQ, corner * b.size.xyz * .5); cut += (vec3(mist(at * 23.), mist(at * 23. + 31.), mist(at * 23. + 67.)) * .05 - corner * .006) * step(.99, max(abs(corner.x), max(abs(corner.y), abs(corner.z)))); } // wool is soft
+    vec3 soft = vec3(0.); // wool gives way: only its shape, or its surface would count as broken
+    if ((int(b.paint.y) & 31) == 26 && i < ${PAD0}) { vec3 at = b.rest.xyz + spin(b.restQ, corner * b.size.xyz * .5); soft = (vec3(mist(at * 23.), mist(at * 23. + 31.), mist(at * 23. + 67.)) * .045 - corner * .006) * step(.99, max(abs(corner.x), max(abs(corner.y), abs(corner.z)))); }
     // a hair larger the farther away it is, so nothing shines through between two of them
-    b.plain = corner * (b.size.xyz * .5 + (b.hurt > 0. || i >= ${PAD0} ? 0. : min(.02, .0004 * length((modelViewMatrix * vec4(p, 1.)).xyz)))) + cut; b.local = mold(b.plain, b.size.xyz * .5, int(b.paint.x));
+    b.plain = corner * (b.size.xyz * .5 + (b.hurt > 0. || i >= ${PAD0} ? 0. : min(.02, .0004 * length((modelViewMatrix * vec4(p, 1.)).xyz)))) + cut; b.local = mold(b.plain, b.size.xyz * .5, int(b.paint.x)) + soft;
     float t = (clock - births[s].x - births[s].y * r.y - .1 * chance(who)) / .17; // while it is put up they come down into their places
     if (t < 1. && i < ${PAD0}) { if (t <= 0.) b.local = vec3(0.); else p.y += 2.2 * (1. - t) * (1. - t); }
     if (hidden || max(a.w, c.w) > .75 || (b.veil > .5 && (int(b.paint.x) & 16) != 0)) b.local = vec3(0.); // gone, or it would stick out of the picture
@@ -311,7 +312,7 @@ export class Blocks {
             else if (skin == 17) { k = P_LUMBER; much = tint.r > 0. ? .9 : 0.; } else if (skin == 18) k = P_OSB; else if (skin == 19) { k = P_CARPET; much = 1.; } else if (skin == 20) { k = P_CEILING; much = 1.; }
             else if (skin == 21) { k = P_FLOOR; } else if (skin == 22) { k = P_BITUMEN; much = tint.r > 0. ? .9 : 0.; } else if (skin == 23) k = P_RUST; else if (skin == 24) { k = P_FORMED; much = tint.r > 0. ? .9 : 0.; } else if (skin == 25) { k = P_STONES; much = tint.r > 0. ? .8 : 0.; }
             else if (skin == 27) { k = made0 == 0 ? P_BRICK : made0 == 1 || made0 == 6 ? P_CONCRETE : P_METAL; much = tint.r > 0. ? .95 : 0.; }
-            else if (skin == 26) { k = P_CARPET; much = 1.; deep = 2.; glossy = 1.3; } // wool between the studs
+            else if (skin == 26) { k = P_WOOL; much = 1.; glossy = 1.3; } // wool between the studs
           } else if (made0 == 0) { k = P_BRICK; if (tint.r > 0.) { much = .8; tint = mix(tint, vec3(.30, .16, .11), .4); } } // inside: how it looks where it broke
           else if (made0 == 1) { if (!whole) { k = P_BROKEN; much = .9; tint = vec3(.30, .285, .262); deep = 2.; } else { much = .6; tint = vec3(.27, .262, .245); } }
           else if (made0 == 2) { k = P_LUMBER; much = 1.; tint = mix(vec3(.46, .30, .155), vec3(.33, .20, .10), .5 * tone + .5 * big); if (vSize.y > max(vSize.x, vSize.z)) { uv = uv.yx; dx = dx.yx; dy = dy.yx; } uv += vec2(tone * 5., floor(tone * 41.) * .13); }
@@ -386,12 +387,13 @@ export class Blocks {
   }
 
   /** The boxes: whole ones are plain and cheap, torn ones get ragged edges, the closer the more. Broken concrete shows its steel. */
-  #sort(pose) {
+  #sort(pose, hide = null) { // hide: which pieces nobody can see right now
     const { fine, shape } = this, [ex, ey, ez] = this.eye, look = this.look.image.data, A = fine.whole.attributes.who.array, B = fine.bars.attributes.who.array;
     const lists = SHAPES.map(({ name, far }) => ({ far: far.map((m) => m * m), at: [0, 1, 2].map((l) => fine[name + l].attributes.who.array), n: [0, 0, 0] }));
     let a = 0, b = 0;
     for (const i of this.boxes) {
       const o = 8 * i, w = pose[o + 3];
+      if (hide?.[i]) continue;
       if (w < 0.1) { A[a++] = i; continue; }
       if (w > 0.75) continue;
       const x = pose[o] - ex, y = pose[o + 1] - ey, z = pose[o + 2] - ez, d = x * x + y * y + z * z, L = lists[shape[i]], l = d < L.far[0] && L.n[0] < MOSTNEAR ? 0 : d < L.far[1] ? 1 : 2;
@@ -403,6 +405,9 @@ export class Blocks {
     done('bars', b);
     SHAPES.forEach(({ name }, s) => lists[s].n.forEach((c, l) => done(name + l, c)));
   }
+
+  /** The same as seen from where one is now. */
+  sorted(hide = null) { this.#sort(this.newer.image.data, hide); }
 
   /** How much concrete lies under it all. */
   set pads(n) { this.#count('pads', n); }

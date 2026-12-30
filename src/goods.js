@@ -9,9 +9,15 @@ import { VEHICLES } from './vehicles.js';
 const MOST = 256; // so many of each kind at most
 const FAR = [0.022, 0.065]; // from where on a tree is one with fewer twigs: when a dot of the picture covers so many meters there
 
+/** What color one of our trees gets: the one Google's tree has there in the picture from above, as bright as leaves are. at: x and z in the frame. */
+export const DYED = /* glsl */`uniform sampler2D crowns; uniform vec4 crownBox;
+  vec3 dyed(vec2 at) { vec4 c = textureLod(crowns, (at - crownBox.xy) * vec2(1., -1.) * crownBox.z + vec2(0., 1.), 1.8); float l = dot(c.rgb, vec3(.3, .59, .11)) / max(c.a, .01);
+    vec3 h = c.rgb / max(c.a, .01) / max(l, 1e-4) / mix(vec3(1.), vec3(.85, .985, 1.34), 1. - smoothstep(.03, .14, l)); h /= max(dot(h, vec3(.3, .59, .11)), 1e-3); // a dark wood is blue only because the sky lights its shade, and that comes on top again here
+    return crownBox.w > .5 && min(c.r, min(c.g, c.b)) > 0. && c.a > .5 ? sqrt(max(vec3(0.), mix(vec3(1.), h, 1.25)) * clamp(.1 * pow(l / .12, l < .12 ? 1.2 : .5), .035, .16)) : vec3(0.); }`;
+
 /** All the models there are, and which of them stand where. */
 export class Goods {
-  crowns = { crowns: { value: null }, crownBox: { value: new Vector4() } }; // the picture from above that the trees have their colors from: its corner in the northwest, one over how wide it is, and 1 if there is one
+  crowns = { crowns: { value: null }, crownBox: { value: new Vector4() }, dyes: { value: null } }; // dyes: see dyes.js; the picture from above that the trees have their colors from: its corner in the northwest, one over how wide it is, and 1 if there is one
   ready = false; // not before the graphics card has translated them
   #kinds = []; // what of each kind there is: { first: the numbers of their first boxes, g }
 
@@ -28,28 +34,40 @@ export class Goods {
   /** The trees, see grow.js. All of them wear the same leaves and the same bark. Of each there are three: the farther away it is, the fewer twigs it has. */
   async #forest() {
     const get = (k, color) => new TextureLoader().loadAsync(`goods/leaves_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, wrapT: RepeatWrapping, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
-    const [c, n] = await Promise.all([get('c', true), get('n')]), leaf = this.#leafy(c, n), wood = { map: { value: c } }, cut = 'uniform sampler2D map; varying vec2 vLeaf; void cut() { if (vLeaf.x > .22 && texture2D(map, vLeaf).a < .4) discard; }';
-    const thin = (body, more = {}) => this.#only(`${cut} ${body}`, { ...more, uniforms: { ...more.uniforms, ...wood } }, true);
+    const [c, n] = await Promise.all([get('c', true), get('n')]);
     for (let i = 0; i < TREES.length; i++) {
       const kind = this.#kinds[GOODS.length + i] = { levels: [], first: [], at: new Map() };
       for (const less of LESS) {
-      const t = await this.tree(i, less), g = new InstancedBufferGeometry();
-      for (const [name, a] of [['position', new BufferAttribute(t.position, 3)], ['normal', new BufferAttribute(t.normal, 4, true)], ['uv', new BufferAttribute(t.uv, 2)], ['more', new BufferAttribute(t.more, 4)]]) g.setAttribute(name, a);
-      g.setIndex(new BufferAttribute(t.index, 1));
-      const who = new InstancedBufferAttribute(new Float32Array(MOST), 1);
-      who.setUsage(DynamicDrawUsage);
-      g.setAttribute('who', who);
-      g.instanceCount = 0;
-      const seen = new Mesh(g, leaf), first = new Mesh(g, this.early ??= this.#early(wood.map)), dark = new Mesh(g, this.dim ??= thin('void main() { cut(); gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }));
-      dark.userData = { shade: dark.material, high: this.tops ??= thin('uniform vec4 blockPlan; varying float y; void main() { cut(); gl_FragColor = vec4(.35 * max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: this.light.uniforms.blockPlan } }) };
-      for (const x of [seen, first, dark]) x.frustumCulled = x.visible = false;
-      seen.renderOrder = -2;
-      first.renderOrder = -3;
-      this.things.add(seen, first);
-      this.shade.add(dark);
-      kind.levels.push({ g, drawn: [seen, first, dark] });
+        const t = await this.tree(i, less);
+        kind.levels.push(this.#grown({ c, n, at: [['position', new BufferAttribute(t.position, 3)], ['normal', new BufferAttribute(t.normal, 4, true)], ['uv', new BufferAttribute(t.uv, 2)], ['more', new BufferAttribute(t.more, 4)]], index: new BufferAttribute(t.index, 1) }));
       }
     }
+  }
+
+  /** One tree with so many twigs. of: its leaves and where its corners are. */
+  #grown(of) {
+    const { c, n, at, index } = of, g = new InstancedBufferGeometry(), who = new InstancedBufferAttribute(new Float32Array(MOST), 1), wood = { map: { value: c } }, cut = 'uniform sampler2D map; varying vec2 vLeaf; void cut() { if (vLeaf.x > .22 && texture2D(map, vLeaf).a < .4) discard; }';
+    const thin = (body, more = {}) => this.#only(`${cut} ${body}`, { ...more, uniforms: { ...more.uniforms, ...wood } }, true);
+    for (const [name, a] of at) g.setAttribute(name, a);
+    g.setIndex(index);
+    who.setUsage(DynamicDrawUsage);
+    g.setAttribute('who', who);
+    g.instanceCount = 0;
+    const seen = new Mesh(g, this.leaf ??= this.#leafy(c, n)), first = new Mesh(g, this.early ??= this.#early(wood.map)), dark = new Mesh(g, this.dim ??= thin('void main() { cut(); gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }));
+    dark.userData = { shade: dark.material, high: this.tops ??= thin('uniform vec4 blockPlan; varying float y; void main() { cut(); gl_FragColor = vec4(.35 * max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: this.light.uniforms.blockPlan } }) };
+    for (const x of [seen, first, dark]) x.frustumCulled = x.visible = false;
+    seen.renderOrder = -2;
+    first.renderOrder = -3;
+    this.things.add(seen, first);
+    this.shade.add(dark);
+    return { g, drawn: [seen, first, dark], of };
+  }
+
+  /** The same models once more, for things that stand somewhere else (aside.js): only which ones and where they are is their own. */
+  async adopt(other, things, shade) {
+    Object.assign(this, { things, shade, crowns: other.crowns });
+    await other.loaded;
+    this.#kinds = other.#kinds.map((k) => k && (k.levels ? { levels: k.levels.map((l) => this.#grown(l.of)), first: [], at: new Map() } : this.#model(k.of)));
   }
 
   /** Where a corner of a tree is. Its boxes know how large it has become. The wind moves all of it a little, and the leaves a little more. */
@@ -76,12 +94,10 @@ export class Goods {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.uniforms, this.crowns);
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${this.woody}\nuniform sampler2D crowns; uniform vec4 crownBox; varying float vDeep; flat varying vec4 vDye;`)
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${this.woody}\n${DYED}\nuniform sampler2D dyes; varying float vDeep; flat varying vec4 vDye;`)
         .replace('#include <beginnormal_vertex>', `${Goods.GROWN} vec3 objectNormal = spin(it.q, normal.xyz); vDeep = more.x / 255.; vDye = vec4(mod(floor(vec3(it.paint.w / 65536., it.paint.w / 256., it.paint.w)), 256.) / 255., chance(who * 7.3 + 1.7));
-          if (it.paint.w == ${SEEN}.) { // the color Google's tree has there, as bright as leaves are
-            vec4 c0 = textureLod(crowns, (sites[slot(it.paint.x)].xz + it.rest.xz - crownBox.xy) * vec2(1., -1.) * crownBox.z + vec2(0., 1.), 1.8); float l0 = dot(c0.rgb, vec3(.3, .59, .11)) / max(c0.a, .01);
-            vDye.rgb = crownBox.w > .5 && min(c0.r, min(c0.g, c0.b)) > 0. && c0.a > .5 ? sqrt(max(vec3(0.), mix(vec3(l0), c0.rgb / c0.a, 1.25)) / l0 * clamp(.1 * sqrt(l0 / .12), .055, .16)) : vec3(0.);
-          }`)
+          if (it.paint.w == ${SEEN}.) vDye.rgb = dyed(sites[slot(it.paint.x)].xz + it.rest.xz);
+          else if (it.paint.w < 0.) { int k0 = -1 - int(it.paint.w); vDye.rgb = texelFetch(dyes, ivec2(k0 & 255, k0 >> 8), 0).rgb; } // it was looked up once, see dyes.js`)
         .replace('#include <begin_vertex>', 'vec3 transformed = there0;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vDeep; flat varying vec4 vDye; bool leaf0 = false; vec3 thin0 = vec3(0.); ${Goods.COVER}`)
         .replace('#include <map_fragment>', `#include <map_fragment>
@@ -102,7 +118,13 @@ export class Goods {
 
   async #make(what) {
     const get = (k, color) => new TextureLoader().loadAsync(`goods/${what}_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
-    const [parts, c, n, m] = await Promise.all([shape(`goods/${what}.glb`), get('c', true), get('n'), get('m')]), [from] = parts.values(), a = from.attributes;
+    const [parts, c, n, m] = await Promise.all([shape(`goods/${what}.glb`), get('c', true), get('n'), get('m')]), [from] = parts.values();
+    return this.#model({ what, from, c, n, m });
+  }
+
+  /** What there is of one kind. of: its name, its corners and its pictures. */
+  #model(of) {
+    const { what, from, c, n, m } = of, a = from.attributes;
     const g = new InstancedBufferGeometry(), who = new InstancedBufferAttribute(new Float32Array(MOST), 1);
     for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, a[k]);
     g.setAttribute('part', a._part); // which box of it, and PIECES more where one sees what it is filled with
@@ -116,7 +138,7 @@ export class Goods {
     seen.renderOrder = -2;
     this.things.add(seen);
     this.shade.add(dark);
-    return { g, drawn: [seen, dark], first: [] };
+    return { g, drawn: [seen, dark], first: [], of };
   }
 
   /** Where a corner is: gone and hidden boxes have no size, see place(). */

@@ -79,22 +79,23 @@ export const FLASH = /* glsl */`
   uniform vec4 flash; uniform vec3 flashLight;
   vec3 flashed(vec3 p, vec3 n) { if (flashLight.r <= 0.) return vec3(0.); vec3 d = flash.xyz - p; float l = dot(d, d); return flashLight * max(0., .12 + .88 * dot(n, d) / sqrt(l + .01)) * flash.w * flash.w / (l + flash.w * flash.w); }`;
 
-/** What an explosion or a house that came down leaves behind: a burnt spot, blackest in the middle and drawn outward in rays, or a gray one full of dust. */
+/** What an explosion or a house that came down leaves behind: a burnt spot, blackest in the middle and drawn outward in rays, a gray one full of dust, or white foam on a lake. */
 const MARKS = 8;
 export const STAINS = /* glsl */`
-  uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; // where and how wide, how strong (burnt above 0, dusty below), how many there are, and how hot the burnt ones still are
-  vec2 stains(vec3 p, vec3 n) { // how black it is, and how dusty
-    vec2 all = vec2(0.);
+  uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down), how many there are, and how hot the burnt ones still are
+  vec3 stains(vec3 p, vec3 n) { // how black it is, how dusty, and how much foam there is
+    vec3 all = vec3(0.);
     for (int i = 0; i < ${MARKS}; i++) {
       if (float(i) >= marked) break;
       vec3 d = p - marks[i].xyz; float l = length(d), r = l / marks[i].w, a = soots[i]; if (r > 1. || a == 0.) continue;
       d /= l + .01; float flat0 = smoothstep(.45, .8, n.y), fine = snowGrain(p * .9) * .6 + snowGrain(p * 2.7) * .4;
       if (a > 0.) all.x = max(all.x, a * smoothstep(1., .3, r * (.52 + .85 * snowGrain(d * 6.5 + float(i) * 9.)) + .5 * (fine - .5)) * mix(.3 + .5 * max(0., dot(n, -d)), 1., flat0));
-      else all.y = max(all.y, -a * smoothstep(1., .3, r + .7 * (fine - .5)) * mix(.3, 1., flat0) * (.65 + .5 * snowGrain(p * 6.1)));
+      else if (a > -1.) all.y = max(all.y, -a * smoothstep(1., .3, r + .7 * (fine - .5)) * mix(.3, 1., flat0) * (.65 + .5 * snowGrain(p * 6.1)));
+      else all.z = max(all.z, (-1. - a) * smoothstep(.12, .62, 1. - r + 1.1 * (fine - .5) + .5 * (snowGrain(p * 5.3) - .5))); // more and more holes toward its rim
     }
-    return min(all, vec2(1.));
+    return min(all, vec3(1.));
   }
-  vec3 stained(vec3 c, vec2 s, float unit) { return mix(mix(c, vec3(.33, .31, .28) * unit, .80 * s.y), vec3(.016, .014, .013) * unit, .95 * s.x); }`; // unit: what white is in the numbers of that material
+  vec3 stained(vec3 c, vec3 s, float unit) { return mix(mix(mix(c, vec3(.33, .31, .28) * unit, .80 * s.y), vec3(.016, .014, .013) * unit, .95 * s.x), vec3(.70, .74, .76) * unit, .94 * s.z); }`; // unit: what white is in the numbers of that material
 
 /** The drone's own lamp, a round cone of light: where it is, which way it shines, how bright, and the cosines of where it ends and where it is full. */
 export const LAMP = /* glsl */`
@@ -225,7 +226,7 @@ const FRAGMENT = /* glsl */`
     same *= 1. - smoothstep(.55, .95, clear - free); // what threw this shadow is gone, so the sun gets here now
     #endif
     float built = sunLight.g > 0. ? blocks(p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1))) : 1.;
-    float sunny = mix(get * clear, hit * lit, same) * built, free0 = roomy(p, n), white0 = snowed(p, n, tree, wild); vec2 dirty0 = marked > .5 ? stains(p, n) : vec2(0.);
+    float sunny = mix(get * clear, hit * lit, same) * built, free0 = roomy(p, n), white0 = snowed(p, n, tree, wild); vec3 dirty0 = marked > .5 ? stains(p, n) : vec3(0.);
     if (heatOn > .5) {
       float dark0 = clamp(1. - dot(c, LUMA) / .24, 0., 1.), warm0 = warm(sunny, dark0, max(tree, leaf), n.y, free0 * (1. - .5 * tree)) + dirty0.x * cooling;
       gl_FragColor = vec4(hidden(mix(warm0, warmth.x - 1.2 - .45 * warmth.z * free0 + 1.1 * snowGrain(p * 1.3), white0), length(way)), 0., 0., 1.); return;
@@ -279,9 +280,47 @@ class BlockShade {
       vertexShader: 'varying float y;void main(){vec4 p=vec4(position,1.);\n#ifdef USE_INSTANCING\np=instanceMatrix*p;\n#endif\np=modelMatrix*p;y=p.y;gl_Position=projectionMatrix*viewMatrix*p;}' });
   }
 
-  /** How high everything stands, seen from above. */
-  #heights(stage, mid, half, base) {
-    const { above, renderer, plan } = this;
+  /** What does not move is drawn once, into maps of its own, and copied from there for every picture. */
+  #rest() {
+    return this.rest ??= (() => {
+      const { size, renderer } = this, depth = new DepthTexture(size, size, FloatType), shade = new WebGLRenderTarget(size, size, { depthTexture: depth, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter }), top = new WebGLRenderTarget(TOP, TOP, { type: HalfFloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
+      depth.compareFunction = LessEqualCompare;
+      for (const t of [shade, top]) renderer.initRenderTarget(t);
+      return { shade, top, key: null };
+    })();
+  }
+
+  /** The same picture in another target. */
+  #copy(from, to, what) {
+    const { renderer } = this, { state } = renderer, gl = renderer.getContext(), n = to.width, frame = (t) => renderer.properties.get(t).__webglFramebuffer;
+    renderer.setRenderTarget(to);
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, frame(from));
+    gl.blitFramebuffer(0, 0, n, n, 0, 0, n, n, what, gl.NEAREST);
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, frame(to));
+  }
+
+  /** How high everything stands, seen from above, and then its shadows. rest: where to copy from what is there already. */
+  #paint(stage, top, shade, rest, low) {
+    const { renderer, above, cam } = this, gl = renderer.getContext(), auto = renderer.autoClear, [{ children }] = stage.children, flat = children.filter((x) => x.visible && x.userData.shade && !x.userData.high); // too small to count
+    renderer.autoClear = false;
+    for (const x of children) x.material = x.userData.high ?? this.height;
+    for (const x of flat) x.visible = false;
+    if (rest) this.#copy(rest.top, top, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); else { renderer.setRenderTarget(top); renderer.setClearColor(0, 0); renderer.clear(); }
+    renderer.render(stage, above);
+    renderer.setClearColor(0, 1);
+    for (const x of children) x.material = x.userData.shade ?? this.caster;
+    for (const x of flat) x.visible = true;
+    if (!low) {
+      if (rest) this.#copy(rest.shade, shade, gl.DEPTH_BUFFER_BIT); else { renderer.setRenderTarget(shade); renderer.clear(); }
+      renderer.render(stage, cam);
+    }
+    renderer.autoClear = auto;
+  }
+
+  /** stage: a scene of its own with what throws shadows. mid, half: the square it covers. dir: toward the sun. base: the height of the ground. rest: the same for what does not move, and key says when it is another one. Without a stage it is off. */
+  draw(stage, mid, half, dir, base, rest = null, key = '') {
+    if (!stage) { this.on.value = this.plan.z = 0; return; }
+    const { above, cam, plan, renderer } = this, was = renderer.getRenderTarget(), low = dir.y < 0.02, t = 2 * half / this.size; // low: the sun is down
     plan.set(mid.x - half, mid.z - half, 0.5 / half, base);
     above.left = above.bottom = -half;
     above.right = above.top = half;
@@ -291,46 +330,27 @@ class BlockShade {
     above.lookAt(mid.x, base, mid.z);
     above.updateMatrixWorld();
     above.updateProjectionMatrix();
-    const flat = stage.children[0].children.filter((x) => x.visible && x.userData.shade && !x.userData.high); // too small to count
-    for (const x of stage.children[0].children) x.material = x.userData.high ?? this.height;
-    for (const x of flat) x.visible = false;
-    renderer.setRenderTarget(this.top);
-    renderer.setClearColor(0, 0);
-    renderer.clear();
-    renderer.render(stage, above);
-    renderer.setClearColor(0, 1);
-    for (const x of stage.children[0].children) x.material = x.userData.shade ?? this.caster;
-    for (const x of flat) x.visible = true;
-  }
-
-  /** stage: a scene of its own with what throws shadows. mid, half: the square it covers. dir: toward the sun. base: the height of the ground. Without a stage it is off. */
-  draw(stage, mid, half, dir, base) {
-    if (!stage) { this.on.value = this.plan.z = 0; return; }
-    const before = this.renderer.getRenderTarget();
-    this.#heights(stage, mid, half, base);
-    this.renderer.setRenderTarget(before);
-    if (dir.y < 0.02) { this.on.value = 0; return; } // the sun is down
-    const { cam, renderer } = this, t = 2 * half / this.size;
-    _z.copy(dir);
-    _x.set(0, 1, 0).cross(_z);
-    if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0);
-    _y.copy(_z).cross(_x.normalize());
-    const x = Math.round(mid.dot(_x) / t) * t, y = Math.round(mid.dot(_y) / t) * t;
-    cam.matrixWorld.makeBasis(_x, _y, _z).setPosition(_v.set(0, 0, 0).addScaledVector(_x, x).addScaledVector(_y, y).addScaledVector(_z, mid.dot(_z)));
-    cam.matrix.copy(cam.matrixWorld);
-    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-    cam.left = cam.bottom = -half;
-    cam.right = cam.top = half;
-    cam.near = -4 * half;
-    cam.far = 16 * half; // a low sun throws long shadows
-    cam.updateProjectionMatrix();
-    const was = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.target);
-    renderer.clear();
-    renderer.render(stage, cam);
+    if (!low) {
+      _z.copy(dir);
+      _x.set(0, 1, 0).cross(_z);
+      if (_x.lengthSq() < 1e-4) _x.set(1, 0, 0);
+      _y.copy(_z).cross(_x.normalize());
+      const x = Math.round(mid.dot(_x) / t) * t, y = Math.round(mid.dot(_y) / t) * t;
+      cam.matrixWorld.makeBasis(_x, _y, _z).setPosition(_v.set(0, 0, 0).addScaledVector(_x, x).addScaledVector(_y, y).addScaledVector(_z, mid.dot(_z)));
+      cam.matrix.copy(cam.matrixWorld);
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      cam.left = cam.bottom = -half;
+      cam.right = cam.top = half;
+      cam.near = -4 * half;
+      cam.far = 16 * half; // a low sun throws long shadows
+      cam.updateProjectionMatrix();
+    }
+    const kept = rest && this.#rest();
+    if (kept && kept.key !== key) { kept.key = key; this.#paint(rest, kept.top, kept.shade, null, low); }
+    this.#paint(stage, this.top, this.target, kept, low);
     renderer.setRenderTarget(was);
-    this.box.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    this.on.value = t;
+    if (!low) this.box.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    this.on.value = low ? 0 : t;
   }
 }
 
@@ -448,7 +468,7 @@ export class Light {
     renderer.setRenderTarget(null);
   }
 
-  /** Burnt and dusty spots. list: [{ at: a Vector3 in the scene, r, k: how strong, burnt above 0, dusty below }], warm: by how many degrees the burnt ones are warmer than what is around them. */
+  /** Burnt and dusty spots, and foam. list: [{ at: a Vector3 in the scene, r, k: how strong, burnt above 0, dusty below, foam from -1 to -2 }], warm: by how many degrees the burnt ones are warmer than what is around them. */
   mark(list, warm = 0) {
     const { marks, soots, marked, cooling } = this.uniforms, n = Math.min(MARKS, list.length);
     for (let i = 0; i < n; i++) { const { at, r, k } = list[i]; marks.value[i].set(at.x, at.y, at.z, r); soots.value[i] = k; }
@@ -465,7 +485,7 @@ export class Light {
       Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, heatOn, warmth, outside, airSun, snow, marks, soots, marked, cooling, own });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0., ownBlood = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${SH}\n${WARM}\n${SNOW}\n${STAINS}`)
-        .replace('#include <lights_physical_fragment>', 'vec2 dirty1 = vec2(0.); if (marked > .5) { dirty1 = stains(inWorld, inverseTransformDirection(normal, viewMatrix)) * vec2(mix(.4, 1., smoothstep(3., .8, inWorld.y - marks[0].y)), 1.); diffuseColor.rgb = stained(diffuseColor.rgb, dirty1, 1.); }\n#include <lights_physical_fragment>')
+        .replace('#include <lights_physical_fragment>', 'vec3 dirty1 = vec3(0.); if (marked > .5) { dirty1 = stains(inWorld, inverseTransformDirection(normal, viewMatrix)) * vec3(mix(.4, 1., smoothstep(3., .8, inWorld.y - marks[0].y)), 1., 0.); diffuseColor.rgb = stained(diffuseColor.rgb, dirty1, 1.); }\n#include <lights_physical_fragment>')
         .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nownSun = open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit; directLight.color *= ownSun; ownSun *= max(0., dot(outward, airSun));'))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
           { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing) * ownShut;

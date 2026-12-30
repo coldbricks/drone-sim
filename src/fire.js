@@ -1,6 +1,7 @@
 // What glows when something blows up: thousands of embers, and what falls from the sky with its tail of fire and smoke. None of it is simulated: every ember only knows where, when and
 // how fast it began, and the graphics card works out from that where it is now. All of it is laid over the dust, in the small picture the dust is painted in, so it costs next to nothing.
 import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
+import { lands, rested } from './dust.js';
 
 const MOST = 6000, PIECES = 160, TRAILS = 4, _v = new Vector3();
 
@@ -62,11 +63,12 @@ class Embers extends Mesh {
       const i = this.next, a = 2 * Math.PI * Math.random(), high = up * Math.random() + (1 - up) * one(), flat = Math.sqrt(Math.max(0, 1 - high * high)), s = wild * (0.25 + 1.1 * Math.random() ** 2);
       this.next = (i + 1) % MOST;
       if (i >= this.geometry.instanceCount) this.geometry.instanceCount = i + 1;
-      from.setXYZW(i, p[0] + r * one(), p[1] + r * one(), p[2] + r * one(), clock + 0.02 * Math.random());
-      fast.setXYZW(i, v[0] + s * flat * Math.cos(a), v[1] + s * high, v[2] + s * flat * Math.sin(a), floor + 0.03);
+      from.setXYZW(i, p[0] + r * one(), p[1] + r * one(), p[2] + r * one(), clock + rested.s + 0.02 * Math.random());
+      const go = [v[0] + s * flat * Math.cos(a), v[1] + s * high, v[2] + s * flat * Math.sin(a)];
+      fast.setXYZW(i, ...go, lands(...p, ...go, floor) + 0.03);
       kind.setXYZW(i, big * (0.5 + Math.random() ** 3), long * (0.3 + Math.random()), hot * (0.7 + 0.6 * Math.random()), Math.random());
     }
-    this.last = Math.max(this.last ?? 0, clock + 1.3 * long);
+    this.last = Math.max(this.last ?? 0, clock + rested.s + 1.3 * long);
     this.#send(first);
   }
 
@@ -75,10 +77,10 @@ class Embers extends Mesh {
     const { from, fast, kind } = this.geometry.attributes, first = this.next, i = first;
     this.next = (i + 1) % MOST;
     this.geometry.instanceCount = Math.max(this.geometry.instanceCount, i + 1);
-    from.setXYZW(i, ...p, clock);
-    fast.setXYZW(i, ...v, floor + 0.1);
+    from.setXYZW(i, ...p, clock + rested.s);
+    fast.setXYZW(i, ...v, lands(...p, ...v, floor) + 0.1);
     kind.setXYZW(i, big, long, 1.5, 0);
-    this.last = Math.max(this.last ?? 0, clock + long);
+    this.last = Math.max(this.last ?? 0, clock + rested.s + long);
     this.#send(first);
   }
 
@@ -135,11 +137,11 @@ class Trails extends Mesh {
     const { from, fast, kind } = this.geometry.attributes, i = this.next;
     this.next = (i + 1) % PIECES;
     this.geometry.instanceCount = Math.max(this.geometry.instanceCount, i + 1);
-    from.setXYZW(i, ...p, clock);
-    fast.setXYZW(i, ...v, floor + 0.1);
+    from.setXYZW(i, ...p, clock + rested.s);
+    fast.setXYZW(i, ...v, lands(...p, ...v, floor) + 0.1);
     kind.setXYZW(i, big, long, 1, 0);
     for (const a of [from, fast, kind]) a.needsUpdate = true;
-    this.last = Math.max(this.last, clock + long + 6);
+    this.last = Math.max(this.last, clock + rested.s + long + 6);
   }
 
   clear() { this.geometry.instanceCount = this.next = this.last = 0; }
@@ -211,7 +213,7 @@ export class Fire {
     c.which = id;
     a.value.fromArray(p);
     b.value.fromArray(p);
-    when.value.set(clock, clock, 0);
+    when.value.set(clock + rested.s, clock + rested.s, 0);
     c.own.big.value = big;
     flies.value = 1;
     c.visible = true;
@@ -225,8 +227,9 @@ export class Fire {
     const { a, b, way, when } = c.own;
     if (at.distanceToSquared(a.value) > 1) way.value.copy(at).sub(a.value).normalize();
     b.value.copy(at);
-    if (clock > when.value.y) { const n = Math.min(12, Math.ceil((clock - when.value.y) * 500)), w = way.value; this.embers.burst(n, at.toArray(), 0.8 * c.own.big.value, [60 * w.x, 60 * w.y, 60 * w.z], 16, 0.1, 0.07, 1.3, -1e4, clock, 1.1); } // sparks fly off it
-    when.value.y = clock;
+    const now = clock + rested.s;
+    if (now > when.value.y) { const n = Math.min(12, Math.ceil((now - when.value.y) * 500)), w = way.value; this.embers.burst(n, at.toArray(), 0.8 * c.own.big.value, [60 * w.x, 60 * w.y, 60 * w.z], 16, 0.1, 0.07, 1.3, -1e4, clock, 1.1); } // sparks fly off it
+    when.value.y = now;
   }
 
   /** The one that burns in the sky right now, or null. */

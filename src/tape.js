@@ -24,6 +24,7 @@ export class Tape {
   #calm = true;
   #list = new Uint16Array(N);
   marks = []; // burnt and dusty ground there was before
+  holes = null; // and the holes in Google's picture, see gap.js
 
   /** most: how many bytes it may take. What is older goes. */
   constructor(most = 4e8) { this.most = most; }
@@ -36,6 +37,7 @@ export class Tape {
   /** From the beginning. pose: where everything is now. */
   clear(pose = null, marks = []) {
     this.marks = marks.map((m) => ({ ...m }));
+    this.holes = null;
     this.frames = [];
     this.takes = [];
     this.notes = [];

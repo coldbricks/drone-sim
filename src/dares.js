@@ -7,7 +7,7 @@ const most = (list) => list.reduce((m, x) => Math.max(m, x), 0);
 
 /** done(s): did they make it, best(s): how close they came, as [a number that grows, how it is written]. s: { homes, total, cars: scrap, thrown, arms: what was thrown, far: { toilet: how far one flew }, mover: { far, fast } of the best hit on a moving car, lanes: closed ones, near: how many buildings stand close by } */
 export const DARES = [
-  { id: 'one', name: 'ONE BALL', say: 'Bring a house down with a single steel ball. No bomb, no meteor.',
+  { id: 'one', name: 'ONE BALL', say: 'Bring a house down with a single steel ball. No bomb, no meteor, and EXPLOSIVE switched off.',
     done: (s) => s.thrown === 1 && s.plain && whole(s).some((h) => fallen(h) >= 0.8), best: (s) => (s.thrown === 1 && s.plain ? [most(whole(s).map(fallen)), (x) => `${percent(x)} DOWN`] : null) },
   { id: 'windows', name: 'OPEN HOUSE', say: 'Break every window of a house and leave the walls standing. Some drones are louder than others.',
     done: (s) => whole(s).some((h) => h.panes >= 6 && share(h.burst, h.panes) >= 0.9 && share(h.down - h.burst, h.all - h.panes) < 0.06),
@@ -15,7 +15,7 @@ export const DARES = [
   { id: 'neighbors', name: 'GOOD NEIGHBOR', say: 'Flatten a house, and do not scratch the ones next to it.',
     done: (s) => { const flat = whole(s).filter((h) => fallen(h) >= 0.8); return flat.length === 1 && s.near >= 2 && [...s.homes.values()].every((h) => h === flat[0] || h.down <= 3); } },
   { id: 'toilet', name: 'THE THRONE', say: 'Make a toilet fly 100 feet.', done: (s) => (s.far.toilet ?? 0) * FT >= 100, best: (s) => [s.far.toilet ?? 0, (x) => `${Math.round(x * FT)} FEET`] },
-  { id: 'cheap', name: 'SMALL BALL, BIG BILL', say: '$100,000 of damage, and nothing heavier than the 2-ton ball.', done: (s) => s.light && s.total >= 1e5, best: (s) => (s.light ? [s.total, dollars] : null) },
+  { id: 'cheap', name: 'SMALL BALL, BIG BILL', say: '$100,000 of damage, and nothing heavier than the 2-ton ball. EXPLOSIVE has to be off.', done: (s) => s.light && s.total >= 1e5, best: (s) => (s.light ? [s.total, dollars] : null) },
   { id: 'million', name: 'MILLION DOLLAR BABY', say: '$1,000,000 of damage in one round.', done: (s) => s.total >= 1e6, best: (s) => [s.total, dollars] },
   { id: 'mover', name: 'MOVING TARGET', say: 'Hit a car that drives, from 300 feet away.', done: (s) => (s.mover?.far ?? 0) * FT >= 300, best: (s) => [s.mover?.far ?? 0, (x) => `${Math.round(x * FT)} FEET`] },
   { id: 'pile', name: 'PILEUP', say: 'Five cars for the scrapyard in one round.', done: (s) => s.cars >= 5, best: (s) => [s.cars, (x) => `${x} CARS`] },

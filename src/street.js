@@ -44,6 +44,8 @@ export class Street {
   /** Is this one drawn? */
   show(id, on) { const h = this.#houses.get(id); if (!h || h.on === on) return; h.on = on; if (on) this.blocks.add(h.first, h.n); else this.blocks.drop(h.first, h.n); }
 
+  drop(id) { const h = this.#houses.get(id); if (!h) return; if (h.on) this.blocks.drop(h.first, h.n); this.#houses.delete(id); }
+
   clear() { this.#houses.clear(); this.blocks.clear(); }
 
   /** eye: where one looks from, in the frame, clock: in seconds. */

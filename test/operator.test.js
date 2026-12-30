@@ -16,6 +16,7 @@ test('the letters of the sign', () => {
 test('what the sign says', () => {
   const free = new Float32Array(120).fill(28), jam = free.map((v, i) => (i > 70 && i < 110 ? 4 : v));
   assert.deepEqual(message({ blocked: 'HOUSE', speed: free, limit: 29 }), ['HOUSE ON ROADWAY', 'EXPECT DELAYS']);
+  assert.deepEqual(message({ blocked: 'CRATER', speed: 0, limit: 29 }), ['CRATER IN ROADWAY', 'EXPECT DELAYS']);
   assert.deepEqual(message({ blocked: 'FERRIS WHEEL' }), ['FERRIS WHEEL', 'ON ROADWAY', 'EXPECT DELAYS']);
   assert.deepEqual(message({ speed: free, limit: 29, at: 0 }), ['TRAVEL TIME', '2 MILES AHEAD', '2 MIN']);
   assert.deepEqual(message({ speed: jam, limit: 29, at: 20 }), ['SLOW TRAFFIC', 'NEXT 1/2 MILE', 'EXPECT DELAYS']);

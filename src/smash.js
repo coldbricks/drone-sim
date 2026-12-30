@@ -19,6 +19,8 @@ export class Smash {
   big = [1]; // what is too large for the cells: the drone, balls, long beams
   rope = null; // { i, length }
   push = [0, -9.81, 0];
+  late = 0; // 0 to 1: is the worst over? Then it goes by these rules, and things come to rest sooner
+  later = { stiff: 16, fade: 0.995, learn: 1, rub: 8 }; // rub: how hard wood rubs on wood, see the shader. A stronger calm on top of that would hold a floor in the air whose posts are gone
   flies = null; // where the drone is, and how large
   girth = 0;
   era = 0; // goes up when everything is cleared away: what was asked before that does not count anymore
@@ -30,7 +32,7 @@ export class Smash {
   contacts = CONTACTS; // how many there were lately
   turns = null; // how many things of each color there were lately
   #staging = [];
-  #now = new ArrayBuffer(320);
+  #now = new ArrayBuffer(336);
   #land = [[0, 0, 0, 0], [0, 0, 0, 0]];
   #blast = null;
 
@@ -52,7 +54,7 @@ export class Smash {
     device.lost.then((e) => { this.lost = e.message || 'the graphics driver restarted'; });
     const { COPY_SRC, COPY_DST, STORAGE, UNIFORM, INDIRECT } = GPUBufferUsage;
     this.b = Object.fromEntries(ORDER.map((name) => [name, device.createBuffer({ size: BYTES[name], usage: STORAGE | COPY_SRC | COPY_DST })]));
-    this.b.now = device.createBuffer({ size: 320, usage: UNIFORM | COPY_DST });
+    this.b.now = device.createBuffer({ size: this.#now.byteLength, usage: UNIFORM | COPY_DST });
     this.b.args = device.createBuffer({ size: 48, usage: INDIRECT | COPY_DST });
     this.map = device.createTexture({ size: [GRID, GRID, 2], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.clear();
@@ -92,6 +94,7 @@ export class Smash {
     this.rope = this.flies = null; // the drone is told anew, too
     this.girth = 0;
     this.push = [0, -9.81, 0]; // whatever shook
+    this.late = 0;
     this.colors = COLORS;
     this.contacts = CONTACTS;
     this.turns = null;
@@ -139,6 +142,32 @@ export class Smash {
     return { n, m, thing, pose, motion, mark, big, glue, hold, next, start };
   }
 
+  /** What became of a building, as a pack that place() puts back just the way it is now: where every piece lies and how fast it is, which joints still hold, and what they carry. first: as place() gave it, pack: what was put there. The building stays where it is.
+   *  floor(x, z): how high the ground is. With that, whatever is still in the air lies on the ground instead, by itself: nobody is there anymore to see it fall. */
+  async lift(first, pack, floor = null) {
+    const range = this.ranges.find((r) => r[0] === first);
+    if (!range) return null;
+    const [, n, k0, m] = range, mark = (k) => this.read('marks', (k * MOST + first) * 4, n * 4, Uint32Array);
+    const [thing, pose, motion, color, gone, torn, hold, glue] = await Promise.all([this.read('things', first * 64, n * 64), this.read('pose', first * 32, n * 32), this.read('motion', first * 32, n * 32), mark(1), mark(2), mark(3), m ? this.read('holds', k0 * 304, m * 304, Uint32Array) : new Uint32Array(0), m ? this.read('glue', k0 * 144, m * 144) : new Float32Array(0)]);
+    const fell = new Uint8Array(n);
+    if (floor) for (let i = 0; i < n; i++) {
+      const o = 8 * i, t = 16 * i;
+      if (gone[i] || Math.hypot(motion[o], motion[o + 1], motion[o + 2]) < 1.2) continue;
+      fell[i] = 1;
+      pose[o + 1] = floor(pose[o], pose[o + 2]) + Math.min(thing[t], thing[t + 1], thing[t + 2]) + 0.02;
+    }
+    motion.fill(0);
+    for (let k = 0; k < m; k++) {
+      const o = 76 * k, a = hold[o] -= first, ground = hold[o + 1] === 0, b = hold[o + 1] = ground ? NONE : hold[o + 1] - first;
+      if (!hold[o + 2] || !(fell[a] || (!ground && fell[b]))) continue;
+      hold[o + 2] = 0;
+      torn[a]++;
+      if (!ground) torn[b]++;
+    }
+    for (let i = 0; i < n; i++) if (!gone[i]) pose[8 * i + 3] = Math.min(0.5, 0.125 * torn[i]); // as finish() in smash.wgsl.js tells it
+    return { n, m, thing: thing.buffer, pose, motion, mark: color, gone, torn, big: pack.big, glue, hold: hold.buffer, next: pack.next, start: pack.start };
+  }
+
   /** All that belongs to a pack, to hand it to another worker without a copy. */
   static parts(p) { return [p.thing, p.pose.buffer, p.motion.buffer, p.mark.buffer, p.glue.buffer, p.hold, p.next.buffer, p.start.buffer]; }
 
@@ -164,7 +193,7 @@ export class Smash {
     queue.writeBuffer(b.pose, first * 32, pose);
     queue.writeBuffer(b.motion, first * 32, motion);
     queue.writeBuffer(b.marks, (MOST + first) * 4, pack.mark);
-    for (const k of [2, 3]) queue.writeBuffer(b.marks, (k * MOST + first) * 4, new Uint32Array(n));
+    [pack.gone, pack.torn].forEach((had, k) => queue.writeBuffer(b.marks, ((k + 2) * MOST + first) * 4, had ?? new Uint32Array(n)));
     if (m) {
       const hold = pack.hold.slice(0), hu = new Uint32Array(hold), hf = new Float32Array(hold), next = pack.next.slice(), start = pack.start.slice(), l0 = 2 * k0, P = pack.pose;
       let glue = pack.glue;
@@ -265,6 +294,9 @@ export class Smash {
     this.#land[which] = [x, z, cell, 1];
   }
 
+  /** Only a piece of it, from this cell on. */
+  dig(y, i, j, w, h, which = 0) { this.device.queue.writeTexture({ texture: this.map, origin: [i, j, which] }, y, { bytesPerRow: w * 4 }, [w, h]); }
+
   noGround(which) { this.#land[which] = [0, 0, 0, 0]; }
 
   /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. */
@@ -296,9 +328,9 @@ export class Smash {
   #used() { return Math.min(COLORS - 1, this.braced ? Math.max(10, this.colors + 1) : this.colors + 1); }
 
   #tell(settle, room) {
-    const f = new Float32Array(this.#now), u = new Uint32Array(this.#now), { tune, push, rope, big } = this;
+    const f = new Float32Array(this.#now), u = new Uint32Array(this.#now), { tune, push, rope, big, late, later } = this, to = (what) => tune[what] + (later[what] - tune[what]) * late;
     f[0] = STEP; u[1] = this.n; u[2] = this.bonds; u[3] = big.length;
-    f[4] = tune.stiff; f[5] = tune.grow; f[6] = tune.fade; u[7] = settle ? 1 : 0;
+    f[4] = to('stiff'); f[5] = tune.grow; f[6] = to('fade'); u[7] = settle ? 1 : 0; // a heap lies still when its joints are stiff and remember for long what they carry. In a hard hit that would make more energy than there is
     f.set(push, 8);
     f[11] = tune.calm;
     f.set([...this.#land[0], ...this.#land[1]], 12);
@@ -306,9 +338,13 @@ export class Smash {
     u.set(big, 28);
     f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], 52);
     u.set(room, 64);
-    f.set([tune.start, tune.top, tune.hold, tune.learn, tune.apart, tune.firm, tune.quick, tune.touch], 56);
+    f[80] = later.rub * late;
+    f.set([tune.start, tune.top, tune.hold, to('learn'), tune.apart, tune.firm, tune.quick, tune.touch], 56);
     this.device.queue.writeBuffer(this.b.now, 0, this.#now);
   }
+
+  /** What was taken out as it lay there and is put back has forgotten which stone leans on which: for a quarter of a second nothing breaks and everything is slow, until each of them carries its load again. */
+  rest(steps = 30) { const t = this.time; this.steps(1, { dry: true }); this.steps(steps, { settle: true }); this.time = t; }
 
   /** Lets n steps pass. settle: a new building finds its rest, nothing breaks. rounds: how often everything is balanced per step. dry: only finds out what touches what, and gives neighbors different colors. single: each of them goes to the graphics card on its own, so that a picture can go in between. */
   steps(n, { settle = false, rounds = this.tune.rounds, dry = false, single = false } = {}) {
@@ -347,7 +383,7 @@ export class Smash {
         if (glue) go('crack', glue);
         go('speed', all);
         p.setBindGroup(0, balance);
-        for (let i = 0; i < this.tune.aparts; i++) turn(p, apart);
+        for (let i = 0; i < (this.late > 0.5 ? 0 : this.tune.aparts); i++) turn(p, apart); // studs that are stuck in each other are pushed apart, and their nails pull them back: a heap that should come to rest never would
       });
       if (dry) continue;
       e.clearBuffer(b.hash, 0, SIZES.hash * 4);

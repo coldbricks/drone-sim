@@ -1,0 +1,115 @@
+// Craters. Where something goes off at the ground, or comes down on it hard enough, the earth flies out: a bowl with a raised rim, and what was thrown out lies around it on the lawn or on the road. Google's picture
+// has a hole there and this is the ground in it. The physics, the drone and the cars know how deep it is (wreck.js).
+import { BufferAttribute, BufferGeometry } from 'three';
+
+export const SOIL = 0.15, EDGE = 1.15; // what the material of the ground calls it (wreck.js, #soil), and so far beyond the rim Google's picture may have its hole: that ends in steps of a meter
+const RIM = 0.2, TAU = 2 * Math.PI, TOP = [0.075, 0.052, 0.034], UNDER = [0.2, 0.142, 0.09]; // how high the rim is, as a part of the depth; the soil, and what is below it
+
+/** How much higher the ground is than before, as a part of the depth. s: how far from the middle, 1 is the rim. out: where the earth ends that was thrown out. */
+export function profile(s, out = 2.1) {
+  if (s < 1) return -1 + (1 + RIM) * s ** 2.4;
+  const k = Math.max(0, (out - s) / (out - 1));
+  return RIM * s ** -3 * k * k * (3 - 2 * k);
+}
+
+/** What a blast leaves behind: { r, deep } in meters, or null. reach: how far it breaks things, above: how high over the ground it goes off. */
+export function blown(reach, above = 0) {
+  const r = 0.55 * reach * (1 - Math.max(0, above) / (0.9 * reach));
+  return r > 0.7 ? { r, deep: 0.42 * r } : null;
+}
+
+/** The same for something heavy that comes down. joules: what it brings along. */
+export function fallen(joules) {
+  const r = Math.min(7, 1.9 * Math.cbrt(joules / 2.67e7));
+  return r > 0.55 ? { r, deep: 0.48 * r } : null;
+}
+
+export class Pit {
+  from = 0; // since when it is there
+  on = true;
+  cuts = []; // what of the other ground had to go lower for it, see lower()
+
+  /** x, z: the middle. r: how far the rim is, deep: how deep it is. ground(x, z): how high the ground is there now. luck: chance. */
+  constructor({ x, z, r, deep, ground, luck = Math.random }) {
+    const solid = Math.max(1.3, 1 + EDGE / r), out = Math.max(2.1, solid + 0.8), n = Math.max(20, Math.min(96, Math.round(TAU * r / 0.42))), m = Math.max(10, Math.min(40, Math.round(out * r / Math.max(0.3, r / 16)))), p = Array.from({ length: 6 }, () => TAU * luck());
+    Object.assign(this, { x, z, r, deep, out, n, m, waves: p });
+    const clods = Math.round(14 + 8 * r), most = 1 + n * m + 36 * clods, at = new Float32Array(3 * most), yard = new Float32Array(3 * most), cover = new Float32Array(2 * most), index = [], mid = ground(x, z);
+    const paint = (i, down, k) => { const t = Math.min(1, Math.max(0, (down - 0.12) / 0.5)), b = 0.78 + 0.44 * luck(); for (let c = 0; c < 3; c++) yard[3 * i + c] = b * (TOP[c] + (UNDER[c] - TOP[c]) * Math.max(t, k)); };
+    at.set([x, mid - deep, z]);
+    paint(0, deep, 0);
+    for (let k = 1; k <= m; k++) for (let j = 0; j < n; j++) {
+      const s = k / m * out, a = j / n * TAU, d = s * r * this.wide(a), u = x + d * Math.cos(a), v = z + d * Math.sin(a), g = ground(u, v), i = 1 + (k - 1) * n + j, rough = 0.07 * deep * (luck() - 0.5) * Math.min(1, TAU * d / n / 0.4) * (s < 1.2 ? 1 : 1.2 / s); // corners close to each other are at about the same height
+      const h = g + deep * profile(s, out) + rough + (s > 1 ? 0.04 : 0);
+      at.set([u, k === m ? g - 0.2 : h, v], 3 * i);
+      paint(i, g - h, s > 1 ? 0.6 * luck() : 0);
+      const t = (s - solid) / (out - solid), ray = 0.5 + 0.5 * Math.sin(6 * a + p[4]) * Math.sin(4 * a + p[5]);
+      if (t > 0) cover[2 * i] = k === m ? 1 : Math.min(1, t * (0.75 + 0.9 * ray) + 0.12 * luck()); // farther out more and more of the old ground shows through, less so along the rays. Closer in there is none
+    }
+    const spot = (k, j) => (k ? 1 + (k - 1) * n + j % n : 0);
+    for (let j = 0; j < n; j++) { index.push(0, spot(1, j + 1), spot(1, j)); for (let k = 1; k < m; k++) index.push(spot(k, j), spot(k, j + 1), spot(k + 1, j), spot(k, j + 1), spot(k + 1, j + 1), spot(k + 1, j)); }
+    this.position = new BufferAttribute(at, 3);
+    let i = 1 + n * m;
+    for (let c = 0; c < clods; c++) { // lumps of earth, the large ones close by
+      const a = TAU * luck(), s = 0.35 + (out + 0.1) * luck() ** 1.4, d = s * r, u = x + d * Math.cos(a), v = z + d * Math.sin(a), big = Math.min(0.6, (0.05 + 0.045 * r) * (0.35 + 1.5 * luck() ** 2)) * (s > 1.6 ? 0.6 : 1), y = (this.at(u, v) ?? ground(u, v)) + 0.18 * big, q = TAU * luck(), corner = Array.from({ length: 8 }, (_, e) => { const X = (e & 1 ? 1 : -1) * big * (0.35 + 0.3 * luck()), Y = (e & 2 ? 1 : -1) * big * (0.25 + 0.2 * luck()), Z = (e & 4 ? 1 : -1) * big * (0.3 + 0.3 * luck()); return [u + X * Math.cos(q) + Z * Math.sin(q), y + Y, v - X * Math.sin(q) + Z * Math.cos(q)]; }), dark = 0.4 * luck();
+      for (const e of [[0, 2, 1, 1, 2, 3], [4, 5, 6, 5, 7, 6], [0, 1, 4, 1, 5, 4], [2, 6, 3, 3, 6, 7], [0, 4, 2, 2, 4, 6], [1, 3, 5, 3, 7, 5]].flat()) { at.set(corner[e], 3 * i); paint(i, dark, 0); index.push(i++); }
+    }
+    const g = this.geometry = new BufferGeometry();
+    g.setAttribute('position', this.position);
+    g.setAttribute('kind', new BufferAttribute(new Float32Array(most).fill(SOIL), 1));
+    g.setAttribute('yard', new BufferAttribute(yard, 3));
+    g.setAttribute('cover', new BufferAttribute(cover, 2));
+    g.setIndex(index);
+    g.computeVertexNormals();
+  }
+
+  /** No crater is round: how far out its rim is in this direction. */
+  wide(a) { const [p, q, s, t] = this.waves; return 1 + 0.055 * Math.sin(2 * a + p) + 0.04 * Math.sin(3 * a + q) + 0.03 * Math.sin(5 * a + s) + 0.02 * Math.sin(9 * a + t); }
+
+  /** How far it reaches at most, in meters. */
+  get wide1() { return 1.15 * this.out * this.r; }
+
+  /** How far from the middle a spot is, 1 is the rim. */
+  far(u, v) { const x = u - this.x, z = v - this.z; return Math.hypot(x, z) / (this.r * this.wide(Math.atan2(z, x))); }
+
+  /** How high the ground is there now, or null where it is as before. */
+  at(u, v) {
+    const x = u - this.x, z = v - this.z, d = Math.hypot(x, z);
+    if (d > this.wide1) return null;
+    const a = Math.atan2(z, x), s = d / (this.r * this.wide(a));
+    if (!(s < this.out)) return null;
+    const { n, m } = this, y = this.position.array, f = s / this.out * m, k = Math.min(m - 1, Math.floor(f)), t = f - k, b = ((a / TAU + 1) % 1) * n, j = Math.floor(b), q = b - j, i = j % n, e = (j + 1) % n;
+    const p0 = k ? 3 * (1 + (k - 1) * n) + 1 : 1, p1 = 3 * (1 + k * n) + 1, near = k ? y[p0 + 3 * i] * (1 - q) + y[p0 + 3 * e] * q : y[1];
+    return near * (1 - t) + (y[p1 + 3 * i] * (1 - q) + y[p1 + 3 * e] * q) * t;
+  }
+
+  /** The same for a whole piece of a grid: x0, z0: its corner, cell: how wide one of its cells is, n: how many there are. Gives { i, j, w, h, y: NaN where the ground is as before, inside: 1 up to its rim }, and remembers it until its shape changes. */
+  map(x0, z0, cell, n) {
+    const key = `${x0},${z0},${cell},${this.position.version}`;
+    if (this.known?.key === key) return this.known;
+    const far = this.wide1, col = (v) => Math.max(0, Math.min(n - 1, Math.floor(v / cell))), i = col(this.x - far - x0), j = col(this.z - far - z0), w = col(this.x + far - x0) - i + 1, h = col(this.z + far - z0) - j + 1, y = new Float32Array(w * h), inside = new Uint8Array(w * h);
+    for (let b = 0, o = 0; b < h; b++) for (let a = 0; a < w; a++, o++) { const u = x0 + (i + a + 0.5) * cell, v = z0 + (j + b + 0.5) * cell; y[o] = this.at(u, v) ?? NaN; if (y[o] === y[o] && this.far(u, v) < 1.05) inside[o] = 1; }
+    return this.known = { key, i, j, w, h, y, inside };
+  }
+
+  /** Other ground in the hole goes below this one. at: its corners, three numbers each, high: how high each of them is in a list of its own, or null. done(): called whenever something changed. */
+  lower(at, done, high = null) {
+    const which = [], was = [], now = [], far = this.wide1;
+    for (let i = 0; i < at.length / 3; i++) {
+      if (Math.abs(at[3 * i] - this.x) > far || Math.abs(at[3 * i + 2] - this.z) > far) continue;
+      const h = this.at(at[3 * i], at[3 * i + 2]), y = high ? high[i] : at[3 * i + 1];
+      if (h === null) continue;
+      const to = h - 0.08 - 0.35 * this.deep * Math.max(0, 1.15 - this.far(at[3 * i], at[3 * i + 2])); // its corners are farther apart: in between it would stick out of the bowl
+      if (y <= to) continue;
+      which.push(i);
+      was.push(y);
+      now.push(to);
+    }
+    if (!which.length) return;
+    const cut = { which, was, now, put: (list) => { which.forEach((i, k) => { if (high) high[i] = list[k]; else at[3 * i + 1] = list[k]; }); done(); } };
+    this.cuts.push(cut);
+    cut.put(now);
+  }
+
+  /** The other ground as it was before, or as it is now. */
+  dig(on) { for (const c of on ? this.cuts : [...this.cuts].reverse()) c.put(on ? c.now : c.was); }
+}

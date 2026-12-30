@@ -98,17 +98,63 @@ export function plane(px, n, o, R, off, steep) {
 }
 
 /** Where Google's picture has to go: under the crowns, and around them as far as the same wax goes on. cells: from Gap.rounds. house: see footprints. Gives the columns for Gap.column, each from what height on: down into the ground, or next to
- *  a house from a meter above its roof. */
-export async function holes(cells, { raw, bare, house }) {
+ *  a house from a meter above its roof. foreign(x, z): what is closer to a tree that stays Google's stays with it. */
+export async function holes(cells, { raw, bare, house, foreign = () => false }) {
   const list = [], at = new Map(cells.map((c) => [`${c.i},${c.k}`, c])), queue = cells.filter((c) => c.far < 0.7), known = new Set(queue);
   for (let q = 0; q < queue.length; q++) {
     if (q % 16 === 0) { const r = rest(); if (r) await r; }
+    if (queue[q].far > 0.3 && foreign(queue[q].x, queue[q].z)) continue;
     const { i, k, x, z, far } = queue[q], high = Math.max(...EDGE.map(([a, b]) => raw(x + a, z + b) ?? -Infinity)), y = bare(x, z), h = raw(x, z), roof = house.top(x, z, 1.05); // half a cell and the soft rim of the hole: the wall next to it stays whole
     if (roof !== null) { if (far < 0.7 && high > roof + 1.2) list.push(i, k, 255, roof + 1); } else if (y !== null && h !== null && (far < 0.7 || high > y + 0.45)) list.push(i, k, 255, Math.min(y, h) - 0.6);
     if (far > 0.7 && !(roof === null && y !== null && h > y + 0.45)) continue; // the wax ends here
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = at.get(`${i + a},${k + b}`); if (c && !known.has(c)) { known.add(c); queue.push(c); } }
   }
   return list;
+}
+
+/** Which spots are closer to the crown of one of the others than to one of ours. */
+export const between2 = (ours, others) => (x, z) => { const near = (l) => l.reduce((m, t) => Math.min(m, Math.hypot(t.x - x, t.z - z) - t.r), Infinity); return near(others) < near(ours); };
+
+/** Where a hole ends and Google's trees go on, their crowns hang in the air, with nothing under them. This finds those places, meter by meter. cells: [x, z] of the corners of what is gone, closed(x, z): is there no crown, but a house, or nothing? Gives a list of
+ *  { x, z: the middle of the cell that is still there, at: [x0, z0, x1, z1]: the line between the two, low: the ground there, high: how high the crowns are }. */
+export function rim(cells, { raw, bare }, closed = () => false) {
+  const gone = new Set(cells.map(([x, z]) => `${x},${z}`)), out = [];
+  for (const [x, z] of cells) for (const [u, v, at] of [[1, 0, [x + 1, z, x + 1, z + 1]], [-1, 0, [x, z + 1, x, z]], [0, 1, [x + 1, z + 1, x, z + 1]], [0, -1, [x, z, x + 1, z]]]) {
+    const a = x + u + 0.5, b = z + v + 0.5;
+    if (gone.has(`${x + u},${z + v}`) || closed(a, b)) continue;
+    const low = bare(a, b) ?? bare(x + 0.5, z + 0.5), high = Math.max(...[[0, 0], [0.35, 0.35], [-0.35, 0.35], [0.35, -0.35], [-0.35, -0.35]].map(([p, q]) => raw(a + p, b + q) ?? -Infinity));
+    if (low !== null && high > low + 2) out.push({ x: a, z: b, at, out: [u, v], low, high });
+  }
+  const ends = new Map(), key = (x, z) => `${x},${z}`; // a meter of it alone would be a pole
+  for (const e of out) for (const k of [key(e.at[0], e.at[1]), key(e.at[2], e.at[3])]) ends.set(k, [...(ends.get(k) ?? []), e]);
+  const seen = new Set();
+  return out.flatMap((e) => {
+    if (seen.has(e)) return [];
+    const run = [e];
+    seen.add(e);
+    for (const x of run) for (const k of [key(x.at[0], x.at[1]), key(x.at[2], x.at[3])]) for (const y of ends.get(k)) if (!seen.has(y)) { seen.add(y); run.push(y); }
+    return run.length < 5 ? [] : run;
+  });
+}
+
+const LEVELS = 6, _wave = (x, z, k) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v) - 0.5; };
+/** The wall of leaves that stands there, from the ground up into the crowns: uneven, and without a gap from one meter to the next. edges: from rim(), each with a dye for both of its ends. Gives { position, leaf: [dye, how far up] each, index }. */
+export function hedge(edges) {
+  const corners = new Map(), position = [], leaf = [], index = [];
+  for (const { at: [a, b, c, d], out, low, high } of edges) for (const [x, z] of [[a, b], [c, d]]) { const k = `${x},${z}`, o = corners.get(k) ?? { low: Infinity, high: -Infinity, u: 0, v: 0 }; corners.set(k, { low: Math.min(o.low, low), high: Math.max(o.high, high), u: o.u + out[0], v: o.v + out[1] }); }
+  for (const { at: [a, b, c, d], dye } of edges) {
+    const first = position.length / 3;
+    for (const [x, z, color] of [[a, b, dye[0]], [c, d, dye[1]]]) {
+      const o = corners.get(`${x},${z}`), l = Math.hypot(o.u, o.v) || 1;
+      for (let k = 0; k < LEVELS; k++) { // a bit behind the ragged end of the picture, and its foot deep enough for a crater
+        const t = k / (LEVELS - 1), loose = 0.75 * Math.sin(Math.PI * Math.min(1, 0.15 + t));
+        position.push(x + 0.45 * o.u / l + loose * _wave(x, z, k), o.low - 2.5 + t * (o.high + 0.1 - o.low + 2.5), z + 0.45 * o.v / l + loose * _wave(z, x, k + 9));
+        leaf.push(color, Math.max(0, (t * (o.high - o.low + 2.5) - 2.5) / (o.high - o.low)));
+      }
+    }
+    for (let k = 0; k < LEVELS - 1; k++) { const p = first + k, q = p + LEVELS; index.push(p, q, p + 1, p + 1, q, q + 1); }
+  }
+  return { position: new Float32Array(position), leaf: new Float32Array(leaf), index };
 }
 
 /** The ground under them, where Google has none: a net over all the cells that are gone and one more around them. cells: [x, z] of their corners, a meter each. Gives { position, index, spots: [[x, z] of every corner] }. */
@@ -134,8 +180,8 @@ export async function bed(cells, { raw, bare }) {
 }
 
 /** What lies there. The photo shows the crowns, so every spot gets the color of the closest ground next to them. home: a house there, with its first corner (corner) in the frame. trees: { x, z, r }. Gives { yard, cover } for the ground's material, see wreck.js, or null without a photo. */
-export async function floor(spots, home, trees, reach = REACH) {
-  const look = await above(home, reach + 12), [u, v] = home.corner, seen = [];
+export async function floor(spots, home, trees, reach = REACH, like = home) {
+  const look = await above(home, reach + 12), [u, v] = home.corner, seen = [], k = like === home ? gain(home.b.scan, look) : like ? gain(like.b.scan, await above(like, 12)) : undefined;
   if (!look) return null;
   for (const [i, spot] of spots.entries()) {
     let [x, z] = spot;
@@ -149,7 +195,12 @@ export async function floor(spots, home, trees, reach = REACH) {
     seen.push(patch(look, x - u, z - v));
     if (i % 24 === 0) { const r = rest(); if (r) await r; }
   }
-  const all = surfaces(seen, gain(home.b.scan, look)), yard = new Float32Array(3 * spots.length), cover = new Float32Array(2 * spots.length);
-  spots.forEach(([x, z], i) => { const stem = trees.reduce((m, t) => Math.min(m, Math.hypot(x - t.x, z - t.z) - 0.05 * t.h), 9); yard.set(all[i].rgb, 3 * i); cover.set([between(0.25 + 0.6 * stem, 0, 1), all[i].grass], 2 * i); }); // around the trunk there is earth
+  const LITTER = [0.098, 0.074, 0.045], all = surfaces(seen, k, like === home ? 0.5 : 1), yard = new Float32Array(3 * spots.length), cover = new Float32Array(2 * spots.length);
+  spots.forEach(([x, z], i) => { let stem = 9, dark = 0; for (const t of trees) { const d = Math.hypot(x - t.x, z - t.z); stem = Math.min(stem, d - 0.05 * t.h); if (d < 1.15 * t.r) dark++; }
+    if (!all[i]) return;
+    const { rgb, grass } = all[i], old = like === home ? 0 : 0.45 * Math.min(2, dark); // in a forest lie old leaves
+    yard.set(rgb.map((v, k) => v + (LITTER[k] - v) * old), 3 * i);
+    cover.set([between(0.25 + 0.6 * stem, 0, 1), grass * (1 - old)], 2 * i); // around the trunk there is earth
+  });
   return { yard, cover };
 }

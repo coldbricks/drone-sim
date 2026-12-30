@@ -88,16 +88,16 @@ export function patch(look, x, z) {
 }
 
 /** What grows or lies at some spots: for each { rgb: its color in full light, grass: how much of it is lawn }. seen: from patch(), or null; k: see gain(). The photo was taken in April, with long shadows and trees without leaves.
- *  So what is dark becomes like most of the rest, what is neither green nor smooth is lawn with branches over it, and lawns get as green as they are in summer. */
-export function surfaces(seen, k = [1, 1, 1]) {
+ *  So what is dark becomes like most of the rest, what is neither green nor smooth is lawn with branches over it, and lawns get as green as they are in summer. wild: 1 where there is no house, so what is pale is dry grass and not a driveway, or 0.5 under trees, where only what is yellow is. */
+export function surfaces(seen, k = [1, 1, 1], wild = 0) {
   const all = seen.map((q) => { if (!q) return null; const rgb = q.rgb.map((v, i) => linear(Math.min(255, v * k[i]))), light = 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2]; return { light, rgb: rgb.map((v) => v / Math.max(light, 1e-4)), green: between((rgb[1] / Math.max(rgb[0], rgb[2], 1e-4) - 1.04) / 0.16, 0, 1), smooth: between((0.16 - q.rough) / 0.09, 0, 1) }; });
   const lights = all.filter(Boolean).map((q) => q.light);
   if (!lights.length) return all;
   const usual = middle(lights), lit = all.filter((q) => q && q.light > 0.7 * usual), lawn = lit.filter((q) => q.green > 0.5 || q.smooth < 0.5).length / Math.max(1, lit.length);
   return all.map((q) => {
     if (!q) return null;
-    const shade = between((0.7 * usual - q.light) / (0.3 * usual), 0, 1), own = Math.max(q.green, 0.85 * (1 - q.smooth)), grass = own + ((lawn > 0.35 ? 1 : lawn * 2) - own) * shade; // in the shade everything is blue
-    const light = Math.max(q.light, 0.7 * usual), hard = q.rgb.map((v) => HARD * light ** 1.15 * (1 + (v - 1) * (1 - shade))), dry = between(q.rgb[0] / q.rgb[1] - 0.8, 0, 0.4); // a dry lawn has more red in it
+    const shade = between((0.7 * usual - q.light) / (0.3 * usual), 0, 1), own = Math.max(q.green, 0.85 * (1 - q.smooth), wild === 1 ? 0.88 : wild ? 0.88 * between((q.rgb[0] / Math.max(q.rgb[2], 1e-3) - 1.2) / 0.25, 0, 1) : 0), grass = own + ((lawn > 0.35 ? 1 : lawn * 2) - own) * shade; // in the shade everything is blue
+    const light = Math.min(Math.max(q.light, 0.7 * usual), 0.5), hard = q.rgb.map((v) => HARD * light ** 1.15 * (1 + (v - 1) * (1 - shade))), dry = between(q.rgb[0] / q.rgb[1] - 0.8, 0, 0.4); // a dry lawn has more red in it
     const bright = GRASS * between((light / usual) ** 0.6, 0.75, 1.3), summer = [0.6 + dry, 1.2, 0.36].map((v) => v * bright);
     return { rgb: hard.map((v, i) => between(v + (summer[i] - v) * grass, 0.004, 0.8)), grass };
   });

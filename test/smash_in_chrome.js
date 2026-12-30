@@ -35,6 +35,15 @@ window.alone = async () => {
     if (Math.abs(is[0] - was[0]) > 0.6) wrong.push(`two balls, ${name}: together they had ${was[0].toFixed(1)} and now have ${is[0].toFixed(1)}`);
     if (is[1] > 1.03 * was[1]) wrong.push(`two balls, ${name}: faster than before, ${(is[1] / was[1]).toFixed(2)} times the energy`);
   }
+  // a hole is dug under one that lies there: it falls in, and one beside it does not notice
+  S.clear();
+  const [over, beside] = [0, 9].map((x) => S.put({ ...ball, p: [x, 0.31, 0], v: [0, 0, 0] }));
+  S.steps(20);
+  S.dig(new Float32Array(1600).fill(-2), 492, 492, 40, 40); // ten meters wide
+  S.steps(150);
+  await look('over a hole', over, (q) => Math.abs(q[1] + 2 - 0.31) < 0.12);
+  await look('beside a hole', beside, (q) => Math.abs(q[1] - 0.31) < 0.05);
+  S.ground(new Float32Array(N * N), -128, -128, 0.25);
   // after everything was cleared away the drone still pushes, and the ground does not go on shaking
   const push = async () => { const k = S.put({ ...ball, ball: 0.31, mass: 5, p: [3, 0.31, 0], v: [0, 0, 0] }); for (let s = 0, x = 0; s < 60; s++) { x += 0.1; S.fly([x, 0.4, 0], [12, 0, 0], 0.5); S.steps(1); } const [x] = await S.read('pose', 32 * k, 32); return x; };
   S.clear();
@@ -98,4 +107,70 @@ window.check = async (kind) => {
   for (let k = 0; k < 3; k++) { S.steps(40); r = await S.report(); lost += r.broken; }
   Object.assign(out, { street: lost, calm: r.fast, walked: Math.max(...two.map((a) => { let far = 0; for (let i = a; i < a + n; i++) far = Math.max(far, Math.hypot(...[0, 1, 2].map((k) => was[8 * i + k] - r.pose[8 * i + k]))); return far; })) });
   return out;
+};
+
+/** Hits a building, takes it out as it lies there, and puts it back in another place of the memory: nothing may have changed, and nothing may jump. */
+window.aside = async (kind) => {
+  const { list, bonds, at: stood, colors } = await settle(stage, PLANS[kind].blocks(), PLANS[kind]), n = list.length, pack = Smash.pack(list.map((t, i) => ({ ...t, p: [...stood.subarray(8 * i, 8 * i + 3)], q: [...stood.subarray(8 * i + 4, 8 * i + 8)] })), bonds, colors), blocks = PLANS[kind].blocks(), high = blocks.reduce((m, b) => m + b.p[1] * weight(b), 0) / blocks.reduce((m, b) => m + weight(b), 0);
+  S.clear();
+  const first = S.place(pack, { at: [12, 0, -9], turn: 0.6, group: 3 }), ball = S.put({ p: [12 + 14, Math.max(1.5, high), -9 + 14], // at the height of most of its weight
+    ball: 1, mass: 32660, made: MADE.steel, grip: 0.5, v: [-26, 2, -26] });
+  let r, broke = 0;
+  for (let k = 0; k < 60; k++) { S.steps(20); r = await S.report(); broke += r.broken; if (k > 12 && r.fast < 0.5) break; }
+  S.remove([ball]);
+  const was = r.pose.slice(8 * first, 8 * (first + n)), { down } = r, out = await S.lift(first, pack), holds = (p) => { const h = new Uint32Array(p.hold); let c = 0; for (let k = 0; k < p.m; k++) if (h[76 * k + 2]) c++; return c; };
+  let alone = 0, goes = 0;
+  for (let k = 0; k < 12; k++) { S.steps(10); r = await S.report(); alone = Math.max(alone, r.fast); goes += r.broken; } // what it does when nobody takes it out
+  const falls = r.down - down;
+  S.clear();
+  S.add(Array.from({ length: 5 }, (_, i) => ({ p: [80 + 3 * i, 0.5, 80], s: [1, 1, 1], mass: 400, made: MADE.wood, grip: 0.5 }))); // so it gets other numbers
+  const again = S.place(out);
+  S.steps(1, { dry: true });
+  r = await S.report();
+  const same = Math.max(...was.map((v, i) => (i % 8 !== 3 ? Math.abs(v - r.pose[8 * again + i]) : 0)));
+  S.rest();
+  r = await S.report();
+  const start = r.pose.slice();
+  let jump = 0, more = 0, was2 = start, fell = 0;
+  for (let k = 0; k < 12; k++) { // faster than something that falls: then it was pushed
+    S.steps(10);
+    r = await S.report();
+    more += r.broken;
+    fell = 0;
+    for (let i = 8 * again; i < 8 * (again + n); i += 8) {
+      if (r.pose[i + 3] > 0.75 || start[i + 3] > 0.75 || r.pose[i + 1] < -4000) continue;
+      const drop = Math.max(0, start[i + 1] - r.pose[i + 1]), v = Math.hypot(...[0, 1, 2].map((q) => r.pose[i + q] - was2[i + q])) * 12;
+      if (drop > 1) fell++;
+      jump = Math.max(jump, v - Math.sqrt(2 * 9.81 * drop));
+    }
+    was2 = r.pose.slice();
+  }
+  const back = await S.lift(again, out);
+  return { kind, moved: again - first, same, broke, held: holds(out), of: out.m, after: holds(back), down, downs: r.down, falls, jump, alone, more, goes, tipped: fell, sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) };
+};
+
+/** Once the worst is over (late): the heap of a house that blew up has to come to rest, and what loses its posts has to fall all the same. low: up to which height all of it is taken away. */
+window.later = async (kind, low) => {
+  const blocks = PLANS[kind].blocks(), { list, bonds, at: stood, colors } = await settle(stage, blocks, PLANS[kind]), n = blocks.length, pack = Smash.pack(list.map((t, i) => ({ ...t, p: [...stood.subarray(8 * i, 8 * i + 3)], q: [...stood.subarray(8 * i + 4, 8 * i + 8)] })), bonds, colors), go = async (steps) => { let r; for (let k = 0; k < steps; k += 12) { S.steps(12); r = await S.report(); } return r; };
+  S.clear();
+  let first = S.place(pack), r;
+  S.steps(1, { dry: true });
+  for (const p of [[-3, 1.4, 1], [3, 1.6, -1], [0, 4, 0]]) { S.burst(p, 8, [0, 6, 0], 21); S.steps(1); await go(36); }
+  const before = (await go(960)).moving;
+  S.late = 1;
+  const after = (await go(600)).moving, falls = [];
+  for (const late of [0, 1]) {
+    S.clear();
+    first = S.place(pack);
+    S.steps(1, { dry: true });
+    S.late = late;
+    S.steps(12);
+    r = await S.report();
+    const top = blocks.map((b, i) => [b.p[1], first + i]).filter(([y]) => y > low + 0.6).map(([, i]) => i), high = () => top.reduce((s, i) => s + r.pose[8 * i + 1], 0) / top.length, y0 = high();
+    S.smash(blocks.map((b, i) => [b.p[1], first + i]).filter(([y]) => y > 0.3 && y < low).map(([, i]) => i));
+    r = await go(60);
+    falls.push(y0 - high());
+  }
+  S.late = 0;
+  return { kind, n, before, after, falls, sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) };
 };

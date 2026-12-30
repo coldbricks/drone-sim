@@ -89,15 +89,15 @@ class Check:
             self.row(f"{name} engines off, on", s, ["did not fall" if fell > -10 else "", "did not catch itself" if up[1] or not up[2] or up[0] < -3 else ""])
 
     # ------------------------------------------------ building and smashing
-    def smash(self, name, kind, arm, sec=2.6, first=4, part=.36):
+    def smash(self, name, kind, arm, sec=2.6, first=4, part=.36, done="T.hit()"):
         no = self.js("([k,part])=>T.build(k,part)", [kind, part])
         if no:
             return self.row(name, None, [no])
         time.sleep(.9)
         self.js("(arm)=>{T.start();T.throw(arm)}", arm)
-        hit = self.wait("T.hit()", first)
+        hit = self.wait(done, first)
         time.sleep(sec if hit else 0)
-        self.row(name, self.js("()=>T.stop()"), ["nothing fell" if not hit else ""])
+        self.row(name, self.js("()=>T.stop()"), ["" if hit else "nothing burns" if "burning" in done else "nothing fell"])
         self.js("()=>sim.wreck.clear()")
         time.sleep(.5)
 
@@ -110,8 +110,8 @@ class Check:
     def arms(self):
         self.field()
         for i, name in enumerate(self.js("()=>T.arms()")):
-            kind = "tower" if i else "house"  # a tower does not mind two tons
-            self.smash(f"{name} into a {kind}", kind, i, 3.5, 6)
+            kind = "tower" if i and name != "FLARE" else "house"  # a tower does not mind two tons, and stones do not burn
+            self.smash(f"{name} into a {kind}", kind, i, 3.5, 6, done="sim.wreck.burning > 0" if name == "FLARE" else "T.hit()")
         no = self.js("()=>T.cable()")
         time.sleep(1)
         self.js("()=>{T.start();T.hands({pitch:1})}")
@@ -133,7 +133,9 @@ class Check:
         self.js("()=>{T.take(0);sim.setLight(17*60+25,{quiet:true});sim.setPlay('wreck',true);T.over(38)}")
         self.wait("[...sim.wreck.town.homes.values()].filter(h=>h.b.scan).length>20", 60)
         time.sleep(3)
-        for name, arm, far, high, sec in (("real house, 36 t", 2, 40, 14, 2.6), ("real house, BOMB", 5, 60, 22, 3.5), ("real houses, METEOR", 6, 118, 52, 4.5), ("real houses, earthquake", 7, 60, 30, 3)):
+        arms = self.js("()=>T.arms()")
+        for name, arm, far, high, sec in (("real house, 36 t", 2, 40, 14, 2.6), ("real house, BOMB", "BOMB", 60, 22, 3.5), ("real houses, METEOR", "METEOR", 118, 52, 4.5), ("real houses, AIRSTRIKE", "AIRSTRIKE", 90, 50, 6), ("real houses, EARTHQUAKE", "EARTHQUAKE", 60, 30, 3)):
+            arm = arms.index(arm) if isinstance(arm, str) else arm
             self.js("([d,u])=>T.face('f15034018',d,u,3,200)", [far, high])
             time.sleep(3.5)
             self.js("(arm)=>{T.start();T.throwAt(arm)}", arm)
@@ -164,15 +166,18 @@ class Check:
         self.js("()=>{T.take(0);sim.setLight(17*60+25,{quiet:true});sim.setPlay('wreck',true);T.over(38)}")
         self.wait("[...sim.wreck.town.homes.values()].filter(h=>h.b.scan).length>20", 60)
         time.sleep(2)
-        for name, arm, far, high, side in (("36 t", 2, 40, 14, 200), ("METEOR", 6, 90, 60, 60)):
+        arms = self.js("()=>T.arms()")
+        for name, arm, far, high, side in (("36 t", 2, 40, 14, 200), ("METEOR", arms.index("METEOR"), 90, 60, 60)):
             self.js("()=>sim.wreck.clear()")
             self.js("([d,u,s])=>T.face('f15034018',d,u,3,s)", [far, high, side])
             time.sleep(2.5)
             self.js("(arm)=>T.throwAt(arm)", arm)
             hit = self.wait("T.hit()", 9)
             time.sleep(4)
-            t0, was = time.time(), self.js(f"()=>{{const was=({self.STATE})();sim.actions.replay();return was}}")
-            up, opened = self.wait("sim.replay.on", 6), time.time() - t0
+            t0 = time.time()
+            self.js(f"()=>{{const w=sim.wreck,watch=w.watch;w.watch=async()=>{{const ok=await watch.call(w);delete w.watch;T.was=({self.STATE})();return ok}};sim.actions.replay()}}")  # how it was when the film began: it waits for what is being put up, and until then the world goes on
+            up, opened = self.wait("sim.replay.on", 9), time.time() - t0
+            was = self.js("()=>T.was") if up else {"down": 0}
             film = self.js("()=>({long:sim.replay.long,shots:sim.replay.film.parts?.map(p=>p.what),star:sim.replay.facts.star?.name,megabytes:Math.round(sim.replay.tape.bytes/1e6)})") if up else {}
             self.js("()=>T.start()")
             most, t0 = 0, time.time()

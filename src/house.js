@@ -5,7 +5,7 @@ import { Kit, MADE, SKIN, modeled } from './kit.js';
 const { concrete, wood, steel, glass, brick, plaster, sheet, plastic } = MADE;
 const T = 0.045, W = 0.09, BOARD = 0.02, WALLBOARD = 0.018, SIDE = 0.022; // how thick a stud is and how deep, then the layers of a wall
 const lumber = { m: wood, skin: SKIN.lumber, firm: 5, lay: 0 }, osb = { m: wood, skin: SKIN.osb, nail: [5e4, 1.3e5], lay: 1 }, drywall = (tint = 0x9d9a90) => ({ m: plaster, skin: SKIN.paint, tint, nail: [3e4, 6e4], lay: 1, few: 9 });
-const wool = { m: plastic, skin: SKIN.wool, tint: 0xc08a94, full: 0.1, nail: [600, 900], lay: 2, few: 2 };
+const wool = { m: plastic, skin: SKIN.wool, tint: 0xe39ea2, full: 0.1, nail: [600, 900], lay: 2, few: 2 };
 const paint = (tint, m = wood, more = {}) => ({ m, skin: SKIN.paint, tint, ...more });
 /** Chance that is the same every time. */
 export const dice = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };

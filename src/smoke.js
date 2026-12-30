@@ -108,7 +108,7 @@ const MARCH = /* glsl */`
       vec3 v = at(wind, q).xyz, p1 = (p - v * (ph - .5) * 2.) * fine + 3., p2 = (p - v * (ph2 - .5) * 2.) * fine + 41.; float n1 = billow(p1), n2 = billow(p2), n = mix(n1, n2, other), nl = other < .5 ? billow(p1 + bias) - n1 : billow(p2 + bias) - n2;
       float pure = 1. - clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.), body = mix(smoothstep(.0, 1., all * 2.2), smoothstep(.10, 1.9, all * 1.7), pure); d.xyw *= max(0., mix((n - .32) * 2.7, .22 + 1.3 * n, body)); all = d.x + d.y * 1.9; // dust without soot is torn between its billows, too
       float gone = 1. - exp(-all * 1.55 * dense * h); vec2 l = at(shine, q).rg; l *= clamp(vec2(.36, .55) + vec2(1.05, .75) * n - vec2(1.9, .8) * nl, .12, 1.6); // the side of a billow that faces the sun is brighter
-      vec3 tint = mix(mix(vec3(.375, .35, .315), vec3(.39, .275, .21), clamp(d.w / max(d.x, 1e-4), 0., 1.)), vec3(.055, .05, .047), clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.));
+      float tone = d.w / max(d.x, 1e-4); vec3 tint = mix(mix(mix(vec3(.375, .35, .315), vec3(.39, .275, .21), clamp(tone, 0., 1.)), vec3(.80, .85, .87), clamp(2.5 * tone - 3.2, 0., 1.)), vec3(.055, .05, .047), clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.));
       vec3 day = mix(sun, vec3(dot(sun, vec3(.2126, .7152, .0722))) * vec3(1.05, 1., .93), .42 * pure); // dust without soot is bright and pale: light bounces around in it, and off the ground, before it is lost
       float bent = mix(forward, soft, clamp(1. - l.r, 0., 1.)), fl = distance(p, flashAt); vec3 light = tint * mix(.33, .285, pure) * (day * (l.r * bent * mix(1., .80, pure) + mix(.13 * pow(max(l.r, 1e-3), .3), .02 + .11 * pow(max(l.r, 1e-3), .3), pure)) + sky * mix(.25 + .75 * l.g, (.58 + .45 * l.g) * (.42 + 1.05 * n), pure) + flashLight * flash.w * flash.w / (fl * fl + flash.w * flash.w) * .2) * expose;
       vec3 glow = vec3(0.); float heat = 0.;
@@ -211,10 +211,18 @@ export class Smoke {
     this.heights.needsUpdate = true;
   }
 
+  /** Somewhere in the box the ground is lower now, less than r from a spot. high(x, z): how high, or null where it is as before. */
+  sink(x, z, r, high) {
+    if (!this.box) return;
+    const { cell: { value: c }, corner: { value: o } } = this.u, d = this.heights.image.data, col = (v, m, s, n) => Math.max(0, Math.min(n - 1, Math.floor((v - m) / s)));
+    for (let j = col(z - r, o.z, c.z, NZ); j <= col(z + r, o.z, c.z, NZ); j++) for (let i = col(x - r, o.x, c.x, NX); i <= col(x + r, o.x, c.x, NX); i++) { const h = high(o.x + (i + 0.5) * c.x, o.z + (j + 0.5) * c.z); if (h !== null) d[j * NX + i] = Math.max(0, h - o.y); }
+    this.heights.needsUpdate = true;
+  }
+
   /** Is a spot inside the box? */
   holds(x, y, z) { const b = this.box; return Boolean(b) && Math.abs(x - b.x) < b.half * 0.94 && Math.abs(z - b.z) < b.half * 0.94 && y < b.y + b.high * 0.96 && y > b.y - 3; }
 
-  /** Blows something in: a soft ball of radius r at x, y, z. v: how much faster the air gets there, swell: how fast it spreads, dust and soot: how thick, heat: how hot, tone: 0 gray, 1 brick red. */
+  /** Blows something in: a soft ball of radius r at x, y, z. v: how much faster the air gets there, swell: how fast it spreads, dust and soot: how thick, heat: how hot, tone: 0 gray, 1 brick red, 2 white as spray. */
   add([x, y, z], r, { v = null, swell = 0, dust = 0, soot = 0, heat = 0, tone = 0 }) {
     if (!this.holds(x, y, z)) return false;
     if (swell && swell < 20 && (this.#pushed += swell * r ** 3) > 500) swell = 0;

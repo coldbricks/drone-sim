@@ -30,6 +30,7 @@ export class Skies {
   danger = null; // the plane that comes too close
   lost = null; // why there are no planes, if there are none
   wants = false; // somebody else needs the planes, too: the scope
+  extra = []; // planes that nobody on the radio knows of: the one that drops bombs
   from = ''; // who told of the planes: 'lol', 'fi', 'own', somebody's own receiver, or 'sim': nobody, they are made up
   again = 0; // when the service that has had enough of us can be asked again, as Date.now()
   #places = new Places();
@@ -117,8 +118,8 @@ export class Skies {
       if (this.made.ready) for (const [id, p] of traffic.planes) if (!p.made) traffic.planes.delete(id); // the last real ones, whom nobody has heard of since
     } else if (this.made.on) this.made.stop(traffic);
     const list = on ? [...traffic.planes.values()] : [];
-    planes.group.visible = on && list.length > 0;
-    if (planes.group.visible) planes.tick(list, { world, camera, dot, night, clock: now, floor: (p) => this.#under(p, now, drone).floor, low: (p) => { const { field } = this.#under(p, now, drone); return field === null || p.at.h === null ? null : p.at.h - field; } });
+    planes.group.visible = list.length + this.extra.length > 0;
+    if (planes.group.visible) planes.tick([...list, ...this.extra], { world, camera, dot, night, clock: now, floor: (p) => (p.free ? null : this.#under(p, now, drone).floor), low: (p) => { if (p.free) return null; const { field } = this.#under(p, now, drone); return field === null || p.at.h === null ? null : p.at.h - field; } });
 
     // who complains
     this.watch.on = set.watch;

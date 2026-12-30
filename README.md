@@ -88,8 +88,15 @@ The temperatures are worked out, not painted on: asphalt keeps the day's sun, gr
 
 <sub>One real house. Laser points from a public scan, colored by a public aerial photo, then the frame, boards, siding and roof the sim builds from them. Then 36 tons of steel.</sub>
 
-Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a flare, a bomb, a meteor that comes at you out of the sky, an earthquake. Or build one of 24 things and smash that, from a
-row of trees or a castle to a skyscraper with 15,000 blocks.
+Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a flare, a bomb, a meteor that comes at you out of the sky, an earthquake. Or call in a C-130 that comes over low and drops nine
+bombs in a row, along whatever line hits the most houses. Or build one of 24 things and smash that, from a row of trees or a castle to a skyscraper with 15,000 blocks.
+
+**Everything explodes.** Every ball goes off once it is through the wall. A building that lost enough of its walls goes up, floor by floor, tanks and gas lines and all. A tree bursts and sets off the ones next to it, so
+one throw can clear a wood, and cars on the road do not do any better. The ground gets a crater every time, a real one: rubble rolls into it, traffic stops at its rim, and you can land a drone at the bottom. Bomb a lake,
+and a white column of water stands there instead. Too much? **EXPLOSIVE** (F6) turns it off, and then only bombs explode.
+
+**What you wreck stays wrecked.** Fly to the next street, smash that, too, and come back: the first one still lies there as you left it, craters included, and it is solid again as soon as you get close. A strong graphics card
+keeps some thirty houses in ruins, a small one about ten.
 
 Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is our own building, put up behind Google's picture the moment you
 aim at it, from public sources:
@@ -100,7 +107,8 @@ aim at it, from public sources:
 - **What nobody can see from outside** is what is usual for a building like that: studs, trusses, boards, insulation, drywall, shingles, and a furnished home: sofa, bed, kitchen, bathtub, TV, a
   bookcase with real books. Sofas lose their cushions one by one and show their foam, dressers their drawers, fridges their doors
 - **The trees** from the same laser points: where each one stands, how high it is, how wide, which kind. From close by Google's look like melted wax, so around the house real ones grow in their
-  place, up to 96 of them, with scanned leaves in the color the tree has in Google's picture. Branches tear off, trunks snap, and a felled maple lies down on the roof
+  place, up to 96 of them, with scanned leaves in the color the tree has in Google's picture. Branches tear off, trunks snap, and a felled maple lies down on the roof. In the United States that
+  works in any wood, miles from the next house: how high the ground is under the leaves comes from the USGS
 - **The street around it.** Up close Google's houses look like photos that melted. So while you aim at one, the ones next to it get ready, up to 24 of them, and nothing changes yet. When the blow rolls
   through the street, one after the other becomes ours in its dust: sharp walls, roofs and windows, in the color the walls have in Google's picture. The garage is where the aerial photo shows the end of the driveway, the front door looks to the street, and where the ground is lower there
   are steps. On a slope the cellar sits half in the ground, like it does out there. Behind the windows is nothing but darkness, until something hits the house: then all of it is there
@@ -121,7 +129,7 @@ yourself. SAVE CLIP makes a video of it: 1080p, 60 pictures a second, with sound
 come out of the windows, but black smoke. Every piece that burned is gone, so what it carried comes down. A real house takes half an hour for that, this one a few minutes.
 
 **The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4, or in the headset's menu) is for those who need a reason. There are ten: bring a house down with a single ball, break every window and leave
-the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway.
+the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway. Two of them only count with EXPLOSIVE off.
 
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
 usual roofs and Google's trees. Those a ball just flies through.
@@ -320,6 +328,7 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | What to throw | D-pad left, right | M |
 | Build something: once to see it, again to put it there | A | B, or click |
 | What to build, while it is see-through | D-pad left, right | Wheel, [ ] |
+| Everything explodes, or only bombs | | F6 |
 | Everything back up | X | Backspace |
 | Watch it again | Hold X | P |
 | Faster | Click left stick | 3, 2 |
@@ -427,7 +436,7 @@ smaller shadow maps.
 | Does anything stutter? | `python test/whole_in_chrome.py` flies every drone, builds and breaks everything in a real browser, and reports every picture that stands still. One opened page at Google per run |
 | VR without a headset | `python test/vr_in_chrome.py`, on Windows, with Microsoft's C++ compiler. It builds a headset that is not there, puts it on, and tries everything |
 | Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
-| Real sounds | Everything one hears is made from tones and noise on the spot. If you have better ones, put them into `web/sounds`: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
+| Your own sounds | Nothing one hears is a recording: a beam rings like a bar of its length, a shard like a thin plate, and the plane with the bombs is heard where it was a moment ago, once straight and once off the ground. `python tools/noises.py` works all of it out and puts it into `web/noises`. If you have better ones, put them into `web/sounds`, and they are played instead: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, `splash.mp3`, `flyby.mp3` (right overhead after 5.7 seconds), and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
 | A store of sentences | For a controller who never sounds like cut together: some hundred whole sentences of one voice, read by somebody or by a speech service you may use for that. `python tools/voice_times.py times.json text.txt=voice.wav` finds every word in them, `node tools/voice_store.mjs times.json` makes the store. New sentences are put together from the longest pieces that are there, cut where one takes a breath. `--stories` adds what is said when something happens. The pilots of a made-up sky get theirs the same way, each in a folder of its own: `--out data/voice_bank/pilot-1`, and so on. Everyone flies the callsigns they can say. All of it stays in `data`. Only use a voice that is yours, or whose owner said yes |
 | Your own furniture | `node tools/goods.mjs sofa.glb sofa` cuts a model along the boxes the physics knows it by (`THINGS` in `src/house.js`) and puts it into `web/goods` |
 | Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY`. Or one line in `data/key.path` that says where your key lies |
@@ -464,7 +473,7 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
 **The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL) or [adsb.fi](https://adsb.fi), airspace, runways, charts, the drone grid, and what towers are called on the radio (NASR, December 24, 2026) from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
 Dave Love, helijah, car66254, CityJet Training, Teemu_D and Muhamad Mirza Arrafi: [who made which](web/planes/CREDITS.txt).
-**Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). **The RC 2's language and the recording:**
+**Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). The shingles and the pink insulation are worked out by `tools/own_skins.py`. **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
 [DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
 ([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Traffic:** roads © OpenStreetMap contributors (ODbL), counts from the Federal Highway Administration's HPMS, ground from the U.S. Geological Survey (3DEP). **Furniture, cars and trucks:** our own, made with [Tripo](https://www.tripo3d.ai). **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).

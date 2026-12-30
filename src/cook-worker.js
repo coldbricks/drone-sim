@@ -12,6 +12,7 @@ import { SIZES } from './smash.wgsl.js';
 let stage, there = null, busy = 0, full = 0, made = 0, now = ''; // there: the way to the physics; busy, full: until when it needs most of the graphics card, or all of it
 let line = Promise.resolve(); // one building at a time
 const hurry = new Set(); // what somebody waits for
+let rush = 0; // until when somebody waits for all of it
 let hand = false, turn = null; // hand: a headset is on, and there is only time right after one of its pictures, see go()
 const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
 
@@ -28,8 +29,9 @@ function looks(blocks, at, house = false) {
 async function breathe() {
   const nap = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
   if (hand) return new Promise((ok) => { turn = ok; setTimeout(ok, 300, 1); }); // that long only when nobody says anything anymore
-  while (performance.now() < full && !hurry.has(now)) await nap(40);
-  if (performance.now() >= busy || hurry.has(now)) return 3;
+  const soon = () => hurry.has(now) || performance.now() < rush;
+  while (performance.now() < full && !soon()) await nap(40);
+  if (performance.now() >= busy || soon()) return 3;
   await nap(13);
   return 1;
 }
@@ -59,7 +61,7 @@ const jobs = {
   hand({ on }) { hand = on; if (!on) { turn?.(1); turn = null; } },
   /** The card is free for a moment: enough for n steps. */
   go({ n }) { turn?.(n); turn = null; },
-  hurry({ kind }) { hurry.add(kind); },
+  hurry({ kind, all = 0 }) { if (all) rush = performance.now() + all; else hurry.add(kind); }, // all: everything there is, for so many milliseconds
   port({ port }) { there = port; port.onmessage = ({ data }) => { busy = performance.now() + data.busy; if (data.full) full = busy; }; },
   tree({ n, less }) { return { tree: packed(grow(TREES[n], less)) }; },
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },

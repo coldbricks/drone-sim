@@ -37,7 +37,7 @@ export function push(c, { p, reach, out }) {
 /** What a sign calls it. what: the kinds of things that lie there, see rubble() in wreck.js. */
 export function called(what) {
   const own = [...what].find((k) => PLANS[k] && k !== 'house');
-  return what.has('building') ? 'BUILDING' : what.has('house') ? 'HOUSE' : own ? PLANS[own].name : what.has('tree') ? 'TREE' : [...what].some((k) => k !== 'car') ? 'DEBRIS' : null;
+  return what.has('building') ? 'BUILDING' : what.has('house') ? 'HOUSE' : own ? PLANS[own].name : what.has('crater') ? 'CRATER' : what.has('tree') ? 'TREE' : [...what].some((k) => k !== 'car') ? 'DEBRIS' : null;
 }
 
 const _m = new Matrix4(), _o = new Vector3(), _d = new Vector3();

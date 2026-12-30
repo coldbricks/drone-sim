@@ -334,7 +334,7 @@ const coldbricksThemes = (() => {
  <span class="group"><button data-act="kindBack" aria-label="What to build: the one before"><kbd data-key="[" data-pad="" data-pick="◀" data-game="◀"></kbd><i>◀</i></button><button data-act="build" id="kind"></button><button data-act="kind" aria-label="What to build: the next one"><kbd data-key="]" data-pad="" data-pick="▶" data-game="▶"></kbd><i>▶</i></button></span>
  <button data-act="build"><kbd data-key="B" data-pad="A"></kbd>BUILD</button><button data-act="throw"><kbd data-key="CLICK" data-pad="RB" data-game="RT"></kbd><span id="throwing">THROW</span></button>
  <span class="group"><button data-act="lighter" aria-label="What to throw: the one before"><kbd data-key="−" data-pad="◀" data-pick="" data-game="▼"></kbd><i>◀</i></button><button data-act="heavier"><kbd data-key="M" data-pad="▶" data-pick="" data-game="▲"></kbd><span id="mass"></span></button></span>
- <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="dares"><kbd data-key="F4" data-pad=""></kbd><span id="dareCount">DARES</span></button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
+ <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="hot" id="hot" title="Everything explodes: balls, cars, trees, houses"><kbd data-key="F6" data-pad=""></kbd>EXPLOSIVE</button><button data-act="dares"><kbd data-key="F4" data-pad=""></kbd><span id="dareCount">DARES</span></button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
 </div>
 <div class="window strip" id="film" hidden>
  <span class="group"><button data-act="takeBack" aria-label="What happened before"><kbd data-key="[" data-pad="◀"></kbd><i>◀</i></button><b id="takeName"></b><button data-act="takeNext" aria-label="What happened next"><kbd data-key="]" data-pad="▶"></kbd><i>▶</i></button></span>
@@ -438,7 +438,7 @@ const coldbricksThemes = (() => {
 
 <aside class="window" id="keys" hidden><div class="title"><span>CONTROLS</span><button data-act="back" title="Esc">×</button></div><div class="body">
 <h2>WRECK</h2>
-<p class="small">Every real building breaks: put the cross on it and throw. X, or Backspace, puts it back.</p>
+<p class="small">Every real building breaks: put the cross on it and throw. X, or Backspace, puts it back. EXPLOSIVE makes everything blow up: steel balls, cars, trees, the gas in houses, and what you built.</p>
 <div class="row"><button data-act="asdrone" id="asDrone">STICKS LIKE YOUR DJI</button><button data-act="game" id="asGame">LIKE A GAME</button></div>
 <table id="djiKeys">
  <tr><th></th><th>XBOX</th><th>KEYBOARD, MOUSE</th></tr>
@@ -452,6 +452,7 @@ const coldbricksThemes = (() => {
  <tr><td>What to throw: balls, a bomb, a meteor, an earthquake</td><td>D-pad left, right</td><td>M</td></tr>
  <tr><td>What to build, once A was pressed</td><td>D-pad left, right</td><td>Wheel, [ ]</td></tr>
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
+ <tr><td>Everything explodes, or only bombs do</td><td></td><td>F6</td></tr>
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
  <tr><td>Watch it again</td><td>Hold X</td><td>P</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
@@ -475,6 +476,7 @@ const coldbricksThemes = (() => {
  <tr><td>What to throw: balls, a bomb, a meteor, an earthquake</td><td>D-pad up, down</td><td>M</td></tr>
  <tr><td>What to build</td><td>D-pad left, right</td><td>Wheel, [ ]</td></tr>
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
+ <tr><td>Everything explodes, or only bombs do</td><td></td><td>F6</td></tr>
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
  <tr><td>Watch it again</td><td>Hold X</td><td>P</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>

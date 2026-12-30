@@ -38,6 +38,17 @@ def main(only, plain):
                                      "numbers went bad": r["sound"], f"{r['skipped']} sit out": not r["skipped"], "something was shot away": r["most"] < 130, "does not go back up": r["back"] < .02, f"{r['burst']} joints burst around a ball that was there": r["burst"] <= .02 * r["blocks"] + 8, "does not stand in a street": r["street"] <= .004 * r["blocks"] and r["calm"] < .1 and r["walked"] < .15 + .002 * r["tall"]}.items() if not ok]
             bad += bool(wrong)
             print(f"{'ok ' if not wrong else 'BAD'} {kind:<11}{r['blocks']:>6} blocks, still after {r['still']:>3} steps, moved {r['moved'] * 100:.1f} cm, {r['down']:>5} down after a ball, {r['ms']:.1f} ms a step", *wrong, sep="  ")
+        for kind in only or page.evaluate("()=>kinds"):
+            r = page.evaluate("(k)=>aside(k)", kind)
+            wrong = [w for w, ok in {"does not come back where it was": r["same"] < 1e-4, "same place in the memory": r["moved"] != 0, "nothing broke": r["broke"] > 0 or not r["of"], "jumps": r["jump"] < (8 if r["tipped"] else 3), "breaks when it is back": r["more"] <= 3 + .01 * r["broke"] + 1.5 * r["goes"] + 10 * min(r["tipped"], 6),  # some of it may have been falling anyway
+                                     "numbers went bad": r["sound"], "forgets what is down": abs(r["down"] - r["downs"]) <= 3 + .02 * r["down"] + 1.5 * abs(r["falls"]) + 4 * r["tipped"]}.items() if not ok]
+            bad += bool(wrong)
+            print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} set aside and back: {r['broke']:>5} broke, {r['held']:>6} of {r['of']} joints hold, {r['same'] * 1000:.3f} mm off, {r['jump']:.2f} m/s more than from falling, {r['tipped']} fell, {r['more']} more broke (alone {r['goes']}), {r['down']} down and then {r['downs']} (alone {r['down'] + r['falls']})", *wrong, sep="  ")
+        for kind, low in ([(k, 3) for k in only] if only else [("house", 3), ("tower", 3), ("barn", 2.6)]):
+            r = page.evaluate("([k,low])=>later(k,low)", [kind, low])
+            wrong = [w for w, ok in {"never comes to rest": r["after"] <= 6 + .006 * r["n"], "does not fall": r["falls"][1] > .7 * r["falls"][0] > .5, "numbers went bad": r["sound"]}.items() if not ok]
+            bad += bool(wrong)
+            print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} once the worst is over: {r['before']:>5} pieces of the heap move, five seconds later {r['after']:>3}. Without its posts it falls {r['falls'][1]:.2f} m in half a second, before {r['falls'][0]:.2f}", *wrong, sep="  ")
         browser.close()
         server.shutdown()
     print(*errors, sep="\n") if errors else None

@@ -8,6 +8,8 @@ import { VEHICLES, build } from './vehicles.js';
 const { brick, concrete, wood, steel, glass, stone, plaster, sheet, plastic } = MADE;
 const paint = (tint, m = steel, more = {}) => ({ m, skin: SKIN.paint, tint, ...more });
 const WHITE = 0xbbb8af, SLATE = { m: wood, skin: SKIN.shingles, inner: SKIN.planks, tint: 0x43464c }, FLAT = { m: wood, skin: SKIN.gravel, tint: 0x857f73, out: 2 }, TIN = { m: steel, skin: SKIN.ribs, tint: 0x868e92, firm: 0.12 };
+/** A vehicle that stands somewhere in a plan: it holds together as well as those on the road, however weak the building is. */
+const park = (k, ...what) => { const from = k.list.length; build(k, ...what); for (const b of k.list.slice(from)) b.ride = true; };
 const SIDES = ['front', 'right', 'back', 'left'], each = (f) => Object.fromEntries(SIDES.map((s, i) => [s, f(i)]));
 
 export const PLANS = {
@@ -116,7 +118,7 @@ export const PLANS = {
       k.walls([0, 4.7], 15.6, 8.2, 5.05, 0.75, 0.12, [1.3, 0.75], { ...red, m: wood, firm: 1.4 });
       for (const x of [-3.2, 0, 3.2]) { k.fill([x - 0.5, 0, 3.1], [x + 0.5, 0.18, 6.3], [1, 0.18, 1.07]); for (const z of [3.8, 5.6]) k.one([x, 0.63, z], [0.6, 0.9, 0.5], { ...red, boom: true, firm: 0.6 }).one([x, 1.38, z], [0.6, 0.6, 0.5], { ...white, boom: true, firm: 0.6 }); }
       k.drums([10.5, 7.5], [0, 1.2, 2.4, 3.6, 4.8, 6].map((y) => [0.2, y]), { ...white, firm: 2 }).one([10.5, 7, 7.5], [2.6, 2, 0.3], { m: steel, skin: SKIN.sign, tint: 0, innerTint: 0xa3221b, out: 4, firm: 2 });
-      k.at([-1.6, 0, 4.8], 0, () => build(k, 'pickup', 0x24507c)).at([4.9, 0, -0.6], 1.45, () => build(k, 'suv', 0xaaa69c)).at([-9.6, 0, -3], 0.1, () => k.car(0x7d2b24));
+      k.at([-1.6, 0, 4.8], 0, () => park(k, 'pickup', 0x24507c)).at([4.9, 0, -0.6], 1.45, () => park(k, 'suv', 0xaaa69c)).at([-9.6, 0, -3], 0.1, () => park(k, 'car', 0x7d2b24));
     }),
   },
 
@@ -127,7 +129,7 @@ export const PLANS = {
         const y = f * H;
         if (f) k.fill([-X, y - 0.3, -Z], [X, y, Z], [1.17, 0.3, 1.14], { firm: 3 }).walls([0, 0], 2 * X, 2 * Z, y, 1, 0.18, [1.17, 1], rail);
         if (f < n - 1) for (const x of [-13.65, -9.1, -4.55, 0, 4.55, 9.1, 13.65]) for (const z of [-Z + 0.35, -2.55, 2.55, Z - 0.35]) k.fill([x - 0.3, y, z - 0.3], [x + 0.3, y + H - 0.3, z + 0.3], [0.6, 0.93, 0.6], { firm: 1.5 });
-        for (let i = 0; i < 12; i++) for (const s of [-1, 1]) if ((i * 7 + f * 5 + (s > 0 ? 3 : 0)) % 9 < 4) k.at([-11.375 + 4.55 * Math.floor(i / 2) + (i % 2 ? 0.99 : -0.99), y, s * 5.1], s > 0 ? Math.PI : 0, () => build(k, (i * 5 + f * 3 + (s > 0 ? 1 : 0)) % 7 < 4 ? 'car' : 'suv', tints[(i * 3 + f + (s > 0 ? 2 : 0)) % 7]));
+        for (let i = 0; i < 12; i++) for (const s of [-1, 1]) if ((i * 7 + f * 5 + (s > 0 ? 3 : 0)) % 9 < 4) k.at([-11.375 + 4.55 * Math.floor(i / 2) + (i % 2 ? 0.99 : -0.99), y, s * 5.1], s > 0 ? Math.PI : 0, () => park(k, (i * 5 + f * 3 + (s > 0 ? 1 : 0)) % 7 < 4 ? 'car' : 'suv', tints[(i * 3 + f + (s > 0 ? 2 : 0)) % 7]));
       }
       k.one([X + 0.14, 7.6, 5.5], [0.25, 2.4, 2.4], { m: sheet, skin: SKIN.sign, tint: 2, innerTint: 0x1b4583, out: 0, tie: true });
     }),
@@ -141,7 +143,7 @@ export const PLANS = {
       k.fill([-X, y, -5.4], [X, y + 0.28, 5.4], [1.15, 0.28, 1.08], { out: 2, skin: SKIN.gravel, tint: 0x45474a, inner: SKIN.raw, firm: 1.5 });
       for (const z of [-5.25, 5.25, 0]) k.fill([-X, y + 0.28, z - 0.15], [X, y + 1.1, z + 0.15], [1.53, 0.82, 0.3], { firm: 1 });
       const roll = dice(3);
-      for (const [name, x, z, c] of [['car', -17, 2.4, 0x9c2f25], ['suv', -8, 2.6, 0x24507c], ['pickup', 6, 2.4, 0xaaa69c], ['car', 16, 2.6, 0x33383d], ['schoolbus', -14, -2.6, 0xe0a01c], ['car', 1, -2.4, 0xa67a30], ['boxtruck', 11, -2.6, 0xd8d9d6]]) k.at([x, y + 0.28, z], z > 0 ? Math.PI / 2 : -Math.PI / 2, () => build(k, name, c, roll)); // Friday, 5 PM
+      for (const [name, x, z, c] of [['car', -17, 2.4, 0x9c2f25], ['suv', -8, 2.6, 0x24507c], ['pickup', 6, 2.4, 0xaaa69c], ['car', 16, 2.6, 0x33383d], ['schoolbus', -14, -2.6, 0xe0a01c], ['car', 1, -2.4, 0xa67a30], ['boxtruck', 11, -2.6, 0xd8d9d6]]) k.at([x, y + 0.28, z], z > 0 ? Math.PI / 2 : -Math.PI / 2, () => park(k, name, c, roll)); // Friday, 5 PM
       k.fill([-7.7, y + 1.1, -5.4], [-7.4, y + 5.6, -5.1], [0.3, 1.5, 0.3], paint(0x85888a, steel, { firm: 4 })).one([-7.55, y + 4.75, -3.95], [0.12, 1.5, 2.3], { m: plastic, skin: SKIN.sign, tint: 5, innerTint: 0x0f5230, out: 0, tie: true, firm: 4 });
     }),
   },

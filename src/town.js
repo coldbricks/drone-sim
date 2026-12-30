@@ -52,6 +52,12 @@ export class Town {
     return s;
   }
 
+  /** A place without a house, for the trees of a forest: it says of itself what a house would say. */
+  clearing(lat, lon) {
+    const [x, z] = this.place(lat, lon), a = 2 / north, b = 2 / east(lat), id = `wood:${Math.round(lat * 5000)},${Math.round(lon * 4000)}`;
+    return { id, lat, lon, x, z, corner: [x, z], r: 0, out: [], plan: 0, frame: this.#frame, b: { id, ring: [[lon - b, lat - a], [lon + b, lat - a], [lon + b, lat + a], [lon - b, lat + a]] } };
+  }
+
   /** The frame everything is counted in changed: place(lat, lon) gives x and z in it. */
   settle(place) { this.place = place; this.#frame++; }
 

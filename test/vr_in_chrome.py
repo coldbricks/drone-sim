@@ -245,6 +245,7 @@ def menu(c):
         rig.press("right", "trigger", .07)
 
     c.js("()=>{sim.setPlay('wreck',true);T.up(300);sim.vr().seat.sit(0)}")
+    first = rig.s.n
     rig.look(0, 38)
     for k, (yaw, pitch) in enumerate([(90, 0), (-80, 20), (170, 35), (0, -52)]):  # the sky is even: whatever is thin and runs across it does not belong there
         rig.hand("right", at, yaw, pitch)
@@ -273,8 +274,7 @@ def menu(c):
     c.ok("the radio does what the switch says", c.js("()=>sim.radio.hears===sim.skies.set.listen"))
     press("DARES")
     point("THE THRONE")
-    time.sleep(.1)
-    c.ok("a dare says what it wants when one points at it", "Make a toilet fly 100 feet." in c.js("()=>sim.vr().cabin.names"))
+    c.ok("a dare says what it wants when one points at it", c.wait("sim.vr().cabin.names.includes('Make a toilet fly 100 feet.')", 1))
     c.keep and rig.keep("dares")
     rig.press("right", Y_B)
     press("VIEW")
@@ -304,6 +304,8 @@ def menu(c):
     c.keep and rig.keep("places")
     c.js("async(id)=>{await fetch('api/areas/'+id,{method:'DELETE',headers:{'X-Drone-Sim':'1'}});await sim.areas.load()}", kept[0])
     c.ok("and gone again", c.js("()=>sim.areas.list.length") == had)
+    gaps = rig.s.gap[first:rig.s.n]
+    c.ok("it never stands still in there", max(gaps) < 250, f"at most {max(gaps):.0f} ms from one picture to the next, {sum(g > 40 for g in gaps)} of {len(gaps)} over 40")
     press("GO TO AN ADDRESS")
     for k in "42.65,-73.75X":
         press(k)

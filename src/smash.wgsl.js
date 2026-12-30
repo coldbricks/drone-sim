@@ -22,6 +22,7 @@ struct Now { // the same for all steps of one go
   tune: vec4f, // stiffness to begin with and at most, how much force is remembered, how fast forces learn
   apart: vec4f, // of an overlap: which part of it goes in one step, how stiff, how fast at most, how much may stay
   room: array<vec4u, 4>, // for how many things of each color there is time
+  late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute
 }
 struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
@@ -464,7 +465,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
     let slow = exp(-h * (t.drag + .02)); let calm = select(1., .9, now.settle > 0u);
     m.l = vec4f(m.l.xyz * slow * calm, m.l.w); m.a = vec4f(m.a.xyz * exp(-h * (.4 * t.drag + .25)) * calm, 0.);
-    if (g.l.w > 0.) { let k = 1. - now.push.w * (1. - smoothstep(.05, .6, length(m.l.xyz) + length(m.a.xyz) * length(t.half))); m.l = vec4f(m.l.xyz * k, m.l.w); m.a *= k; } // what touches something swings itself to rest, like every real building
+    if (g.l.w > 0.) { let k = 1. - now.push.w * (1. - smoothstep(.05, .6, length(m.l.xyz) + length(m.a.xyz) * length(t.half))); m.l = vec4f(m.l.xyz * k, m.l.w); m.a *= k * exp(-h * now.late.x); } // what touches something swings itself to rest, like every real building
     motion[i] = m;
   }
   pose[i].p = vec4f(pose[i].p.xyz + g.l.xyz, min(.5, .125 * f32(atomicLoad(&marks[3u * THINGS + i])))); // the picture wants to know how broken it is

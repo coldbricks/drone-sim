@@ -71,3 +71,55 @@ test('a bush at the wall goes as a whole, one farther out stays, and what is our
   g.clear();
   assert.ok(!g.used);
 });
+
+test('it moves along: what is open stays open where it is, and what lies too far away is whole again', () => {
+  const g = whole(), m = new Matrix4(), from = () => [g.from.x, g.from.z], put = (x, z) => { const list = g.rounds([{ x, z, r: 1.2 }], 0.4).flatMap((c) => [c.i, c.k, 255, -2]); g.column(list, -2, 9); return list; };
+  const near = put(40.5, 3.5), far = put(-90.5, 0.5), was = from();
+  g.follow(5, 0, 5, 20, 90, m);
+  assert.deepEqual(from(), was, 'as long as it fits nothing happens');
+  g.follow(100, 0, 0, 20, 90, m);
+  assert.notDeepEqual(from(), was);
+  assert.ok(g.holds(100, 0, 90) && at(g, 40.5, 5, 3.5) === 255 && at(g, 40.5, -1.5, 3.5) === 255 && at(g, 40.5, 12, 3.5) === 0 && at(g, 44.5, 5, 3.5) === 0);
+  assert.ok(!g.holds(-90.5, 0.5));
+  const now = g.again(near, ...was), lost = g.again(far, ...was);
+  assert.equal(now.length, near.length);
+  assert.equal(lost.length, 0);
+  g.shut(now);
+  assert.equal(at(g, 40.5, 5, 3.5), 0);
+});
+
+test('a place that lies lower, or has taller houses, fits as well, and the holes keep their height', () => {
+  const g = whole(), m = new Matrix4();
+  g.column(g.rounds([{ x: 10.5, z: 0.5, r: 1 }], 0.4).flatMap((c) => [c.i, c.k, 255, 0.4]), 0, 12);
+  g.follow(60, -70, 0, 20, 90, m);
+  assert.ok(g.from.y <= -73 && g.from.y + 192 * g.cell.y >= -43);
+  assert.ok(at(g, 10.5, 6, 0.5) === 255 && at(g, 10.5, 14.5, 0.5) === 0 && at(g, 10.5, -2.5, 0.5) === 0);
+  g.follow(60, -70, 0, 300, 90, m);
+  assert.ok(g.cell.y > 1.5 && at(g, 10.5, 6, 0.5) === 255 && at(g, 10.5, 16, 0.5) === 0 && at(g, 10.5, -4, 0.5) === 0);
+});
+
+test('all the holes, put away and back, take no more room than they have', () => {
+  const g = whole(), list = g.rounds([{ x: 3.5, z: -7.5, r: 2 }], 0.4).flatMap((c) => [c.i, c.k, 255, -1]);
+  assert.equal(g.copy(), null);
+  g.column(list, -1, 6);
+  const kept = g.copy(), cells = () => g.texture.image.data.reduce((n, v) => n + (v > 0), 0), had = cells();
+  assert.ok(kept.data.length < 600);
+  g.close();
+  assert.equal(cells(), 0);
+  g.fill(kept);
+  assert.ok(had > 0 && cells() === had && at(g, 3.5, 3, -7.5) === 255);
+  g.fill(null);
+  assert.equal(cells(), 0);
+});
+
+test('a place much farther away than the map is wide: nothing stays open, and nothing breaks', () => {
+  for (const [x, z] of [[1400, 300], [-1400, -300], [300, -1400], [-300, 1400], [-256, 0], [0, 256]]) {
+    const g = whole(), m = new Matrix4();
+    g.keep(SQUARE, 0.3, 3, () => 0.4);
+    g.open(0, 5, 0, 3, 2, 0.6, 1, 0);
+    assert.ok(g.used);
+    g.follow(x, 0, z, 20, 90, m);
+    assert.ok(g.holds(x, z, 60), `${x}, ${z}`);
+    if (Math.abs(x) + Math.abs(z) > 1000) assert.ok(!g.used, 'what was open there is far behind');
+  }
+});

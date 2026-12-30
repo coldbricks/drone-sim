@@ -3,7 +3,7 @@
 // boards really deep: a look goes on until it meets the surface, and the sun throws small shadows in there.
 import { LinearFilter, LinearMipmapLinearFilter, NoBlending, NoColorSpace, RepeatWrapping, SRGBColorSpace, ShaderMaterial, Texture, WebGLArrayRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import LIST from './skins.json';
+import LIST from './skins.json' with { type: 'json' };
 
 const n = (x) => (Number.isInteger(x) ? `${x}.` : `${x}`);
 /** name -> its place in the stacks. */

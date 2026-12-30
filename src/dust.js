@@ -1,10 +1,14 @@
 // Dust, splinters and broken glass. Nothing here is simulated step by step: every piece only knows where, when and how fast it began, and the
 // graphics card works out from that where it is now, with air, gravity and one landing. So there can be thousands of them for nothing.
-import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, Points, ShaderMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, Points, ShaderMaterial, Vector3 } from 'three';
+import { LEAF } from './kit.js';
 import { DEVELOP, OPEN } from './light.js';
 import { PHOTO } from './skins.js';
 
-const PUFFS = 4000, BITS = 64000, _v = new Vector3();
+const PUFFS = 4000, LUMPS = 12000, CRUMBS = 60000, LARGE = 0.13, _v = new Vector3(); // LARGE: from this size on, in meters, one sees that a piece is no plain box
+
+/** What flies has a clock of its own. The time of the physics stands still while nothing moves on the ground, and smoke, sparks and splinters would hang in the air like a photo. s: by how many seconds the air is ahead. */
+export const rested = { s: 0 };
 
 /** Clouds of dust. */
 export class Dust extends Points {
@@ -52,7 +56,7 @@ export class Dust extends Points {
     const i = this.next = (this.next + 1) % PUFFS, { position, drift, birth } = this.geometry.attributes;
     position.setXYZ(i, x, y, z);
     drift.setXYZ(i, vx, vy, vz);
-    birth.setXYZW(i, clock, long, big, tone);
+    birth.setXYZW(i, clock + rested.s, long, big, tone);
     position.needsUpdate = drift.needsUpdate = birth.needsUpdate = true;
   }
 
@@ -61,7 +65,7 @@ export class Dust extends Points {
     const i = this.next = (this.next + 1) % PUFFS, { position, drift, birth } = this.geometry.attributes, r = () => (Math.random() - 0.5) * 2 * wild;
     position.setXYZ(i, x + r() * big * 0.3, y + r() * big * 0.2, z + r() * big * 0.3);
     drift.setXYZ(i, r() * 2.4, up + 0.2 + Math.random() * 1.2 * wild, r() * 2.4);
-    birth.setXYZW(i, clock, 1.6 + Math.random() * 2.2 + big * 0.7, big, tone);
+    birth.setXYZW(i, clock + rested.s, 1.6 + Math.random() * 2.2 + big * 0.7, big, tone);
     position.needsUpdate = drift.needsUpdate = birth.needsUpdate = true;
   }
 
@@ -77,79 +81,150 @@ const FLIGHT = /* glsl */`
   vec3 flight(vec3 corner, out vec3 own) {
     float t = clock - from.w, g = 9.81, drop = max(0., from.y - fast.w), land = (fast.y + sqrt(max(0., fast.y * fast.y + 2. * g * drop))) / g, f = min(t, land), after = max(0., t - land), id = kind.w * 91.7; int made = int(kind.z);
     vec3 at = from.xyz + fast.xyz * f - vec3(0., .5 * g * f * f, 0.); at.xz += fast.xz * .12 * (1. - exp(-6. * after)) * (made == 5 ? .4 : 1.);
-    float life = 25. + 30. * kind.w, big = t < 0. || kind.x == 0. ? 0. : kind.x * smoothstep(life, life - 1.5, t), n = dot(corner, vec3(3.7, 11.3, 29.1)) + id; vec3 rough = vec3(luck(n), luck(n + 1.3), luck(n + 2.7)) - .5, s;
+    float life = 25. + 30. * kind.w, big = t < 0. || kind.x == 0. || (made == 11 && t > land) ? 0. : kind.x * smoothstep(life, life - 1.5, t), n = dot(corner, vec3(3.7, 11.3, 29.1)) + id; vec3 rough = vec3(luck(n), luck(n + 1.3), luck(n + 2.7)) - .5, s;
     if (made == 0 && luck(id) < .55) { s = vec3(.2 * (luck(id + 1.) < .5 ? 1. : .55), .064, .096); own = corner * s * .5 + rough * vec3(.022, .008, .012); big = min(1., big * 9.); } // a brick
     else if (made == 2) { s = vec3(1.5, .11 + .16 * luck(id + 2.), .06 + .05 * luck(id + 3.)); own = corner * s * .5; own.x += sign(corner.x) * abs(corner.x) * (luck(n + 5.) - .7) * .55; own *= big; big = 1.; } // a splinter
     else if (made == 5) { s = vec3(1., .035, .55 + .45 * luck(id + 2.)); own = corner * s * .5; vec2 r = vec2(luck(dot(corner.xz, vec2(5.1, 17.7)) + id), luck(dot(corner.xz, vec2(9.1, 3.7)) + id)) - .5; own.xz += r * .55; own *= big; own.y = corner.y * .0035; big = 1.; } // glass
     else if (made == 9) { // a leaf: the air stops it at once, and it sails down
       float slow = (1. - exp(-3.4 * t)) / 3.4, falls = .7 + 1.2 * luck(id + 2.), end = max(0., (from.y - fast.w) / falls); vec2 sway = vec2(sin(min(t, end) * 2.7 + id), cos(min(t, end) * 2.1 + 2. * id)) * .35 * (1. - exp(-1.5 * t));
-      f = min(t, end); after = max(0., t - end); at = from.xyz + fast.xyz * slow - vec3(0., falls * max(0., t - slow), 0.); at.xz += sway; s = vec3(1., .03, .62); own = corner * s * .5; own.z *= 1.15 - .75 * abs(corner.x); own *= big; big = 1.; }
+      f = min(t, end); after = max(0., t - end); at = from.xyz + fast.xyz * slow - vec3(0., falls * max(0., t - slow), 0.); at.xz += sway; s = vec3(1., .03, .62);
+      #ifdef PLAIN
+        own = vec3(corner.x + corner.z, corner.y, corner.z - corner.x) * .5 * s * vec3(.5, .5, .57); // its four corners are the tips
+      #else
+        own = corner * s * .5; own.z *= 1.15 - .75 * abs(corner.x);
+      #endif
+      own *= big; big = 1.; }
     else { s = vec3(1., .62 + .3 * luck(id + 4.), .8); own = normalize(corner + rough * .5) * s * .5 * (.8 + .5 * rough.y + .3); own *= big; big = 1.; } // a crumb
     own *= big; vec3 k = normalize(vec3(kind.w - .5, fract(kind.w * 7.1) - .5, fract(kind.w * 13.7) - .5) + 1e-4); float turn = (4. + 22. * fract(kind.w * 5.3)) * (f + .15 * (1. - exp(-6. * after))) + kind.w * 40.;
     float flat0 = smoothstep(0., .12, after), low = made == 5 || made == 9 ? .004 : made == 0 ? .032 : made == 2 ? .03 * kind.x : .28 * kind.x; vec3 spun = roll(own, k, turn), lying = roll(own, vec3(0., 1., 0.), id); // at the end it lies on its side
     at.y = max(at.y, fast.w + low * flat0 + .002); return at + mix(spun, lying, made == 1 || made == 6 || made == 7 ? 0. : flat0);
   }`;
 
-/** Splinters, crumbs, bricks and shards: they fly, land and lie there for a while. */
-export class Bits extends Mesh {
+/** How high the ground is where something comes down that flies off from x, y, z like this. floor: that height, or a function that knows it for every spot. */
+export function lands(x, y, z, u, v, w, floor) {
+  if (typeof floor !== 'function') return floor;
+  const t = (v + Math.sqrt(Math.max(0, v * v + 19.62 * Math.max(0, y - floor(x, z))))) / 9.81;
+  return floor(x + u * t, z + w * t);
+}
+
+/** One kind of them: a ring of `many` pieces, plain: as simple boxes. The oldest one makes room for the newest. */
+class Ring {
   next = 0;
 
-  constructor(light, skins) {
-    const g = new InstancedBufferGeometry(), a = (n) => new InstancedBufferAttribute(new Float32Array(BITS * n), n).setUsage(DynamicDrawUsage), at = [], index = [];
-    for (let k = 0; k < 6; k++) { // a box with a point in the middle of every edge and every side
-      const s = k & 1 ? 1 : -1, ax = k >> 1, o = at.length / 3;
+  constructor(many, plain, material, dark) {
+    const a = (n) => new InstancedBufferAttribute(new Float32Array(many * n), n).setUsage(DynamicDrawUsage), fine = plain ? null : [[], []], box = [[], []];
+    for (let k = 0; k < 6 && fine; k++) { // a box with a point in the middle of every edge and every side
+      const [at, index] = fine, s = k & 1 ? 1 : -1, ax = k >> 1, o = at.length / 3;
       for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const c = [0, 0, 0]; c[ax] = s; c[(ax + 1) % 3] = i; c[(ax + 2) % 3] = j; at.push(...c); }
       for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const p = o + 3 * i + j, q = [p, p + 3, p + 4, p + 1]; if (s < 0) q.reverse(); index.push(q[0], q[1], q[2], q[0], q[2], q[3]); }
     }
-    g.setAttribute('position', new BufferAttribute(new Float32Array(at), 3));
-    g.setIndex(index);
-    g.setAttribute('from', a(4)); // where, and when
-    g.setAttribute('fast', a(4)); // how fast, and how high the ground is where it lands
-    g.setAttribute('kind', a(4).copyArray(new Float32Array(BITS * 4))); // how big, how flat, which color, chance
-    g.instanceCount = 0; // only as many as there were since the last quiet moment
-    const m = new MeshStandardMaterial({ roughness: 0.9, side: DoubleSide, flatShading: true }), clock = { value: 0 };
-    light.dress(m);
-    const dressed = m.onBeforeCompile;
-    m.onBeforeCompile = (s) => {
-      dressed(s);
-      Object.assign(s.uniforms, skins.uniforms, { clock });
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${FLIGHT}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
-        .replace('#include <begin_vertex>', 'vec3 transformed = flight(position, vOwn); vTone = kind.z; vLuck = kind.w;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PHOTO}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
-        .replace('#include <color_fragment>', `int k0 = int(vTone); vec3 a0 = abs(cross(dFdx(vOwn), dFdy(vOwn))); vec2 uv0 = a0.x > a0.y && a0.x > a0.z ? vOwn.zy : a0.y > a0.z ? vOwn.xz : vOwn.xy; int p0 = k0 == 2 ? P_LUMBER : k0 == 1 ? P_BROKEN : k0 == 7 ? P_PLASTER : P_ROCK;
-          vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
-          diffuseColor.rgb = own0 * (k0 == 5 || k0 == 9 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = k0 == 5 ? .05 : .9;');
-    };
-    m.customProgramCacheKey = () => 'bits';
-    super(g, m);
-    this.clock = clock;
-    this.frustumCulled = false;
-    this.shade = new Mesh(g, new ShaderMaterial({ side: DoubleSide, colorWrite: false, uniforms: { clock }, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, vertexShader: `${FLIGHT}\nvoid main() { vec3 own; gl_Position = projectionMatrix * modelViewMatrix * vec4(flight(position, own), 1.); }`, fragmentShader: 'void main() { gl_FragColor = vec4(1.); }' })); // the same once more, for their shadows
-    this.shade.frustumCulled = false;
+    for (let k = 0; k < 8; k++) box[0].push(k & 1 ? 1 : -1, k & 2 ? 1 : -1, k & 4 ? 1 : -1); // and one with nothing but its eight corners
+    box[1].push(0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6);
+    this.many = many;
+    this.lists = { from: a(4), /* where, and when */ fast: a(4), /* how fast, and how high the ground is where it lands */ kind: a(4) /* how big, how flat, which color, chance */ };
+    const make = ([at, index]) => { const g = new InstancedBufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(at), 3)); g.setIndex(index); for (const [k, x] of Object.entries(this.lists)) g.setAttribute(k, x); g.instanceCount = 0; return g; }, low = make(box);
+    this.mesh = new Mesh(fine ? make(fine) : low, material);
+    this.shade = new Mesh(low, dark); // the same once more, for their shadows: nobody counts the corners there
+    this.shade.userData = { shade: dark };
+    this.mesh.frustumCulled = this.shade.frustumCulled = false;
   }
 
-  /** n pieces from inside a box of this half size around p, turned by q, each about `big` meters, thrown along v and apart. floor: how high the ground is there. */
-  burst(n, p, half, q, v, wild, big, flat, made, floor, clock) {
-    const { from, fast, kind } = this.geometry.attributes, r = () => (Math.random() - 0.5) * 2, first = this.next;
-    for (let k = 0; k < n; k++) {
-      const i = this.next, at = _v.set(r() * half[0], r() * half[1], r() * half[2]);
-      this.next = (i + 1) % BITS;
-      if (i >= this.geometry.instanceCount) this.geometry.instanceCount = i + 1;
-      if (q) at.applyQuaternion(q);
-      from.setXYZW(i, p[0] + at.x, p[1] + at.y, p[2] + at.z, clock);
-      fast.setXYZW(i, v[0] + r() * wild, v[1] + (Math.random() - 0.25) * wild, v[2] + r() * wild, floor);
-      kind.setXYZW(i, big * (0.35 + 1.3 * Math.random() ** 2), flat, made + Math.random() * 0.98, Math.random());
-    }
-    this.last = clock;
-    for (const a of [from, fast, kind]) { // only what is new goes to the graphics card
-      if (this.next > first) a.addUpdateRange(4 * first, 4 * (this.next - first)); else if (n) { a.addUpdateRange(4 * first, 4 * (BITS - first)); if (this.next) a.addUpdateRange(0, 4 * this.next); }
+  /** How many there were since the last quiet moment: only those are drawn. */
+  get count() { return this.shade.geometry.instanceCount; }
+  set count(n) { this.shade.geometry.instanceCount = this.mesh.geometry.instanceCount = n; }
+
+  /** Another one. Gives its place. */
+  take() { const i = this.next; this.next = (i + 1) % this.many; if (i >= this.count) this.count = i + 1; return i; }
+
+  /** Only what is new goes to the graphics card. first: where the next one was before. */
+  sent(first, n) {
+    if (!n) return;
+    for (const a of Object.values(this.lists)) {
+      if (n >= this.many) { a.clearUpdateRanges(); } else if (this.next > first) a.addUpdateRange(4 * first, 4 * (this.next - first)); else { a.addUpdateRange(4 * first, 4 * (this.many - first)); if (this.next) a.addUpdateRange(0, 4 * this.next); }
       a.needsUpdate = true;
     }
   }
 
-  /** Leaves out what is long gone. */
-  rest(clock) { if (this.geometry.instanceCount && clock > this.last + 56) this.clear(); }
+  /** See Bits.sink. */
+  sink(high) {
+    const { from, fast } = this.lists, n = this.count, A = from.array, B = fast.array;
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      const o = 4 * i, up = B[o + 1], t = (up + Math.sqrt(Math.max(0, up * up + 19.62 * Math.max(0, A[o + 1] - B[o + 3])))) / 9.81, h = high(A[o] + B[o] * t, A[o + 2] + B[o + 2] * t);
+      if (h !== null && h < B[o + 3]) { B[o + 3] = h; any = true; }
+    }
+    if (any) { fast.addUpdateRange(0, 4 * n); fast.needsUpdate = true; }
+  }
+}
 
-  clear() { this.geometry.instanceCount = this.next = 0; }
+/** Splinters, crumbs, bricks and shards: they fly, land and lie there for a while. The large ones are lumps with broken edges, the many small ones plain boxes: far away a crumb is a dot, and a graphics card has better things to do. */
+export class Bits extends Group {
+  constructor(light, skins) {
+    super();
+    const clock = this.clock = { value: 0 };
+    const seen = (plain) => {
+      const m = new MeshStandardMaterial({ roughness: 0.9, side: DoubleSide, flatShading: true });
+      light.dress(m);
+      const dressed = m.onBeforeCompile;
+      m.onBeforeCompile = (s) => {
+        dressed(s);
+        Object.assign(s.uniforms, skins.uniforms, { clock });
+        s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${plain ? '#define PLAIN\n' : ''}${FLIGHT}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
+          .replace('#include <begin_vertex>', 'vec3 transformed = flight(position, vOwn); vTone = kind.z; vLuck = kind.w;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PHOTO}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
+          .replace('#include <color_fragment>', `int k0 = int(vTone); vec3 a0 = abs(cross(dFdx(vOwn), dFdy(vOwn))); vec2 uv0 = a0.x > a0.y && a0.x > a0.z ? vOwn.zy : a0.y > a0.z ? vOwn.xz : vOwn.xy; int p0 = k0 == 2 ? P_LUMBER : k0 == 1 ? P_BROKEN : k0 == 7 ? P_PLASTER : P_ROCK;
+            vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : k0 == 10 ? mix(vec3(.066, .046, .030), vec3(.17, .12, .076), vLuck * vLuck) : k0 == 11 ? vec3(.72, .79, .82) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
+            diffuseColor.rgb = own0 * (k0 == 5 || k0 == 9 || k0 == 11 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
+          .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = k0 == 5 ? .05 : k0 == 11 ? .3 : .9;');
+      };
+      m.customProgramCacheKey = () => `bits${plain ? 8 : ''}`;
+      return m;
+    };
+    const dark = new ShaderMaterial({ side: DoubleSide, colorWrite: false, uniforms: { clock }, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, vertexShader: `#define PLAIN\n${FLIGHT}\nvoid main() { vec3 own; gl_Position = projectionMatrix * modelViewMatrix * vec4(flight(position, own), 1.); }`, fragmentShader: 'void main() { gl_FragColor = vec4(1.); }' });
+    this.lumps = new Ring(LUMPS, false, seen(false), dark);
+    this.crumbs = new Ring(CRUMBS, true, seen(true), dark);
+    this.rings = [this.lumps, this.crumbs];
+    this.shades = this.rings.map((r) => r.shade);
+    this.add(...this.rings.map((r) => r.mesh));
+  }
+
+  /** How many there are. */
+  get count() { return this.lumps.count + this.crumbs.count; }
+
+  /** n pieces from inside a box of this half size around p, turned by q, each about `big` meters, thrown along v and apart. floor: how high the ground is there. */
+  burst(n, p, half, q, v, wild, big, flat, made, floor, clock) {
+    const r = () => (Math.random() - 0.5) * 2, list = [];
+    for (let k = 0; k < n; k++) {
+      const at = _v.set(r() * half[0], r() * half[1], r() * half[2]);
+      if (q) at.applyQuaternion(q);
+      const go = [v[0] + r() * wild, v[1] + (Math.random() - 0.25) * wild, v[2] + r() * wild], from = [p[0] + at.x, p[1] + at.y, p[2] + at.z];
+      list.push({ p: from, v: go, big: big * (0.35 + 1.3 * Math.random() ** 2), flat, made, floor: lands(...from, ...go, floor) });
+    }
+    this.send(list, clock);
+  }
+
+  /** The same for pieces that all have their own way: { p, v, big, flat, made, floor } each. */
+  send(list, clock) {
+    const was = this.rings.map((r) => r.next), n = [0, 0];
+    for (const { p, v, big, flat, made, floor } of list) {
+      const k = big < LARGE || made === LEAF ? 1 : 0, ring = this.rings[k], { from, fast, kind } = ring.lists, i = ring.take();
+      n[k]++;
+      from.setXYZW(i, ...p, clock + rested.s);
+      fast.setXYZW(i, ...v, floor);
+      kind.setXYZW(i, big, flat, made + Math.random() * 0.98, Math.random());
+    }
+    this.last = clock + rested.s;
+    this.rings.forEach((r, k) => r.sent(was[k], n[k]));
+  }
+
+  /** The ground is another one now somewhere: what lies there, or is on its way there, comes to rest on that. high(x, z): how high it is, or null where nothing changed. */
+  sink(high) { for (const r of this.rings) r.sink(high); }
+
+  /** Leaves out what is long gone. clock: of the air. */
+  rest(clock) { if (this.count && clock > this.last + 56) this.clear(); }
+
+  /** Is any of it still on its way? */
+  flying(clock) { return this.count > 0 && clock < this.last + 7; }
+
+  clear() { for (const r of this.rings) r.count = r.next = 0; }
 }

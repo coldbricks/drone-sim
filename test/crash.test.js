@@ -52,6 +52,7 @@ test('what the sign says about what lies there', () => {
   assert.equal(called(new Set(['car', 'house'])), 'HOUSE');
   assert.equal(called(new Set(['building', 'tree'])), 'BUILDING');
   assert.equal(called(new Set(['tree', 'car'])), 'TREE');
+  assert.equal(called(new Set(['tree', 'crater', 'car'])), 'CRATER');
   assert.equal(called(new Set(['wall', 'tree', 'car'])), PLANS.wall.name);
   assert.equal(called(new Set(['cable', 'car'])), 'DEBRIS');
   assert.equal(called(new Set(['car'])), null);

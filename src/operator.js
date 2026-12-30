@@ -19,7 +19,7 @@ export function dots(lines) {
 const miles = (m) => { const v = m / MILE; return v < 0.75 ? '1/2 MILE' : v < 1.25 ? '1 MILE' : `${Math.round(v)} MILES`; };
 /** What a sign over this road says. blocked: what lies on it ('HOUSE'), or null. speed: along the road, -1 where nobody is, limit, at: which cell one stands at. */
 export function message({ blocked, speed, limit, at = 0, crash = 0 }) {
-  if (blocked) return [...(blocked.length + 11 > LETTERS ? [blocked, 'ON ROADWAY'] : [`${blocked} ON ROADWAY`]), 'EXPECT DELAYS'].map((l) => l.slice(0, LETTERS));
+  if (blocked) return [...(blocked.length + 11 > LETTERS ? [blocked, 'ON ROADWAY'] : [`${blocked} ${blocked === 'CRATER' ? 'IN' : 'ON'} ROADWAY`]), 'EXPECT DELAYS'].map((l) => l.slice(0, LETTERS));
   if (crash) return ['CRASH AHEAD', crash > 2 ? 'ROAD CLOSED' : 'KEEP LEFT', 'EXPECT DELAYS'];
   if (!speed?.length) return ['STAY ALERT', 'EYES ON THE ROAD'];
   let slow = 0, time = 0, far = 0;

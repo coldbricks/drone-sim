@@ -1,0 +1,42 @@
+// Everything explodes: how hard, how soon and where. The physics only knows things with a fuse (wreck-worker.js), and what gets one is said here.
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/** A steel ball that is full of it: first it gets through the wall, and then it goes off behind it. kg: how heavy it is. */
+export function shell(kg) { const reach = clamp(6 * (kg / 1814) ** 0.25, 3, 16.5); return { reach, out: 14 + 1.15 * reach, fuse: 0.12 }; }
+
+/** The tank of a vehicle, a moment after it was hit: the driver of the next one still sees it coming. */
+export function tank(kg, luck = Math.random) { const reach = clamp(4.6 * Math.cbrt(kg / 1500), 3.6, 9.5); return { reach, out: 12 + reach, in: 0.3 + 1.2 * luck() ** 1.5 }; }
+
+/** A tree that lost its hold bursts from inside, like one that was struck by lightning. h: how tall it is, r: how wide its crown is from the middle. */
+export function sap({ h, r }, luck = Math.random) { const reach = clamp(Math.max(1.4 * r, 0.3 * h), 2.4, 7.5); return { reach, out: 11 + reach, in: 0.05 + 0.5 * luck() }; }
+
+/** Which trees an explosion takes along: the closer the surer, and each one that goes takes fewer of its neighbors along than the one before, so a wood does not burn down for a single one. trees: { x, z, r, down }, away: how many explosions ago it began. Gives the numbers of those that go. */
+export function kindle(trees, x, z, reach, away = 0, luck = Math.random) {
+  const out = [];
+  trees.forEach((t, i) => { const far = Math.max(0, Math.hypot(t.x - x, t.z - z) - 0.7 * t.r) / reach; if (!t.down && !t.lit && far < 1.35 && luck() < clamp(1.9 - 1.25 * far, 0, 1) * 0.45 ** away) out.push(i); });
+  return out;
+}
+
+/** How many charges a building has, and how hard they are. size: from its middle to its corners, tall: how high it is. A house has gas in its kitchen, and nothing else. */
+export function load(size, tall) { const n = clamp(Math.round(size * size * Math.max(4, tall) / 700), 1, 9), reach = clamp(0.5 * size + 3, 5.5, 10.5); return { n, reach, out: 11 + reach }; }
+
+/** Where they are: spots as far from each other as they can be, from the bottom to the top, a sixth of a second after each other. P: eight numbers for each piece, where it is now, first and n: its pieces, count: so many.
+ *  Gives [{ i: a piece that is still there, in: seconds }]. */
+export function spread(P, first, n, count, luck = Math.random) {
+  const here = [];
+  for (let i = first; i < first + n; i += Math.max(1, Math.floor(n / 1500))) if (P[8 * i + 3] <= 0.75 && P[8 * i + 1] > -4000) here.push(i);
+  if (!here.length) return [];
+  const mid = [0, 1, 2].map((k) => here.reduce((s, i) => s + P[8 * i + k], 0) / here.length), low = here.reduce((m, i) => Math.min(m, P[8 * i + 1]), Infinity);
+  const far = (i, [x, y, z]) => Math.hypot(P[8 * i] - x, P[8 * i + 1] - y, P[8 * i + 2] - z), at = (i) => [P[8 * i], P[8 * i + 1], P[8 * i + 2]], away = new Float32Array(here.length).fill(Infinity);
+  const picked = [here.reduce((a, b) => (far(b, [mid[0], low + 1.4, mid[2]]) < far(a, [mid[0], low + 1.4, mid[2]]) ? b : a))]; // the first one is where the stove is
+  while (picked.length < count) {
+    const p = at(picked.at(-1));
+    let best = 0;
+    here.forEach((i, k) => { away[k] = Math.min(away[k], far(i, p)); if (away[k] > away[best]) best = k; });
+    if (!(away[best] > 1.5)) break;
+    picked.push(here[best]);
+  }
+  picked.sort((a, b) => P[8 * a + 1] - P[8 * b + 1]);
+  const wait = 0.35 + 1.1 * luck();
+  return picked.map((i, k) => ({ i, in: wait + 0.16 * k + 0.05 * luck() }));
+}

@@ -1,7 +1,7 @@
 // Trees of our own in place of Google's waxy ones: which ones are planted, where the wax goes, and what the ground under them is.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RIM, bed, footprints, holes, lined, plant } from '../src/grove.js';
+import { RIM, bed, between2, footprints, hedge, holes, lined, plant, rim } from '../src/grove.js';
 
 const HOUSE = [[-6, 5], [6, 5], [6, -5], [-6, -5]], lump = (x, z, n) => 0.45 * Math.sin(2.3 * x + n) * Math.cos(1.9 * z - n);
 /** Google's picture of a lawn on a slope with a house, an extension of it nobody has on a list, and waxy trees that lie half a meter beside the ones of the scan. */
@@ -69,4 +69,34 @@ test('a crown that hangs over a roof goes, and the roof stays; a shed on no list
   assert.ok(from.get('4.5,8.5') < 0 && from.get('5.5,3.5') > 5 && from.get('5.5,3.5') < 7.5, `${from.get('4.5,8.5')} ${from.get('5.5,3.5')}`);
   for (const [x, z] of [[-17.5, 3.5], [-18.5, 4.5], [-16.5, 5.5]]) assert.ok(!from.has(`${x},${z}`), `the shed at ${x} ${z}`);
   for (const z of [13.5, 14.5, 15.5, 16.5]) assert.ok(!from.has(`-9.5,${z}`), `the car at ${z}`);
+});
+
+test('where a hole ends and the crowns go on there is a wall, and none toward the lawn, a house or the hole itself', () => {
+  const cells = []; for (let x = 0; x < 10; x++) for (let z = 0; z < 6; z++) cells.push([x, z]);
+  const here = { raw: (x) => (x > 5 ? 14 : 2.1), bare: () => 2 }, all = rim(cells, here, (x, z) => z > 6 && x < 8);
+  assert.ok(all.length > 0 && all.every((e) => e.x > 4.5 && e.low === 2 && e.high === 14 && !(e.x > 0 && e.x < 10 && e.z > 0 && e.z < 6)));
+  assert.ok(!all.some((e) => e.z > 6 && e.x < 8), 'not in front of a house');
+  assert.equal(all.filter((e) => e.x > 10).length, 6);
+  for (const e of all) assert.ok(Math.abs((e.at[0] + e.at[2]) / 2 + 0.5 * e.out[0] - e.x) < 1e-9 && Math.abs((e.at[1] + e.at[3]) / 2 + 0.5 * e.out[1] - e.z) < 1e-9);
+});
+
+test('the wall of leaves has no gap from one meter to the next, stands behind the hole, and faces it', () => {
+  const cells = []; for (let x = -6; x < 6; x++) for (let z = -6; z < 6; z++) if (Math.hypot(x + 0.5, z + 0.5) < 5.5) cells.push([x, z]);
+  const edges = rim(cells, { raw: (x, z) => 12 + 0.3 * x + 0.2 * z, bare: () => 1 }).map((e, i) => ({ ...e, dye: [-1 - i, -2 - i] })), { position, leaf, index } = hedge(edges), n = position.length / 3, seen = new Map();
+  assert.equal(index.length % 3, 0);
+  for (let i = 0; i < n; i++) { const k = [0, 1, 2].map((a) => position[3 * i + a].toFixed(4)).join(); seen.set(k, (seen.get(k) ?? 0) + 1); assert.ok(leaf[2 * i + 1] >= 0 && leaf[2 * i + 1] <= 1.05); }
+  assert.ok([...seen.values()].every((c) => c >= 2), 'every corner belongs to two meters of it');
+  let inward = 0;
+  for (let i = 0; i < index.length; i += 3) { const [a, b, c] = [0, 1, 2].map((q) => [0, 1, 2].map((k) => position[3 * index[i + q] + k])), u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]), m = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; if (m[0] * a[0] + m[2] * a[2] < 0) inward++; }
+  assert.ok(inward > 0.85 * index.length / 3, `${inward} of ${index.length / 3} look into the hole`);
+  const far = Array.from({ length: n }, (_, i) => Math.hypot(position[3 * i], position[3 * i + 2]));
+  assert.ok(Math.min(...far) > 4 && Math.max(...far) < 8.2);
+});
+
+test('what is closer to a tree that stays Google\'s stays with it', async () => {
+  const ours = [{ x: 0, z: 0, r: 3 }], others = [{ x: 8, z: 0, r: 3 }], foreign = between2(ours, others), cells = [];
+  assert.ok(!foreign(3.5, 0) && foreign(4.5, 0) && !foreign(-6, 0));
+  for (let i = 0; i < 24; i++) for (let k = 0; k < 24; k++) { const x = i - 12 + 0.5, z = k - 12 + 0.5, far = Math.max(0, Math.hypot(x, z) - 3); if (far < 3.4) cells.push({ i, k, x, z, far, in: Math.hypot(x, z) / 3 }); }
+  const here = { raw: () => 10, bare: () => 1, house: { top: () => null } }, all = await holes(cells, here), cut = await holes(cells, { ...here, foreign }), xs = (l) => Array.from({ length: l.length / 4 }, (_, k) => l[4 * k] - 11.5);
+  assert.ok(Math.max(...xs(all)) > 5 && Math.max(...xs(cut)) < 5 && Math.min(...xs(cut)) === Math.min(...xs(all)));
 });

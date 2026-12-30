@@ -1,8 +1,9 @@
-// What smashing sounds like. Made from noise and tones on the spot, no files. It takes its time over the distance, like real sound.
+// What smashing sounds like: noise and tones made on the spot, and for the big moments longer pieces from web/noises. It takes its time over the distance, like real sound.
 // Browsers stay silent until the first key or click on a page.
 import { LEAF, MADE } from './kit.js';
 
 const VOICES = 26, SOUND = 343; // at once, and meters per second
+const OURS = ['blast', 'debris', 'collapse', 'beam', 'window', 'fire', 'meteor', 'splash', 'flyby']; // web/noises, worked out by tools/noises.py
 // noise: band in Hz, how narrow, how long it rings in seconds, how loud. tone: from, to in Hz, how long, how loud.
 const KIND = {
   [MADE.brick]: { noise: [950, 0.7, 0.16, 0.9], tone: [120, 60, 0.12, 0.5] },
@@ -127,19 +128,19 @@ export class Ears {
     return c;
   }
 
-  /** Real sounds that lie in web/sounds, if somebody put some there: they come on top of what is made here, or take its place. names: without .mp3. */
-  files(names) { this.#names = names; if (this.ctx) this.#load(); }
-  async #load() { for (const name of this.#names.splice(0)) try { this.#tapes[name] = await this.ctx.decodeAudioData(await (await fetch(`sounds/${name}.mp3`)).arrayBuffer()); } catch (err) { console.warn(`${name}.mp3 cannot be played`, err); } }
+  /** Recordings that lie in web/sounds, if somebody put some there. names: without .mp3. For what is missing there is one of ours. They come on top of what is made here, or take its place. */
+  files(names) { this.#names = [...names.map((n) => `sounds/${n}`), ...OURS.filter((n) => !names.includes(n)).map((n) => `noises/${n}`)]; if (this.ctx) this.#load(); }
+  async #load() { for (const name of this.#names.splice(0)) try { this.#tapes[name.split('/')[1]] = await this.ctx.decodeAudioData(await (await fetch(`${name}.mp3`)).arrayBuffer()); } catch (err) { console.warn(`${name}.mp3 cannot be played`, err); } }
 
   /** Plays one of them if it is there, and says whether it does. rest: so many seconds it is not played again. after: later than now, from: where it begins, long: when it fades out, swell: in how many seconds it grows, all in seconds. */
-  #tape(name, { loud = 1, far = 0, slow = 1, rest = 0, after = 0, from = 0, long = 0, swell = 0 } = {}) {
+  #tape(name, { loud = 1, far = 0, slow = 1, rest = 0, after = 0, from = 0, long = 0, swell = 0, pitch = 1 } = {}) {
     const c = this.ctx, b = this.#tapes[name];
     if (!b || !this.on || !this.#plays) return false;
-    if (this.#now < (this.#rung[name] ?? -1) + rest) return true;
+    if (this.#now < (this.#rung[name] ?? -Infinity) + rest) return true; // never played yet: a clip begins at zero
     this.#rung[name] = this.#now;
     const s = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), t = this.#now + after + far / SOUND, v = loud * Math.min(1, 45 / (far + 20));
     s.buffer = b;
-    s.playbackRate.value = (0.45 + 0.55 * slow) * (0.95 + 0.1 * Math.random());
+    s.playbackRate.value = pitch * (0.45 + 0.55 * slow) * (0.95 + 0.1 * Math.random());
     low.type = 'lowpass';
     low.frequency.value = 400 + 15000 * Math.min(1, 50 / (far + 25)) * slow; // air swallows the high tones first
     g.gain.setValueAtTime(swell ? 0.02 * v : v, t);
@@ -155,6 +156,54 @@ export class Ears {
 
   /** The meteor on its way: so many seconds until it hits. */
   falls(seconds) { this.#tape('meteor', { loud: 1.1, swell: seconds, long: seconds, from: 1 }); }
+
+  /** A big plane with four propellers comes over low: so many seconds until it is right overhead. close: how far away it is then, in meters, speed: in meters per second. It grows, it drops in pitch as it passes, and it leaves. */
+  flyby(over, close = 120, speed = 75) {
+    const c = this.ctx;
+    if (!this.on || !this.#plays) return;
+    const t = this.#now + 0.02, long = over + 9, n = 64, step = Array.from({ length: n }, (_, i) => { const x = speed * (i / (n - 1) * long - over), far = Math.hypot(x, close); return { pitch: SOUND / (SOUND + speed * x / far), loud: ((close + 50) / (far + 50)) ** 1.7, clear: 160 + 3800 * (close / far) ** 1.5 }; });
+    const curve = (k, by = 1) => Float32Array.from(step, (s) => s[k] * by), all = c.createGain(), low = c.createBiquadFilter(), tape = this.#tape('flyby', { loud: 2, from: Math.max(0, 5.7 - over), after: Math.max(0, over - 5.7) }); // there it is overhead after 5.7 seconds
+    low.type = 'lowpass';
+    low.frequency.setValueCurveAtTime(curve('clear'), t, long);
+    all.gain.setValueCurveAtTime(curve('loud', tape ? 0.35 : 0.9), t, long);
+    all.gain.setTargetAtTime(0, t + long + 0.01, 0.4);
+    low.connect(all).connect(this.all);
+    for (const [hz, v, type] of [[67.3, 0.34, 'sawtooth'], [68.1, 0.34, 'sawtooth'], [136.4, 0.13, 'sawtooth'], [34, 0.3, 'sine']]) { // four of them, never quite as fast as each other: that is where the throb comes from
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type;
+      g.gain.value = v;
+      o.frequency.setValueCurveAtTime(curve('pitch', hz), t, long);
+      o.connect(g).connect(low);
+      o.start(t);
+      o.stop(t + long + 2);
+    }
+    const air = c.createBufferSource(), g = c.createGain();
+    air.buffer = this.noise;
+    air.loop = true;
+    g.gain.value = 0.5;
+    air.connect(g).connect(low);
+    air.start(t);
+    air.stop(t + long + 2);
+  }
+
+  /** Bombs on their way down. after: in how many seconds the first one goes, long: how long it falls, many: how many, one every `gap` seconds. */
+  whistle(after, long, many, gap) {
+    const c = this.ctx;
+    if (!this.on || !this.#plays) return;
+    for (let k = 0; k < many; k += 2) { // every second one is enough
+      const t = this.#now + after + k * gap, o = c.createOscillator(), g = c.createGain(), high = 1500 + 260 * Math.random();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(high, t);
+      o.frequency.exponentialRampToValueAtTime(high * 0.42, t + long);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.045, t + 0.7 * long);
+      g.gain.linearRampToValueAtTime(0.02, t + long);
+      g.gain.setTargetAtTime(0, t + long, 0.01);
+      o.connect(g).connect(this.all);
+      o.start(t);
+      o.stop(t + long + 0.1);
+    }
+  }
 
   /** What burns, n pieces of it. */
   fire(n, far) {
@@ -272,12 +321,15 @@ export class Ears {
     }
   }
 
-  /** An explosion. */
-  boom(far, slow = 1, real = true) {
+  /** Something heavy falls into a lake, or goes off in it. r: how wide the hole in the water is, in meters. */
+  splash(far, slow = 1, r = 5) { this.#tape('splash', { loud: Math.min(1.5, 1.2 * (r / 5) ** 0.7), far, slow, rest: 0.25, pitch: Math.max(0.8, Math.min(1.5, (5 / r) ** 0.25)) }); }
+
+  /** An explosion. wet: in water, which keeps most of it to itself. */
+  boom(far, slow = 1, real = true, reach = 10, wet = false) {
     const c = this.ctx;
     if (!this.on || !this.#plays) return;
-    const t = this.#now + far / SOUND, loud = Math.min(1, 60 / (far + 25)), long = 2.4 / (0.4 + 0.6 * slow), tape = real && this.#tape('blast', { loud: 1.6, far, slow, rest: 0.4 });
-    if (tape) this.#tape('debris', { loud: 0.6, far, slow, rest: 6, after: 1.1 / (0.3 + 0.7 * slow) }); // what flew up comes down again
+    const t = this.#now + far / SOUND, size = Math.max(0.3, Math.min(1.25, (reach / 10) ** 0.8)), loud = size * Math.min(1, 60 / (far + 25)), long = 2.4 * Math.sqrt(size) / (0.4 + 0.6 * slow), tape = real && this.#tape('blast', { loud: (wet ? 0.7 : 1.6) * size, far, slow, rest: 0.4, pitch: Math.max(0.85, Math.min(1.35, (10 / reach) ** 0.25)) }); // a small one is quieter and higher
+    if (tape && !wet) this.#tape('debris', { loud: 0.6, far, slow, rest: 6, after: 1.1 / (0.3 + 0.7 * slow) }); // what flew up comes down again
     const n = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), o = c.createOscillator(), og = c.createGain();
     n.buffer = this.noise;
     n.loop = true;
