@@ -217,6 +217,43 @@ class Lists(unittest.TestCase):
         self.assertNotIn([ROW, COL], r["new"])
         self.assertEqual({b["id"]: b.get("scan") for b in r["buildings"]}, {"w1": good, "w2": None})
 
+    def test_the_laser_knows_better_where_the_houses_of_the_government_stand(self):
+        off = lambda k, dx=.00005, dy=-.00004: box(LON + .0004 * k + dx, LAT + dy)
+        self.answers = {server.OSM: {"elements": [way(1, box(LON + .002, LAT), building="house")]}, server.FEMA: {"features": [structure(k, box(LON + .0004 * k, LAT), "Residential", "Single Family Dwelling", 7.5) for k in range(4)]}}
+        server.buildings(LAT, LON)
+        roof = {"x": -.5, "z": -.5, "s": .6, "nx": 4, "nz": 3, "u": .1, "h": "AAAAAAAAAAAAAAAA"}
+        new, rings = "l4266510_-7379300", {"f0": off(0), "f1": off(1), "f1-1": off(1, .0002), "f2": [], "l4266510_-7379300": off(3, .0006)}
+        r = server.put_scan({"row": ROW, "col": COL, "homes": {k: roof for k in ("f0", "f1-1", new, "f9")}, "rings": rings})
+        self.assertEqual(r["homes"], 3)  # nobody knows an f9
+        got = {b["id"]: b for b in server.buildings(LAT, LON)["buildings"]}
+        self.assertEqual(set(got), {"w1", "f0", "f1", "f1-1", "f3", new})  # two houses in one outline are two now, and f2 was a shadow
+        self.assertEqual([got["f0"]["ring"], got["f0"]["scan"], got["f0"]["kind"], got["f0"]["moved"]], [off(0), roof, "house", True])
+        self.assertEqual([got["f1-1"]["ring"], got["f1-1"]["kind"], got[new]["ring"], got[new]["kind"]], [off(1, .0002), "house", off(3, .0006), ""])
+        self.assertEqual([got[k]["ring"] for k in ("f3", "w1")], [box(LON + .0012, LAT)[:4], box(LON + .002, LAT)[:4]])
+        self.assertNotIn("moved", got["f3"])
+
+    def test_outlines_from_the_page_are_checked(self):
+        self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house")]}, server.FEMA: {"features": [structure(7, box(LON + .0004, LAT), "Residential", "Single Family Dwelling")]}}
+        server.buildings(LAT, LON)
+        good = box(LON + .0005, LAT)
+        for rings in ({"f7": good[:3]}, {"f7": [[LON + 1, LAT]] * 5}, {"f7": [[LON, "1"]] * 5}, {"f7": "x"}, {"<b>": good}, {"l1_1<": good}, {"f8": good}, {"l4266510_-7379300": []}, [good], "x", {"f7": [[LON, LAT]] * 900}):
+            server.put_scan({"row": ROW, "col": COL, "homes": {}, "rings": rings})
+            self.assertEqual({b["id"]: b["ring"] for b in server.buildings(LAT, LON)["buildings"]}, {"w1": box(LON, LAT)[:4], "f7": box(LON + .0004, LAT)[:4]}, rings)
+
+    def test_what_only_the_laser_saw_gives_way_at_the_border_of_two_squares(self):
+        edge = COL / 100 + .01
+        there = box(edge - .00012, LAT)  # by the list it stands on this side
+
+        def get(url, limit=0, data=None, patience=0):
+            east = f"{edge:.2f}" in urllib.parse.unquote(data.decode() if data else url).split(",")[1 if data else 0]
+            return url, json.dumps({"elements": []} if data else {"features": [] if east else [structure(9, there, "Residential", "Single Family Dwelling")]}).encode()
+        server.get = get
+        server.buildings(LAT, edge)
+        really, id = box(edge - .00002, LAT - .00003), "l4266502_-7378997"
+        server.put_scan({"row": ROW, "col": COL, "homes": {}, "rings": {"f9": really}})
+        server.put_scan({"row": ROW, "col": COL + 1, "homes": {}, "rings": {id: box(edge - .00003, LAT - .00003)}})  # the square next door has it on no list
+        self.assertEqual([(b["id"], b["ring"]) for b in server.buildings(LAT, edge)["buildings"]], [("f9", really)])
+
     def test_the_trees_come_back_where_they_stand_and_only_in_whole_pieces(self):
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house")]}, server.FEMA: {"features": []}}
         server.square(ROW, COL)

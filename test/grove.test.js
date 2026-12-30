@@ -52,6 +52,14 @@ test('the wax goes, all of it and down into the ground, and the house stays, als
   for (let q = 0; q < list.length; q += 4) assert.ok(list[q + 3] < ground(list[q] - 10.5) - 0.5 || list[q + 3] > 5, `${list[q + 3]}`); // down into the ground, or only what hangs over the roof
 });
 
+test('a bush that has grown together with the wall stays, also when a tree stands next to it', async () => {
+  const t = [tree(3, 12, 5, 1.6)], bush = (x, z) => Math.abs(x - 1) < 2.4 && z >= 5 && z < 8.2, w = await world(t, (x, z) => (Math.abs(x) < 7 && Math.abs(z) < 5 ? 6 : bush(x, z) ? 3.2 + 2 * lump(x, z, 5) : Math.abs(x - 2) < 1.2 && z >= 8.2 && z < 10.6 ? 0.8 : 0)), cells = []; // low wax from one to the other
+  for (let k = 0; k < 40; k++) for (let i = 0; i < 40; i++) { const x = i - 19.5, z = k - 9.5, far = Math.max(0, Math.hypot(x - t[0].x - 0.7, z - t[0].z) - t[0].r); if (far < RIM) cells.push({ i, k, x, z, far }); }
+  const list = await holes(cells, w), open = Array.from({ length: list.length / 4 }, (_, q) => [list[4 * q] - 19.5, list[4 * q + 1] - 9.5]);
+  assert.ok(open.some(([x, z]) => Math.hypot(x - 3.7, z - 12) < 0.8), 'the tree goes');
+  assert.ok(!open.some(([, z]) => z < 8), `${open.filter(([, z]) => z < 8).join(' ')}`);
+});
+
 test('the ground under them closes every gap, and lies right under what Google has around it', async () => {
   const w = await world([]), cells = []; for (let x = 10; x < 15; x++) for (let z = -3; z < 3; z++) cells.push([x, z]);
   const { position, index, spots } = await bed(cells, w);

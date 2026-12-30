@@ -742,7 +742,7 @@ def from_above(row, col):
     raise Refused(502 if lost else 404, "No aerial photo of that square")
 
 
-SCAN_VERSION = 3  # goes up when scan-worker.js finds out more: then every square is read again
+SCAN_VERSION = 4  # goes up when scan-worker.js finds out more: then every square is read again
 
 
 def put_scan(d):
@@ -750,6 +750,10 @@ def put_scan(d):
     row, col = int(d["row"]), int(d["col"])
     known_square(row, col)
     ids, out = {b["id"] for b in listed(row, col)[0] or []}, {"version": SCAN_VERSION}
+    spot = lambda p: isinstance(p, list) and len(p) == 2 and NUM(p[0], col / 100 - .002, col / 100 + .012) and NUM(p[1], row / 100 - .002, row / 100 + .012)
+    if isinstance(rings := d.get("rings"), dict) and len(rings) < 9000:  # where they really stand
+        out["rings"] = {id: r for id, r in rings.items() if (id in ids or re.fullmatch(r"f\d{1,12}-\d{1,2}|l-?\d{1,8}_-?\d{1,8}", id)) and isinstance(r, list) and (3 < len(r) < 500 or (not r and id in ids)) and all(map(spot, r))}
+        ids |= out["rings"].keys()
     for id, s in d["homes"].items():
         one = {}
         if id in ids and isinstance(s, dict):
@@ -769,7 +773,20 @@ def put_scan(d):
         tmp = DATA / f"buildings/{row}_{col}.scan.tmp"
         tmp.write_text(json.dumps(out), encoding="utf-8")
         os.replace(tmp, DATA / f"buildings/{row}_{col}.scan.json")
-    return {"ok": True, "homes": sum(1 for v in out.values() if isinstance(v, dict))}
+    return {"ok": True, "homes": sum(1 for k, v in out.items() if isinstance(v, dict) and k != "rings")}
+
+
+def moved(homes, rings):
+    """The outlines as the laser scan has them (footprint.js). FEMA's often lie beside the house, on its shadow; some are two houses in one, some are nothing but a shadow (an empty outline), and some houses are on no list."""
+    if not rings:
+        return homes
+    known = {b["id"]: b for b in homes}
+    out = [{**{k: v for k, v in b.items() if k not in ("parts", "open", "yards")}, "ring": rings[b["id"]], "moved": True} if b["id"] in rings else b for b in homes if rings.get(b["id"]) != []]
+    for id, ring in rings.items():
+        like = known.get(id.split("-")[0]) if id[0] == "f" else {"kind": ""}
+        if id not in known and like and ring:  # and not when that one is on a better list by now
+            out.append({"id": id, "ring": ring, "kind": like["kind"], "h": None, "floors": None, "from": 0, "moved": True})
+    return out
 
 
 def trees(text, row, col, lat, lon, dy, dx):
@@ -797,6 +814,7 @@ def buildings(lat, lon, reach=180):
                 things.update((str(x["at"]), x) for x in about.get("things", []) if near(*x["at"]))
             if (scans or {}).get("version") != SCAN_VERSION and homes:
                 new.append([row, col])
+            homes = moved(homes, (scans or {}).get("rings"))
             if (scans or {}).get("trees"):
                 wood += trees(scans["trees"], row, col, lat, lon, dy, dx)
             for b in homes:
@@ -805,13 +823,16 @@ def buildings(lat, lon, reach=180):
                 if any(near(*p) for p in b["ring"]) or inside(lon, lat, b["ring"]):
                     if (was := out.get(b["id"])) and "parts" in was:  # it stands in two squares, and each knows some of its parts
                         b = {**b, "parts": was["parts"] + [p for p in b.get("parts", []) if p not in was["parts"]], "h": max(was["h"] or 0, b["h"] or 0) or None}
+                    if was and "moved" in was and "moved" not in b:  # the square next door knows better where it stands
+                        continue
                     if was and "scan" in was and "scan" not in b:
                         b = {**b, "scan": was["scan"]}
                     out[b["id"]] = b
-    drawn = [b for b in out.values() if b["id"][0] != "f"]
-    for id, f in list(out.items()):  # in old lists nobody had compared what stands on the border of two squares
-        if id[0] == "f" and any(inside(sum(p[0] for p in f["ring"]) / len(f["ring"]), sum(p[1] for p in f["ring"]) / len(f["ring"]), b["ring"]) and area_of(b["ring"]) > 0.3 * area_of(f["ring"]) for b in drawn):
-            del out[id]
+    known = [({"l": 2, "f": 1}.get(b["id"][0], 0), area_of(b["ring"]), b) for b in out.values()]  # who knows best: people (0), then the list of the government, then what only the laser saw
+    for rank, size, b in known:  # nobody had compared what stands on the border of two squares
+        x, y = (sum(p[k] for p in b["ring"]) / len(b["ring"]) for k in (0, 1))
+        if rank and any(r < rank and s > 0.3 * size and inside(x, y, o["ring"]) for r, s, o in known):
+            del out[b["id"]]
     return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "later": bool(LATER), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 

@@ -1,5 +1,6 @@
 // Finds the trees in a laser scan: where each one stands, how high it is, how wide its crown, how far up that begins, and whether it is pointed like a spruce or round like an oak.
 // The laser comes down through the leaves, so a tree is a heap of points at all heights, and a roof is one thin sheet of them. Numbers in, numbers out: scan-worker.js feeds it, wreck.js plants what it finds.
+import { CELL, footprints } from './footprint.js';
 import { beside, within } from './real.js';
 
 const S = 0.6, G = 3, FINE = 20; // meters: a cell of the crowns, a cell of the ground, and so many steps in a meter when a point is kept
@@ -13,22 +14,25 @@ export class Canopy {
     this.x = new Uint16Array(most);
     this.z = new Uint16Array(most);
     this.y = new Uint16Array(most);
+    this.last = new Uint8Array(most); // did the flash end there, or did it go on through leaves?
+    this.soil = new Uint8Array(Math.ceil(wide / CELL) * Math.ceil(deep / CELL)); // how often it met the ground, see footprint.js
     this.low = null; // what the heights are counted from
     this.bed = new Float32Array(this.gx * this.gz).fill(Infinity); // the lowest ground of every cell
     this.sum = new Float32Array(this.gx * this.gz);
     this.count = new Uint16Array(this.gx * this.gz);
   }
 
-  /** One point. ground: the scan says it is bare ground. */
-  add(x, z, y, ground) {
+  /** One point. ground: the scan says it is bare ground. last: the last echo of its flash. */
+  add(x, z, y, ground, last = true) {
     if (x < 0 || z < 0 || x >= this.wide || z >= this.deep) return;
-    if (ground) { const i = Math.floor(z / G) * this.gx + Math.floor(x / G); if (this.count[i] < 65535) { this.sum[i] += y - (this.off ??= y); this.count[i]++; } return; }
+    if (ground) { const i = Math.floor(z / G) * this.gx + Math.floor(x / G); if (this.count[i] < 65535) { this.sum[i] += y - (this.off ??= y); this.count[i]++; } const k = Math.floor(z / CELL) * Math.ceil(this.wide / CELL) + Math.floor(x / CELL); if (this.soil[k] < 255) this.soil[k]++; return; }
     if (this.n >= this.most) return;
     this.low ??= y - 800;
     const h = (y - this.low) * FINE;
     if (h < 0 || h > 65535) return;
     this.x[this.n] = x * FINE;
     this.z[this.n] = z * FINE;
+    this.last[this.n] = last ? 1 : 0;
     this.y[this.n++] = h;
   }
 
@@ -52,18 +56,28 @@ export class Canopy {
     return (x, z) => { const u = x / G - 0.5, v = z / G - 0.5, a = Math.floor(u), b = Math.floor(v), s = u - a, t = v - b; return (at(a, b) * (1 - s) + at(a + 1, b) * s) * (1 - t) + (at(a, b + 1) * (1 - s) + at(a + 1, b + 1) * s) * t; };
   }
 
+  /** How high every point is over the ground. */
+  get #high() {
+    if (this.high?.length === this.n) return this.high;
+    const ground = this.ground = this.#ground(), high = this.high = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) high[i] = this.y[i] / FINE + this.low - ground(this.x[i] / FINE, this.z[i] / FINE);
+    return high;
+  }
+
+  /** The buildings the laser sees, see footprint.js. */
+  roofs() { return footprints({ n: this.n, x: this.x, z: this.z, h: this.#high, last: this.last, fine: FINE }, this.wide, this.deep, this.soil); }
+
   /** homes: outlines, [x, z] each. Gives [{ x, z, y: the ground there, h, r: how wide the crown is, base: where it begins, kind: one of KINDS }]. */
   find(homes = []) {
-    const { nx, nz, n, x: X, z: Z, y: Y, low } = this;
+    const { nx, nz, n, x: X, z: Z } = this;
     if (!n) return [];
-    const ground = this.ground = this.#ground(), top = new Float32Array(nx * nz), shut = new Uint8Array(nx * nz), high = new Float32Array(n);
+    const top = new Float32Array(nx * nz), shut = new Uint8Array(nx * nz), high = this.#high;
     for (const poly of homes) {
       const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]), a = Math.max(0, Math.floor((Math.min(...xs) - 1) / S)), b = Math.min(nx - 1, Math.ceil((Math.max(...xs) + 1) / S)), c = Math.max(0, Math.floor((Math.min(...zs) - 1) / S)), d = Math.min(nz - 1, Math.ceil((Math.max(...zs) + 1) / S));
       for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) { const x = (i + 0.5) * S, z = (j + 0.5) * S; if (within(poly, x, z) || beside(poly, x, z) < 0.35) shut[j * nx + i] = 1; } // right next to a wall it may be the edge of the roof: see plant() in grove.js
     }
     for (let i = 0; i < n; i++) {
-      const x = X[i] / FINE, z = Z[i] / FINE, k = Math.floor(z / S) * nx + Math.floor(x / S);
-      const h = high[i] = Y[i] / FINE + low - ground(x, z);
+      const k = Math.floor(Z[i] / FINE / S) * nx + Math.floor(X[i] / FINE / S), h = high[i];
       if (!shut[k] && h > 1 && h < HIGH && h > top[k]) top[k] = h;
     }
     const soft = this.#soft(top, shut), label = new Int32Array(nx * nz), tops = this.#tops(soft);

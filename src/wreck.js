@@ -1357,7 +1357,14 @@ export class Wreck {
 
   /** A tree does not stop a steel ball, and nothing stays lying on its leaves: what is tall, is no house, and has ground under it that the laser saw, is left out. A few milliseconds per picture. */
   async #leaves(land) {
-    const { px, raw, x: x0, z: z0, half } = land, n = SIZES.grid, cell = 2 * half / n, all = this.town.near(x0, z0, 110).map((o) => o.home), M = n / 2, under = land.bare = new Float32Array(n * n), house = land.house = new Uint8Array(M * M), done = new Uint8Array(n * n), col = (u) => Math.max(0, Math.min(n - 1, Math.floor((u - x0 + half) / cell))), row = (v) => col(v - z0 + x0);
+    const { px, raw, x: x0, z: z0, half } = land, n = SIZES.grid, cell = 2 * half / n, every = this.town.near(x0, z0, 110, true).map((o) => o.home), M = n / 2, under = land.bare = new Float32Array(n * n), house = land.house = new Uint8Array(M * M), done = new Uint8Array(n * n), col = (u) => Math.max(0, Math.min(n - 1, Math.floor((u - x0 + half) / cell))), row = (v) => col(v - z0 + x0);
+    const spot = this.#place, sharp = spot?.sharp && Math.hypot(spot.x - x0, spot.z - z0) < 70; // before all of the picture is there, it says nothing
+    for (const h of every) if (h.b.id[0] === 'l' || (h.b.id[0] === 'f' && !h.b.moved)) { // nobody has drawn it, and only one of both others knows it
+      if (this.town.mistaken(h)) h.none = true; else if (sharp) h.none = this.#flat(h, land);
+      const r = rest();
+      if (r) await r;
+    }
+    const all = every.filter((h) => !h.none);
     for (const { out } of all) {
       const X = out.map((p) => p[0]), Z = out.map((p) => p[1]);
       for (let j = row(Math.min(...Z) - 0.8) >> 1; j <= row(Math.max(...Z) + 0.8) >> 1; j++) for (let i = col(Math.min(...X) - 0.8) >> 1; i <= col(Math.max(...X) + 0.8) >> 1; i++) { const u = x0 - half + (2 * i + 1) * cell, v = z0 - half + (2 * j + 1) * cell; if (!house[j * M + i] && (within(out, u, v) || beside(out, u, v) < 0.8)) house[j * M + i] = 1; if (i % 32 === 0) { const r = rest(); if (r) await r; } }
@@ -2054,7 +2061,7 @@ export class Wreck {
     if (p && Math.hypot(p.x - to.x, p.z - to.z) < 70) return p.ready;
     p?.off();
     const spot = this.#out(to).clone();
-    this.#place = { x: to.x, z: to.z, off: this.world.pin(spot, 185, 5), ready: this.world.fineAt(spot, 120, 2600) };
+    const place = this.#place = { x: to.x, z: to.z, off: this.world.pin(spot, 185, 5), ready: this.world.fineAt(spot, 120, 2600).then((all) => (place.sharp = all)) };
     return this.#place.ready;
   }
 
@@ -2510,6 +2517,15 @@ export class Wreck {
     let none = 0;
     out.forEach(([a, b], i) => { const [c, d] = out[(i + 1) % out.length], l = Math.hypot(c - a, d - b) || 1, u = (c - a) / l, v = (d - b) / l; for (let t = 1; t < l; t += 1.5) for (const far of [2.5, 4, 6, 9]) { const x = a + u * t - v * far, z = b + v * t + u * far, h = this.#landAt(x, z, land); if (h !== null) all.push(known ? h - this.town.rise(home, x, z) : h); else none++; } });
     return all.length <= none ? null : known ? foot(all) : all.sort((a, b) => a - b)[Math.floor(all.length * (own ? 0.5 : 0.13))]; // in a row of houses only the front and the back are open
+  }
+
+  /** Is there nothing to see of a house in Google's picture? Then it was a shadow, a pool, a trailer that is somewhere else today, or it is gone. */
+  #flat(home, land) {
+    const low = this.#around(home, land), { out } = home, X = out.map((p) => p[0]), Z = out.map((p) => p[1]), step = Math.max(1, home.r / 9);
+    if (low === null) return false;
+    let n = 0, high = 0;
+    for (let z = Math.min(...Z) + step / 2; z < Math.max(...Z); z += step) for (let x = Math.min(...X) + step / 2; x < Math.max(...X); x += step) { const h = within(out, x, z) ? this.#landAt(x, z, land) : null; if (h === null) continue; n++; if (h > low + 1.5) high++; }
+    return n > 5 && high < 0.25 * n;
   }
 
   /** The bare ground of an open house: level inside, and just under Google's ground all around, also under trees, where Google has none. So nobody looks into nothing. */

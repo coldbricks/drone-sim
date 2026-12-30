@@ -3,19 +3,21 @@
 // places in the measure of web maps, heights in meters.
 import createLazPerf from 'laz-perf/lib/worker/laz-perf.js';
 import { Canopy, KINDS } from './canopy.js';
+import { match } from './footprint.js';
 import { beside, within } from './real.js';
 
-const R = 6378137, RAD = Math.PI / 180, NORTH = 110950, CELL = 0.0002, ROOM = 0.0004, AROUND = 25, GROUND = 2, NOISE = new Set([7, 18]);
+const R = 6378137, RAD = Math.PI / 180, NORTH = 110950, CELL = 0.0002, ROOM = 0.0004, AROUND = 25, GROUND = 2, NOISE = new Set([7, 18]), WATER = 9, DECK = 17; // DECK: a bridge, and no roof
 const latOf = (y) => (2 * Math.atan(Math.exp(y / R)) - Math.PI / 2) / RAD, yOf = (lat) => R * Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2));
 const middle = (list, part = 0.5) => { if (!list.sorted) { list.sort((a, b) => a - b); list.sorted = true; } return list[Math.min(list.length - 1, Math.floor(list.length * part))]; };
 
 self.onmessage = async ({ data }) => { try { self.postMessage(await read(data)); } catch (err) { self.postMessage({ error: err?.message ?? String(err) }); } };
 
-/** homes: [{ id, ring }], points: the files, photo: a Blob, one of them may be null. Gives for every id a grid { x, z, s, nx, nz } with h: heights over the ground in steps of u, p: colors, see roof.js, and g: the ground around it, see yard.js. */
+/** homes: [{ id, ring }], points: the files, photo: a Blob, one of them may be null. Gives for every id a grid { x, z, s, nx, nz } with h: heights over the ground in steps of u, p: colors, see roof.js, and g: the ground around it, see yard.js. rings: outlines the laser knows better, or that are on no list. */
 async function read({ row, col, homes, points, photo }) {
-  const all = homes.map(plan);
   const wood = points && forest(row, col);
-  if (points) await scan(points, index(all, row, col, 1), index(all, row, col, AROUND), wood);
+  if (points) await each(points, (lon, lat, y, what, last) => wood.canopy.add((lon - wood.lon) * wood.kx, (wood.lat - lat) * NORTH, y, what === GROUND, last && what !== DECK && what !== WATER)); // the first time only to see what stands there
+  const rings = wood ? outlines(wood, homes) : {}, had = new Set(homes.map((h) => h.id)), all = [...homes, ...Object.keys(rings).filter((id) => !had.has(id)).map((id) => ({ id }))].map((h) => (rings[h.id] ? { id: h.id, ring: rings[h.id] } : h)).filter((h) => h.ring.length).map(plan);
+  if (points) await each(points, sorter(index(all, row, col, 1), index(all, row, col, AROUND)));
   const picture = photo && await look(photo, row, col).catch(() => null), out = {};
   if (picture) picture.gain = balance(all, picture);
   for (const h of all) { const close = h.ground.filter(([far]) => far > 0.4 && far < 5).map(([, y]) => y), wide = close.length > 5 ? close : h.ground.map(([, y]) => y); h.foot = wide.length > 3 ? middle(wide, 0.35) : null; }
@@ -26,13 +28,23 @@ async function read({ row, col, homes, points, photo }) {
   }
   const r = (v) => Math.round(v * 1000) / 1000;
   for (const h of all) { const high = heights(h), paint = picture && colors(h, picture); if (high || paint) out[h.id] = { x: r(h.x), z: r(h.z), s: r(h.s), nx: h.nx, nz: h.nz, u: 1, ...high, ...paint, ...bare(h, r) }; }
-  return { homes: out, trees: wood ? planted(wood, all) : null };
+  return { homes: out, trees: wood ? planted(wood, all) : null, rings };
 }
 
 /** Collects the points for the trees: all of the square and a bit more, in meters from its corner in the northwest. */
 function forest(row, col) {
   const lat = row / 100 + 0.01 + ROOM, lon = col / 100 - ROOM, kx = 111320 * Math.cos((row / 100 + 0.005) * RAD), side = 0.01 + 2 * ROOM;
   return { lat, lon, kx, row, col, canopy: new Canopy(side * kx, side * NORTH, 12e6) };
+}
+
+/** The outlines that are not where the list of the government has them, by the numbers of the houses, and an empty one for what was only a shadow. A house on the edge belongs to the square its middle lies in: by the list, or where nobody has it on a list, by what the laser sees. */
+function outlines({ lat, lon, kx, row, col, canopy }, homes) {
+  const list = new Map(homes.map(({ id, ring }) => [id, ring.map(([a, b]) => [(a - lon) * kx, (lat - b) * NORTH])])), { rings, fresh } = match([...list].map(([id, poly]) => ({ id, poly })), canopy.roofs()), out = {}, fix = (v) => Math.round(v * 1e7) / 1e7;
+  const mid = (p) => { const [X, Z] = [0, 1].map((k) => p.map((c) => c[k])); return [lon + (Math.min(...X) + Math.max(...X)) / 2 / kx, lat - (Math.min(...Z) + Math.max(...Z)) / 2 / NORTH]; }, here = (p) => { const [a, b] = mid(p); return Math.floor(a * 100) === col && Math.floor(b * 100) === row; };
+  const put = (id, p) => { if (p.every(([x, z]) => x > 1 && z > 1 && x < canopy.wide - 1 && z < canopy.deep - 1)) out[id] = p.map(([x, z]) => [fix(lon + x / kx), fix(lat - z / NORTH)]); };
+  for (const [id, p] of rings) if (here(list.get(id.split('-')[0]))) put(id, p);
+  for (const p of fresh) if (here(p)) { const [a, b] = mid(p); put(`l${Math.round(b * 1e5)}_${Math.round(a * 1e5)}`, p); }
+  return out;
 }
 
 /** The trees of the square, eight bytes for each, as text: where it stands (two numbers of 16 bits, from its west and its north side), how high (in quarters of a meter), how wide (tenths), where the crown begins (fifths), and which kind. */
@@ -67,7 +79,8 @@ function index(all, row, col, reach) {
   return (lon, lat) => { const a = Math.floor((lon - x0) / CELL), b = Math.floor((lat - y0) / CELL); return a < 0 || b < 0 || a >= n || b >= n ? null : cells[b * n + a]; };
 }
 
-async function scan(points, near, around, { lat: north, lon: west, kx, canopy }) {
+/** use(lon, lat, y, what the scan says it is, was it the last echo) for every point of the files. */
+async function each(points, use) {
   const L = await createLazPerf({ locateFile: () => 'laz-perf.wasm' }), size = new DataView(points);
   for (let at = 0; at < points.byteLength;) {
     const n = size.getUint32(at, true), file = new Uint8Array(points, at + 4, n), v = new DataView(points, at + 4, n);
@@ -82,24 +95,30 @@ async function scan(points, near, around, { lat: north, lon: west, kx, canopy })
       if (!p.buffer.byteLength) p = new DataView(L.HEAPU8.buffer, one, long); // the memory has grown and lies somewhere else now
       const what = form >= 6 ? p.getUint8(16) : p.getUint8(15) & 31;
       if (NOISE.has(what)) continue;
-      const lon = (p.getInt32(0, true) * sx + ox) / R / RAD, lat = latOf(p.getInt32(4, true) * sy + oy), list = (what === GROUND ? around : near)(lon, lat), y = p.getInt32(8, true) * sz + oz;
-      canopy.add((lon - west) * kx, (north - lat) * NORTH, y, what === GROUND);
-      if (!list) continue;
       const turns = p.getUint8(14), last = form >= 6 ? (turns & 15) === turns >> 4 : (turns & 7) === ((turns >> 3) & 7);
-      for (const h of list) {
-        const u = (lon - h.lon) * h.kx, w = (h.lat - lat) * NORTH, a = Math.floor((u - h.x) / h.s), b = Math.floor((w - h.z) / h.s);
-        if (what === GROUND) {
-          if (within(h.poly, u, w)) continue;
-          const c = Math.floor((u - h.x + AROUND) / h.gs), d = Math.floor((w - h.z + AROUND) / h.gs);
-          if (c >= 0 && d >= 0 && c < h.gx && d < h.gz) h.bare[d * h.gx + c].push(y);
-          if (u > h.x - 6 && u < h.x + h.w + 6 && w > h.z - 6 && w < h.z + h.d + 6) h.ground.push([beside(h.poly, u, w), y]);
-        } else if (last && a >= 0 && b >= 0 && a < h.nx && b < h.nz) h.cells[b * h.nx + a].push(y); // the last echo went through the leaves of a tree
-      }
+      use((p.getInt32(0, true) * sx + ox) / R / RAD, latOf(p.getInt32(4, true) * sy + oy), p.getInt32(8, true) * sz + oz, what, last);
     }
     z.delete();
     L._free(one);
     L._free(from);
   }
+}
+
+/** Gives every house the points on it and around it. near, around: which houses are that close, see index(). */
+function sorter(near, around) {
+  return (lon, lat, y, what, last) => {
+    const list = (what === GROUND ? around : near)(lon, lat);
+    if (!list) return;
+    for (const h of list) {
+      const u = (lon - h.lon) * h.kx, w = (h.lat - lat) * NORTH, a = Math.floor((u - h.x) / h.s), b = Math.floor((w - h.z) / h.s);
+      if (what === GROUND) {
+        if (within(h.poly, u, w)) continue;
+        const c = Math.floor((u - h.x + AROUND) / h.gs), d = Math.floor((w - h.z + AROUND) / h.gs);
+        if (c >= 0 && d >= 0 && c < h.gx && d < h.gz) h.bare[d * h.gx + c].push(y);
+        if (u > h.x - 6 && u < h.x + h.w + 6 && w > h.z - 6 && w < h.z + h.d + 6) h.ground.push([beside(h.poly, u, w), y]);
+      } else if (last && a >= 0 && b >= 0 && a < h.nx && b < h.nz) h.cells[b * h.nx + a].push(y); // the last echo went through the leaves of a tree
+    }
+  };
 }
 
 /** Heights over the ground, as text. */

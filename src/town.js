@@ -32,7 +32,7 @@ export class Town {
       if (later) setTimeout(() => { if (this.#at === at) this.#at = null; }, 12000); // a better list is on its way
       if (!bridges) over.then((l) => { if (l.length && this.#at === at) this.#at = null; }); // and are asked for again once they are there
       const now = new Map(), better = [];
-      for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g)) && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
+      for (const b of buildings) { const old = this.homes.get(b.id); if (old && !old.busy && ((b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g))) || (b.moved && !old.b.moved))) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
       for (const s of bridges ?? []) now.set(s.id, this.homes.get(s.id) ?? bridge(s));
       if (!bridges) for (const h of this.homes.values()) if (h.b.kind === 'bridge') now.set(h.id, h);
       this.homes = now;
@@ -79,9 +79,9 @@ export class Town {
     return Object.assign(h, { corner: [x, z], x: x + s.at[0], z: z + s.at[1], out: s.poly.map(([u, v]) => [x + s.at[0] + u * c + v * n, z + s.at[1] + v * c - u * n]), r: Math.max(...s.poly.map((p) => Math.hypot(...p))) });
   }
 
-  /** The lists and Google's pictures lie a meter or two beside each other, in a whole neighborhood by about the same. This moves a house, as it is, by the small step with which its walls stand where the ground drops. high(x, z): how high it is there, or null. */
+  /** The lists and Google's pictures lie a meter or two beside each other, in a whole neighborhood by about the same, and every kind of list by its own measure. This moves a house, as it is, by the small step with which its walls stand where the ground drops. high(x, z): how high it is there, or null. */
   async align(home, high, map) {
-    const N = 7, W = 2 * N + 1, STEP = 0.5, around = [...this.homes.values()].filter((h) => h.b.kind !== 'bridge' && this.put(h).out.length && Math.hypot(h.x - home.x, h.z - home.z) < Math.max(55, home.r + 20)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
+    const N = 7, W = 2 * N + 1, STEP = 0.5, of = (h) => (h.b.moved ? 2 : h.b.id[0] === 'f' ? 1 : 0), around = [...this.homes.values()].filter((h) => h.b.kind !== 'bridge' && !h.none && of(h) === of(home) && this.put(h).out.length && Math.hypot(h.x - home.x, h.z - home.z) < Math.max(55, home.r + 20)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
     for (const h of around) {
       if (h.map === map) continue;
       const r = rest();
@@ -92,8 +92,9 @@ export class Town {
       h.map = map;
     }
     if (!around.length || around.some((h) => !h.fit)) return; // the lists changed in the meantime
+    const [own, stiff] = of(home) === 2 ? [0.15, 0.06] : [0.6, 0.025]; // the laser had it in the right place: then only all of them together lie a bit beside the picture
     let best = -Infinity, dx = 0, dz = 0;
-    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP, k = j * W + i, good = around.reduce((s, h) => s + h.fit[k], 0) / around.length + 0.6 * home.fit[k] - 0.025 * (x * x + z * z); if (good > best) { best = good; dx = x; dz = z; } }
+    for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP, k = j * W + i, good = around.reduce((s, h) => s + h.fit[k], 0) / around.length + own * home.fit[k] - stiff * (x * x + z * z); if (good > best) { best = good; dx = x; dz = z; } }
     if (dx === (home.dx ?? 0) && dz === (home.dz ?? 0)) return;
     home.dx = dx;
     home.dz = dz;
@@ -108,9 +109,10 @@ export class Town {
   lies(h) { return h.lies ??= (h.plan?.own ? null : ground(h.b.scan?.g)) ?? 0; }
 
   /** The houses within reach of a spot, the closest first: { home, far }. far is 0 inside of one. */
-  near(x, z, reach) {
+  near(x, z, reach, all = false) { // all: also those where nothing stands in Google's picture, see none
     const out = [];
     for (const h of this.homes.values()) {
+      if (h.none && !all) continue;
       const p = this.put(h);
       if (Math.hypot(p.x - x, p.z - z) > p.r + reach) continue;
       const far = within(p.out, x, z) ? 0 : beside(p.out, x, z);
@@ -121,6 +123,17 @@ export class Town {
 
   /** The trees within reach of a spot, in the frame. */
   wood(x, z, reach) { return this.trees.flatMap((t) => { const [lon, lat, h, r, base, kind] = t, [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach && !this.#bridged(lat, lon) && !this.#indoors(t) ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
+
+  /** Does the laser take something else for a house: a bridge, or a few vans on a parking lot? */
+  mistaken(h) {
+    if (h.b.id[0] !== 'l') return false;
+    const { ring } = h.b, [X, Y] = [0, 1].map((k) => ring.map((p) => p[k])), [x0, x1, y0, y1] = [Math.min(...X), Math.max(...X), Math.min(...Y), Math.max(...Y)];
+    let n = 0, on = 0;
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { const x = x0 + (i + 0.5) / 12 * (x1 - x0), y = y0 + (j + 0.5) / 12 * (y1 - y0); if (within(ring, x, y)) { n++; if (this.#bridged(y, x)) on++; } }
+    if (on > 0.2 * n) return true;
+    const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
+    return Math.max((x1 - x0) * east(y), (y1 - y0) * north) < 14 && this.lots.some((l) => within(l.ring, x, y));
+  }
 
   /** Would a tree stand in a house? The laser took what is on that roof for a treetop, because the house was on no list yet. */
   #indoors(tree) {

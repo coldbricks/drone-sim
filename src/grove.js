@@ -123,6 +123,7 @@ export async function holes(cells, { raw, bare, house, foreign = () => false }) 
   for (let q = 0; q < queue.length; q++) {
     if (q % 16 === 0) { const r = rest(); if (r) await r; }
     if (queue[q].far > 0.3 && foreign(queue[q].x, queue[q].z)) continue;
+    if (queue[q].far > 0.7 && house.top(queue[q].x, queue[q].z, Math.min(RIM, queue[q].far + 0.4)) !== null) continue; // a bush that has grown together with a wall: behind it Google has none, and one would look into the house
     const { i, k, x, z, far } = queue[q], high = Math.max(...EDGE.map(([a, b]) => raw(x + a, z + b) ?? -Infinity)), y = bare(x, z), h = raw(x, z), roof = house.top(x, z, 1.05); // half a cell and the soft rim of the hole: the wall next to it stays whole
     if (roof !== null) { if (far < 0.7 && high > roof + 1.2) list.push(i, k, 255, roof + 1); } else if (y !== null && h !== null && (far < 0.7 || high > y + 0.45)) list.push(i, k, 255, Math.min(y, h) - 0.6);
     if (far > 0.7 && !(roof === null && y !== null && h > y + 0.45)) continue; // the wax ends here

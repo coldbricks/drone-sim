@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { measured } from '../src/real.js';
+import { sections } from '../src/spans.js';
 import { Town } from '../src/town.js';
 
 const LAT = 42.66, LON = -73.8, east = 111320 * Math.cos(LAT * Math.PI / 180), ring = (x, z, w = 12, d = 9) => [[x, z], [x + w, z], [x + w, z + d], [x, z + d]].map(([a, b]) => [LON + a / east, LAT - b / 110950]);
@@ -48,6 +49,43 @@ test('moves a house to where its walls stand in the picture', async () => {
   const real = [[0, 0], [30, 0], [0, 25]], high = (x, z) => (real.some(([a, b]) => x > a + 1.9 && x < a + 13.1 && z > b - 0.6 && z < b + 7.6) ? 6 : 0), a = t.homes.get('a'), before = t.put(a).x; // everything lies 1.5 m further east, and 1 m further north
   await t.align(a, high, 1);
   assert.ok(Math.abs(a.x - before - 1.5) <= 0.5 && Math.abs(a.dz + 1) <= 0.5, `moved by ${a.dx} and ${a.dz}`);
+});
+
+test('houses the laser drew move together with their street, not with what the government or people drew', async () => {
+  const moved = (id, x, z, more) => house(id, x, z, { moved: true, ...more }), t = new Town(async () => ({ buildings: [moved('f1', 0, 0), moved('f2', 25, 0), moved('f3', 50, 0), moved('l4', 75, 0), house('w5', 0, 22), house('w6', 25, 22), house('f7', 50, 22)] }));
+  await t.look({ lat: LAT, lon: LON });
+  settled(t);
+  const real = [[0.5, 0], [25.5, 0], [50.5, 0], [75.5, 0]], wrong = [[2.6, 22], [27.6, 22]], roof = (list, x, z) => list.some(([a, b]) => x > a - 0.1 && x < a + 12.1 && z > b - 0.1 && z < b + 9.1), high = (x, z) => (roof(real, x, z) || roof(wrong, x, z) || (x > -4 && x < 3 && z > -2 && z < 11) ? 6 : 0); // a tall tree next to the first one
+  for (const id of ['f1', 'f3', 'w5']) await t.align(t.homes.get(id), high, 1);
+  const [a, c, w] = ['f1', 'f3', 'w5'].map((id) => t.homes.get(id));
+  assert.ok(Math.abs((a.dx ?? 0) - 0.5) <= 0.5 && Math.abs((c.dx ?? 0) - 0.5) <= 0.5, `${a.dx} ${c.dx}`);
+  assert.ok(Math.abs(w.dx - 2.5) <= 0.5, `${w.dx}`);
+});
+
+test('a better outline takes the place of the old one, and what is only a shadow goes', async () => {
+  let list = [house('f1', 0, 0), house('f2', 40, 0), house('f3', 80, 0)];
+  const changed = [], t = new Town(async () => ({ buildings: list }), { changed: (ids) => changed.push(...ids) });
+  await t.look({ lat: LAT, lon: LON });
+  settled(t);
+  t.homes.get('f3').busy = true; // that one stands open
+  list = [{ ...house('f1', 6, 5), moved: true }, { ...house('f1-1', -20, 5), moved: true }, { ...house('f3', 86, 5), moved: true }];
+  await t.look({ lat: LAT + 0.0015, lon: LON });
+  settled(t);
+  assert.deepEqual([...t.homes.keys()], ['f1', 'f1-1', 'f3']);
+  assert.deepEqual(changed, ['f1']);
+  assert.ok(Math.abs(t.put(t.homes.get('f1')).corner[0] - 6) < 0.1 && Math.abs(t.put(t.homes.get('f3')).corner[0] - 80) < 0.1);
+});
+
+test('a ramp and what is parked on a lot are no houses, and where nothing stands none is near', async () => {
+  const at = ([x, z]) => [LON + x / east, LAT - z / 110950], over = async () => sections([{ id: 1, kind: 'motorway', one: 1, lanes: 3, bridge: 1, layer: 1, pts: [[-60, 40], [0, 40], [80, 40]].map(at) }]);
+  const lot = { ring: [[0, 60], [90, 60], [90, 110], [0, 110]].map(at), aisles: [] }, long = { ...house('l5', 0, 0), ring: ring(-20, 34, 40, 11) }, big = { ...house('l7', 0, 0), ring: ring(50, 70, 30, 20) };
+  const t = new Town(async () => ({ buildings: [house('l1', 0, 0), long, house('w5', 10, 34), { ...house('l6', 0, 0), ring: ring(10, 70, 9, 7) }, big], lots: [lot] }), { over });
+  await t.look({ lat: LAT, lon: LON });
+  settled(t);
+  assert.deepEqual(['l1', 'l5', 'w5', 'l6', 'l7'].map((id) => t.mistaken(t.homes.get(id))), [false, true, false, true, false]);
+  assert.deepEqual(t.near(6, 4, 1).map((o) => o.home.id), ['l1']);
+  t.homes.get('l1').none = true;
+  assert.deepEqual([t.near(6, 4, 1).length, t.near(6, 4, 1, true).length], [0, 1]);
 });
 
 test('a list that does not answer is asked again later, not all the time', async () => {

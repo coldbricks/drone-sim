@@ -105,7 +105,7 @@ keeps some thirty houses in ruins and 160 craters, a small one about ten and 40.
 Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is our own building, put up behind Google's picture the moment you
 aim at it, from public sources:
 
-- **Outline** from OpenStreetMap, and from FEMA where nobody has drawn the building yet. When one map service is down, another one is asked
+- **Outline** from OpenStreetMap, and from FEMA where nobody has drawn the building yet. FEMA's often lie up to 30 feet beside the house, on its shadow, so there the laser points draw a new one, with walls at right angles, also under trees. Garages and houses that are on no list are found the same way. When one map service is down, another one is asked
 - **Height, shape of the roof, chimney, and how the yard lies** from laser scans by the U.S. Geological Survey
 - **Color of every bit of the roof, solar panels included, lawn and driveway** from aerial photos by New York State and the Department of Agriculture
 - **What nobody can see from outside** is what is usual for a building like that: studs, trusses, boards, insulation, drywall, shingles, and a furnished home: sofa, bed, kitchen, bathtub, TV, a
@@ -471,7 +471,7 @@ smaller shadow maps.
 | Wreck | `plans.js` what can be built, `real.js` how a real building is built, `church.js` a church, `spans.js` a bridge, `landmarks.js` those with a plan of their own, `kit.js` what it is all built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
 | Fire, bill, dares | `blaze.js` how fire goes from piece to piece, `bill.js` what everything costs, `dares.js` |
 | Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
-| Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
+| Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `footprint.js` draws outlines from the laser points, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 | The street | `street.js` the houses around the one that breaks, `front.js` what one sees of them from outside, `hues.js` the color of their walls, `doors.js` driveways, garages, front doors and steps |
 | Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
 
