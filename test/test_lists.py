@@ -26,6 +26,12 @@ def structure(id, ring, cls, use, height=None):
     return {"properties": {"BUILD_ID": id, "HEIGHT": height, "OCC_CLS": cls, "PRIM_OCC": use}, "geometry": {"type": "Polygon", "coordinates": [ring]}}
 
 
+def settled():
+    """Old lists are renewed in the background: until that is done."""
+    if server._renewing:
+        server._renewing.join(20)
+
+
 class Lists(unittest.TestCase):
     def setUp(self):
         self.asked, self.asks, self.answers, self.get = [], [], {}, server.get
@@ -48,7 +54,7 @@ class Lists(unittest.TestCase):
         server.get = self.get
 
     def test_when_the_map_service_is_down_another_one_is_asked(self):
-        first, second = overpass.HOSTS
+        first, second, *_ = overpass.HOSTS
         house = {"elements": [way(1, box(LON, LAT), building="house")]}
         self.answers = {first: OSError("handshake"), second: house, server.FEMA: {"features": []}}
         self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1"])
@@ -124,17 +130,35 @@ class Lists(unittest.TestCase):
         server.save(f"buildings/{ROW}_{COL}.scan.json", {"version": server.SCAN_VERSION, "w1": {"x": 1}, "trees": ""})
         server.WAIT.clear()
         self.assertEqual(server.square(ROW, COL), old)  # no net
+        settled()
         asked = len(self.asked)
         self.assertEqual(server.square(ROW, COL), old)
+        settled()
         self.assertEqual(len(self.asked), asked, "not again right away")
         server.WAIT.clear()
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), ring(7, box(LON + .001, LAT, .0008, .0008), building="hospital")]}, server.FEMA: {"features": []}}
+        self.assertEqual(server.square(ROW, COL), old, "nobody waits for the new one")
+        settled()
         self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1", "r7"])
         scans = server.load(f"buildings/{ROW}_{COL}.scan.json", None)
         self.assertEqual((scans["version"], scans["w1"]), (0, {"x": 1}), "its roofs were taken for trees, so the laser scan is read again, and what is known stays until then")
         asked = len(self.asked)
         server.square(ROW, COL)
         self.assertEqual(len(self.asked), asked)
+
+    def test_an_old_list_is_there_at_once_and_a_better_one_a_moment_later(self):
+        server.save(f"buildings/{ROW}_{COL}.json", {"homes": [{"id": "w1", "ring": box(LON, LAT), "kind": "house", "h": None}], "version": 1})
+        self.answers = {**{h: {"elements": [way(1, box(LON, LAT), building="house"), way(2, box(LON + .001, LAT), building="house")]} for h in overpass.HOSTS}, server.FEMA: {"features": []}}
+        server.WAIT.clear()
+        first = server.buildings(LAT, LON, 100)
+        self.assertEqual([[b["id"] for b in first["buildings"]], first["later"]], [["w1"], True])
+        settled()
+        then = server.buildings(LAT, LON, 100)
+        self.assertEqual([sorted(b["id"] for b in then["buildings"]), bool(then.get("later"))], [["w1", "w2"], False])
+        asked = len(self.asked)
+        server.buildings(LAT, LON, 100)
+        settled()
+        self.assertEqual(len(self.asked), asked, "and then nobody is asked anymore")
 
     def test_nothing_stands_twice_at_the_border_of_two_squares(self):
         edge = COL / 100 + .01  # the next square begins here

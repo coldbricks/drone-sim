@@ -11,10 +11,11 @@ const LINES = {
   ASA: ['ALASKA', '328 1175 512 87', 'B739 B738 E75L', [0.5, 0, 0.5, 0.5, 5]], FFT: ['FRONTIER FLIGHT', '2146 1327 668', 'A20N A21N A320', [1, 2, 1, 1, 2]], AAY: ['ALLEGIANT', '1456 639 2715', 'A320 A319', [1, 2, 2, 1, 1]], MXY: ['MOXY', '418 227', 'BCS3 E190', [1, 1, 0, 0, 0.5]],
   FDX: ['FEDEX', '1415 342 1782 526', 'B763 B752 MD11', [0.7, 0.8, 0.8, 0.7, 0.7]], UPS: ['U-P-S', '1284 2056 975', 'B763 A306 B752', [0.6, 0.7, 0.7, 0.6, 0.6]], ACA: ['AIR CANADA', '741 8862', 'BCS3 A320', [0.5, 0.2, 0.2, 0, 0.3]], JZA: ['JAZZ', '7914 8230', 'E75L CRJ9 DH8D', [0.6, 0, 0.3, 0, 0.3]],
   EJA: ['EXECJET', '347 582 916', 'C56X CL35', [1, 1, 1, 1, 1]], LXJ: ['FLEXJET', '428 571', 'GLF5 CL35', [0.6, 0.6, 0.6, 0.6, 0.6]], BAW: ['SPEEDBIRD', '215 177', 'B772 B789', [0, 0, 0, 0, 0]], DLH: ['LUFTHANSA', '404 431', 'B748 B789', [0, 0, 0, 0, 0]],
+  GTI: ['GIANT', '8123 412', 'B744 B748', [0, 0, 0, 0, 0]], CKS: ['CONNIE', '742 256', 'B744', [0, 0, 0, 0, 0]], WIG: ['WIGGINS', '1042 1067', 'C208', [1.2, 0, 0, 0, 0]], GPD: ['GOODSPEED', '72 118', 'PC12', [1, 0.3, 0, 0, 0]],
 };
 /** Who is at home where, and comes and goes there all day. */
-const HOME = { ATL: 'DAL DAL SWA EDV', DTW: 'DAL EDV SKW', MSP: 'DAL SKW EDV', SLC: 'DAL SKW', JFK: 'DAL JBU AAL EDV BAW DLH', LGA: 'DAL AAL RPA EDV', BOS: 'DAL JBU AAL UAL BAW DLH', SEA: 'ASA ASA DAL SKW', PDX: 'ASA ASA SWA SKW', ANC: 'ASA FDX UPS', LAX: 'AAL DAL UAL SWA ASA SKW BAW', SFO: 'UAL UAL ASA SKW DLH', DEN: 'UAL UAL SWA FFT SKW', ORD: 'UAL AAL SKW ENY RPA DLH', IAH: 'UAL UAL SKW', EWR: 'UAL UAL RPA GJS', IAD: 'UAL UAL GJS BAW DLH',
-  DFW: 'AAL AAL ENY', CLT: 'AAL AAL JIA PDT', PHL: 'AAL AAL PDT RPA', MIA: 'AAL AAL ENY BAW', PHX: 'AAL SWA SKW', DCA: 'AAL RPA JIA SWA', MDW: 'SWA SWA', BWI: 'SWA SWA', DAL: 'SWA SWA', HOU: 'SWA SWA', LAS: 'SWA SWA FFT AAY', FLL: 'JBU SWA', MCO: 'JBU SWA FFT', TPA: 'SWA DAL', OAK: 'SWA SWA', BNA: 'SWA SWA', MEM: 'FDX FDX DAL', SDF: 'UPS UPS', ONT: 'UPS FDX SWA', CVG: 'DAL AAY' };
+const HOME = { ATL: 'DAL DAL SWA EDV', DTW: 'DAL EDV SKW', MSP: 'DAL SKW EDV', SLC: 'DAL SKW', JFK: 'DAL JBU AAL EDV BAW DLH GTI', LGA: 'DAL AAL RPA EDV', BOS: 'DAL JBU AAL UAL BAW DLH', SEA: 'ASA ASA DAL SKW', PDX: 'ASA ASA SWA SKW', ANC: 'ASA FDX UPS GTI CKS', LAX: 'AAL DAL UAL SWA ASA SKW BAW', SFO: 'UAL UAL ASA SKW DLH', DEN: 'UAL UAL SWA FFT SKW', ORD: 'UAL AAL SKW ENY RPA DLH', IAH: 'UAL UAL SKW', EWR: 'UAL UAL RPA GJS', IAD: 'UAL UAL GJS BAW DLH',
+  DFW: 'AAL AAL ENY', CLT: 'AAL AAL JIA PDT', PHL: 'AAL AAL PDT RPA', MIA: 'AAL AAL ENY BAW GTI', PHX: 'AAL SWA SKW', DCA: 'AAL RPA JIA SWA', MDW: 'SWA SWA', BWI: 'SWA SWA', DAL: 'SWA SWA', HOU: 'SWA SWA', LAS: 'SWA SWA FFT AAY', FLL: 'JBU SWA', MCO: 'JBU SWA FFT', TPA: 'SWA DAL', OAK: 'SWA SWA', BNA: 'SWA SWA', MEM: 'FDX FDX DAL', SDF: 'UPS UPS', ONT: 'UPS FDX SWA', CVG: 'DAL AAY GTI CKS' };
 /** Those who only come to a large airport, and in what. */
 const BIG = { FDX: 'B763 MD11 B77L', UPS: 'B763 A306 B748', DAL: 'A333 B763', UAL: 'B772 B789', AAL: 'B772 B789' };
 
@@ -22,8 +23,8 @@ const ALFA = { A: 'ALFA', B: 'BRAVO', C: 'CHARLIE', D: 'DELTA', E: 'ECHO', F: 'F
 export const letter = (l) => ALFA[l];
 // everybody else: [what it says on its side, type, what a controller calls it]
 const OTHERS = [['N345EX', 'C172', 'SKYHAWK'], ['N9218R', 'C172', 'SKYHAWK'], ['N61747', 'C172', 'SKYHAWK'], ['N5123G', 'C172', 'SKYHAWK'], ['N738ZL', 'C182', 'SKYLANE'], ['N4419T', 'P28A', 'CHEROKEE'], ['N8130W', 'P28A', 'CHEROKEE'], ['N226SR', 'SR22', 'CIRRUS'], ['N871CD', 'SR22', 'CIRRUS'],
-  ['N350KA', 'B350', 'KING AIR'], ['N617PC', 'PC12', 'PILATUS'], ['N5090X', 'GLF5', 'GULFSTREAM'], ['N525BE', 'C25B', 'CITATION'], ['N208FX', 'C208', 'CARAVAN']];
-const ARMY = [['SKI92', 'C130', 'SKIER NINETY-TWO', 'SKIER 92'], ['SKI75', 'C130', 'SKIER SEVENTY-FIVE', 'SKIER 75'], ['RCH285', 'C17', 'REACH TWO EIGHTY-FIVE', 'REACH 285'], ['RCH417', 'C17', 'REACH FOUR SEVENTEEN', 'REACH 417']];
+  ['N350KA', 'B350', 'KING AIR'], ['N617PC', 'PC12', 'PILATUS'], ['N5090X', 'GLF5', 'GULFSTREAM'], ['N9C', 'GLF5', 'GULFSTREAM'], ['N525BE', 'C25B', 'CITATION'], ['N208FX', 'C208', 'CARAVAN']];
+const ARMY = [['SKI92', 'C130', 'SKIER NINETY-TWO', 'SKIER 92'], ['SKI75', 'C130', 'SKIER SEVENTY-FIVE', 'SKIER 75'], ['RCH285', 'C17', 'REACH TWO EIGHTY-FIVE', 'REACH 285'], ['RCH417', 'C17', 'REACH FOUR SEVENTEEN', 'REACH 417'], ['KING21', 'C130', 'KING TWO ONE', 'KING 21']];
 
 const two = (n) => (n < 10 ? HOURS[n] : n < 20 ? TEENS[n - 10] : `${TENS[Math.floor(n / 10)]}${n % 10 ? `-${HOURS[n % 10]}` : ''}`);
 /** 1234 is TWELVE THIRTY-FOUR, 417 is FOUR SEVENTEEN, 203 is TWO ZERO THREE. */
@@ -33,13 +34,14 @@ export function group(number) {
   if (!b) return `${two(a)} HUNDRED`;
   return `${two(a)} ${b < 10 ? `ZERO ${HOURS[b]}` : two(b)}`;
 }
-/** N345EX as it is said: with the letters of the alphabet for pilots. short: only the last three, once both know who is meant. */
-const single = (call, short) => [...(short ? call.slice(-3) : call.slice(1))].map((c) => ALFA[c] ?? DIGITS[c]).join(' ');
+/** N345EX as it is said: with the letters of the alphabet for pilots. short: only the last three, once both know who is meant. Whoever has less than that keeps it all: GULFSTREAM NINER CHARLIE. */
+const last = (call) => call.slice(Math.max(1, call.length - 3));
+const single = (call, short) => [...(short ? last(call) : call.slice(1))].map((c) => ALFA[c] ?? DIGITS[c]).join(' ');
 
 /** Everybody there is: { call, type, show: how it is written, say: how it is said, brief, short: the same, once both know each other, wing: which airline, or '' }. */
 export const ALL = [
   ...Object.entries(LINES).flatMap(([wing, [name, list]]) => list.split(' ').map((n) => ({ call: `${wing}${n}`, wing, show: `${name.replace(/-/g, '')} ${n}`, say: `${name} ${group(n)}` }))),
-  ...OTHERS.map(([call, type, name]) => ({ call, type, wing: '', show: `${name} ${call.slice(1)}`, say: `${name} ${single(call)}`, brief: `${name} ${call.slice(-3)}`, short: `${name} ${single(call, true)}` })),
+  ...OTHERS.map(([call, type, name]) => ({ call, type, wing: '', show: `${name} ${call.slice(1)}`, say: `${name} ${single(call)}`, brief: `${name} ${last(call)}`, short: `${name} ${single(call, true)}` })),
   ...ARMY.map(([call, type, say, show]) => ({ call, type, wing: 'army', army: true, show, say })),
 ].map((x) => ({ brief: x.show, short: x.say, ...x }));
 

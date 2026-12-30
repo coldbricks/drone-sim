@@ -21,7 +21,34 @@ export const areaOf = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.len
 /** Is a spot inside an outline? */
 export const within = (p, x, z) => { let hit = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[i], [c, d] = p[j]; if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) hit = !hit; } return hit; };
 /** How far a spot is from the line of an outline. */
-export const beside = (p, x, z) => { let best = Infinity; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], [c, d] = p[i], l = (c - a) ** 2 + (d - b) ** 2, t = l ? Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / l)) : 0; best = Math.min(best, Math.hypot(x - a - t * (c - a), z - b - t * (d - b))); } return best; };
+export const beside = (p, x, z) => { let best = Infinity; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], [c, d] = p[i], l = (c - a) ** 2 + (d - b) ** 2, t = l ? Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / l)) : 0, u = x - a - t * (c - a), v = z - b - t * (d - b); best = Math.min(best, u * u + v * v); } return Math.sqrt(best); };
+/** Which cells of a grid an outline covers: f(i, k, x, z, far) for each whose middle lies inside of it (far is 0) or less than rim outside, row by row. at: [x, z] the middle of cell (0, 0) and how far apart they are, box: only cells i0 to i1 and k0 to k1.
+ *  The same as within() and beside() for every one of them, but it goes along the walls: a school has a hundred corners and stands on ten thousand cells. */
+export function cover(p, rim, [x0, z0, dx, dz], [i0, k0, i1, k1], f) {
+  const w = i1 - i0 + 1, h = k1 - k0 + 1, E = 1e-6;
+  if (w < 1 || h < 1) return;
+  const far = new Float64Array(w * h).fill(Infinity), cuts = Array.from({ length: h }, () => []), one = (v) => (v > 0 ? (v < 1 ? v : 1) : 0);
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [a, b] = p[j], [c, d] = p[i], u = c - a, v = d - b, l = u * u + v * v;
+    for (let k = Math.max(k0, Math.ceil((Math.min(b, d) - rim - z0) / dz - E)), last = Math.min(k1, Math.floor((Math.max(b, d) + rim - z0) / dz + E)); k <= last; k++) {
+      const z = z0 + k * dz, o = (k - k0) * w - i0, s = v ? a + u * one((z - rim - b) / v) : a, t = v ? a + u * one((z + rim - b) / v) : c; // so much of the wall can be close to this row
+      if ((d > z) !== (b > z)) cuts[k - k0].push((a - c) * (z - d) / (b - d) + c);
+      for (let q = Math.max(i0, Math.ceil((Math.min(s, t) - rim - x0) / dx - E)), end = Math.min(i1, Math.floor((Math.max(s, t) + rim - x0) / dx + E)); q <= end; q++) {
+        const x = x0 + q * dx, m = l ? one(((x - a) * u + (z - b) * v) / l) : 0, e = x - a - m * u, g = z - b - m * v, r = e * e + g * g;
+        if (r < far[o + q]) far[o + q] = r;
+      }
+    }
+  }
+  for (let k = 0; k < h; k++) {
+    const row = cuts[k].sort((a, b) => a - b), z = z0 + (k + k0) * dz;
+    for (let q = 0, past = 0; q < w; q++) {
+      const x = x0 + (q + i0) * dx;
+      while (past < row.length && row[past] <= x) past++;
+      const d = (row.length - past) % 2 ? 0 : Math.sqrt(far[k * w + q]);
+      if (d < rim) f(q + i0, k + k0, x, z, d);
+    }
+  }
+}
 
 /** Without corners that are none: never farther than `off` from where the line really runs (Douglas and Peucker), and without edges too short to matter. */
 function tidy(p, least = 0.7, off = 0.25) {

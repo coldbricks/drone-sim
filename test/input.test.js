@@ -81,7 +81,7 @@ test('a stick that is clicked does one thing, held down another one', () => {
 
 test('the D-pad belongs to the window that is open', () => {
   const c = hold({ smash: true, tuning: true, slewing: true });
-  assert.deepEqual([12, 13, 14, 15, 1].map((i) => c.press(i)[0]), ['camPrev', 'camNext', 'camLess', 'camMore', 'camera']);
+  assert.deepEqual([12, 13, 14, 15, 1].map((i) => c.press(i)[0]), ['camPrev', 'camNext', 'camLess', 'camMore', 'tuned']);
   const s = hold({ slewing: true });
   assert.deepEqual([12, 13, 14, 15, 1].map((i) => s.press(i)[0]), ['altUp', 'altDown', 'altLess', 'altMore', 'slew']);
   s.set({ 12: 1 });

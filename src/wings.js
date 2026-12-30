@@ -38,6 +38,7 @@ export class Line {
   spot(out, side = 0) { return [this.e - out * this.x + side * this.y, this.n - out * this.y - side * this.x]; }
 }
 
+export const LEVELS = 0.55; // how gently a plane stops its climb or its descent, m/s²: a twentieth of what everybody on board weighs
 const SOFT = 0.55; // how softly a plane swings onto a line: with 1 it would end up on the other side of it first
 const ahead = (gs) => Math.max(400, 18 * gs);
 /** So far from a line it begins to swing onto it, when it flies toward it at an angle. */
@@ -120,7 +121,10 @@ export class Wing {
       climb = over < (can.small ? 6 : 10) ? -near(0.5 + over * 0.27, 0.6, this.gs * GLIDE) : -this.gs * GLIDE + near((path - over) / 7, -3, 2.5); // and then it flares
       quick = 1.6;
       if (over < 0.25) { this.down = true; this.up = 0; this.bank = 0; this.h = this.glide.ground; this.along = this.glide; return this; }
-    } else climb = near((this.high - this.h) / 7, -(this.ias > 128 ? 11 : can.small ? 3.2 : 8.4), can.climb * near(1.15 - this.h / 14000, 0.3, 1));
+    } else { // it levels off in time: whoever climbs like a rocket begins with that a thousand feet before
+      const left = this.high - this.h, most = Math.sqrt(2 * LEVELS * Math.abs(left));
+      climb = near(near(left / 7, -most, most), -(this.ias > 128 ? 11 : can.small ? 3.2 : 8.4), can.climb * near(1.15 - this.h / 14000, 0.3, 1));
+    }
     this.up += near(climb - this.up, -quick * dt, quick * dt);
     this.h += this.up * dt;
     return this;

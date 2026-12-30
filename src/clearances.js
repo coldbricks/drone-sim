@@ -35,7 +35,7 @@ export const ATC = {
   hold: (c, a, x) => `${c}, HOLD SHORT OF RUNWAY ${runway(a.leave)}${x.traffic ? `. TRAFFIC, ${x.traffic} MILE FINAL` : ''}.`,
   wake: (c) => `${c}, HOLD FOR WAKE TURBULENCE.`,
   exit: (c, a, x) => `${c}, TURN ${way(x.by)} NEXT TAXIWAY, CONTACT GROUND${a.freq.ground ? `, ${/^121\.\d$/.test(a.freq.ground) ? `POINT ${a.freq.ground.slice(4)}` : a.freq.ground}` : ''}.`,
-  around: (c, a, x) => `${c}, GO AROUND${x.drone ? `, DRONE ON THE ${x.drone}` : ''}. FLY RUNWAY HEADING, CLIMB AND MAINTAIN ${feet(x.high)}.`,
+  around: (c, a, x) => `${c}, GO AROUND${x.drone ? `, DRONE ON THE ${x.drone}` : ''}. ${x.heading ? `TURN ${way(x.by)} HEADING ${x.heading}` : 'FLY RUNWAY HEADING'}, CLIMB AND MAINTAIN ${feet(x.high)}.`, // 3-8-1, and away from whoever has just taken off: 5-8-5
   uas: (c, a, x) => `${c}, UAS ACTIVITY, ${x.clock} O'CLOCK, ${x.miles < 1 ? 'LESS THAN A MILE' : miles(x.miles)}, QUAD COPTER, ${feet(x.high)}.`, // 2-1-22: that is you
   // departure control: 5-3-7, 5-8-2
   departure: (c) => `${c}, CONTACT DEPARTURE.`,
@@ -44,45 +44,47 @@ export const ATC = {
   back: (c, a, x) => `${c}, TURN ${way(x.by)} HEADING ${x.heading}, VECTOR TO FINAL APPROACH COURSE.`,
 };
 
-/** The pilot. pick(list): one of them. */
+// how one says goodbye: every voice has a way of its own
+const BYE = '{SEE YA|SO LONG|HAVE A GOOD ONE|TAKE CARE|GOOD DAY}';
+/** The pilot. pick(list): one of them, and the same one for what is said and what is written. With a voice that somebody made for it: the one it can say in one breath. Behind a comma everybody takes one, so that is where they are put together. */
 export const PILOT = {
-  hello: (c, a, x, pick) => `${on(a.name, 'APPROACH')}, ${c}, ${feet(x.now)}, INFORMATION ${a.letter}.`,
+  hello: (c, a, x, pick) => pick([`${on(a.name, 'APPROACH')}, ${c}, ${feet(x.now)}, INFORMATION ${a.letter}.`, `${on(a.name, 'APPROACH')}, ${c} WITH YOU, ${feet(x.now)}, INFORMATION ${a.letter}.`]),
   helloBack: (c, a, x) => `HEADING ${x.heading}, DOWN TO ${feet(x.high)}, ${c}.`,
   lower: (c, a, x, pick) => pick([`DOWN TO ${feet(x.high)}, ${c}.`, `${feet(x.high)}, ${c}.`, `LEAVING ${feet(x.now)} FOR ${feet(x.high)}, ${c}.`]),
   higher: (c, a, x, pick) => pick([`UP TO ${feet(x.high)}, ${c}.`, `CLIMB TO ${feet(x.high)}, ${c}.`]),
   turn: (c, a, x) => `${way(x.by)} HEADING ${x.heading}${x.high ? `, DOWN TO ${feet(x.high)}` : ''}, ${c}.`,
   slow: (c, a, x) => `SLOWING TO ${x.speed}, ${c}.`,
-  clear: (c, a, x) => `HEADING ${x.heading}, ${feet(x.high)} UNTIL ESTABLISHED, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)}, ${c}.`,
+  clear: (c, a, x, pick) => pick([`HEADING ${x.heading}, ${feet(x.high)} UNTIL ESTABLISHED, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)}, ${c}.`, `${way(x.by)} HEADING ${x.heading}, ${feet(x.high)} UNTIL ESTABLISHED, CLEARED ${kind(a)}, RUNWAY ${runway(a.runway)}, ${c}.`]),
   look: (c, a, x, pick) => pick([`FIELD IN SIGHT, ${c}.`, `WE HAVE THE FIELD, ${c}.`, `${c}, AIRPORT IN SIGHT.`]),
-  visual: (c, a) => `CLEARED VISUAL RUNWAY ${runway(a.runway)}, ${c}.`,
-  follow: (c, a) => `TRAFFIC IN SIGHT, CLEARED VISUAL RUNWAY ${runway(a.runway)}, ${c}.`,
-  tower: (c, a, x, pick) => pick([`OVER TO TOWER, ${c}.`, `TOWER, ${c}, ${x.night ? 'GOOD NIGHT' : 'GOOD DAY'}.`, `GOING TO TOWER, ${c}, {SEE YA|GOOD DAY}.`]),
-  landHello: (c, a, x) => `${on(a.tower, 'TOWER')}, ${c}, ${x.visual ? 'VISUAL ' : ''}RUNWAY ${runway(a.runway)}.`,
-  land: (c, a) => `CLEARED TO LAND RUNWAY ${runway(a.runway)}, ${c}.`,
-  option: (c, a) => `CLEARED FOR THE OPTION RUNWAY ${runway(a.runway)}, ${c}.`,
-  number: (c, a) => `CLEARED TO LAND RUNWAY ${runway(a.runway)}, ${c}.`,
+  visual: (c, a, x, pick) => pick([`CLEARED VISUAL RUNWAY ${runway(a.runway)}, ${c}.`, `CLEARED VISUAL, RUNWAY ${runway(a.runway)}, ${c}.`]),
+  follow: (c, a, x, pick) => pick([`TRAFFIC IN SIGHT, CLEARED VISUAL RUNWAY ${runway(a.runway)}, ${c}.`, `TRAFFIC IN SIGHT, CLEARED VISUAL, RUNWAY ${runway(a.runway)}, ${c}.`]),
+  tower: (c, a, x, pick) => pick([`OVER TO TOWER, ${c}.`, `TOWER, ${c}, ${x.night ? 'GOOD NIGHT' : 'GOOD DAY'}.`, `GOING TO TOWER, ${c}, ${BYE}.`, `OVER TO TOWER, ${c}, ${BYE}.`]),
+  landHello: (c, a, x, pick) => (x.visual ? pick([`${on(a.tower, 'TOWER')}, ${c}, VISUAL RUNWAY ${runway(a.runway)}.`, `${on(a.tower, 'TOWER')}, ${c}, VISUAL, RUNWAY ${runway(a.runway)}.`]) : `${on(a.tower, 'TOWER')}, ${c}, RUNWAY ${runway(a.runway)}.`),
+  land: (c, a, x, pick) => pick([`CLEARED TO LAND RUNWAY ${runway(a.runway)}, ${c}.`, `RUNWAY ${runway(a.runway)}, CLEARED TO LAND, ${c}.`]),
+  option: (c, a, x, pick) => pick([`CLEARED FOR THE OPTION RUNWAY ${runway(a.runway)}, ${c}.`, `RUNWAY ${runway(a.runway)}, CLEARED FOR THE OPTION, ${c}.`]),
+  number: (c, a, x, pick) => pick([`CLEARED TO LAND RUNWAY ${runway(a.runway)}, ${c}.`, `RUNWAY ${runway(a.runway)}, CLEARED TO LAND, ${c}.`]),
   enterHello: (c, a, x) => `${on(a.tower, 'TOWER')}, ${c}, ${miles(x.miles)} ${x.from}, INBOUND, INFORMATION ${a.letter}.`,
-  enter: (c, a, x) => `${way(x.by)} DOWNWIND RUNWAY ${runway(a.runway)}, ${c}.`,
-  closed: (c, a, x) => `${way(x.by)} CLOSED TRAFFIC, CLEARED FOR TAKEOFF RUNWAY ${runway(a.leave)}, ${c}.`,
-  readyClosed: (c, a) => `${on(a.tower, 'TOWER')}, ${c}, READY RUNWAY ${runway(a.leave)}, STAYING IN THE PATTERN.`,
+  enter: (c, a, x, pick) => pick([`${way(x.by)} DOWNWIND RUNWAY ${runway(a.runway)}, ${c}.`, `${way(x.by)} DOWNWIND, RUNWAY ${runway(a.runway)}, ${c}.`]),
+  closed: (c, a, x, pick) => pick([`${way(x.by)} CLOSED TRAFFIC, CLEARED FOR TAKEOFF RUNWAY ${runway(a.leave)}, ${c}.`, `${way(x.by)} CLOSED TRAFFIC, RUNWAY ${runway(a.leave)}, CLEARED FOR TAKEOFF, ${c}.`]),
+  readyClosed: (c, a, x, pick) => pick([`${on(a.tower, 'TOWER')}, ${c}, READY RUNWAY ${runway(a.leave)}, STAYING IN THE PATTERN.`, `${on(a.tower, 'TOWER')}, ${c}, RUNWAY ${runway(a.leave)}, READY, STAYING IN THE PATTERN.`]),
   free: (c, a, x, pick) => pick([`GOOD DAY, ${c}.`, `THANKS, ${c}.`]),
   stop: (c, a, x) => `STOPPING AT ${feet(x.high)}, ${c}.`,
   extend: (c) => `EXTENDING, ${c}.`,
   base: (c) => `TURNING BASE, ${c}.`,
-  ready: (c, a) => `${on(a.tower, 'TOWER')}, ${c}, READY RUNWAY ${runway(a.leave)}.`,
-  wait: (c, a) => `LINE UP AND WAIT RUNWAY ${runway(a.leave)}, ${c}.`,
-  go: (c, a) => `RUNWAY HEADING, CLEARED FOR TAKEOFF RUNWAY ${runway(a.leave)}, ${c}.`,
-  hold: (c, a) => `HOLD SHORT RUNWAY ${runway(a.leave)}, ${c}.`,
+  ready: (c, a, x, pick) => pick([`${on(a.tower, 'TOWER')}, ${c}, READY RUNWAY ${runway(a.leave)}.`, `${on(a.tower, 'TOWER')}, ${c}, RUNWAY ${runway(a.leave)}, READY.`]),
+  wait: (c, a, x, pick) => pick([`LINE UP AND WAIT RUNWAY ${runway(a.leave)}, ${c}.`, `RUNWAY ${runway(a.leave)}, LINE UP AND WAIT, ${c}.`]),
+  go: (c, a, x, pick) => pick([`RUNWAY HEADING, CLEARED FOR TAKEOFF RUNWAY ${runway(a.leave)}, ${c}.`, `RUNWAY HEADING, RUNWAY ${runway(a.leave)}, CLEARED FOR TAKEOFF, ${c}.`]),
+  hold: (c, a, x, pick) => pick([`HOLD SHORT RUNWAY ${runway(a.leave)}, ${c}.`, `HOLD SHORT, RUNWAY ${runway(a.leave)}, ${c}.`]),
   wake: (c) => `HOLDING, ${c}.`,
-  exit: (c, a, x, pick) => pick([`${way(x.by)} TURN, GOING TO GROUND, ${c}.`, `OVER TO GROUND, ${c}.`]),
+  exit: (c, a, x, pick) => pick([`${way(x.by)} TURN, GOING TO GROUND, ${c}.`, `OVER TO GROUND, ${c}.`, `${way(x.by)} TURN, OVER TO GROUND, ${c}.`, `${way(x.by)} TURN, OVER TO GROUND, ${c}, ${BYE}.`]),
   around: (c) => `GOING AROUND, ${c}.`,
   uas: (c, a, x, pick) => pick([`LOOKING, ${c}.`, `WE HAVE IT IN SIGHT, ${c}.`, `UH, ROGER, ${c}.`]),
-  departure: (c, a, x, pick) => pick([`OVER TO DEPARTURE, ${c}.`, `DEPARTURE, ${c}, {SEE YA|GOOD DAY}.`]),
-  metHello: (c, a, x) => `${on(a.name, 'DEPARTURE')}, ${c}, ${feet(x.now)} CLIMBING ${feet(x.to)}.`,
+  departure: (c, a, x, pick) => pick([`OVER TO DEPARTURE, ${c}.`, `DEPARTURE, ${c}, ${BYE}.`, `OVER TO DEPARTURE, ${c}, ${BYE}.`]),
+  metHello: (c, a, x, pick) => pick([`${on(a.name, 'DEPARTURE')}, ${c}, ${feet(x.now)} CLIMBING ${feet(x.to)}.`, `${on(a.name, 'DEPARTURE')}, ${c}, ${feet(x.now)}, CLIMBING ${feet(x.to)}.`, `${on(a.name, 'DEPARTURE')}, ${c} WITH YOU, ${feet(x.now)}, CLIMBING ${feet(x.to)}.`]),
   met: (c, a, x, pick) => (x.high ? `UP TO ${feet(x.high)}, ${c}.` : `ROGER, ${c}.`),
-  center: (c, a, x, pick) => pick([`OVER TO CENTER, ${c}. ${x.night ? 'GOOD NIGHT' : 'GOOD DAY'}.`, `GOING TO CENTER, ${c}, {SEE YA|GOOD DAY}.`]),
+  center: (c, a, x, pick) => pick([`OVER TO CENTER, ${c}. ${x.night ? 'GOOD NIGHT' : 'GOOD DAY'}.`, `GOING TO CENTER, ${c}, ${BYE}.`, `OVER TO CENTER, ${c}, ${x.night ? 'GOOD NIGHT' : BYE}.`]),
   back: (c, a, x) => `${way(x.by)} HEADING ${x.heading}, ${c}.`,
-  pattern: (c, a, x) => `${on(a.tower, 'TOWER')}, ${c}, ${way(x.by)} DOWNWIND RUNWAY ${runway(a.runway)}, TOUCH AND GO.`,
+  pattern: (c, a, x, pick) => pick([`${on(a.tower, 'TOWER')}, ${c}, ${way(x.by)} DOWNWIND RUNWAY ${runway(a.runway)}, TOUCH AND GO.`, `${on(a.tower, 'TOWER')}, ${c}, ${way(x.by)} DOWNWIND, RUNWAY ${runway(a.runway)}, TOUCH AND GO.`]),
 };
 
 /** What a pilot has to say about what somebody does down there, and what the controller makes of that: [the pilot, the controller]. */

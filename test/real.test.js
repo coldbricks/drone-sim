@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glueUp } from '../src/glue.js';
 import { MADE, SKIN, hold } from '../src/kit.js';
-import { areaOf, beside, measured, openings, outer, raise, survey, within } from '../src/real.js';
+import { areaOf, beside, cover, measured, openings, outer, raise, survey, within } from '../src/real.js';
 import { over } from '../src/roof.js';
 import { lookDown } from './above.js';
 
@@ -123,4 +123,20 @@ test('the outside of a large building gets the color it has in the picture, and 
   }
   const glass = raise(survey({ id: 'x1', kind: 'office', h: 60, made: 'glass' }, box(30, 30)));
   assert.ok(glass.every((b) => !outer(b, false) || b.m !== MADE.sheet), 'a front of glass stays glass');
+});
+
+test('cells under an outline: along the walls one finds the same as asking every cell', () => {
+  let s = 7, seen = 0;
+  const dice = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let t = 0; t < 70; t++) {
+    const n = 3 + Math.floor(dice() * 110), R = 6 + 60 * dice(), whole = t % 3 === 0; // some with corners right on the lines of the grid
+    const p = Array.from({ length: n }, (_, i) => { const a = 2 * Math.PI * i / n, r = R * (0.35 + 0.65 * dice()), at = [r * Math.cos(a), r * Math.sin(a)]; return whole ? at.map(Math.round) : at; });
+    const rim = [0.4, 2.5, 3.4, 6.4][t % 4], step = 1 + t % 2, x0 = -70 + (whole ? 0 : dice()), z0 = -70 + (whole ? 0 : dice()), N = 140 / step, box = t % 7 ? [0, 0, N - 1, N - 1] : [20, 31, N - 23, N - 12], slow = [], quick = [];
+    for (let k = box[1]; k <= box[3]; k++) for (let i = box[0]; i <= box[2]; i++) { const x = x0 + i * step, z = z0 + k * step, far = within(p, x, z) ? 0 : beside(p, x, z); if (far < rim) slow.push([i, k, x, z, far]); }
+    cover(p, rim, [x0, z0, step, step], box, (...x) => quick.push(x));
+    assert.deepEqual(quick, slow);
+    seen += slow.length;
+  }
+  assert.ok(seen > 50000);
+  cover([[0, 0], [1, 0], [0, 1]], 1, [0, 0, 1, 1], [5, 5, 4, 9], () => assert.fail('there is no such cell'));
 });

@@ -62,6 +62,15 @@ test('the ground under them closes every gap, and lies right under what Google h
   assert.ok([...wall.position].every(Number.isFinite) && Math.max(...wall.position.filter((_, i) => i % 3 === 1)) < 1);
 });
 
+test('the ground goes on under the hollow crowns next to a hole, but not into a house and not over a lawn', async () => {
+  const bare = () => 10, crown = (x, z) => x >= 2 && x < 30 && z > -20 && z < 20, raw = (x, z) => (crown(x, z) || (x < -4 && z > 0) ? 24 : 10), house = { is: (x) => x < -4 }, cells = [[0, 0], [1, 0], [0, 1], [1, 1]];
+  const { spots, position } = await bed(cells, { raw, bare, house }, 14), xs = spots.map((s) => s[0]);
+  assert.ok(Math.max(...xs) >= 15 && Math.max(...xs) <= 18, `${Math.max(...xs)}`);
+  assert.ok(Math.min(...xs) >= -1, 'nothing under the house');
+  assert.ok(position.every((v, i) => i % 3 !== 1 || Math.abs(v - 9.95) < 1e-4));
+  assert.equal((await bed(cells, { raw, bare, house })).spots.length, 25, 'one cell more around, as before');
+});
+
 test('a crown that hangs over a roof goes, and the roof stays; a shed on no list stays, too, and so does a car next to a tree', async () => {
   const t = [tree(4.3, 7, 13, 3.6), tree(-14, 9, 8, 3)], shed = (x, z) => x > -20 && x < -16 && z > 2 && z < 6, car = (x, z) => x > -10.4 && x < -8.6 && z > 12.6 && z < 17;
   const w = await world(t, (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5 ? 7 - 0.5 * Math.abs(z) : shed(x, z) ? 2.6 + 0.2 * (x + 18) : car(x, z) ? 1.3 : 0)), cells = [];

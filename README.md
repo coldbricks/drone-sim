@@ -96,12 +96,16 @@ one throw can clear a wood, and cars on the road do not do any better. Worst off
 real one: rubble rolls into it, traffic stops at its rim, and you can land a drone at the bottom. Bomb a lake, and a white column of water stands there instead. What falls into a river sinks, except for wood and tires. Too much? **EXPLOSIVE** (F6) turns it off, and then only bombs explode.
 
 **What you wreck stays wrecked.** Fly to the next street, smash that, too, and come back: the first one still lies there as you left it, craters included, and it is solid again as soon as you get close. A strong graphics card
-keeps some thirty houses in ruins, a small one about ten.
+keeps some thirty houses in ruins and 160 craters, a small one about ten and 40. **START OVER** (F10) puts all of it back.
+
+**Bombs fall from any height**, through the same air as everything else: from 3,800 feet that takes 11 seconds, and four in a row end up in the same crater. Every one of them digs it deeper.
+
+**Weapons are safe until you say so.** Hold **A** for a moment, on the Xbox controller and in the headset, or press **X** on the keyboard, and they are hot. Once more, and nothing goes off while you film. What is falling goes on falling.
 
 Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is our own building, put up behind Google's picture the moment you
 aim at it, from public sources:
 
-- **Outline** from OpenStreetMap and FEMA
+- **Outline** from OpenStreetMap, and from FEMA where nobody has drawn the building yet. When one map service is down, another one is asked
 - **Height, shape of the roof, chimney, and how the yard lies** from laser scans by the U.S. Geological Survey
 - **Color of every bit of the roof, solar panels included, lawn and driveway** from aerial photos by New York State and the Department of Agriculture
 - **What nobody can see from outside** is what is usual for a building like that: studs, trusses, boards, insulation, drywall, shingles, and a furnished home: sofa, bed, kitchen, bathtub, TV, a
@@ -235,12 +239,14 @@ The radar hangs to the left of your seat if you want it (**Y**, SKY), Newton's p
 | Stick | Up, down, turn | Move |
 | Trigger | Slow motion. On the ground: camera down | Throw, or shutter, where you point. On the ground: camera up |
 | Grip, held | Slow and exact. In WRECK: everything back up | Faster than its fastest gear. On the ground, or as a giant: go there |
-| Lower button | **X**: next seat | **A**: build. In a rescue: lamp |
+| Lower button | **X**: next seat | **A**: build. Held: weapons hot, or safe. In a rescue: lamp |
 | Upper button | **Y**: menu with drones, places, light, watching it again, all of it | **B**: something else to throw, to build, to fly |
 | Click the stick | Land | Sit straight again |
 | Both sticks down and in | Engines off, and on again | |
 
 Look at your hands and labels say what the buttons do right now. TAGS ON YOUR HANDS in the menu takes them away. The horizon stays level whatever the drone does, nothing shakes, and in turns it gets dark at the sides (the menu can switch that off).
+
+**SOUND** in the menu has a knob for everything that makes noise: engines, controller, pilots, radio noise, surroundings, crashes, alerts. Point at one and drag it. **START OVER** is there, too.
 
 **VIEW** in the menu is for your eyes: how far ahead the drone flies and how high you sit, how large the world is (real size down to a model on the table), how strong the 3D is, how much haze there is, how bright, how
 colorful and how sharp it all looks, and whether you want the screen in your hands and the labels.
@@ -307,7 +313,7 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Land on the needles, again from the start | | ; |
 | Areas | Menu button, then D-pad and A | Tab |
 | Animal rescue | Hold Menu button | 0 |
-| Wreck | A or B | X |
+| Wreck: weapons hot | Hold A | X |
 | Close, or cancel coming home | B | Esc |
 | MPH, knots or metric | | U |
 | Full screen | | F |
@@ -339,13 +345,15 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | What to build, while it is see-through | D-pad left, right | Wheel, [ ] |
 | Everything explodes, or only bombs | | F6 |
 | Everything back up | X | Backspace |
+| Start over: no ruins, no craters | | F10 |
+| Weapons hot, or safe | Hold A | X |
 | Watch it again | Hold X | P |
 | Faster | Click left stick | 3, 2 |
 | View: camera, behind, pilot | Y | V |
 | Another drone | Hold Y | 5 |
 | Camera settings, slew | Hold right stick in, hold left stick in | I, Y |
-| Out, or never mind | B | X, Esc |
-| Sound, clear everything | | J, Z |
+| Out, or never mind | B | Esc |
+| Sound, how loud is what, clear everything | | J, F7, Z |
 | Dares | | F4 |
 
 **While you watch it again**

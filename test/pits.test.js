@@ -65,6 +65,23 @@ test('other ground in the hole goes below it, and comes back in the replay', () 
   assert.ok(at[1] < 48 && told === 3);
 });
 
+test('they may be filled in any order, and then all the ground is back', () => {
+  const at = Float32Array.from(Array.from({ length: 41 * 41 }, (_, i) => [(i % 41) / 2 - 10, 0, Math.floor(i / 41) / 2 - 10]).flat()), high = new Float32Array(41 * 41).fill(1), low = () => Math.min(...at.filter((_, i) => i % 3 === 1)), told = () => {};
+  const dig = (x, z, r, deep) => { const p = new Pit({ x, z, r, deep, ground: (u, v) => at[3 * (Math.round((u + 10) * 2) + 41 * Math.round((v + 10) * 2)) + 1] ?? 0, luck: () => 0.5 }); p.lower(at, told); p.lower(at, told, high); return p; };
+  for (const order of [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0], [0, 2, 1], [2, 0, 1]]) {
+    const all = [dig(0, 0, 3, 1.4), dig(1.5, 1, 4, 1.9), dig(-1, 2, 2.5, 1)], there = [...all];
+    assert.ok(low() < -2);
+    order.forEach((k, n) => {
+      const p = all[k], left = there.slice(there.indexOf(p) + 1);
+      there.splice(there.indexOf(p), 1);
+      p.fill(left);
+      if (n < 2) for (const q of there) assert.ok(at[3 * (Math.round((q.x + 10) * 2) + 41 * Math.round((q.z + 10) * 2)) + 1] < -0.5, 'the others are still open');
+    });
+    assert.ok(at.every((v, i) => i % 3 !== 1 || v === 0), `${order}: it stays down at ${low()}`);
+    assert.ok(high.every((v) => v === 1));
+  }
+});
+
 test('a second one in the first is deeper, and the first knows it', () => {
   const a = new Pit({ x: 0, z: 0, r: 4, deep: 2, ground: flat, luck: luck() }), b = new Pit({ x: 1, z: 0, r: 4, deep: 1, ground: (x, z) => a.at(x, z) ?? 50, luck: luck(9) });
   assert.ok(b.at(1, 0) < 47.2 && b.at(1, 0) < a.at(1, 0) - 0.6);

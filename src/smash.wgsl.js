@@ -3,6 +3,8 @@
 // What touches or is glued together is held by up to four points, each with a force that is remembered from step to step.
 // Thing 0 is the ground: it never moves. Thing 1 is the drone: it moves on its own.
 
+import { AIR } from './fall.js';
+
 export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 24, colors: 13, grid: 1024, cell: 1.5, near: 32 };
 const S = SIZES;
 
@@ -472,9 +474,10 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   if (i > 1u && now.settle == 0u && now.late.w > 0. && m.l.y < -1.5 && pose[i].p.y > now.late.z && pose[i].p.y + g.l.y <= now.late.z && soaked(pose[i].p.xyz, 1.)) { hit(vec3f(pose[i].p.x, now.late.z, pose[i].p.z), t.mass, (t.kind & 0xffu) | 0x400u, length(m.l.xyz), i); } // it falls in
   if (i > 1u) {
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
-    let slow = exp(-h * (t.drag + .02)); let calm = select(1., .9, now.settle > 0u);
+    let slow = exp(-h * (t.drag + ${AIR})); let calm = select(1., .9, now.settle > 0u);
     m.l = vec4f(m.l.xyz * slow * calm, m.l.w); m.a = vec4f(m.a.xyz * exp(-h * (.4 * t.drag + .25)) * calm, 0.);
-    if (g.l.w > 0.) { let k = 1. - max(now.push.w, .35 * now.late.y) * (1. - smoothstep(.05 + .5 * now.late.y, .6 + 3.4 * now.late.y, length(m.l.xyz) + length(m.a.xyz) * length(t.half))); m.l = vec4f(m.l.xyz * k, m.l.w); m.a *= k * exp(-h * now.late.x); } // what touches something swings itself to rest, like every real building
+    if (g.l.w > 0.) { let falls = select(smoothstep(.5, .9, (m.l.y - m.l.w) / (now.push.y * h)), 0., now.settle > 0u); // two boards that are nailed together touch something, too, and still nothing holds them in the air
+      let k = 1. - (1. - falls) * max(now.push.w, .35 * now.late.y) * (1. - smoothstep(.05 + .5 * now.late.y, .6 + 3.4 * now.late.y, length(m.l.xyz) + length(m.a.xyz) * length(t.half))); m.l = vec4f(m.l.xyz * k, m.l.w); m.a *= k * exp(-h * now.late.x); } // what touches something swings itself to rest, like every real building
     motion[i] = m;
   }
   pose[i].p = vec4f(pose[i].p.xyz + g.l.xyz, min(.5, .125 * f32(atomicLoad(&marks[3u * THINGS + i])))); // the picture wants to know how broken it is

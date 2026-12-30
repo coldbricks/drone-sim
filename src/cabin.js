@@ -5,8 +5,10 @@ import { heading } from './seat.js';
 
 const _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _p = new Vector3(), _q = new Quaternion(), _m = new Matrix4(), UP = new Vector3(0, 1, 0);
 const COLORS = ['bg', 'panel', 'recess', 'card', 'border', 'borderHi', 'text', 'muted', 'dim', 'brand', 'bright', 'second', 'ok', 'caution', 'alarm', 'info'], LEVELS = { good: 'ok', warn: 'caution' };
-const LOW = 36 * Math.PI / 180; // so far under the middle of the view is the line with who made the world
-const ACROSS = 4, DOWN = 5, W = 1400, H = 960, TOP = 120, GAP = 18; // the menu, in pixels
+const RAD = Math.PI / 180;
+/** So far under the middle of the view is the line with who made the world: right at the lower edge of what one sees. lens: how an eye looks into the world, as WebXR gives it. */
+export const lowest = (lens) => (lens ? Math.max(36 * RAD, Math.min(47 * RAD, Math.atan((1 - lens[9]) / lens[5]) - 5 * RAD)) : 42 * RAD);
+const SIDE = 34, ACROSS = 4, DOWN = 5, W = 1400, H = 960, TOP = 120, GAP = 18; // the menu, in pixels
 /** Where every tile of a page goes, in pixels: { x, y, w, h }. across: so many columns. A tile may be several of them wide. Five rows, or more when there is more on it: nothing may fall off its end. */
 export function tiles(items, across = ACROSS) {
   const one = (W - GAP * (across + 1)) / across, at = [];
@@ -40,6 +42,8 @@ export class Cabin {
   ink = {};
   looked = 0; // 0 to 1: does one look at the screen in the hands?
   live = null; // what the drone's own camera sees: then that is on it
+  along = 0; // how far along the tile the hand points, 0 to 1: for knobs one drags
+  knob = null; // the one that is held right now
   wants = { screen: 1, labels: 1 }; // see wishes.js
   #screen = new Board(1024, 600, 0.25, 10);
   #glass = new Board(1400, 300, 1.15, 8);
@@ -50,7 +54,7 @@ export class Cabin {
   #needles = new Board(800, 800, 1.1, 9); // of an instrument approach, in the middle of the view
   #aim = new Board(192, 192, 0.06, 13); // the crosshair, where the hand points on the menu
   #tapped = 0;
-  #credit = new Board(1400, 124, 0.98, 8); // who made the world: Google wants that to be seen, and it is at the lower edge of what one sees, wherever one looks
+  #credit = new Board(1600, 40, 0.8, 8); // who made the world: Google wants that to be seen, and nobody wants it in front of them. One small line at the lower edge of what one sees
   #low = new Quaternion(); // where that is: it follows the head, a bit late
   #keys = { left: new Board(480, 330, 0.115, 11), right: new Board(480, 330, 0.115, 11) };
   #tiles = [];
@@ -147,11 +151,11 @@ export class Cabin {
     if (g.visible) { seat.ahead(1.9, now.load ? 4 : 27, 0, g.position); this.#toward(g, seat.ahead(0, 0, 0, _p)); g.fade = now.load ? 1 : 1 - seen; } // the same numbers once are enough
     const w = this.#credit;
     w.visible = !now.load && Boolean(now.credit);
-    if (w.visible) { this.#low.slerp(head.q, this.#low.angleTo(head.q) > 1.2 ? 1 : 1 - Math.exp(-(now.dt ?? 0.011) / 0.22)); w.position.set(0, -Math.sin(LOW), -Math.cos(LOW)).applyQuaternion(this.#low).multiplyScalar(1.5).add(head.p); w.quaternion.copy(this.#low).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -LOW)); }
+    if (w.visible) { this.#low.slerp(head.q, this.#low.angleTo(head.q) > 1.2 ? 1 : 1 - Math.exp(-(now.dt ?? 0.011) / 0.09)); const low = lowest(this.vr.lens); w.position.set(0, -Math.sin(low), -Math.cos(low)).applyQuaternion(this.#low).multiplyScalar(1.5).add(head.p); w.quaternion.copy(this.#low).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -low)); }
     this.#point(right, pages);
     // one of them is written per picture, so none comes late
     const n = this.#turn = (this.#turn + 1) % 5;
-    if (n === 0 && g.visible) this.#writeGlass(now); else if (n === 4 && w.visible) this.#writeCredit(now.credit); else if (n < 3 && s.visible) this.#writeScreen(now); else for (const k of ['left', 'right']) if (this.#keys[k].visible) this.#writeKeys(this.#keys[k], now.keys[k]);
+    if (n === 0 && g.visible) this.#writeGlass(now); else if (n === 4 && w.visible) this.#writeCredit(now.google); else if (n < 3 && s.visible) this.#writeScreen(now); else for (const k of ['left', 'right']) if (this.#keys[k].visible) this.#writeKeys(this.#keys[k], now.keys[k]);
   }
 
   #point(hand, pages) {
@@ -165,6 +169,7 @@ export class Cabin {
     const over = at ? this.#tiles.findIndex((t) => t && !t.off && at.x > t.x - GAP / 2 && at.x < t.x + t.w + GAP / 2 && at.y > t.y - GAP / 2 && at.y < t.y + t.h + GAP / 2) : -1;
     if (over !== this.#over && over >= 0) this.vr.rumble(12, 0.25, 'right');
     this.#over = over;
+    if (over >= 0) this.along = Math.max(0, Math.min(1, (at.x - this.#tiles[over].x - SIDE) / (this.#tiles[over].w - 2 * SIDE)));
     if (at) { // thin, open in the middle, and a bit over the menu
       const c = this.#aim, hit = Math.max(0, 1 - (performance.now() - this.#tapped) / 160);
       c.visible = true;
@@ -173,7 +178,7 @@ export class Cabin {
       c.scale.setScalar((over >= 0 ? 0.86 : 1) * (1 - 0.3 * hit));
       c.show(`${this.#skin} ${over >= 0} ${hit > 0}`, (p, s) => this.#cross(p, s / 2, over >= 0, hit > 0));
     }
-    m.show(JSON.stringify([this.#skin, title, over, this.#tiles.map((t) => t && [t.name, t.value, t.on, t.off, t.w])]), (c) => {
+    m.show(JSON.stringify([this.#skin, title, over, this.#tiles.map((t) => t && [t.name, t.value, t.on, t.off, t.w, t.level])]), (c) => {
       const { ink } = this;
       box(c, 3, 3, W - 6, H - 6, 34, `${ink.panel}f4`, ink.borderHi, 4);
       write(c, title, 40, 66, 48, ink.brand);
@@ -181,9 +186,19 @@ export class Cabin {
       this.#tiles.forEach((t, i) => {
         if (!t) return;
         const hot = i === over, { w, h } = t;
+        if (t.field && t.small) return wrap(t.name, 98).forEach((l, k, all) => write(c, l, t.x + w / 2, t.y + h / 2 + (k - (all.length - 1) / 2) * 27, 21, ink.muted, { at: 'center', bold: false, wide: w - 20 })); // who made all of this
         if (t.field) { box(c, t.x, t.y, w, h, 18, ink.bg, ink.borderHi, 3); return write(c, t.name, t.x + 28, t.y + h / 2, 46, t.empty ? ink.muted : ink.bright, { wide: w - 56 }); } // what was typed
         box(c, t.x, t.y, w, h, 18, hot ? ink.card : ink.recess, hot ? ink.bright : t.on ? ink.info : ink.border, hot ? 6 : 3);
         const two = t.value !== undefined && t.value !== '', color = t.off ? ink.dim : t.on ? ink.info : ink.text;
+        if (t.level !== undefined) { // a knob one drags
+          const x = t.x + SIDE, wide = w - 2 * SIDE, y = t.y + 0.7 * h;
+          write(c, t.name, x, t.y + 0.33 * h, 34, color, { wide: 0.7 * wide });
+          write(c, t.value, x + wide, t.y + 0.33 * h, 34, t.off ? ink.dim : ink.bright, { at: 'right' });
+          box(c, x, y - 9, wide, 18, 9, ink.bg, ink.border, 2);
+          box(c, x, y - 9, Math.max(18, wide * t.level), 18, 9, t.off ? ink.dim : ink.info);
+          box(c, x + wide * t.level - 9, y - 20, 18, 40, 7, t.off ? ink.muted : ink.bright);
+          return;
+        }
         write(c, t.name, t.x + w / 2, t.y + h * (two ? 0.34 : 0.5), two ? 30 : 38, two ? ink.muted : color, { at: 'center', wide: w - 30 });
         if (two) write(c, t.value, t.x + w / 2, t.y + h * 0.68, 38, color, { at: 'center', wide: w - 30 });
       });
@@ -204,8 +219,9 @@ export class Cabin {
 
   #writeCredit(text) {
     this.#credit.show(`${this.#skin} ${text}`, (c, w, h) => {
-      const { ink } = this, all = wrap(text), size = all.length > 3 ? 24 : 27, step = Math.min(40, h / all.length);
-      all.forEach((l, i) => { const y = h / 2 + (i - (all.length - 1) / 2) * step; c.font = `700 ${size}px "Cascadia Mono",Consolas,monospace`; const wide = Math.min(w - 20, c.measureText(l).width + 28); box(c, (w - wide) / 2, y - step * 0.46, wide, step * 0.92, 8, `${ink.bg}66`); write(c, l, w / 2, y, size, ink.muted, { at: 'center', wide: w - 40 }); });
+      const { ink } = this;
+      for (const [x, y] of [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5]]) write(c, text, w / 2 + x, h / 2 + y, 22, `${ink.bg}90`, { at: 'center', wide: w - 20 }); // a thin dark rim, so that it can be read on everything
+      write(c, text, w / 2, h / 2, 22, `${ink.muted}d0`, { at: 'center', wide: w - 20 });
     });
   }
 

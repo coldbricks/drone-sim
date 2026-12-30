@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { RADIO } from '../src/sky.js';
 import { ends } from '../src/approach.js';
 import { Talk, Tracon, lasts } from '../src/tracon.js';
-import { CROSS, FT, GLIDE, KT, NM, behind } from '../src/wings.js';
+import { CROSS, FT, GLIDE, KT, NM, behind, turn } from '../src/wings.js';
 
 Object.assign(RADIO, JSON.parse(readFileSync(new URL('../web/towers.json', import.meta.url), 'utf8')));
 // runways as the FAA lists them
@@ -20,12 +20,14 @@ function tracon(id, end, { leave = end, ...o } = {}) {
   const field = { id, pad: false, private: false, ...FIELDS[id] }, all = ends(field), r = RADIO[id];
   return new Tracon({ field, end: all.find((e) => e.name === end), leave: all.find((e) => e.name === leave), east: -13, names: { name: r[1] || r[0], tower: r[0], center: r[6], freq: { tower: r[2], ground: r[4], center: r[7] } }, ils: r[8].split(' ').includes(end), ...o });
 }
+/** One goes around while somebody takes off: the tower looks at both until their courses are apart (5-8-5, 7-2-1). */
+const seen = (a, b) => a.job === 'cross' && !a.met && /go|up|out/.test(b.job) && (a.bends || Math.abs(turn(a.way, b.way)) > 28);
 /** Two that are closer than they may be: three miles or a thousand feet, on the final less if the book says so. Whoever looks out of the window looks for itself, and one that takes off has its own rule (5-8-4), see below. */
 function close(w) {
   const up = w.planes.filter((p) => !p.down && p.job !== 'over' && !p.vfr), out = [], near = (p) => p.job === 'final' && w.final.at(p.e, p.n).out < 3 * NM;
   for (const [i, p] of up.entries()) for (const q of up.slice(i + 1)) {
     const far = Math.hypot(p.e - q.e, p.n - q.n) / NM, tall = Math.abs(p.h - q.h) / FT, least = p.job === 'final' && q.job === 'final' ? (p.sees || q.sees ? 1.5 : 2.3) : 2.9;
-    if (tall < 900 && far < least && ![[p, q], [q, p]].some(([a, b]) => near(a) && /go|up|out/.test(b.job))) out.push(`${p.one.call} ${p.job} and ${q.one.call} ${q.job}: ${far.toFixed(2)} NM, ${tall.toFixed(0)} ft`);
+    if (tall < 900 && far < least && ![[p, q], [q, p]].some(([a, b]) => (near(a) && /go|up|out/.test(b.job)) || seen(a, b))) out.push(`${p.one.call} ${p.job} and ${q.one.call} ${q.job}: ${far.toFixed(2)} NM, ${tall.toFixed(0)} ft`);
   }
   return out;
 }
@@ -92,7 +94,7 @@ test('a drone that is cleared for the approach is one of them: behind the others
   const said = [], w = tracon('ALB', '19', { size: 2, rate: 13, dice: dice(21) }), out0 = 3 * NM, fast = 38;
   w.step(1500);
   let n = 0;
-  while (!w.gap(out0 / fast + 10) && n++ < 900) w.step(1);
+  while (!w.gap(out0 / fast + 10, out0) && n++ < 900) w.step(1);
   assert.ok(n < 900, 'there is a gap sooner or later');
   w.speak = (part) => { said.push(part.show); return null; };
   const p = w.admit(), at = (out, down = false) => { const [e, n] = w.final.spot(out), a = w.final.course * Math.PI / 180, v = down ? 0 : fast; return { e, n, h: w.final.ground + (down ? 0 : CROSS + out * GLIDE), vel: [v * Math.sin(a), v * Math.cos(a), -v * GLIDE], down, landed: down }; };
@@ -112,11 +114,29 @@ test('a drone that is cleared for the approach is one of them: behind the others
   assert.ok(!w.guest && w.before === null);
 });
 
+test('nobody who is behind the drone and twice as fast has to fly through it', () => {
+  for (let seed = 40; seed < 52; seed++) {
+    const w = tracon('ALB', '19', { size: 2, rate: 13, dice: dice(seed) }), out0 = 3 * NM, fast = 38;
+    w.step(1500);
+    let n = 0;
+    while (!w.gap(out0 / fast + 10, out0) && n++ < 1800) w.step(1);
+    if (n >= 1800) continue; // no gap in half an hour: then it waits
+    const p = w.admit();
+    let closest = Infinity;
+    for (let out = out0; out > 0; out -= fast) {
+      const [e, k] = w.final.spot(out), a = w.final.course * Math.PI / 180;
+      w.step(1, { e, n: k, h: w.final.ground + CROSS + out * GLIDE, vel: [fast * Math.sin(a), fast * Math.cos(a), -fast * GLIDE], down: false, landed: false });
+      for (const q of w.planes) if (q !== p && q.job === 'final' && !q.down && !q.vfr) closest = Math.min(closest, Math.hypot(q.e - p.e, q.n - p.n) / NM);
+    }
+    assert.ok(closest > 1, `${closest.toFixed(2)} NM with ${seed}`);
+  }
+});
+
 test('who comes behind the drone hears that it is a drone', () => {
   const w = tracon('LGA', '22', { size: 3, rate: 15, dice: dice(30) }), said = [];
   w.step(1800);
   for (let round = 0; round < 12 && !said.some((s) => /FOLLOW THE DRONE/.test(s)); round++) {
-    for (let n = 0; !w.gap(150) && n < 900; n++) w.step(1);
+    for (let n = 0; !w.gap(150, 5200) && n < 900; n++) w.step(1);
     w.speak = (part) => { said.push(part.show); return null; };
     w.admit();
     for (let out = 5200; out > 0; out -= 34) { const [e, n] = w.final.spot(out); w.step(1, { e, n, h: w.final.ground + CROSS + out * GLIDE, vel: [-20, -27, -1.8], down: false, landed: false }); }

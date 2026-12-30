@@ -2,10 +2,12 @@
 // and with the right melody: the end of a sentence comes from the end of a sentence. With enough of them nobody hears that it was never said in one go. data/voice_bank/ holds one, if somebody has made it.
 import { aloud, tokens } from './phrases.js';
 
+const DIGIT = new Set('ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINER'.split(' '));
 const COMMA = 1, END = 2;
 /** How much it costs when a piece was followed by something else than it is now: [what is wanted][what it was]. 0: the next word, 1: a comma, 2: the end. */
 const TAIL = [[0, 1.6, 2.6], [1.6, 0, 1.1], [2.6, 1.3, 0]];
-const PIECE = 1, INSIDE = 1.3, LOUD = 1.6, LUCK = 0.4, SEAMS = new Set(['AT', 'GUSTS', 'RUNWAY', 'HEADING', 'UNTIL', 'FROM', 'CONTACT', 'POINT', 'APPROACH', 'ADVISE']); // each piece, one more if it begins in the middle of a phrase, a cut where the voice is loud, less before one of these words, and a little chance, so that it does not always sound the same
+const SHUT = /^(F|H|S|C|K|P|Q|T(?!H)|J|X|Z)/, EDGE = 0.03, LAST = 0.06; // words that begin with a hiss or with the mouth closed: a cut before them is in a moment of quiet. How much of a take lies before its first word and after its last one, in seconds: that much voice_store.mjs leaves there
+const PIECE = 1, INSIDE = 1.3, LOUD = 1.6, LUCK = 0.4, GROUP = 1.1, SEAMS = new Set(['AT', 'GUSTS', 'RUNWAY', 'HEADING', 'UNTIL', 'FROM', 'CONTACT', 'POINT', 'APPROACH', 'ADVISE']); // each piece, one more if it begins in the middle of a phrase, a cut where the voice is loud, less before one of these words, a little chance, so that it does not always sound the same, and a cut in the middle of a number
 
 export class Bank {
   #sentences = 0;
@@ -17,24 +19,26 @@ export class Bank {
   constructor({ rate, said }) {
     this.rate = rate;
     this.#sentences = said.length;
-    for (const { t, c, w: what } of said) {
-      if (what) { if (!this.moments.has(what)) this.moments.set(what, []); this.moments.get(what).push({ a: c[0], b: c.at(-3), text: t }); continue; }
+    said.forEach(({ t, c, w: what }, s) => {
+      const lo = Math.max(0, c[0] - Math.round(EDGE * rate)), hi = Math.min(said[s + 1] ? said[s + 1].c[0] - Math.round(EDGE * rate) : Infinity, c.at(-3) + Math.round(LAST * rate)); // what belongs to this take
+      if (what) { if (!this.moments.has(what)) this.moments.set(what, []); this.moments.get(what).push({ a: c[0], b: c.at(-3), lo, hi, text: t }); return; }
       tokens(t).forEach(({ w, stop }, k) => {
         const [a, b, i, o] = c.slice(4 * k, 4 * k + 4);
         if (!this.#at.has(w)) this.#at.set(w, []);
         if (i >= 0) this.#at.get(w).push(this.#words.length); // less than nothing: it was not said well enough
-        this.#words.push({ w, stop, a, b, i: Math.abs(i), o, bad: i < 0, first: k === 0 });
+        this.#words.push({ w, stop, a, b, i: Math.abs(i), o, bad: i < 0, first: k === 0, lo, hi });
       });
-    }
+    });
   }
 
   get size() { return this.#sentences; }
 
-  /** The pieces of a sentence: [{ a, b, stop }], in samples, or null if there is a word nobody has said. {this|that}: the first that is there. luck: 0 to 1. */
+  /** What this voice makes of {this|that}: the first that it can say. */
+  words(text) { return text.replace(/\{([^{}]*)\}/g, (_, list) => { const all = list.split('|'); return all.find((t) => tokens(aloud(t)).every(({ w }) => this.#at.get(w)?.length)) ?? all[0]; }); }
+
+  /** The pieces of a sentence: [{ a, b, stop, lo, hi }], in samples, or null if there is a word nobody has said. lo, hi: what around it belongs to the same take. {this|that}: see words(). luck: 0 to 1. Its `cost` says how well it can be said: the fewer pieces the less. */
   find(text, luck = Math.random) {
-    let known = true;
-    const flat = text.replace(/\{([^{}]*)\}/g, (_, list) => { const all = list.split('|'), good = all.find((t) => tokens(aloud(t)).every(({ w }) => this.#at.get(w)?.length)); known &&= good !== undefined; return good ?? all[0]; });
-    const want = known ? tokens(aloud(flat)) : [], n = want.length, words = this.#words;
+    const want = tokens(aloud(this.words(text))), n = want.length, words = this.#words, digit = (w) => DIGIT.has(w);
     if (!n || want.some(({ w }) => !this.#at.get(w)?.length)) return null;
     want[n - 1].stop = END;
     const best = Array.from({ length: n + 1 }, (_, i) => ({ cost: i === n ? 0 : Infinity }));
@@ -42,7 +46,7 @@ export class Bank {
       const fresh = i === 0 || want[i - 1].stop > 0;
       for (const p of this.#at.get(want[i].w)) {
         const before = words[p].first || words[p - 1].stop > 0;
-        const head = PIECE + (fresh ? (before ? 0 : 1.2) : INSIDE * (SEAMS.has(want[i].w) ? 0.4 : 1) + (before ? 0.9 : 0)) + LOUD * words[p].i + LUCK * luck();
+        const head = PIECE + (fresh ? (before ? 0 : 1.2) : INSIDE * (SEAMS.has(want[i].w) ? 0.4 : 1) * (SHUT.test(want[i].w) ? 0.6 : 1) + (digit(want[i].w) && digit(want[i - 1].w) ? GROUP * (i + 1 < n && want[i].stop === 0 && digit(want[i + 1].w) ? 1 : 0.5) : 0) + (before ? 0.9 : 0)) + LOUD * words[p].i + LUCK * luck();
         for (let k = 0; i + k < n; k++) {
           const x = words[p + k], y = want[i + k];
           if (!x || x.w !== y.w || x.bad || (k && x.first)) break;
@@ -54,7 +58,8 @@ export class Bank {
       if (best[i].cost === Infinity) return null;
     }
     const out = [];
-    for (let i = 0; i < n; i += best[i].n) { const { p, n: k } = best[i]; out.push({ a: words[p].a, b: words[p + k - 1].b, stop: want[i + k - 1].stop, words: want.slice(i, i + k).map((x) => x.w).join(' ') }); }
+    for (let i = 0; i < n; i += best[i].n) { const { p, n: k } = best[i]; out.push({ a: words[p].a, b: words[p + k - 1].b, stop: want[i + k - 1].stop, lo: words[p].lo, hi: words[p].hi, words: want.slice(i, i + k).map((x) => x.w).join(' ') }); }
+    out.cost = best[0].cost;
     return out;
   }
 }

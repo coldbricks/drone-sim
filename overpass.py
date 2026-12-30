@@ -1,7 +1,7 @@
 """Questions to OpenStreetMap (ODbL). Several people run the same service for everybody. When one of them is down or has too much to do, the next one is asked, and the first is left alone for a while."""
 import json, time, urllib.parse
 
-HOSTS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
+HOSTS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
 REST = 300  # seconds
 _down = {}  # until when
 

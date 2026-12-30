@@ -177,9 +177,25 @@ export function hedge(edges) {
 }
 
 /** The ground under them, where Google has none: a net over all the cells that are gone and one more around them. cells: [x, z] of their corners, a meter each. Gives { position, index, spots: [[x, z] of every corner] }. */
-export async function bed(cells, { raw, bare }) {
+export async function bed(cells, { raw, bare, house = null }, under = 0) {
   const at = new Map(), spots = [], index = [], all = new Set(cells.map(([x, z]) => `${x},${z}`)), open = [...all];
   for (const k of open) { const [x, z] = k.split(',').map(Number); for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) all.add(`${x + a},${z + b}`); }
+  if (under) { // Google's crowns are hollow: next to the holes one looks below them
+    let edge = [...all].map((k) => k.split(',').map(Number));
+    for (let d = 0; d < under && edge.length; d++) {
+      const next = [];
+      for (const [x, z] of edge) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const k = `${x + a},${z + b}`;
+        if (all.has(k)) continue;
+        const y = bare(x + a + 0.5, z + b + 0.5), h = raw(x + a + 0.5, z + b + 0.5);
+        if (y === null || h === null || h < y + 2 || house?.is(x + a + 0.5, z + b + 0.5, 0.6)) continue;
+        all.add(k);
+        next.push([x + a, z + b]);
+      }
+      edge = next;
+      const r = rest(); if (r) await r;
+    }
+  }
   const corner = (x, z) => { const k = `${x},${z}`; let i = at.get(k); if (i === undefined) { at.set(k, i = spots.length); spots.push([x, z]); } return i; };
   for (const k of all) { const [x, z] = k.split(',').map(Number), [a, b, c, d] = [corner(x, z), corner(x, z + 1), corner(x + 1, z), corner(x + 1, z + 1)]; index.push(a, b, c, c, b, d); }
   const high = new Float32Array(spots.length), low = (x, z) => { const y = bare(x, z), h = raw(x, z); return y !== null && h !== null && h < y + 0.45 ? h : y; }; // where Google shows the ground, ours lies right under it

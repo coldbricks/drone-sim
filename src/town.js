@@ -27,8 +27,9 @@ export class Town {
   look({ lat, lon }) {
     if (this.#asking || (this.#at && Math.hypot((lat - this.#at.lat) * north, (lon - this.#at.lon) * east(lat)) < FAR) || performance.now() < (this.again ?? 0)) return this.#asking;
     const at = { lat, lon }, over = this.over(lat, lon).catch(() => []), soon = Promise.race([over, new Promise((ok) => { setTimeout(ok, 1500, null); })]); // the houses do not wait for the bridges
-    return this.#asking = Promise.all([this.ask(lat, lon), soon]).then(([{ buildings, trees = [], lots = [], new: more = [] }, bridges]) => {
+    return this.#asking = Promise.all([this.ask(lat, lon), soon]).then(([{ buildings, trees = [], lots = [], new: more = [], later = false }, bridges]) => {
       this.#at = at;
+      if (later) setTimeout(() => { if (this.#at === at) this.#at = null; }, 12000); // a better list is on its way
       if (!bridges) over.then((l) => { if (l.length && this.#at === at) this.#at = null; }); // and are asked for again once they are there
       const now = new Map(), better = [];
       for (const b of buildings) { const old = this.homes.get(b.id); if (old && b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g)) && !old.busy) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
@@ -119,7 +120,20 @@ export class Town {
   }
 
   /** The trees within reach of a spot, in the frame. */
-  wood(x, z, reach) { return this.trees.flatMap(([lon, lat, h, r, base, kind]) => { const [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach && !this.#bridged(lat, lon) ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
+  wood(x, z, reach) { return this.trees.flatMap((t) => { const [lon, lat, h, r, base, kind] = t, [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach && !this.#bridged(lat, lon) && !this.#indoors(t) ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
+
+  /** Would a tree stand in a house? The laser took what is on that roof for a treetop, because the house was on no list yet. */
+  #indoors(tree) {
+    const { homes, trees } = this, S = 50;
+    if (this.#rooms?.homes !== homes || this.#rooms.trees !== trees) {
+      const cells = new Map(), out = new Set();
+      for (const h of homes.values()) { if (h.b.kind === 'bridge') continue; const p = this.put(h); for (let i = Math.floor((p.x - p.r) / S); i <= (p.x + p.r) / S; i++) for (let j = Math.floor((p.z - p.r) / S); j <= (p.z + p.r) / S; j++) { const key = i + ',' + j; (cells.get(key) ?? cells.set(key, []).get(key)).push(p.out); } }
+      for (const t of trees) { const [x, z] = this.place(t[1], t[0]); if (cells.get(Math.floor(x / S) + ',' + Math.floor(z / S))?.some((ring) => within(ring, x, z))) out.add(t); }
+      this.#rooms = { homes, trees, out };
+    }
+    return this.#rooms.out.has(tree);
+  }
+  #rooms = null;
 
   /** Is there a bridge at a spot on Earth? The laser takes its lamps, its signs and its piers for trees. */
   #bridged(lat, lon) {
@@ -155,7 +169,9 @@ export class Town {
 
   /** Which part of a large one lies there. */
   part(h, x, z) {
-    const s = this.plan(h), c = Math.cos(s.turn), n = Math.sin(s.turn), u = (x - h.x) * c - (z - h.z) * n, v = (x - h.x) * n + (z - h.z) * c, off = (b) => Math.hypot(Math.max(b[0] - u, 0, u - b[2]), Math.max(b[1] - v, 0, v - b[3]));
-    return s.parts.reduce((best, b, i) => (b && off(b) < off(s.parts[best]) ? i : best), 0);
+    const s = this.plan(h), c = Math.cos(s.turn), n = Math.sin(s.turn), u = (x - h.x) * c - (z - h.z) * n, v = (x - h.x) * n + (z - h.z) * c;
+    let best = 0, least = Infinity;
+    for (let i = 0; i < s.parts.length; i++) { const b = s.parts[i]; if (!b) continue; const d = Math.max(b[0] - u, 0, u - b[2]) ** 2 + Math.max(b[1] - v, 0, v - b[3]) ** 2; if (d < least) { least = d; best = i; } }
+    return best;
   }
 }

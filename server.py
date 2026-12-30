@@ -16,6 +16,7 @@ from pathlib import Path
 import overpass
 import roads
 import sky
+from outlines import across, area_of, inside, merge
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.environ.get("DRONE_SIM_PORT", 8107))
@@ -364,21 +365,6 @@ def number(v):
     return float(m[1]) if m else None
 
 
-def area_of(ring):
-    """In square meters. ring: [lon, lat] each."""
-    k = 111_320 * math.cos(math.radians(ring[0][1]))
-    p = [((x - ring[0][0]) * k, (y - ring[0][1]) * 110_950) for x, y in ring]
-    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1]))) / 2
-
-
-def inside(x, y, ring):
-    hit = False
-    for (a, b), (c, d) in zip(ring, ring[1:] + ring[:1]):
-        if (b > y) != (d > y) and x < (c - a) * (y - b) / (d - b) + a:
-            hit = not hit
-    return hit
-
-
 def rings(e, role="outer"):
     """The outer lines of a building in OpenStreetMap, or those around its courtyards ("inner"); some come in pieces."""
     if e["type"] == "way":
@@ -521,13 +507,19 @@ def from_osm(south, west, north, east, patience=25):
         if "parts" in b:
             b["parts"] = sorted(b["parts"], key=lambda p: -area_of(p["ring"]))[:12]
             b["h"] = b["h"] or max(p["to"] for p in b["parts"])
-        yards = b.pop("yards", [])
-        if yards and "parts" not in b and len(all_of := wings(b["ring"], yards)) > 1:
-            b["parts"], b["open"] = [{"ring": p, "from": 0, "to": None} for p in all_of], round(sum(map(area_of, yards)))  # to: as high as the whole house
+        opened(b)
     for lot in lots:
         if here := [line for line in aisles if any(inside(*p, lot["ring"]) for p in line)]:
             lot["aisles"] = here
     return {"homes": out, "lots": lots, "things": [x for e in others if (x := thing(e, ways)) and south <= x["at"][1] < north and west <= x["at"][0] < east]}
+
+
+def opened(b):
+    """Its courtyards: a building in pieces that stand around them."""
+    yards = b.pop("yards", [])
+    if yards and "parts" not in b and len(all_of := wings(b["ring"], yards)) > 1:
+        b["parts"], b["open"] = [{"ring": p, "from": 0, "to": None} for p in all_of], round(sum(map(area_of, yards)))  # to: as high as the whole house
+    return b
 
 
 def from_fema(south, west, north, east, patience=25):
@@ -541,11 +533,12 @@ def from_fema(south, west, north, east, patience=25):
         for i, poly in enumerate([g.get("coordinates", [])] if g.get("type") == "Polygon" else g.get("coordinates", [])):
             ring = [[round(x, 7), round(y, 7)] for x, y in (poly[0][:-1] if poly else [])]
             if len(ring) >= 3 and area_of(ring) >= 12:
-                out.append({"id": f"f{p['BUILD_ID']}" + (f"-{i}" if i else ""), "ring": ring, "kind": kind, "h": number(p.get("HEIGHT")) or None, "floors": None, "from": 0})
+                yards = [y for y in ([[round(x, 7), round(y, 7)] for x, y in hole[:-1]] for hole in poly[1:]) if len(y) >= 3 and area_of(y) >= 40 and all(inside(*q, ring) for q in y)]
+                out.append({**({"yards": yards} if yards else {}), "id": f"f{p['BUILD_ID']}" + (f"-{i}" if i else ""), "ring": ring, "kind": kind, "h": number(p.get("HEIGHT")) or None, "floors": None, "from": 0})
     return out
 
 
-LIST_VERSION = 2  # goes up when more is found in the public lists: then every square is asked for again when somebody comes by
+LIST_VERSION = 3  # goes up when more is found in the public lists: then every square is asked for again when somebody comes by
 WAIT = {}  # squares that did not answer a moment ago
 
 
@@ -555,66 +548,106 @@ def listed(row, col):
     return (known["homes"], known.get("version") == LIST_VERSION) if isinstance(known, dict) else (known, False)
 
 
-def square(row, col):
-    """All buildings of one square, from both lists: an outline from OpenStreetMap where there is one, with what FEMA knows about it."""
-    name = f"buildings/{row}_{col}.json"
-    with SQUARES:
+def over_there(boxes, row, col):
+    """What is drawn in OpenStreetMap in these boxes, outside of a square: from the lists next to it as far as they are here already, or else it is asked for."""
+    out, ask = {}, []
+    for south, west, north, east in boxes:
+        lists = [listed(r, c)[0] for r in range(math.floor(south * 100), math.floor(north * 100) + 1) for c in range(math.floor(west * 100), math.floor(east * 100) + 1) if (r, c) != (row, col)]
+        if None in lists:
+            ask.append(f"({south},{west},{north},{east})")
+        for b in (b for known in lists for b in known or [] if b["id"][0] != "f"):
+            if min(p[0] for p in b["ring"]) < east and max(p[0] for p in b["ring"]) > west and min(p[1] for p in b["ring"]) < north and max(p[1] for p in b["ring"]) > south:
+                out[b["id"]] = {k: b[k] for k in ("id", "ring", "h", "floors") if k in b}
+    if ask:
+        what = "".join(f'way["building"]{box};relation["building"]{box};' for box in ask[:60])
+        for e in overpass.ask(get, f"[out:json][timeout:20];({what});out body geom;", 25):
+            t = e.get("tags", {})
+            for i, ring in enumerate(rings(e)):
+                ring = [[round(x, 7), round(y, 7)] for x, y in (ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring)]
+                if len(ring) >= 3 and t.get("building") not in ("no", "roof", "ruins", "construction", "collapsed", "bridge"):
+                    key = f"{e['type'][0]}{e['id']}" + (f"-{i}" if i else "")
+                    out[key] = {"id": key, "ring": ring, "h": number(t.get("height")) or None, "floors": number(t.get("building:levels")) or None}
+    return list(out.values())
+
+
+def fetched(row, col, known, patience):
+    """Asks both lists for a square, and keeps the answer when it is all of it. Returns the buildings, or the ones that are known when something is missing."""
+    name, box = f"buildings/{row}_{col}.json", (row / 100, col / 100, (row + 1) / 100, (col + 1) / 100)
+    with ThreadPoolExecutor(2) as pool:
+        jobs, found, lost = [pool.submit(f, *box, patience) for f in (from_osm, from_fema)], [], []
+        for job in jobs:
+            try:
+                found.append(job.result())
+            except (OSError, ValueError, KeyError) as e:
+                found.append([])
+                lost.append(e)
+    if lost and known is not None and not (found[1] and any(b["id"][0] != "f" for b in known)):  # better the old one than half a new one
+        return known
+    if len(lost) == 2:
+        raise Refused(502, "The lists of buildings do not answer")
+    about, fema, there = found[0] or {"homes": []}, found[1], []
+    if lost and known is not None:  # OpenStreetMap does not answer, but the old list has what was drawn there
+        was = load(name, None)
+        about = {**(was if isinstance(was, dict) else {}), "homes": [b for b in known if b["id"][0] != "f"]}
+    if about["homes"] and fema:
+        try:
+            there = over_there(across(fema, *box), row, col)
+        except (OSError, ValueError, KeyError) as e:
+            lost.append(e)
+            fema = [f for f in fema if not across([f], *box)]
+    homes = [opened(b) for b in merge(about["homes"], fema, there)]
+    for b in homes:
+        kind, h = b.pop("use", ("", None))
+        b["kind"], b["h"] = b["kind"] or kind, b["h"] or (h if not b.get("floors") else None)
+    if lost and known is None:
+        return homes
+    with KEEPING:
+        (DATA / "buildings").mkdir(parents=True, exist_ok=True)
+        save(name, {**about, "version": 0 if lost else LIST_VERSION, "homes": homes})  # 0: better than it was, but not all of it
+        old, scans = {b["id"] for b in known or []}, load(f"buildings/{row}_{col}.scan.json", None)
+        if known is not None and scans and any(b["id"] not in old and area_of(b["ring"]) > 60 for b in homes):  # their roofs were taken for trees: the laser scan has to be read again
+            save(f"buildings/{row}_{col}.scan.json", {**scans, "version": 0})
+    return homes
+
+
+LATER, KEEPING = {}, threading.Lock()  # squares with an old list that are asked for again, and nobody else writes meanwhile
+_renewing = None
+
+
+def renew():
+    """One square after the other, the last one first: that is where somebody is right now."""
+    while LATER:
+        row, col = next(reversed(LATER))
         known, whole = listed(row, col)
-        if whole or known is not None and time.time() < WAIT.get(name, 0):
-            return known
-        box = (row / 100, col / 100, (row + 1) / 100, (col + 1) / 100)
-        with ThreadPoolExecutor(2) as pool:
-            jobs, found, lost = [pool.submit(f, *box, 25 if known is None else 6) for f in (from_osm, from_fema)], [], []  # who has an old list does not wait long for the new one
-            for job in jobs:
-                try:
-                    found.append(job.result())
-                except (OSError, ValueError, KeyError) as e:
-                    found.append([])
-                    lost.append(e)
-        if lost and known is not None:  # better the old one than half a new one
-            WAIT[name] = time.time() + 600
-            return known
-        if len(lost) == 2:
-            raise Refused(502, "The lists of buildings do not answer")
-        about, fema = found[0] or {"homes": []}, found[1]
-        osm, cells = about["homes"], {}
-        for b in osm:  # to find quickly what stands where
-            xs, ys = [p[0] for p in b["ring"]], [p[1] for p in b["ring"]]
-            for i in range(math.floor(min(xs) * 2000), math.floor(max(xs) * 2000) + 1):
-                for j in range(math.floor(min(ys) * 2000), math.floor(max(ys) * 2000) + 1):
-                    cells.setdefault((i, j), []).append(b)
-        more, both, most = [], {}, {}  # how much of a house the other list's outline of it covers, so the best one tells what it is
-        for f in fema:
-            xs, ys = [p[0] for p in f["ring"]], [p[1] for p in f["ring"]]
-            spots = [(x, y) for u in range(1, 14, 2) for v in range(1, 14, 2) if inside(x := min(xs) + (max(xs) - min(xs)) * u / 14, y := min(ys) + (max(ys) - min(ys)) * v / 14, f["ring"])]
-            hits = {}
-            for x, y in spots:
-                for b in cells.get((math.floor(x * 2000), math.floor(y * 2000)), []):
-                    if inside(x, y, b["ring"]):
-                        hits.setdefault(b["id"], [b, 0])[1] += 1
-                        break
-            for b, n in hits.values():
-                if n > most.get(b["id"], 0) and (n > 2 or n > 0.15 * len(spots)):
-                    most[b["id"]] = n
-                    b["use"] = (f["kind"], f["h"])
-            if not hits and not any(inside(*p, f["ring"]) for i in range(math.floor(min(xs) * 2000), math.floor(max(xs) * 2000) + 1) for j in range(math.floor(min(ys) * 2000), math.floor(max(ys) * 2000) + 1) for b in cells.get((i, j), []) for p in b["ring"]):
-                more.append(f)  # nobody has drawn it in OpenStreetMap yet
-            both.setdefault((math.floor(xs[0] * 400), math.floor(ys[0] * 400)), []).append(f not in more[-1:])
-        for f in more:  # where nearly every house is in both lists, what only this one has is a tree, or a house that is drawn next to where it stands
-            i, j = math.floor(f["ring"][0][0] * 400), math.floor(f["ring"][0][1] * 400)
-            around = [hit for di in (-1, 0, 1) for dj in (-1, 0, 1) for hit in both.get((i + di, j + dj), [])]
-            if sum(around) < 0.7 * len(around) or area_of(f["ring"]) > 400:  # no tree is that large
-                osm.append(f)
-        for b in osm:
-            kind, h = b.pop("use", ("", None))
-            b["kind"], b["h"] = b["kind"] or kind, b["h"] or (h if not b.get("floors") else None)
-        if not lost:
-            (DATA / "buildings").mkdir(parents=True, exist_ok=True)
-            save(name, {**about, "version": LIST_VERSION, "homes": osm})
-            old, scans = {b["id"] for b in known or []}, load(f"buildings/{row}_{col}.scan.json", None)
-            if known is not None and scans and any(b["id"] not in old and area_of(b["ring"]) > 60 for b in osm):  # their roofs were taken for trees: the laser scan has to be read again
-                save(f"buildings/{row}_{col}.scan.json", {**scans, "version": 0})
-        return osm
+        try:
+            if not whole:
+                fetched(row, col, known, 45)
+                if not listed(row, col)[1]:
+                    WAIT[row, col] = time.time() + 600
+        except Exception as e:  # whatever it is, the old list is still there
+            print("a list that was to be renewed", type(e).__name__, file=sys.stderr)
+            WAIT[row, col] = time.time() + 600
+        LATER.pop((row, col), None)
+
+
+def square(row, col):
+    """All buildings of one square, from both lists: an outline from OpenStreetMap where there is one, with what FEMA knows about it. An old list is good enough to begin with: the new one is
+    fetched in the background."""
+    global _renewing
+    known, whole = listed(row, col)
+    if whole:
+        return known
+    if known is not None:
+        with KEEPING:
+            if (row, col) not in LATER and time.time() >= WAIT.get((row, col), 0):
+                LATER[row, col] = True
+                if not (_renewing and _renewing.is_alive()):
+                    _renewing = threading.Thread(target=renew, daemon=True)
+                    _renewing.start()
+        return known
+    with SQUARES:
+        known, whole = listed(row, col)  # somebody else may have asked for it meanwhile
+        return known if known is not None else fetched(row, col, None, 25)
 
 
 # ---------------------------------------------------------------- how high they are, and the color of their roofs
@@ -776,10 +809,10 @@ def buildings(lat, lon, reach=180):
                         b = {**b, "scan": was["scan"]}
                     out[b["id"]] = b
     drawn = [b for b in out.values() if b["id"][0] != "f"]
-    for id, f in list(out.items()):  # one that stands on the border of two squares is in both lists there, but nobody could compare them
-        if id[0] == "f" and any(inside(sum(p[0] for p in f["ring"]) / len(f["ring"]), sum(p[1] for p in f["ring"]) / len(f["ring"]), b["ring"]) for b in drawn):
+    for id, f in list(out.items()):  # in old lists nobody had compared what stands on the border of two squares
+        if id[0] == "f" and any(inside(sum(p[0] for p in f["ring"]) / len(f["ring"]), sum(p[1] for p in f["ring"]) / len(f["ring"]), b["ring"]) and area_of(b["ring"]) > 0.3 * area_of(f["ring"]) for b in drawn):
             del out[id]
-    return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
+    return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "later": bool(LATER), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 
 def page_file(path):

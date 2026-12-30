@@ -41,8 +41,8 @@ export class MadeUp {
   #asked = false;
   #own = null; // { end, sec, in }: the drone flies an approach of its own
 
-  /** sky: see sky.js, speak(part): somebody says it aloud, gives how long that takes, or nothing, taken(): is somebody talking right now, can(text, one): is there a voice for it. height(lat, lon): how high the ground really is there, over the ellipsoid. */
-  constructor({ sky, speak = null, taken = () => false, can = () => true, height = null, dice = Math.random }) { this.#sky = sky; Object.assign(this, { speak, taken, can, height, dice }); }
+  /** sky: see sky.js, speak(part): somebody says it aloud, gives how long that takes, or nothing, taken(): is somebody talking right now, can(text, one): is there a voice for it, prefers(one, list, luck), words(one, text): see radio.js. height(lat, lon): how high the ground really is there, over the ellipsoid. */
+  constructor({ sky, speak = null, taken = () => false, can = () => true, prefers = null, words = null, height = null, dice = Math.random }) { this.#sky = sky; Object.assign(this, { speak, taken, can, prefers, words, height, dice }); }
 
   get on() { return Boolean(this.tracon); }
   get ready() { return this.on && this.#late <= 0; }
@@ -72,6 +72,7 @@ export class MadeUp {
       this.tracon = new Tracon({ field, ...way, wind, east, size, rate: many, visual: sees, night: night > 0.6, hour, altimeter: String(Math.round((weather?.pressure ?? 1013.25) * 2.953)).padStart(4, '0'), dice: this.dice, pattern: [2, 2, 1, 0][size], right: right.split(' ').includes(way.end.name), ils: ils.split(' ').includes(way.end.name),
         names: { name: approach || tower, tower, center, freq: { tower: f1, approach: f2, ground, departure: f3 || f2, center: f4 } } });
     }
+    Object.assign(this.tracon, { prefers: this.prefers, words: this.words });
     this.#late = BEFORE;
   }
 
@@ -86,7 +87,7 @@ export class MadeUp {
     if (!w) return;
     const own = this.#own, wants = own && !own.in && w.field.id === own.end.field.id;
     if (this.#late > 0 || wants) { // a few of them in every picture, so that nobody notices
-      const t0 = performance.now(), fits = () => this.#late <= 0 && (!wants || w.gap(own.sec) || this.#late < -900); // and if somebody wants to land, too, until there is a gap
+      const t0 = performance.now(), out = wants && around.drone ? w.final.at(...w.to(around.drone)).out : undefined, fits = () => this.#late <= 0 && (!wants || w.gap(own.sec, out) || this.#late < -900); // and if somebody wants to land, too, until there is a gap
       Object.assign(w, { speak: null, taken: () => false });
       while (!fits() && performance.now() - t0 < 2.2) { w.step(1); this.#late--; }
       if (!fits()) return;

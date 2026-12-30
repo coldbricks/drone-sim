@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fly } from './fly.js';
 import { RUN, drop, falls, lane, plane, row } from '../src/strike.js';
 
 test('nine bombs in a row, as far apart as they should be, and the middle one goes where one looks', () => {
@@ -27,9 +28,8 @@ test('with nothing to hit it goes across the picture, and never over the one who
 
 test('a bomb lands on its spot, one after the other', () => {
   const a = 0.9, spots = row([3, 8], a), hits = spots.map(([x, z], k) => {
-    const y = 2 * Math.sin(k), { from, v, at, hit } = drop([x, y, z], k, y + 140, a), t = hit - at;
-    assert.ok(Math.abs(from[0] + v[0] * t - x) < 1e-6 && Math.abs(from[2] + v[2] * t - z) < 1e-6);
-    assert.ok(Math.abs(from[1] + v[1] * t - 9.81 * t * t / 2 - y) < 1e-6);
+    const y = 2 * Math.sin(k), { from, v, at, hit } = drop([x, y, z], k, y + 140, a), there = fly(from, v, hit - at);
+    assert.ok(Math.hypot(there[0] - x, there[1] - y, there[2] - z) < 0.3, `${there} instead of ${[x, y, z]}`);
     return hit;
   });
   assert.ok(hits.every((t) => t > 2 && t < 6));
@@ -37,7 +37,7 @@ test('a bomb lands on its spot, one after the other', () => {
 
 test('the plane is over a spot when its bomb gets there, and flies away afterward', () => {
   const a = -0.4, y = 30, spots = row([0, 0], a);
-  spots.forEach(([x, z], k) => { const { at, hit } = drop([x, y, z], k, y + RUN.high, a), p = plane(hit, [0, 0], y, a).at, q = plane(at, [0, 0], y, a).at; assert.ok(Math.hypot(p[0] - x, p[2] - z) < 1e-6); assert.ok(Math.hypot(q[0] - drop([x, y, z], k, y + RUN.high, a).from[0], q[2] - drop([x, y, z], k, y + RUN.high, a).from[2]) < 1e-6, 'it falls out of the plane, not out of nowhere'); });
+  spots.forEach(([x, z], k) => { const { at, hit } = drop([x, y, z], k, y + RUN.high, a), p = plane(hit, [0, 0], y, a).at, q = plane(at, [0, 0], y, a).at; assert.ok(Math.hypot(p[0] - x, p[2] - z) < 9, 'the air holds back the bomb, not the plane'); assert.ok(Math.hypot(q[0] - drop([x, y, z], k, y + RUN.high, a).from[0], q[2] - drop([x, y, z], k, y + RUN.high, a).from[2]) < 1e-6, 'it falls out of the plane, not out of nowhere'); });
   const { over } = plane(0, [0, 0], y, a);
   assert.ok(plane(over + 6, [0, 0], y, a).at[1] > plane(over, [0, 0], y, a).at[1] + 10);
   assert.ok(falls(100, 100) === 0 && falls(100, 120) === 0);

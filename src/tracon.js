@@ -5,9 +5,9 @@ import { ATC, GOSSIP, PILOT } from './clearances.js';
 import { aloud } from './phrases.js';
 import { letter, next, pupils } from './roster.js';
 import { called } from './traffic.js';
-import { CROSS, FT, GLIDE, KT, Line, NM, RAD, Wing, aloft, behind, crab, radius, reach, round, thin, turn, type } from './wings.js';
+import { CROSS, FT, GLIDE, KT, LEVELS, Line, NM, RAD, Wing, aloft, behind, crab, radius, reach, round, thin, turn, type } from './wings.js';
 
-const BESIDE = 1900, WIDE = 5.5 * NM, FAR = 36 * NM, GONE = 45 * NM, LAG = 5; // how far to the side the small ones and the large ones go past the airport, where they come in and where nobody looks anymore, and how long it takes from thinking of something to a plane that does it
+const BESIDE = 1900, WIDE = 5.5 * NM, FAR = 36 * NM, GONE = 45 * NM, LAG = 5, HEARS = 5; // HEARS: seconds until somebody has heard something and does it. how far to the side the small ones and the large ones go past the airport, where they come in and where nobody looks anymore, and how long it takes from thinking of something to a plane that does it
 const near = (v, a, b) => (v < a ? a : v > b ? b : v), up = (v, step) => Math.ceil(v / step - 1e-6) * step;
 const words = (say) => say.split(/\s+/).length;
 /** So long it takes to say something, in seconds, when nobody really does. */
@@ -104,15 +104,21 @@ export class Tracon {
   #by(p, to) { return turn(p.heading, to) < 0 ? 'L' : 'R'; }
 
   /** One exchange: a plane and the controller. kind: what of clearances.js, x: what it is about, or a function that gives it when it is said. first: how urgent. hello: what the plane says before that. then(): what the plane does when it has heard it. */
-  #tell(p, kind, x, then, { first = 5, hello = null, back = kind } = {}) {
+  #tell(p, kind, x, then, { first = 5, hello = null, back = kind, plan = null, still = null } = {}) {
     p.waits = kind;
+    p.plan = plan; // { high, to }: what it will do once it has heard this. now: it keeps two apart, so it is said next
     this.talk.ask(p, () => {
       if (!this.planes.includes(p)) return null;
-      const v = typeof x === 'function' ? x() : x ?? {};
-      if (!v) { p.waits = null; return null; }
-      const c = p.known ? 'short' : 'say', s = p.known ? 'brief' : 'show', pick = (l) => l[Math.floor(this.dice() * l.length)], parts = [], line = (who, f, pilot, done) => { const luck = this.dice(), one = (l) => l[Math.floor(luck * l.length)]; parts.push({ p: pilot ? p : null, about: p, kind: who, show: f(p.one[s], this.said, v, one), say: f(p.one[c], this.said, v, one), then: done }); };
+      const v = still && !still() ? null : typeof x === 'function' ? x() : x ?? {}; // the radio was busy for a while: is it still a good idea?
+      if (!v) { p.waits = p.plan = null; return null; }
+      const c = p.known ? 'short' : 'say', s = p.known ? 'brief' : 'show', pick = (l) => l[Math.floor(this.dice() * l.length)], parts = [], line = (who, f, pilot, done) => {
+        const luck = this.dice(); // what is written is what is said, and a pilot says it the way that is easiest for that voice
+        let at = null;
+        const one = (l) => l[pilot ? at ??= this.prefers?.(p.one, l, luck) ?? Math.floor(luck * l.length) : Math.floor(luck * l.length)], words = (t) => (pilot && this.words?.(p.one, t)) || t, say = words(f(p.one[c], this.said, v, one));
+        parts.push({ p: pilot ? p : null, about: p, kind: who, show: words(f(p.one[s], this.said, v, one)), say, then: done });
+      };
       if (hello) line(hello, PILOT[hello], true);
-      line(kind, ATC[kind], false, () => { p.known = true; setTimeoutless(p, () => { p.waits = null; then?.(v); }); });
+      line(kind, ATC[kind], false, () => { p.known = true; setTimeoutless(p, () => { p.waits = p.plan = null; then?.(v); }); });
       if (PILOT[back]) line(back, PILOT[back], true);
       return parts;
     }, first);
@@ -190,7 +196,7 @@ export class Tracon {
   /** The course that meets the final at 30 degrees, from the side it is on. */
   #cut(p, s) { return this.final.course - 30 * (Math.abs(s.side) > 150 ? Math.sign(s.side) : p.hand); }
   /** Which height somebody gets who says hello: those who go past the airport stay a thousand feet over those who come straight in, and each of them on one side has a height of its own. */
-  #height(p, to) { const base = p.goes === 'down' ? this.mid : this.mid - 1000; for (let high = base; high < base + 5000; high += 1000) if (!this.#shared(p, high) && this.#clear(p, { high, to, sec: 150 })) return high; return base + 5000; }
+  #height(p, to) { const base = p.goes === 'down' ? this.mid : this.mid - 1000; for (let high = base; high < base + 5000; high += 1000) if (!this.#shared(p, high) && this.#clear(p, { high, to, sec: 150 })) return high; return [0, 1, 2, 3, 4, 5].map((k) => base + 1000 * k).map((high) => [high, this.#closest(p, { high, to, sec: 150 })]).sort((a, b) => b[1] - a[1])[0][0]; }
   #shared(p, high) { return p.goes === 'down' && this.planes.some((q) => q !== p && q.met && !q.vfr && !q.down && q.goes === 'down' && q.hand === p.hand && (q.job === 'base' ? Math.abs(q.h / FT - high) < 950 : (q.job === 'in' || q.job === 'down' || q.job === 'cross') && Math.abs(q.high / FT - high) < 900)); }
   #aim(p, s) { const to = this.final.spot(p.goes === 'down' ? near(s.out + 14 * NM, -9 * NM, 2 * NM) : 11 * NM, p.goes === 'down' ? p.hand * WIDE : 0); return bearing(to[0] - p.e, to[1] - p.n); }
   #fix(p, s) { const off = (Math.abs(s.side) - WIDE) / (4 * NM); return this.#heading(p, this.final.course + 180 + p.hand * near(Math.asin(near(off, -0.4, 0.4)) / RAD, -20, 20)); }
@@ -306,9 +312,9 @@ export class Tracon {
   #lower(p) {
     if (this.t < (p.t7 ?? 0)) return;
     p.t7 = this.t + 5;
-    const base = p.goes === 'down' ? this.mid : this.mid - 1000, turns = p.job !== 'down' || !this.planes.some((q) => q !== p && !q.vfr && q.job === 'down' && q.hand === p.hand && q.t0 < p.t0), say = (high) => this.#tell(p, 'lower', () => ({ high, now: Math.round(p.h / FT / 100) * 100 }), () => { p.high = high * FT; }, { first: 4 });
-    if (turns && this.#clear(p, { high: this.low, sec: p.job === 'down' ? 240 : 90 })) return say(this.low);
-    for (let high = base; high * FT < p.high - 100; high += 1000) if (!this.#shared(p, high) && this.#clear(p, { high, sec: 150 })) return say(high);
+    const base = p.goes === 'down' ? this.mid : this.mid - 1000, turns = p.job !== 'down' || !this.planes.some((q) => q !== p && !q.vfr && q.job === 'down' && q.hand === p.hand && q.t0 < p.t0), say = (high, sec) => this.#tell(p, 'lower', () => ({ high, now: Math.round(p.h / FT / 100) * 100 }), () => { p.high = high * FT; }, { first: 4, plan: { high }, still: () => this.#clear(p, { high, sec }) }), long = p.job === 'down' ? 240 : 120;
+    if (turns && this.#clear(p, { high: this.low, sec: long })) return say(this.low, long);
+    for (let high = base; high * FT < p.high - 100; high += 1000) if (!this.#shared(p, high) && this.#clear(p, { high, sec: 150 })) return say(high, 150);
   }
 
   /** Two on their way in that will be too close if nobody does anything: one stays higher, or turns away for a moment. */
@@ -317,33 +323,33 @@ export class Tracon {
     p.t6 = this.t + 4;
     const s = this.final.at(p.e, p.n);
     if (p.aside) { // it was turned away: may it go on now?
-      if (this.t - p.aside < 20) return;
-      const h = this.#heading(p, this.#aim(p, s));
-      if (this.#clear(p, { to: h.to, sec: 90 }) || this.t - p.aside > 60) { p.aside = null; this.#tell(p, 'turn', { ...h, by: this.#by(p, h.to) }, (x) => p.vector(x.to, x.by), { first: 1 }); }
-      return;
+      const since = this.t - p.aside, long = since > (p.job === 'down' ? 90 : 150);
+      if (since < 20) return;
+      const h = p.job === 'down' ? this.#fix(p, s) : this.#heading(p, this.#aim(p, s)), still = () => long || this.#clear(p, { to: h.to, sec: 90 });
+      if (still()) { this.#tell(p, 'turn', () => ({ ...h, by: this.#by(p, h.to) }), (x) => { p.aside = null; p.vector(x.to, x.by); }, { first: 1, plan: h, still }); return; }
     }
-    if (this.#clear(p, { sec: 70 })) return;
-    const stay = Math.ceil(p.h / FT / 1000 - 0.2) * 1000;
-    if (p.high / FT < stay - 100 && this.#clear(p, { high: stay, sec: 70 })) { p.t7 = this.t + 25; this.#tell(p, 'stop', { high: stay }, () => { p.high = stay * FT; }, { first: 0 }); return; }
-    for (const high of [1000, 2000].map((x) => Math.max(stay, p.high / FT) + x)) if (high < 15000 && !this.#shared(p, high) && this.#clear(p, { high, sec: 70 })) { p.t7 = this.t + 30; this.#tell(p, 'higher', { high }, () => { p.high = high * FT; }, { first: 0 }); return; }
-    if (p.job === 'in' && Math.abs(s.side) > WIDE + 4 * NM) for (const by of [35, -35, 60, -60]) { const h = this.#heading(p, round(p.heading + by)); if (this.#clear(p, { to: h.to, sec: 110 })) { p.aside = this.t; this.#tell(p, 'turn', { ...h, by: by < 0 ? 'L' : 'R' }, (x) => p.vector(x.to, x.by), { first: 0 }); return; } }
+    if (this.#clear(p, { sec: 75 })) return;
+    const stay = Math.ceil(this.#levels(p) / FT / 1000 - 0.05) * 1000, more = [1000, 2000].map((x) => Math.max(stay, Math.round(p.high / FT)) + x).filter((high) => high < 15000 && !this.#shared(p, high)); // until it has heard it, it goes on down
+    const turns = p.job === 'down' ? [round(this.final.course + 180 - 30 * p.hand)] : p.job === 'in' && Math.abs(s.side) > WIDE ? [35, -35, 60, -60].map((by) => round(p.way + by)) : []; // beside the runway only away from it
+    const best = this.#best(p, [...(p.high / FT < stay - 100 ? [{ high: stay }] : []), ...turns.map((way) => this.#heading(p, way)), ...more.map((high) => ({ high }))]);
+    if (best) this.#keep(p, best, best.high === stay ? 'stop' : 'higher', () => { if (best.high) p.t7 = this.t + 30; else p.aside = this.t; });
   }
 
   /** Works one that comes in. */
   #work(p, s) {
-    if (p.waits && /slow|look|lower/.test(p.waits) && !p.vfr && /clear|sure|own/.test(this.#due(p, s)?.kind) && this.talk.forget(p)) p.waits = null; // that can wait, and the turn onto the final cannot
+    if (p.waits && /slow|look|lower/.test(p.waits) && !p.vfr && /clear|sure|own/.test(this.#due(p, s)?.kind) && this.talk.forget(p)) p.waits = p.plan = null; // that can wait, and the turn onto the final cannot
     if (p.waits) return;
     if (p.vfr) return this.#small(p, s);
     if (p.job === 'in' || p.job === 'down' || p.job === 'cross') { this.#part(p); if (p.waits || p.aside) return; }
     const { final } = this;
     if (p.job === 'down' && s.out > (p.can.small ? 2.6 : p.sees ? 4.3 : 5.4) * NM && p.t1 !== Math.floor(this.t / 2)) {
       p.t1 = Math.floor(this.t / 2); // every two seconds: how would it be now?
-      const f = this.foresee(p, true), first = this.planes.find((q) => q !== p && q.job === 'down' && q.t0 < p.t0 && q.waits !== 'base');
-      if (f.T && this.#room(p, f) <= 0 && !(first && first.t2 && this.t - first.t2 > 90)) {
+      const f = this.foresee(p, true), first = this.planes.find((q) => q !== p && q.job === 'down' && q.t0 < p.t0 && q.waits !== 'base'), free = (path) => this.#clear(p, { path, sec: 100 });
+      if (f.T && this.#room(p, f) <= 0 && free(f.path) && !(first && first.t2 && this.t - first.t2 > 90)) {
         Object.assign(p, { eta: f.T, future: f.path, seen: this.t });
         const still = () => { // the radio was busy, so is it still a good idea?
           const g = this.foresee(p, true);
-          if (!g.T || this.#room(p, g) > 0.15) { p.eta = p.future = null; return null; }
+          if (!g.T || this.#room(p, g) > 0.15 || !free(g.path)) { p.eta = p.future = null; return null; }
           Object.assign(p, { eta: g.T, future: g.path, seen: this.t });
           const lead = this.#lead(p), to = this.#heading(p, final.course - 90 * p.hand), apart = lead && Math.hypot(lead.e - p.e, lead.n - p.n) / NM;
           return { ...to, by: p.hand > 0 ? 'R' : 'L', high: p.high / FT > this.low + 50 ? this.low : 0, ...(lead && { type: called(lead), miles: Math.max(2, Math.round(apart)), wake: 'ABCDE'.includes(lead.can.wake) }) };
@@ -359,8 +365,8 @@ export class Tracon {
       const { kind } = d, course = { down: final.course + 180, back: final.course + 90 * p.hand }[kind], doit = (x) => this.#do(p, kind, x);
       if (kind === 'hello') { const h = this.#heading(p, this.#aim(p, s)); this.#tell(p, 'hello', () => ({ ...h, high: this.#height(p, h.to), now: Math.round(p.h / FT / 100) * 100, visual: p.visual }), doit, { hello: 'hello', back: 'helloBack', first: 4 }); }
       else if (kind === 'lower') this.#lower(p);
-      else if (kind === 'down') { const h = this.#heading(p, course); this.#tell(p, 'turn', { ...h, by: this.#by(p, h.to) }, doit, { first: 3 }); }
-      else if (kind === 'fix') { const h = this.#fix(p, s); if (Math.abs(turn(p.heading, h.to)) < 8) { p.t0 = this.t; return; } this.#tell(p, 'turn', { ...h, by: this.#by(p, h.to) }, doit); }
+      else if (kind === 'down') { const ways = [0, -20, -35].map((x) => this.#heading(p, course + x * p.hand)), h = this.#best(p, ways, 90) ?? ways[0]; this.#tell(p, 'turn', { ...h, by: this.#by(p, h.to) }, doit, { first: 3, plan: h }); }
+      else if (kind === 'fix') { const h = this.#fix(p, s); if (Math.abs(turn(p.heading, h.to)) < 8) { p.t0 = this.t; return; } const still = () => this.#clear(p, { to: h.to, sec: 90 }); if (still()) this.#tell(p, 'turn', { ...h, by: this.#by(p, h.to) }, doit, { plan: h, still }); }
       else if (kind === 'clear') this.#tell(p, 'clear', () => this.#onto(p), doit, { first: 0 });
       else if (kind === 'back') { const h = this.#heading(p, course); this.#tell(p, 'back', { ...h, by: this.#by(p, h.to) }, doit, { first: 1 }); }
       else if (kind === 'sure') { const lead = this.#lead(p), apart = lead && Math.hypot(lead.e - p.e, lead.n - p.n) / NM; this.#tell(p, lead && apart < 9 ? 'follow' : 'visual', lead && { type: called(lead), miles: Math.max(2, Math.round(apart)), wake: 'ABCDE'.includes(lead.can.wake) }, () => this.#do(p, 'own'), { first: 1 }); }
@@ -474,9 +480,9 @@ export class Tracon {
     if (p.with !== 'departure' && p.with !== 'gone') return;
     if (!p.met) { p.met = true; this.#tell(p, 'met', () => ({ now: Math.round(p.h / FT / 100) * 100, to: this.first, high: this.#clear(p, { high: 10000 }) ? 10000 : 0 }), (x) => { if (x.high) p.high = x.high * FT; }, { hello: 'metHello', first: 3 }); return; }
     const goal = turn(this.runway.course, p.leaves), wide = Math.abs(s.side) > 13 * NM || past > 20 * NM, to = Math.abs(goal) > 115 && !wide ? this.runway.course + Math.sign(goal) * 95 : p.leaves; // nobody turns back right through those who come in
-    if (over > 760 && past > 1.6 * NM && Math.abs(turn(p.sent ?? this.runway.course, to)) > 6 && this.t > (p.t5 ?? 0)) { p.t5 = this.t + 6; const h = this.#heading(p, to); if (!this.#clear(p, { to: h.to })) return; p.sent = to; this.#tell(p, 'turn', { ...h, by: this.#by(p, h.to) }, (x) => p.vector(x.to, x.by), { first: 4 }); return; }
+    if (over > 760 && past > 1.6 * NM && Math.abs(turn(p.sent ?? this.runway.course, to)) > 6 && this.t > (p.t5 ?? 0)) { p.t5 = this.t + 6; const h = this.#heading(p, to); if (!this.#clear(p, { to: h.to })) return; this.#tell(p, 'turn', { ...h, by: this.#by(p, h.to) }, (x) => { p.sent = to; p.vector(x.to, x.by); }, { first: 4, plan: h, still: () => this.#clear(p, { to: h.to }) }); return; }
     const next = p.high < 9900 * FT ? 10000 : 17000;
-    if (p.high < 16900 * FT && !(p.can.small && next > 10000) && p.h > p.high - 2600 * FT && this.t > (p.t4 ?? 0)) { p.t4 = this.t + 10; if (this.#clear(p, { high: next })) { this.#tell(p, 'higher', { high: next }, () => { p.high = Math.max(p.high, next * FT); }); return; } }
+    if (p.high < 16900 * FT && !(p.can.small && next > 10000) && p.h > p.high - 2600 * FT && this.t > (p.t4 ?? 0)) { p.t4 = this.t + 10; if (this.#clear(p, { high: next })) { this.#tell(p, 'higher', { high: next }, () => { p.high = Math.max(p.high, next * FT); }, { plan: { high: next }, still: () => this.#clear(p, { high: next }) }); return; } }
     if (Math.hypot(p.e, p.n) > 27 * NM && p.with === 'departure') this.#tell(p, 'center', { night: this.night }, () => { p.with = 'gone'; p.high = (p.can.prop ? 19000 : 23000) * FT; }, { first: 4 });
   }
 
@@ -485,29 +491,50 @@ export class Tracon {
     if (p.waits || p.vfr || this.t < (p.t6 ?? 0)) return;
     p.t6 = this.t + 4;
     if (this.#clear(p, { sec: 75 })) return;
-    const under = Math.max(this.first, Math.floor(p.h / FT / 1000 + 0.35) * 1000);
-    if (under * FT < p.high - 100 && this.#clear(p, { high: under, sec: 75 })) { p.t4 = this.t + 25; this.#tell(p, 'stop', { high: under }, () => { p.high = under * FT; }, { first: 0 }); return; }
-    for (const by of [30, -30, 60, -60]) { const h = this.#heading(p, round(p.way + by)); if (this.#clear(p, { to: h.to, sec: 75 })) { p.t5 = this.t + 40; p.sent = null; this.#tell(p, 'turn', { ...h, by: by > 0 ? 'R' : 'L' }, (x) => p.vector(x.to, x.by), { first: 0 }); return; } }
+    const stop = Math.max(this.first, Math.ceil(this.#levels(p) / FT / 1000 - 0.05) * 1000); // until it has heard it, it goes on up
+    const best = this.#best(p, [...[stop, stop + 1000].filter((high) => high * FT < p.high - 100).map((high) => ({ high })), ...[30, -30, 60, -60, 90, -90].map((by) => this.#heading(p, round(p.way + by)))]);
+    if (best) this.#keep(p, best, 'stop', () => { if (best.high) p.t4 = this.t + 25; else { p.t5 = this.t + 40; p.sent = null; } });
   }
 
-  /** Can it climb so high, or turn there, without coming too close to anybody within the next minutes? tight: it looks out of the window, so half of that is enough. */
-  #clear(p, { high = null, to = null, sec = 210, tight = false }) {
-    const g = p.ghost(), side = (tight ? 1.2 : 3.5) * NM, tall = (tight ? 600 : 1080) * FT, mine = to === null && p.eta && p.job !== 'down' ? p.future : null, others = []; // whoever is turned in flies a way that is known, everybody else goes on as it is
-    if (high !== null) g.high = high * FT;
-    if (to !== null) g.vector(to);
+  /** Where it can be level at the earliest: it has to hear it, and then to stop its climb. */
+  #levels(p) { return p.h + p.up * HEARS + (Math.sign(p.up) * p.up * p.up) / (2 * LEVELS); }
+
+  /** The first of these that keeps it away from everybody for two minutes, or if none does the one that is best, as long as that is better than nothing. Each is { high }, or a heading: { heading, to }. */
+  #best(p, ways, sec = 120) {
+    for (const w of ways) if (this.#clear(p, { sec, ...w })) return w;
+    let most = this.#closest(p, { sec }) + 0.12, best = null;
+    for (const w of ways) { const c = this.#closest(p, { sec, ...w }); if (c > most) { most = c; best = w; } }
+    return best;
+  }
+
+  /** Says it, to keep it away from somebody: before everything else, and only if it still helps by then. */
+  #keep(p, way, kind, then) {
+    const still = () => { const now = this.#closest(p, { sec: 120 }); return now < 1 && this.#closest(p, { sec: 120, ...way }) > now + 0.05; }, plan = { ...way, now: true };
+    if (way.high) this.#tell(p, kind, { high: way.high }, () => { p.high = way.high * FT; then(); }, { first: -1, plan, still });
+    else this.#tell(p, 'turn', () => ({ heading: way.heading, to: way.to, by: this.#by(p, way.to) }), (x) => { p.vector(x.to, x.by); then(); }, { first: -1, plan, still });
+  }
+
+  /** Can it climb so high, or turn there, without coming too close to anybody within the next minutes? */
+  #clear(p, o) { return this.#closest(p, o, true) >= 1; }
+
+  /** How close it gets to anybody then: 1 is as close as they may be, less is closer. path: it flies that way, see foresee(). tight: it looks out of the window, so half of that is enough. quick: too close is all one wants to know. It does what it is told once it has heard it, and so does everybody else who is being told something right now. */
+  #closest(p, { high = null, to = null, path = null, sec = 210, tight = false }, quick = false) {
+    const g = p.ghost(), side = (tight ? 1.2 : 3.5) * NM, tall = (tight ? 600 : 1080) * FT, mine = path ?? (to === null && p.eta && p.job !== 'down' ? p.future : null), others = [], told = high !== null || to !== null ? HEARS : -1; // whoever is turned in flies a way that is known, everybody else goes on as it is
     for (const q of this.planes) {
       if (q === p || q.down || (q.vfr && Math.hypot(q.e, q.n) < 6 * NM)) continue;
       if (q.eta && q.future && q.job !== 'down') others.push({ path: q.future });
-      if (!(q.eta && (q.job === 'final' || q.job === 'base'))) others.push({ g: q.ghost() });
+      if (!(q.eta && (q.job === 'final' || q.job === 'base'))) { if (!q.plan?.now) others.push({ g: q.ghost() }); if (q.plan) others.push({ g: q.ghost(), plan: q.plan }); }
     }
+    let least = Infinity;
     for (let i = 0; i <= sec; i++) {
+      if (i === told) { if (high !== null) g.high = high * FT; if (to !== null) g.vector(to); }
       g.step(1, this.air);
-      for (const o of others) o.g?.step(1, this.air);
+      for (const o of others) { if (o.plan && i === HEARS) { if (o.plan.high) o.g.high = o.plan.high * FT; if (o.plan.to !== undefined) o.g.vector(o.plan.to); } o.g?.step(1, this.air); }
       if (i % 5) continue;
-      const [x, y] = mine ? Tracon.#along(mine, this.t + i).slice(1, 3) : [g.e, g.n];
-      for (const o of others) { const [e, n, h] = o.g ? [o.g.e, o.g.n, o.g.h] : Tracon.#along(o.path, this.t + i).slice(1, 4); if (Math.abs(h - g.h) < tall && Math.hypot(e - x, n - y) < side) return false; }
+      const [x, y, z] = mine ? Tracon.#along(mine, this.t + i).slice(1, 4) : [g.e, g.n], mh = path ? z : g.h;
+      for (const o of others) { const [e, n, h] = o.g ? [o.g.e, o.g.n, o.g.h] : Tracon.#along(o.path, this.t + i).slice(1, 4), c = Math.max(Math.abs(h - mh) / tall, Math.hypot(e - x, n - y) / side); if (c < least) { least = c; if (quick && c < 1) return c; } }
     }
-    return true;
+    return least;
   }
 
   // ------------------------------------------------- those who only fly over, high up
@@ -523,10 +550,10 @@ export class Tracon {
   // ------------------------------------------------- the one who flies along
 
   guest = null; // the drone, for as long as it is cleared for the same approach as everybody else
-  /** Would there be room for one that is over the threshold in so many seconds? */
-  gap(sec) {
+  /** Would there be room for one that is over the threshold in so many seconds? out: how far out it is now, in meters. Whoever lands before it has to be in front of it already: nobody overtakes anybody on the final. */
+  gap(sec, out = Infinity) {
     const T = this.t + sec;
-    return !this.planes.some((p) => p.job === 'line' || p.job === 'go' || (p.eta && p.eta > this.t && (p.job === 'final' || p.job === 'base' || p.goes === 'base') && p.eta > T - 55 && p.eta < T + (p.can.small ? 60 : 90)));
+    return !this.planes.some((p) => p.job === 'line' || p.job === 'go' || (p.eta && p.eta > this.t && (p.job === 'final' || p.job === 'base' || p.goes === 'base') && ((p.eta > T - 55 && p.eta < T + (p.can.small ? 60 : 90)) || (p.eta < T && this.final.at(p.e, p.n).out > out - 1.5 * NM))));
   }
   /** The drone is one of them now. Where it is, step() is told. */
   admit() { this.dismiss(); const p = this.guest = new Wing({ type: 'QUAD', e: 1e6, n: 1e6, h: this.final.ground, ias: 20, heading: this.final.course, one: { call: '', show: '', say: '' }, id: '', job: 'final', goes: 'base', hand: 1, visual: false }); p.step = () => p; this.planes.push(p); return p; }
@@ -602,6 +629,7 @@ export class Tracon {
       if (p === this.guest) continue;
       const s = (p.job === 'go' || p.job === 'up' || p.job === 'out' ? this.runway : final).at(p.e, p.n);
       if (p.late && t >= p.late.t) { const f = p.late.f; p.late = null; f(); }
+      if (p.bends && p.h > this.field.high + 120) { p.vector(p.bends.to, p.bends.by); p.bends = null; } // nobody turns before 400 feet
       if (Math.hypot(p.e, p.n) > GONE) { this.#drop(p); continue; }
       if (p.job === 'in' || p.job === 'down' || p.job === 'cross' || p.job === 'base' || p.job === 'final') {
         this.#pace(p, s);
@@ -640,8 +668,11 @@ export class Tracon {
   #again(p, drone = null) {
     this.around++;
     this.talk.forget(p);
-    this.#tell(p, 'around', { high: this.first - 1000 > this.low ? this.first - 1000 : this.first, drone }, null, { first: 0 });
-    Object.assign(p, { sliding: false, glide: null, along: null, to: this.final.course, by: null, high: (this.first - 1000 > this.low ? this.first - 1000 : this.first) * FT, fast: p.can.ref + 25 * KT, job: 'cross', goes: 'down', met: false, hand: -this.hand, with: null, may: false, cleared: false, eta: null, future: null, sees: false, asked: false, limit: null, own: false, sent0: true });
+    const high = this.first - 1000 > this.low ? this.first - 1000 : this.first, beside = this.one ? 0 : Math.sign(this.final.at(...this.runway.spot(0)).side); // on which side they take off, if that is another runway
+    const off = this.planes.find((q) => q !== p && !q.vfr && /^(go|up|out)$/.test(q.job) && q.h < (high + 2000) * FT && Math.hypot(q.e - p.e, q.n - p.n) < 6 * NM), hand = off ? -(beside || Math.sign(turn(this.runway.course, off.leaves)) || this.hand) : -(beside || this.hand);
+    const turns = off ? { ...this.#heading(p, this.final.course + 40 * hand), by: hand > 0 ? 'R' : 'L' } : null; // somebody has just taken off: away from that one, by more than the 30 degrees of 5-8-5
+    this.#tell(p, 'around', { high, drone, ...turns }, () => { p.bends = turns; }, { first: -2 });
+    Object.assign(p, { sliding: false, glide: null, along: null, to: this.final.course, by: null, high: high * FT, fast: p.can.ref + 25 * KT, job: 'cross', goes: 'down', met: false, hand, with: null, may: false, cleared: false, eta: null, future: null, sees: false, asked: false, limit: null, own: false, sent0: true });
   }
 }
 const WAYS = ['NORTH', 'NORTHEAST', 'EAST', 'SOUTHEAST', 'SOUTH', 'SOUTHWEST', 'WEST', 'NORTHWEST'];

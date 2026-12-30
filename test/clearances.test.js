@@ -24,7 +24,7 @@ test('where the list has no name, nobody says an empty one', () => {
   const b = { ...a, name: '', center: '', tower: '' };
   assert.equal(plain(ATC.center('X', { ...b, freq: {} })), 'X, CONTACT CENTER.');
   assert.equal(plain(ATC.tower('X', b)), 'X, CONTACT TOWER, 119.5.');
-  assert.equal(plain(PILOT.metHello('X', b, { now: 1900, to: 5000 })), 'DEPARTURE, X, 1,900 CLIMBING 5,000.');
+  assert.equal(plain(PILOT.metHello('X', b, { now: 1900, to: 5000 }, (l) => l[0])), 'DEPARTURE, X, 1,900 CLIMBING 5,000.');
 });
 
 test('whatever has to be read back is read back: runways, headings, heights, and who it is', () => {

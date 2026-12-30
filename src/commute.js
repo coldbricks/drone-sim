@@ -102,7 +102,7 @@ export class Commute {
     this.#lay();
     this.drivers = new Drivers(fresh, { ...this.#set, seed: this.#run + 7, keep: was, covered });
     if (was) { const old = new Map(was.cars.map((c) => [c.born, c.was])); for (const c of this.drivers.cars) { const d = (old.get(c.born) ?? NaN) - this.drivers.high(c); if (Math.abs(d) < 6) c.dy = (c.dy ?? 0) + d; } }
-    this.#born = was ? was.newest : 0;
+    if (!was) this.#born = 0; // whoever was put on the road since the last step has not been told to anybody yet
     this.drivers.eye = mid;
     this.#had = { mid, half, keys: new Set(keys) };
     if (this.#watch) this.watch(this.#watch.asked);

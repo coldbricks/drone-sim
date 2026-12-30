@@ -1,8 +1,9 @@
 // What smashing sounds like: noise and tones made on the spot, and for the big moments longer pieces from web/noises. It takes its time over the distance, like real sound.
 // Browsers stay silent until the first key or click on a page.
 import { LEAF, MADE } from './kit.js';
+import { KNOBS, Mixer } from './mixer.js';
 
-const VOICES = 26, SOUND = 343; // at once, and meters per second
+const VOICES = 26, SOUND = 343, ALL = 0.55; // at once, meters per second, and how loud all of it is
 const OURS = ['blast', 'debris', 'collapse', 'beam', 'window', 'fire', 'meteor', 'splash', 'flyby']; // web/noises, worked out by tools/noises.py
 // noise: band in Hz, how narrow, how long it rings in seconds, how loud. tone: from, to in Hz, how long, how loud.
 const KIND = {
@@ -42,8 +43,11 @@ export class Ears {
   #last = 0;
   #kept = null; // what plays for the ears while the sound of a clip is made
   at = null; // the second of the clip that is made right now
+  mixer = new Mixer(); // how loud each kind of sound is
+  bus = {}; // where each kind goes: motor, tower, pilots, room, world, crash, bells
+  #meters = new Map();
 
-  constructor() { for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => this.wake(), true); }
+  constructor() { this.mixer.turned = (k) => this.#turn(k); for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, () => this.wake(), true); }
 
   /** Called by a key or a click: from then on it can be heard. */
   wake() {
@@ -62,15 +66,30 @@ export class Ears {
   /** Quiet while nobody wears the headset. What the user has chosen stays as it is. */
   hush(quiet) { if (quiet) this.ctx?.suspend(); else if (this.on) this.ctx?.resume().catch(() => {}); }
 
+  #turn(k) { const c = this.ctx, to = k === 'all' ? this.all : this.bus[k]; if (c && to) to.gain.setTargetAtTime(this.mixer.gain(k) * (k === 'all' ? ALL : 1), c.currentTime, 0.03); }
+  /** How loud a voice of the computer has to be, which does not come through here. */
+  loud(k) { return this.mixer.gain(k) * this.mixer.gain('all'); }
+  /** How loud it is on that knob right now, 0 to 1, for a needle: 60 dB in all. */
+  level(k) {
+    const c = this.ctx, from = k === 'all' ? this.all : this.bus[k];
+    if (!this.on || !from || c.state !== 'running') return 0;
+    let m = this.#meters.get(from);
+    if (!m) { m = { a: c.createAnalyser() }; m.a.fftSize = 1024; m.x = new Float32Array(1024); from.connect(m.a); this.#meters.set(from, m); }
+    m.a.getFloatTimeDomainData(m.x);
+    let s = 0;
+    for (const v of m.x) s += v * v;
+    return Math.max(0, Math.min(1, 1 + Math.log10(s / 1024 + 1e-12) / 6));
+  }
+
   /** What plays now, by the clock of the clip or by the one of the sound card. */
   get #plays() { return this.at !== null || this.ctx?.state === 'running'; }
   get #now() { return this.at ?? this.ctx.currentTime; }
 
   /** From here on nothing is heard, it goes into the sound of a clip. Say `at` for every picture. seconds: how long it can get at most. */
   record(seconds, rate) {
-    const { ctx, out, all, noise, bells, roaring, motors, rush, burning, was, burnt, on } = this;
-    this.#kept = { ctx, out, all, noise, bells, roaring, motors, rush, burning, was, burnt, on };
-    this.motors = this.rush = this.burning = this.was = this.burnt = undefined;
+    const { ctx, out, all, bus, noise, bells, roaring, motors, rush, burning, around, was, burnt, on } = this;
+    this.#kept = { ctx, out, all, bus, noise, bells, roaring, motors, rush, burning, around, was, burnt, on };
+    this.motors = this.rush = this.burning = this.around = this.was = this.burnt = undefined;
     this.#ends = [];
     this.#rung = {};
     this.#last = 0;
@@ -96,8 +115,9 @@ export class Ears {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     out.threshold.value = -16;
     out.ratio.value = 7;
-    all.gain.value = 0.55;
+    all.gain.value = ALL * this.mixer.gain('all');
     all.connect(out).connect(c.destination);
+    this.bus = Object.fromEntries(Object.keys(KNOBS).filter((k) => k !== 'all').map((k) => { const g = c.createGain(); g.gain.value = this.mixer.gain(k); g.connect(all); return [k, g]; }));
     // the bells ring in a small room
     const bells = this.bells = c.createGain(), dull = c.createBiquadFilter(), late = c.createDelay(0.3), again = c.createGain(), far = c.createGain();
     bells.gain.value = 0.2;
@@ -106,9 +126,9 @@ export class Ears {
     late.delayTime.value = 0.093;
     again.gain.value = 0.36;
     far.gain.value = 0.3;
-    bells.connect(dull).connect(all);
+    bells.connect(dull).connect(this.bus.bells);
     dull.connect(late).connect(again).connect(late);
-    late.connect(far).connect(all);
+    late.connect(far).connect(this.bus.bells);
     // the rumble of everything that comes down at once
     const n = c.createBufferSource(), low = c.createBiquadFilter(), mid = c.createBiquadFilter(), lg = c.createGain(), mg = c.createGain(), roar = this.roaring = c.createGain();
     n.buffer = noise;
@@ -123,7 +143,7 @@ export class Ears {
     roar.gain.value = 0;
     n.connect(low).connect(lg).connect(roar);
     n.connect(mid).connect(mg).connect(roar);
-    roar.connect(all);
+    roar.connect(this.bus.crash);
     n.start();
     return c;
   }
@@ -133,7 +153,7 @@ export class Ears {
   async #load() { for (const name of this.#names.splice(0)) try { this.#tapes[name.split('/')[1]] = await this.ctx.decodeAudioData(await (await fetch(`${name}.mp3`)).arrayBuffer()); } catch (err) { console.warn(`${name}.mp3 cannot be played`, err); } }
 
   /** Plays one of them if it is there, and says whether it does. rest: so many seconds it is not played again. after: later than now, from: where it begins, long: when it fades out, swell: in how many seconds it grows, all in seconds. */
-  #tape(name, { loud = 1, far = 0, slow = 1, rest = 0, after = 0, from = 0, long = 0, swell = 0, pitch = 1 } = {}) {
+  #tape(name, { loud = 1, far = 0, slow = 1, rest = 0, after = 0, from = 0, long = 0, swell = 0, pitch = 1, to = 'crash' } = {}) {
     const c = this.ctx, b = this.#tapes[name];
     if (!b || !this.on || !this.#plays) return false;
     if (this.#now < (this.#rung[name] ?? -Infinity) + rest) return true; // never played yet: a clip begins at zero
@@ -145,14 +165,14 @@ export class Ears {
     low.frequency.value = 400 + 15000 * Math.min(1, 50 / (far + 25)) * slow; // air swallows the high tones first
     g.gain.setValueAtTime(swell ? 0.02 * v : v, t);
     if (swell) g.gain.exponentialRampToValueAtTime(v, t + swell);
-    s.connect(low).connect(g).connect(this.all);
+    s.connect(low).connect(g).connect(this.bus[to]);
     s.start(t, from);
     if (long) { g.gain.setTargetAtTime(0, t + long, 0.07); s.stop(t + long + 0.5); }
     return true;
   }
 
   /** An animal that is glad to be found. */
-  voice(name, far) { this.#tape(name, { loud: 0.9, far: 0.5 * far, after: 0.9 }); }
+  voice(name, far) { this.#tape(name, { loud: 0.9, far: 0.5 * far, after: 0.9, to: 'world' }); }
 
   /** The meteor on its way: so many seconds until it hits. */
   falls(seconds) { this.#tape('meteor', { loud: 1.1, swell: seconds, long: seconds, from: 1 }); }
@@ -167,7 +187,7 @@ export class Ears {
     low.frequency.setValueCurveAtTime(curve('clear'), t, long);
     all.gain.setValueCurveAtTime(curve('loud', tape ? 0.35 : 0.9), t, long);
     all.gain.setTargetAtTime(0, t + long + 0.01, 0.4);
-    low.connect(all).connect(this.all);
+    low.connect(all).connect(this.bus.crash);
     for (const [hz, v, type] of [[67.3, 0.34, 'sawtooth'], [68.1, 0.34, 'sawtooth'], [136.4, 0.13, 'sawtooth'], [34, 0.3, 'sine']]) { // four of them, never quite as fast as each other: that is where the throb comes from
       const o = c.createOscillator(), g = c.createGain();
       o.type = type;
@@ -199,7 +219,7 @@ export class Ears {
       g.gain.linearRampToValueAtTime(0.045, t + 0.7 * long);
       g.gain.linearRampToValueAtTime(0.02, t + long);
       g.gain.setTargetAtTime(0, t + long, 0.01);
-      o.connect(g).connect(this.all);
+      o.connect(g).connect(this.bus.crash);
       o.start(t);
       o.stop(t + long + 0.1);
     }
@@ -209,7 +229,7 @@ export class Ears {
   fire(n, far) {
     const c = this.ctx, v = this.on && n ? 0.7 * Math.min(1, 0.25 + n / 16) * Math.min(1, 16 / (far + 8)) : 0;
     if (!this.#plays || (!this.burning && (!v || !this.#tapes.fire))) return;
-    if (!this.burning) { const s = c.createBufferSource(); this.burning = c.createGain(); this.burning.gain.value = 0; s.buffer = this.#tapes.fire; s.loop = true; s.connect(this.burning).connect(this.all); s.start(); }
+    if (!this.burning) { const s = c.createBufferSource(); this.burning = c.createGain(); this.burning.gain.value = 0; s.buffer = this.#tapes.fire; s.loop = true; s.connect(this.burning).connect(this.bus.crash); s.start(); }
     if (Math.abs(v - (this.burnt ?? 0)) > 0.01 || (!v && this.burnt)) { this.burnt = v; this.burning.gain.setTargetAtTime(v, this.#now, 0.3); }
   }
 
@@ -266,8 +286,8 @@ export class Ears {
       n.buffer = this.noise;
       n.loop = true;
       tone.gain.value = air.gain.value = 0;
-      dull.connect(tone).connect(this.all);
-      n.connect(band).connect(air).connect(this.all);
+      dull.connect(tone).connect(this.bus.motor);
+      n.connect(band).connect(air).connect(this.bus.motor);
       n.start();
       this.motors = { tone, dull, air, band, all, t: 0 };
     }
@@ -293,7 +313,7 @@ export class Ears {
       band.type = 'bandpass';
       band.Q.value = 0.8;
       g.gain.value = 0;
-      n.connect(band).connect(g).connect(this.all);
+      n.connect(band).connect(g).connect(this.bus.motor);
       n.start();
       this.rush = { band, g };
     }
@@ -315,7 +335,7 @@ export class Ears {
       band.Q.value = 1.4;
       g.gain.setValueAtTime(loud, t);
       g.gain.exponentialRampToValueAtTime(1e-4, t + 0.035);
-      n.connect(band).connect(g).connect(this.all);
+      n.connect(band).connect(g).connect(this.bus.bells);
       n.start(t, Math.random());
       n.stop(t + 0.04);
     }
@@ -344,8 +364,8 @@ export class Ears {
     og.gain.setValueAtTime(0, t);
     og.gain.linearRampToValueAtTime(1.5 * loud, t + 0.006);
     og.gain.exponentialRampToValueAtTime(1e-4, t + 1.1);
-    n.connect(low).connect(g).connect(this.all);
-    o.connect(og).connect(this.all);
+    n.connect(low).connect(g).connect(this.bus.crash);
+    o.connect(og).connect(this.bus.crash);
     n.start(t, Math.random());
     n.stop(t + long);
     o.start(t);
@@ -362,7 +382,7 @@ export class Ears {
     if (this.#ends.length >= VOICES || (now - this.#last < 0.004 && loud < 0.1)) return;
     this.#last = now;
     const { noise, tone, ring, chips = 0 } = KIND[made] ?? KIND[MADE.concrete], deep = (1.25 - 0.5 * hard) * (0.4 + 0.6 * slow) * (0.9 + Math.random() * 0.2), long = (0.7 + 0.9 * hard) / (0.35 + 0.65 * slow), dull = Math.min(1, 60 / (far + 20) + 0.25); // big things sound deep, far ones dull
-    const env = (volume, length) => { const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(volume, t + 0.002); g.gain.exponentialRampToValueAtTime(1e-4, t + length); g.connect(this.all); return g; };
+    const env = (volume, length) => { const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(volume, t + 0.002); g.gain.exponentialRampToValueAtTime(1e-4, t + length); g.connect(this.bus.crash); return g; };
     const n = c.createBufferSource(), band = c.createBiquadFilter(), l = noise[2] * long * 2.2;
     n.buffer = this.noise;
     n.loop = true;
@@ -381,7 +401,7 @@ export class Ears {
       g.gain.setValueAtTime(0, at);
       g.gain.linearRampToValueAtTime(loud * 0.05 * Math.random(), at + 0.001);
       g.gain.exponentialRampToValueAtTime(1e-5, at + 0.05 + 0.1 * Math.random());
-      o.connect(g).connect(this.all);
+      o.connect(g).connect(this.bus.crash);
       o.start(at);
       o.stop(at + 0.16);
     }

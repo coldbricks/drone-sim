@@ -105,11 +105,20 @@ export class Pit {
       now.push(to);
     }
     if (!which.length) return;
-    const cut = { which, was, now, put: (list) => { which.forEach((i, k) => { if (high) high[i] = list[k]; else at[3 * i + 1] = list[k]; }); done(); } };
+    const cut = { at, high, which, was, now, put: (list, some = null) => { which.forEach((i, k) => { if (some && !some[k]) return; if (high) high[i] = list[k]; else at[3 * i + 1] = list[k]; }); done(); } };
     this.cuts.push(cut);
     cut.put(now);
   }
 
   /** The other ground as it was before, or as it is now. */
   dig(on) { for (const c of on ? this.cuts : [...this.cuts].reverse()) c.put(on ? c.now : c.was); }
+
+  /** It is filled in for good. later: the ones that were dug after it. Where one of those took away the same ground it stays down, and that one learns how high it was before both of them. */
+  fill(later = []) {
+    for (const c of [...this.cuts].reverse()) {
+      const next = later.flatMap((p) => p.cuts.filter((d) => d.at === c.at && d.high === c.high)).map((d) => ({ d, k: new Map(d.which.map((i, k) => [i, k])) }));
+      c.put(c.was, c.which.map((i, k) => { const n = next.find((x) => x.k.has(i)); if (n) n.d.was[n.k.get(i)] = c.was[k]; return !n; }));
+    }
+    this.cuts = [];
+  }
 }

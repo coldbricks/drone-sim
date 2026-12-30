@@ -276,6 +276,11 @@ export class Smash {
     for (const i of list) { this.device.queue.writeBuffer(this.b.things, i * 64 + 44, new Uint32Array(1)); this.free.push(i); this.big = this.big.filter((j) => j !== i); if (this.rope?.i === i) this.rope = null; }
   }
 
+  /** These bonds hold nothing anymore. */
+  tear(list) { const none = new Uint32Array(1); for (const k of list) this.device.queue.writeBuffer(this.b.holds, k * 304 + 8, none); }
+  /** Things lie still somewhere else: [number, the eight numbers of its pose] each. */
+  lay(list) { const { queue } = this.device, still = new Float32Array(8); for (const [i, pose] of list) { queue.writeBuffer(this.b.pose, i * 32, pose); queue.writeBuffer(this.b.motion, i * 32, still); } }
+
   /** Things that are gone from now on, although nothing broke them. */
   smash(list) { for (const i of list) this.device.queue.writeBuffer(this.b.marks, (2 * MOST + i) * 4, new Uint32Array([1])); }
 

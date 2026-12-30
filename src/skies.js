@@ -49,7 +49,7 @@ export class Skies {
     Object.assign(this, { world, ask, told, store, set: { ...USUAL, ...kept } });
     this.sky = new Sky((lat, lon) => ask('sky', lat, lon));
     this.watch = new Watch(this.sky);
-    this.made = new MadeUp({ sky: this.sky, speak: (part) => (this.set.listen === 'all' ? told.radio?.(part) ?? null : null), taken: () => told.taken?.() ?? false, can: (text, one) => told.can?.(text, one) ?? true, height: (lat, lon) => world.surface(lat, lon) });
+    this.made = new MadeUp({ sky: this.sky, speak: (part) => (this.set.listen === 'all' ? told.radio?.(part) ?? null : null), taken: () => told.taken?.() ?? false, can: (text, one) => told.can?.(text, one) ?? true, prefers: (one, list, luck) => told.prefers?.(one, list, luck), words: (one, text) => told.words?.(one, text) ?? text, height: (lat, lon) => world.surface(lat, lon) });
     this.made.busy = this.set.busy;
     this.planes = new Planes(light);
     this.walls = new Walls(world, { DEPTH: depth, u: finish.u });

@@ -1,5 +1,6 @@
 // A row of bombs out of a big plane that comes over low: which way the row goes, where each of them is let go, and where the plane is meanwhile. Everything in meters and seconds; x and z are flat on the ground, y is up.
-const G = 9.81;
+import { drops, gets } from './fall.js';
+
 export const RUN = {
   many: 9, gap: 9, // so many bombs, and so far apart
   speed: 75, high: 150, push: 40, // how fast the plane is, how high over the middle of the row, and how fast the bombs leave it, downward
@@ -24,16 +25,16 @@ export function lane(aim, eye, hits, run = RUN) {
 }
 
 /** How long one falls from the plane down to a height y. top: how high the plane is. */
-export const falls = (top, y, { push } = RUN) => (Math.sqrt(push * push + 2 * G * Math.max(0, top - y)) - push) / G;
+export const falls = (top, y, { push } = RUN) => drops(Math.max(0, top - y), -push);
 
 /** Where the plane lets go of the one for a spot, and when, counted from the call. spot: [x, y, z], k: which one it is, top: how high the plane is, a: which way it goes. Gives { from, v, at, hit }. */
 export function drop([x, y, z], k, top, a, run = RUN) {
-  const { speed, push, gap, first } = run, long = falls(top, y, run), c = Math.cos(a), s = Math.sin(a), lead = speed * long;
+  const { speed, push, gap, first } = run, long = falls(top, y, run), c = Math.cos(a), s = Math.sin(a), lead = speed * gets(long);
   return { from: [x - lead * c, top, z - lead * s], v: [speed * c, -push, speed * s], at: first + k * gap / speed, hit: first + k * gap / speed + long };
 }
 
-/** Where the plane is, seconds after the call: right over every spot when its bomb gets there, as it flies on just as fast. mid: the middle of the row, [x, z], y: how high the ground is there. */
+/** Where the plane is, seconds after the call: right over every spot when its bomb gets there, and a little ahead, as the air holds back the bomb but not the plane. mid: the middle of the row, [x, z], y: how high the ground is there. */
 export function plane(t, [x, z], y, a, run = RUN) {
-  const top = y + run.high, over = run.first + (run.many - 1) / 2 * run.gap / run.speed + falls(top, y, run), d = run.speed * (t - over);
+  const top = y + run.high, over = run.first + (run.many - 1) / 2 * run.gap / run.speed + gets(falls(top, y, run)), d = run.speed * (t - over);
   return { at: [x + d * Math.cos(a), top + 0.045 * Math.max(0, d) + (d > 0 ? 0.00012 * d * d : 0), z + d * Math.sin(a)], over, climb: d > 0 ? Math.min(9, 0.03 * d) : 0 }; // when it is through it climbs away
 }

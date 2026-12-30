@@ -3,6 +3,7 @@
 import { outside } from './front.js';
 import { TREES, grow, packed } from './grow.js';
 import { MADE, PIECES, WALL, form, grove } from './kit.js';
+import { LATER, Line } from './line.js';
 import { PLANS, RIDES } from './plans.js';
 import { measured, openings, outer, raise } from './real.js';
 import { settle } from './settle.js';
@@ -10,11 +11,9 @@ import { Smash } from './smash.js';
 import { Spans } from './spans.js';
 import { SIZES } from './smash.wgsl.js';
 
-let stage, there = null, busy = 0, full = 0, made = 0, now = ''; // there: the way to the physics; busy, full: until when it needs most of the graphics card, or all of it
-let line = Promise.resolve(); // one building at a time
-const hurry = new Set(); // what somebody waits for
-let rush = 0; // until when somebody waits for all of it
-let hand = false, turn = null; // hand: a headset is on, and there is only time right after one of its pictures, see go()
+let stage, there = null, busy = 0, full = 0, made = 0; // there: the way to the physics; busy, full: until when it needs most of the graphics card, or all of it
+const line = new Line(); // one building at a time, and the ones somebody waits for come first
+let hand = false, turn = null, spare = 0; // hand: a headset is on, and there is only time right after one of its pictures, see go()
 const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
 
 const spans = new Spans(async (row, col) => { const r = await fetch(`/api/spans?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`The bridges: ${r.status}`); return r.json(); });
@@ -31,18 +30,18 @@ function looks(blocks, at, shape = null) {
 /** While something falls it only sips from the graphics card: one step, and then a pause, or a long one while the physics falls behind. Unless somebody waits for this one. */
 async function breathe() {
   const nap = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+  if (line.yields) throw LATER; // somebody waits for another one: this one begins again after that
+  if (hand && spare) { const n = spare; spare = 0; return n; }
   if (hand) return new Promise((ok) => { turn = ok; setTimeout(ok, 300, 1); }); // that long only when nobody says anything anymore
-  const soon = () => hurry.has(now) || performance.now() < rush;
-  while (performance.now() < full && !soon()) await nap(40);
-  if (performance.now() >= busy || soon()) return 3;
+  while (performance.now() < full && !line.soon) await nap(40);
+  if (performance.now() >= busy || line.soon) return 3;
   await nap(13);
   return 1;
 }
 
 /** real: { plan, part } of one that stands on the map (town.js), or one of the plans. */
 async function cook(kind, real = null) {
-  now = kind;
-  const plan = PLANS[kind] ?? RIDES[kind], shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true } : {})), breathe }), { at, n } = c;
+  const t0 = performance.now(), plan = PLANS[kind] ?? RIDES[kind], shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), t1 = performance.now(), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true, least: Math.min(60, 18 + 6 * shape.floors) } : {})), breathe }), { at, n } = c, t2 = performance.now();
   if (real?.trees) { // they found their rest on level ground, each of them stands as high as the ground is there
     blocks.forEach((b, i) => { at[8 * i + 1] += b.up; });
     for (const b of c.bonds) if (b.b < 0) b.lb = b.lb.map(([x, y, z]) => [x, y + blocks[b.a].up, z]);
@@ -55,16 +54,15 @@ async function cook(kind, real = null) {
     return b;
   });
   if (stage.lost) throw new Error(stage.lost);
-  hurry.delete(kind);
   there.postMessage({ kind, made: ++made, pack, box, crowns, from: blocks.from, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
-  return { kind, made, n, look: looks(blocks, at, shape), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from };
+  return { kind, made, n, look: looks(blocks, at, shape), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from, took: { plan: t1 - t0, rest: t2 - t1, steps: c.steps } };
 }
 
 const jobs = {
   hand({ on }) { hand = on; if (!on) { turn?.(1); turn = null; } },
   /** The card is free for a moment: enough for n steps. */
-  go({ n }) { turn?.(n); turn = null; },
-  hurry({ kind, all = 0 }) { if (all) rush = performance.now() + all; else hurry.add(kind); }, // all: everything there is, for so many milliseconds
+  go({ n }) { if (turn) { turn(n); turn = null; } else if (line.soon) spare = n; },
+  hurry({ kind, all = 0 }) { if (all) line.rush(all); else line.hurry(kind); }, // all: everything there is, for so many milliseconds
   port({ port }) { there = port; port.onmessage = ({ data }) => { busy = performance.now() + data.busy; if (data.full) full = busy; }; },
   tree({ n, less }) { return { tree: packed(grow(TREES[n], less)) }; },
   /** The bridges around a spot. */
@@ -72,11 +70,9 @@ const jobs = {
   sketch({ kind }) { return { look: looks(PLANS[kind].blocks()) }; },
   /** Only the outside of a house, for the ones nobody has touched yet. It does not have to find its rest: nothing ever moves it. */
   async front({ real }) {
-    const job = line.then(() => { const shape = measured(real.plan), { blocks } = outside(raise(shape, real.part)); return { look: looks(blocks, null, shape), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)), shape }; });
-    line = job.catch(() => {});
-    return job;
+    return line.put(null, async () => { const shape = measured(real.plan), { blocks } = outside(raise(shape, real.part)); return { look: looks(blocks, null, shape), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)), shape }; });
   },
-  async cook({ kind, real }) { await begin; const job = line.then(() => cook(kind, real)); line = job.catch(() => {}); return { cooked: await job }; },
+  async cook({ kind, real }) { await begin; return { cooked: await line.put(kind, () => cook(kind, real)) }; },
 };
 
 self.onmessage = async ({ data }) => {

@@ -150,6 +150,8 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 #altitude{width:8ch;padding:3px 8px;font-size:20px;text-align:right;color:var(--bright);user-select:text}#altitude.sent{color:var(--second)}
 #look{width:380px}#looks li{display:flex;align-items:center;gap:6px;padding:4px 6px;border:1px solid transparent;border-radius:8px}#looks li.on{border-color:var(--info)}
 #looks li span{flex:1;color:var(--muted)}#looks li.on span{color:var(--info)}#looks b{width:13ch;text-align:center;color:var(--bright)}#looks button{padding:3px 9px}
+#knobs li{padding:7px 8px 9px;border-radius:8px}#knobs li.on{background:var(--recess)}#knobs label{display:flex;justify-content:space-between}#knobs b{color:var(--bright)}#knobs input{width:100%;margin:2px 0}
+.level{display:block;height:4px;border-radius:2px;background:var(--recess);overflow:hidden}.level i{display:block;height:100%;background:var(--ok);transform:scaleX(0);transform-origin:left}
 .pad .keyOnly,body:not(.pad) .padOnly{display:none}
 aside.window{background:var(--panel)}
 .fly{display:grid;grid-template-columns:1fr auto;gap:0 12px;width:100%;padding:7px 12px;text-align:left}.fly b{font-size:16px;color:var(--bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fly span{font-size:16px;font-variant-numeric:tabular-nums}.fly small{grid-column:1/-1;font-size:12px;font-weight:400;color:var(--muted)}.fly[aria-pressed=true] :is(b,span){color:var(--info)}.fly:focus{outline:2px solid var(--info);outline-offset:2px}#fleet .row select{padding:5px 8px}
@@ -202,6 +204,7 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] :is(#midT,#hottest b){background:var(--kit-screen);color:var(--kit-screenText);border:1px solid var(--kit-calm);border-radius:0;font:16px/22px "Flightdeck Oceanic",Consolas,monospace}
 [data-faa] #tip{background:var(--kit-screen);color:var(--kit-screenText);border:1px solid var(--kit-calm);font:16px/1.4 "Flightdeck Oceanic",Consolas,monospace}[data-faa] #score #fell{color:inherit}
 [data-faa] :is(#wreck,#top,#slew) button span,[data-faa] #fell{font:16px/1 "Flightdeck Oceanic",Consolas,monospace!important;color:inherit}
+@media(min-width:1201px) and (max-width:1780px){#top button{padding-left:7px;padding-right:7px}#top select{padding-left:8px;padding-right:22px}#top,#top .group{gap:4px}}
 [data-faa] .fly[aria-pressed=true] :is(b,span,small){color:inherit}
 [data-faa] .chip{border:0}[data-faa] .chip.ok{background:var(--kit-screen);color:var(--kit-clear)}[data-faa] .chip.off{color:inherit}
 [data-faa] button:disabled{opacity:.5}
@@ -209,6 +212,7 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] :is(#curtain,#worn){background:var(--kit-screen);color:var(--kit-screenText)}[data-faa] :is(#curtain,#worn) h2{color:var(--kit-screenText)}[data-faa] #curtain p{color:var(--kit-cautionMark)}
 [data-faa] .window .stick rect{fill:var(--kit-screen)}[data-faa] .window .stick circle{fill:var(--kit-screenText)}
 [data-faa] #credit{background:var(--kit-screen);color:var(--kit-screenText)}
+[data-faa] .level,[data-faa] #knobs li{border-radius:0}[data-faa] .level{background:var(--kit-screen)}[data-faa] .level i{background:var(--kit-clear)}[data-faa] #knobs b{color:inherit}
 
 /* the head-up display: the instruments are only light on the glass, with a dark edge so that they can be read in front of a cloud */
 .glass :is(.heading,.tapeBox).screen{background:none;border-color:transparent;box-shadow:none}
@@ -294,7 +298,7 @@ const coldbricksThemes = (() => {
  <h1>DRONE SIM</h1><span id="place"></span>
  <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span><button data-act="engines" id="enginesOn" title="Delete" aria-pressed="true">ENGINES</button>
  <span class="chip ok" id="source">KEYBOARD</span>
- <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="sky" title="/">SKY</button><button data-act="radar" id="radarOn" title="\">RADAR</button><button data-act="newton" id="newtonOn" title="'">NEWTON</button><button data-act="glass" id="glassOn" title="F2">HUD</button><button data-act="road" id="trafficOn" title="`">TRAFFIC</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
+ <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="arm" id="wreckOn" title="X: weapons hot or safe">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="sky" title="/">SKY</button><button data-act="radar" id="radarOn" title="\">RADAR</button><button data-act="newton" id="newtonOn" title="'">NEWTON</button><button data-act="glass" id="glassOn" title="F2">HUD</button><button data-act="road" id="trafficOn" title="`">TRAFFIC</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="mixer" title="F7">SOUND</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
 
 <div class="heading screen"><svg viewBox="0 0 520 58" role="img" aria-label="Heading">
@@ -334,7 +338,7 @@ const coldbricksThemes = (() => {
  <span class="group"><button data-act="kindBack" aria-label="What to build: the one before"><kbd data-key="[" data-pad="" data-pick="◀" data-game="◀"></kbd><i>◀</i></button><button data-act="build" id="kind"></button><button data-act="kind" aria-label="What to build: the next one"><kbd data-key="]" data-pad="" data-pick="▶" data-game="▶"></kbd><i>▶</i></button></span>
  <button data-act="build"><kbd data-key="B" data-pad="A"></kbd>BUILD</button><button data-act="throw"><kbd data-key="CLICK" data-pad="RB" data-game="RT"></kbd><span id="throwing">THROW</span></button>
  <span class="group"><button data-act="lighter" aria-label="What to throw: the one before"><kbd data-key="−" data-pad="◀" data-pick="" data-game="▼"></kbd><i>◀</i></button><button data-act="heavier"><kbd data-key="M" data-pad="▶" data-pick="" data-game="▲"></kbd><span id="mass"></span></button></span>
- <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="hot" id="hot" title="Everything explodes: balls, cars, trees, houses"><kbd data-key="F6" data-pad=""></kbd>EXPLOSIVE</button><button data-act="dares"><kbd data-key="F4" data-pad=""></kbd><span id="dareCount">DARES</span></button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
+ <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="hot" id="hot" title="Everything explodes: balls, cars, trees, houses"><kbd data-key="F6" data-pad=""></kbd>EXPLOSIVE</button><button data-act="dares"><kbd data-key="F4" data-pad=""></kbd><span id="dareCount">DARES</span></button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="over" title="Everything stands again, and the drone is back at the start"><kbd data-key="F10" data-pad=""></kbd>START OVER</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
 </div>
 <div class="window strip" id="film" hidden>
  <span class="group"><button data-act="takeBack" aria-label="What happened before"><kbd data-key="[" data-pad="◀"></kbd><i>◀</i></button><b id="takeName"></b><button data-act="takeNext" aria-label="What happened next"><kbd data-key="]" data-pad="▶"></kbd><i>▶</i></button></span>
@@ -408,6 +412,11 @@ const coldbricksThemes = (() => {
  <p class="small"><kbd data-key="" data-pad="▲ ▼"></kbd> <span class="padOnly">pick a line,</span> <kbd data-key="" data-pad="◀ ▶"></kbd> <span class="padOnly">change it. The sticks keep flying.</span><span class="keyOnly">Zoom and distance are also on + and −.</span></p>
 </div></aside>
 
+<aside class="window" id="mixer" hidden><div class="title"><span>SOUND</span><button data-act="mixer" title="F7">×</button></div><div class="body">
+ <ul id="knobs"></ul>
+ <div class="row"><button data-act="sound" id="soundOn">SOUND</button><button data-act="mixed" id="mixed">AS IT WAS</button></div>
+</div></aside>
+
 <aside class="window" id="radar" hidden><div class="title"><span>RADAR</span><span class="group"><button data-act="vfr" id="vfr" title="Sectional chart">VFR</button><button data-act="ifr" id="ifr" title="Low altitude IFR chart">IFR</button><button data-act="scopeNear" aria-label="Fewer miles">−</button><b id="scopeRange"></b><button data-act="scopeFar" aria-label="More miles">+</button></span><button data-act="radar" title="\">×</button></div><canvas id="scopeView"></canvas></aside>
 <aside class="window" id="newton" hidden><div class="title"><span>NEWTON</span><span class="group"><button data-act="newtonFlight" id="newtonFlight">FLIGHT</button><button data-act="newtonHit" id="newtonHit">HIT</button></span><button data-act="newton" title="'">×</button></div><canvas id="newtonView"></canvas></aside>
 
@@ -454,6 +463,8 @@ const coldbricksThemes = (() => {
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
  <tr><td>Everything explodes, or only bombs do</td><td></td><td>F6</td></tr>
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
+ <tr><td>Start over: no ruins, no craters</td><td></td><td>F10</td></tr>
+ <tr><td>Weapons safe, or hot again</td><td>Hold A</td><td>X</td></tr>
  <tr><td>Watch it again</td><td>Hold X</td><td>P</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
@@ -461,8 +472,8 @@ const coldbricksThemes = (() => {
  <tr><td>Another drone</td><td>Hold Y</td><td>5</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
- <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
- <tr><td>Sound, clear everything</td><td></td><td>J, Z</td></tr>
+ <tr><td>Out, or never mind</td><td>B</td><td>Esc</td></tr>
+ <tr><td>Sound, how loud is what, clear everything</td><td></td><td>J, F7, Z</td></tr>
  <tr><td>ATC radio: everybody, only what is for you, off</td><td></td><td>F8</td></tr>
  <tr><td>Save the spot where the drone is</td><td></td><td>F9</td></tr>
 </table>
@@ -478,6 +489,8 @@ const coldbricksThemes = (() => {
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
  <tr><td>Everything explodes, or only bombs do</td><td></td><td>F6</td></tr>
  <tr><td>Everything back up</td><td>X</td><td>Backspace</td></tr>
+ <tr><td>Start over: no ruins, no craters</td><td></td><td>F10</td></tr>
+ <tr><td>Weapons safe, or hot again</td><td>Hold A</td><td>X</td></tr>
  <tr><td>Watch it again</td><td>Hold X</td><td>P</td></tr>
  <tr><td>Faster</td><td>Click left stick</td><td>3, 2</td></tr>
  <tr><td>View: camera, behind, pilot</td><td>Y</td><td>V</td></tr>
@@ -485,8 +498,8 @@ const coldbricksThemes = (() => {
  <tr><td>Another drone</td><td>Hold Y</td><td>5</td></tr>
  <tr><td>Camera settings</td><td>Hold right stick in</td><td>I</td></tr>
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
- <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
- <tr><td>Sound, clear everything</td><td></td><td>J, Z</td></tr>
+ <tr><td>Out, or never mind</td><td>B</td><td>Esc</td></tr>
+ <tr><td>Sound, how loud is what, clear everything</td><td></td><td>J, F7, Z</td></tr>
  <tr><td>ATC radio: everybody, only what is for you, off</td><td></td><td>F8</td></tr>
  <tr><td>Save the spot where the drone is</td><td></td><td>F9</td></tr>
 </table>
@@ -508,7 +521,7 @@ const coldbricksThemes = (() => {
  <tr><td>Fly, one stick each</td><td>Up, down, turn</td><td>Move</td></tr>
  <tr><td>Trigger</td><td>Slow motion. On the ground: camera down</td><td>Throw, or shutter, where you point. On the ground: camera up</td></tr>
  <tr><td>Grip</td><td>Everything back up</td><td>Faster. On foot, or as a giant: go there</td></tr>
- <tr><td>Lower button</td><td>X: behind it, in it, on the ground, as a giant</td><td>A: build. In a rescue: lamp</td></tr>
+ <tr><td>Lower button</td><td>X: behind it, in it, on the ground, as a giant</td><td>A: build. Held: weapons hot, or safe. In a rescue: lamp</td></tr>
  <tr><td>Upper button</td><td>Y: menu</td><td>B: something else to throw, to build, to fly</td></tr>
  <tr><td>Click the stick</td><td>Land</td><td>Sit straight again</td></tr>
  <tr><td>Engines off, and on again</td><td colspan="2">Hold both sticks down and in</td></tr>
@@ -534,7 +547,7 @@ const coldbricksThemes = (() => {
  <tr><td>Engines off, and on again</td><td>Hold both sticks down and in</td><td>Delete</td></tr>
  <tr><td>Back to the start</td><td>View button</td><td>R</td></tr>
  <tr><td>Start at 3,500 feet</td><td>Hold View button</td><td>4</td></tr>
- <tr><td>Wreck</td><td>A or B</td><td>X</td></tr>
+ <tr><td>Wreck: weapons hot</td><td>Hold A</td><td>X</td></tr>
  <tr><td>Rings on or off</td><td></td><td>O</td></tr>
  <tr><td>Ring here, undo ring</td><td>A, D-pad left</td><td>G, Backspace</td></tr>
  <tr><td>Next light</td><td>D-pad right</td><td>N</td></tr>

@@ -106,6 +106,14 @@ test('the town knows which trees stand near a spot', async () => {
   assert.deepEqual([one.h, one.r, one.base, one.kind], [9, 3, 1.5, 0]);
 });
 
+test('no tree stands in a house', async () => {
+  const at = (x, z) => [-73.8 + x / 81800, 42.66 - z / 110950], tree = (x, z) => [...at(x, z), 9, 3, 1.5, 0], b = { id: 'f1', ring: [at(-20, -15), at(20, -15), at(20, 15), at(-20, 15)], kind: 'school', h: 8, floors: 2 };
+  const t = new Town(async () => ({ buildings: [b], trees: [tree(0, 0), tree(-16, 11), tree(24, 0), tree(0, -18)] }));
+  await t.look({ lat: 42.66, lon: -73.8 });
+  t.settle((lat, lon) => [(lon + 73.8) * 81800, (42.66 - lat) * 110950]);
+  assert.deepEqual(t.wood(0, 0, 60).map((w) => [Math.round(w.x), Math.round(w.z)]), [[24, 0], [0, -18]], 'what is on its roof is no treetop');
+});
+
 test('the lamps and signs of a bridge are no trees', async () => {
   const way = { id: 7, kind: 'primary', pts: [[-73.802, 42.66], [-73.798, 42.66]], nodes: [1, 2], lanes: 4, one: true, bridge: true, layer: 1, name: 'X' }, tree = (lat) => [-73.8, lat, 9, 3, 1.5, 0];
   const t = new Town(async () => ({ buildings: [], trees: [tree(42.66003), tree(42.6602)] }), { over: async () => sections([way]) });

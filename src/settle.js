@@ -10,8 +10,8 @@ export const core = ({ s, slant }) => (slant ? [Math.max(0.3 * s[0], s[0] - Math
 const SAFE = 2; // whoever plans a building makes every joint so many times as strong as what it has to carry
 
 /** blocks: what it is built of. firm: how much stronger than usual its joints are, but those of a car that stands there are as strong as on the road. loose: nothing is glued. sound: planned like a real one, so every joint carries its load and nothing hangs in the air.
- *  rest: how many steps it gets to find its rest. breathe: asked between the bites, may take its time, and says how many steps the next one has. Gives back what Smash.add wants: the things, their bonds with the force each one carries, and the colors; and at: where everything ended up, still: how fast it was at the end, steps: how many it took. */
-export async function settle(stage, blocks, { firm = 1, loose = false, sound = false, rest = sound ? 300 : 600, breathe = null } = {}) {
+ *  rest: how many steps it gets to find its rest, least: how many it gets in any case. breathe: asked between the bites, may take its time, and says how many steps the next one has. Gives back what Smash.add wants: the things, their bonds with the force each one carries, and the colors; and at: where everything ended up, still: how fast it was at the end, steps: how many it took. */
+export async function settle(stage, blocks, { firm = 1, loose = false, sound = false, rest = sound ? 300 : 600, least = 60, breathe = null } = {}) {
   const bonds = glueUp(blocks, loose ? () => null : (a, b) => hold(a, b)?.map((x) => x * (a.ride && b?.ride ? 1 : firm)) ?? null, blocks.links, sound), n = blocks.length;
   const list = blocks.map((b) => ({ p: b.p, s: core(b), q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart, leafy: b.leafy, wild: b.wild }));
   stage.clear();
@@ -19,11 +19,11 @@ export async function settle(stage, blocks, { firm = 1, loose = false, sound = f
   stage.steps(1, { dry: true });
   let r = await stage.report(); // now it knows how many colors it needs
   let steps = 0;
-  for (let bite = 3, since = 0; steps < rest && (steps < 60 || r.fast > (sound ? 0.03 : 0.01)); bite = await breathe?.() ?? 3) { // in small bites, the picture wants the graphics card, too
+  for (let bite = 3, since = 0; steps < rest && (steps < least || r.fast > (sound ? 0.03 : 0.01)); bite = await breathe?.() ?? 3) { // in small bites, the picture wants the graphics card, too
     stage.steps(bite, { settle: true });
     steps += bite;
     since += bite;
-    if (since >= 30) { r = await stage.report(); since = 0; } else await stage.done();
+    if (since >= 30 || (steps >= least && since >= 12)) { r = await stage.report(); since = 0; } else await stage.done();
   }
   r = await stage.report();
   const at = r.pose.slice(16, 16 + 8 * n), colors = await stage.read('marks', (SIZES.things + 2) * 4, n * 4, Uint32Array);

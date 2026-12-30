@@ -2,7 +2,7 @@
 // one breaks the shell has a hole from then on. The holes are kept as a cube of numbers around the place, a meter each: 0 whole, 255 gone.
 // Nothing of Google's is changed or kept: the shell is only left out of the picture there, out of its shadows, and out of what a drone bumps into.
 import { Data3DTexture, LinearFilter, Matrix4, RedFormat, Vector3 } from 'three';
-import { beside, within } from './real.js';
+import { cover } from './real.js';
 
 const NY = 192, _v = new Vector3(), _m = new Matrix4();
 
@@ -143,12 +143,10 @@ export class Gap {
     this.#cells(out, rim, (i, k, x, z, far) => { const o = i + this.n * k; if (!far) { this.#low[o] = typeof y === 'function' ? y(x, z) : y; this.#own[o] = 1; } else if (!this.#own[o]) this.#low[o] = Math.min(this.#low[o], ground(x, z, far)); });
   }
 
+  /** f(i, k, x, z, far) for every column inside an outline and up to rim meters around it. */
   #cells(out, rim, f) {
-    const { from, cell } = this, X = out.map((p) => p[0]), Z = out.map((p) => p[1]), at = (v, k, n) => Math.max(0, Math.min(n - 1, Math.floor((v - from.getComponent(k)) / cell.getComponent(k))));
-    for (let k = at(Math.min(...Z) - rim, 2, this.n); k <= at(Math.max(...Z) + rim, 2, this.n); k++) for (let i = at(Math.min(...X) - rim, 0, this.n); i <= at(Math.max(...X) + rim, 0, this.n); i++) {
-      const x = from.x + (i + 0.5) * cell.x, z = from.z + (k + 0.5) * cell.z, far = within(out, x, z) ? 0 : beside(out, x, z);
-      if (far < rim) f(i, k, x, z, far);
-    }
+    const { from, cell, n } = this, X = out.map((p) => p[0]), Z = out.map((p) => p[1]), at = (v, k) => Math.max(0, Math.min(n - 1, Math.floor((v - from.getComponent(k)) / cell.getComponent(k))));
+    cover(out, rim, [from.x + 0.5 * cell.x, from.z + 0.5 * cell.z, cell.x, cell.z], [at(Math.min(...X) - rim, 0), at(Math.min(...Z) - rim, 2), at(Math.max(...X) + rim, 0), at(Math.max(...Z) + rim, 2)], f);
   }
 
   #used(i0, j0, k0, i1, j1, k1) {

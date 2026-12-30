@@ -99,6 +99,8 @@ export class Vr {
     this.room.add(this.beam);
   }
 
+  /** How the left eye looks into the world: sixteen numbers, or null. */
+  get lens() { return this.eyes[0]?.lens ?? null; }
   get size() { const b = this.eyes[0]?.box, k = SHARP[this.sharp]; return b ? { x: Math.round(b[2] * k), y: Math.round(b[3] * k) } : null; }
 
   async start() {

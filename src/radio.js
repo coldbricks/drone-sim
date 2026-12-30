@@ -1,17 +1,21 @@
 // The controller on the radio. Whoever has read the lines on voice.html is heard with their own voice, put together from the pieces, over an AM radio, and very quietly the room behind them. Everybody else gets the computer's own voice, with the click of a radio before and after.
 import { Bank } from './bank.js';
 import { aloud, pieces, plain } from './phrases.js';
-import { cab, cockpit, hiss, radio, tight, unwav } from './voice.js';
+import { EDGE, FLOW, splice } from './splice.js';
+import { cab, cockpit, hiss, radio, tight, unwav, wav } from './voice.js';
 export { spoken } from './phrases.js';
 import { spoken } from './phrases.js';
 
-const LOUD = 0.62, ROOM = 0.0032, HISS = 0.004, FLOW = [-0.004, 0.11, 0.26], GAP = [0.012, 0.075, 0.24]; // how loud the voice is, how loud the room behind it (35 dB less than the voice: one feels it more than one hears it) and the hiss, and how long it is quiet after a piece, after a comma, and after a sentence
+const LOUD = 0.62, ROOM = 0.0032, HISS = 0.004, GAP = [0.012, 0.075, 0.24]; // how loud the voice is, how loud the room behind it (35 dB less than the voice: one feels it more than one hears it) and the hiss, and how long it is quiet after a piece, after a comma, and after a sentence
+const USUAL = ['LEFT HEADING 220', 'DOWN TO 4,000', '3,000 UNTIL ESTABLISHED', 'CLEARED VISUAL', 'RUNWAY 19', 'CLEARED TO LAND', 'ALBANY APPROACH', 'INFORMATION CHARLIE', 'RUNWAY HEADING', 'CLIMBING 5,000', 'RIGHT TURN', 'OVER TO GROUND']; // what everybody says all day long
+const hash = (text) => [...text].reduce((s, l) => (s * 31 + l.charCodeAt(0)) % 9973, 7);
 
 export class Radio {
   #last = 0;
   #until = 0; // when the voice is done, by the clock of the sound
   #mine = 0; // the same for what is said to the drone
-  #others = null; // how loud somebody else is right now, while they speak: a knob
+  loading = false; // the real voices are on their way: until then nobody speaks, because the voice of a computer would be there first
+  #others = null; // how loud somebody else is right now, while they speak: knobs
   #crew = new Map(); // voices of pilots: name -> { bank, get }
   #seats = new Map(); // which of them flies what
   #hum = null;
@@ -23,7 +27,7 @@ export class Radio {
   #bank = null; // whole sentences of one voice, if there are some: { bank, get }
   talks = 'all'; // 'all': the best there is, 'mine': only what somebody has read
   hears = 'all'; // 'all': everybody on the frequency, 'mine': only what is said to the drone, 'off': nobody. The voice in the cockpit is not on the radio
-  #knob = null; // how loud whoever speaks right now is
+  #knobs = []; // how loud whoever speaks right now is, and what is behind them
   #robot = null; // for whom the voice of the computer speaks right now: 'mine', 'other', or null for the cockpit
   own = false; // was the last thing said with somebody's own voice?
   by = ''; // whose store it is: the initials a controller signs with
@@ -65,34 +69,44 @@ export class Radio {
     return room;
   }
 
-  /** Gets pieces of a store and sends them. Nobody else gets a word in until they are there. how: see #send(). */
+  /** Gets pieces of a store, puts them together as one call (splice.js) and sends it. Nobody else gets a word in until they are there. how: see #send(). */
   async #cut(cuts, { bank: { rate }, get } = this.#bank, how = {}) {
     const c = this.ears.ctx;
     this.#until = this.#now + 1.5;
     if (!how.other) this.#mine = this.#until;
     try {
-      const all = await Promise.all(cuts.map(async ({ a, b: to, stop }) => {
-        const x = new Int16Array(await get(a, to)), b = c.createBuffer(1, x.length, rate), d = b.getChannelData(0), soft = Math.min(Math.round(rate * 0.005), x.length >> 2);
-        for (let i = 0; i < x.length; i++) d[i] = x[i] / 32768 * Math.min(1, (i + 1) / soft, (x.length - i) / soft);
-        return { b, stop };
-      }));
+      const n = Math.round(EDGE * rate), parts = await Promise.all(cuts.map(async ({ a, b, stop, lo = a, hi = b }) => {
+        const from = Math.max(lo, a - n), x = new Int16Array(await get(from, Math.min(hi, b + n))), d = new Float32Array(x.length);
+        for (let i = 0; i < x.length; i++) d[i] = x[i] / 32768;
+        return { x: d, from: a - from, to: b - from, stop };
+      })), { x, said } = splice(parts, rate);
+      let sound = c.decodeAudioData ? await c.decodeAudioData(wav(x, rate).buffer).catch(() => null) : null; // this way it gets the rate of the sound card with a good filter. Played as it is, Chrome draws straight lines from one sample to the next, and that hisses
+      if (!sound) { sound = c.createBuffer(1, x.length, rate); sound.getChannelData(0).set?.(x); }
+      const all = [{ b: sound, stop: 2, said }];
       if (this.#wanted(how.other)) this.#send(all, FLOW, how); else this.#until = this.#mine = 0; // somebody switched it off in the meantime
     } catch (err) { this.#until = this.#mine = 0; console.warn('a voice on the radio', err); }
   }
 
   /** Plays sounds one after the other as one transmission. list: [{ id, or b: the sound itself, stop }], gap: how long it is quiet after each. other: it is not for the drone, so it is a bit quieter, pilot: it comes out of a cockpit. */
-  #send(list, gap = GAP, { other = false, pilot = false } = {}) {
-    const { ears } = this, c = ears.ctx, out = c.createGain(), t0 = this.#now + 0.06;
-    out.gain.value = LOUD * (other ? 0.72 : 1);
-    out.connect(ears.all);
-    this.#others = other ? out.gain : null;
-    this.#knob = out.gain;
+  #send(list, gap = GAP, { other = false, pilot = false, call = '' } = {}) {
+    const { ears } = this, c = ears.ctx, out = c.createGain(), low = c.createGain(), t0 = this.#now + 0.06, luck = hash(call);
+    out.gain.value = low.gain.value = LOUD * (other ? 0.72 : 1);
+    if (pilot && call) { // every cockpit and every microphone sounds a bit different, and in each of them it always sounds the same
+      const tone = c.createBiquadFilter();
+      Object.assign(tone, { type: 'peaking' }).frequency.value = 600 + 220 * (luck % 8);
+      tone.gain.value = (luck % 5) * 2 - 4;
+      if (tone.Q) tone.Q.value = 0.7;
+      out.connect(tone).connect(ears.bus?.pilots ?? ears.all);
+    } else out.connect((pilot ? ears.bus?.pilots : ears.bus?.tower) ?? ears.all);
+    low.connect(ears.bus?.room ?? ears.all); // what is behind the voice has a knob of its own
+    this.#knobs = [out.gain, low.gain];
+    this.#others = other ? this.#knobs : null;
     this.#noise ??= hiss(4, 24000);
     const noise = c.createBuffer(1, this.#noise.length, 24000), h = c.createBufferSource(), hg = c.createGain();
     noise.copyToChannel(this.#noise, 0);
     let t = t0 + 0.07;
     const said = [];
-    for (const { id, b, stop } of list) { const s = c.createBufferSource(); s.buffer = b ?? this.#sound(id); s.connect(out); s.start(t); said.push([t, t + s.buffer.duration]); t += s.buffer.duration + gap[stop]; }
+    for (const { id, b, stop, said: when } of list) { const s = c.createBufferSource(); s.buffer = b ?? this.#sound(id); s.connect(out); s.start(t); for (const [u, v] of when ?? [[0, s.buffer.duration]]) said.push([t + u, t + v]); t += s.buffer.duration + gap[stop]; }
     const end = said.at(-1)[1] + 0.09, off = end + 0.05;
     // a little hiss for as long as the key is held, coming and going softly: nobody who sits in front of a scope hears the squelch
     h.buffer = noise;
@@ -101,7 +115,7 @@ export class Radio {
     hg.gain.linearRampToValueAtTime(HISS, t0 + 0.05);
     hg.gain.setValueAtTime(HISS, end);
     hg.gain.linearRampToValueAtTime(0, off);
-    h.connect(hg).connect(out);
+    h.connect(hg).connect(low);
     h.start(t0 - 0.002, Math.random() * 3);
     h.stop(off + 0.01);
     this.#behind(c).then(({ loops }) => {
@@ -111,11 +125,11 @@ export class Radio {
       s.loop = true;
       Object.assign(a, { type: 'highpass' }).frequency.value = 300;
       Object.assign(b, { type: 'lowpass' }).frequency.value = 3000;
-      const quiet = ROOM * one.gain, from = Math.max(now, t0);
+      const quiet = ROOM * one.gain * (pilot ? 0.7 + 0.2 * (luck % 5) : 1), from = Math.max(now, t0);
       g.gain.setValueAtTime(0, from);
       g.gain.linearRampToValueAtTime(quiet, from + 0.08); // the receiver turns itself up when nobody speaks into the microphone, and down again
       for (let i = 0; i + 1 < said.length; i++) if (said[i + 1][0] - said[i][1] > 0.05 && said[i][1] > from) { g.gain.setTargetAtTime(quiet * 1.5, said[i][1], 0.05); g.gain.setTargetAtTime(quiet, said[i + 1][0], 0.015); }
-      s.connect(a).connect(b).connect(g).connect(out);
+      s.connect(a).connect(b).connect(g).connect(low);
       s.start(from, Math.random() * Math.max(0, one.b.duration - (off - from) - 0.5));
       g.gain.setTargetAtTime(0, end - 0.02, 0.02);
       s.stop(off);
@@ -136,13 +150,13 @@ export class Radio {
   }
 
   /** One more pilot's voice: a store of sentences, with the callsigns it can say. */
-  join(name, index, get) { this.#crew.set(name, { bank: new Bank(index), get }); this.#seats.clear(); }
+  join(name, index, get) { const bank = new Bank(index); this.#crew.set(name, { bank, get, eases: USUAL.reduce((s, t) => s + (bank.find(t, () => 0)?.cost ?? 9), 0) / USUAL.length }); this.#seats.clear(); } // eases: how hard the usual things are for it
   get crew() { return this.#crew.size; }
   /** Who says this callsign: always the same one, and it is the one who can say it in one breath. */
   #seat({ call, say, short }) {
     if (!this.#seats.has(call)) {
-      const pieces = (c) => [say, short].reduce((n, t) => n + (c.bank.find(`${t}.`, () => 0)?.length ?? 50), 0), all = [...this.#crew.values()].map((c) => [c, pieces(c)]).sort((a, b) => a[1] - b[1]);
-      this.#seats.set(call, all.length && all[0][1] < 50 ? all[0][0] : null);
+      const hard = (c) => [say, short].reduce((n, t) => n + (c.bank.find(`${t}.`, () => 0)?.cost ?? 100), c.eases), all = [...this.#crew.values()].map((c) => [c, hard(c)]).sort((a, b) => a[1] - b[1]);
+      this.#seats.set(call, all.length && all[0][1] < 100 ? all[0][0] : null);
     }
     return this.#seats.get(call);
   }
@@ -150,31 +164,44 @@ export class Radio {
   /** Is the frequency taken? Whoever wants to say something else waits until it is not. */
   get taken() { return this.#now < Math.max(this.#until, this.#mine) || Boolean(this.ears.on && this.synth?.speaking); }
 
+  /** Which of several ways to say something is the easiest for whoever flies this one: its number, or undefined when nobody hears it anyway. luck: 0 to 1, so it is not always the same. */
+  prefers(one, list, luck = 0) {
+    const who = this.ears.on && list.length > 1 ? this.#seat(one) : null;
+    if (!who) return undefined;
+    const all = list.map((t, i) => [who.bank.find(t, () => 0)?.cost ?? Infinity, i]).sort((a, b) => a[0] - b[0]), good = all.filter(([cost]) => cost < all[0][0] + 0.9 && cost < Infinity);
+    return good.length ? good[Math.floor(luck * good.length)][1] : undefined;
+  }
+  /** What they really say of {this|that}. */
+  words(one, text) { return text.includes('{') ? this.#seat(one)?.bank.words(text) ?? text : text; }
+
   /** Can somebody say this? one: see roster.js, or null for the controller. */
   can(text, one = null) { const who = one ? this.#seat(one) : this.#bank; return who ? Boolean(who.bank.find(text, () => 0)) : !(one ? this.#crew.size : this.#bank); }
 
   /** Something that is not for the drone. one: who speaks, see roster.js, or null for the controller, from: as in say(). Gives how long it takes, in seconds, or null if nobody hears it. */
   chat(text, one = null, from = '') {
-    if (!this.ears.on || this.talking || !this.#wanted(true)) return null;
+    if (!this.ears.on || this.loading || this.talking || !this.#wanted(true)) return null;
     const who = one ? this.#seat(one) : this.talks === 'all' ? this.#bank : null;
     if (who && this.#ready) {
       const cuts = who.bank.find(text);
       if (!cuts) { console.warn('nobody can say', text); return null; }
       this.which = from;
-      this.#cut(cuts, who, { other: true, pilot: Boolean(one) });
+      this.#cut(cuts, who, { other: true, pilot: Boolean(one), call: one?.call });
       return cuts.reduce((s, { a, b, stop }) => s + (b - a) / who.bank.rate + FLOW[stop], 0.3);
     }
     if ((one ? this.#crew.size : this.#bank) || !this.synth) return null; // the voice of a computer among real ones would be worse than nobody
-    const u = new SpeechSynthesisUtterance(aloud(plain(text)).toLowerCase()), all = this.synth.getVoices().filter((v) => /^en[-_]/i.test(v.lang) && v.localService !== false), n = one ? [...one.call].reduce((s, l) => (s * 31 + l.charCodeAt(0)) % 9973, 7) : 0;
-    Object.assign(u, one ? { voice: all[n % all.length] ?? null, rate: 1.2 + 0.05 * (n % 5), pitch: 0.75 + 0.07 * (n % 9) } : { voice: this.#man(all), rate: 1.3, pitch: 0.92 }, { volume: 0.5, onend: () => this.ears.click(), onerror: () => {} });
+    const u = new SpeechSynthesisUtterance(aloud(plain(text)).toLowerCase()), all = this.synth.getVoices().filter((v) => /^en[-_]/i.test(v.lang) && v.localService !== false), n = one ? hash(one.call) : 0;
+    Object.assign(u, one ? { voice: all[n % all.length] ?? null, rate: 1.2 + 0.05 * (n % 5), pitch: 0.75 + 0.07 * (n % 9) } : { voice: this.#man(all), rate: 1.3, pitch: 0.92 }, { volume: Math.min(1, 0.5 * this.#volume(one ? 'pilots' : 'tower')), onend: () => this.ears.click(), onerror: () => {} });
     this.#robot = 'other';
     this.synth.speak(u);
     return null;
   }
+  /** How loud a voice is that does not come through our own sound. */
+  #volume(knob) { return this.ears.loud?.(knob) ?? 1; }
   #man(all) { return all.find((v) => /guy|davis|andrew|mark|david/i.test(v.name)) ?? all[0] ?? null; }
 
   /** Whatever somebody else is saying: not now. */
-  #hush() { this.#others?.cancelScheduledValues(this.#now); this.#others?.setTargetAtTime(0, this.#now, 0.025); this.#others = null; this.#until = this.#now + 0.12; }
+  #hush() { this.#fade(this.#others ?? []); this.#others = null; this.#until = this.#now + 0.12; }
+  #fade(knobs) { for (const k of knobs) { k.cancelScheduledValues(this.#now); k.setTargetAtTime(0, this.#now, 0.025); } }
 
   /** Does anybody listen to that? other: it is not for the drone. */
   #wanted(other = false) { return this.hears === 'all' || (this.hears === 'mine' && !other); }
@@ -184,8 +211,7 @@ export class Radio {
     this.hears = who;
     if (this.#robot && this.synth?.speaking && !this.#wanted(this.#robot === 'other')) this.synth.cancel();
     if (!this.talking || this.#wanted(Boolean(this.#others))) return;
-    this.#knob?.cancelScheduledValues(this.#now);
-    this.#knob?.setTargetAtTime(0, this.#now, 0.025);
+    this.#fade(this.#knobs);
     this.#others = null;
     this.#until = this.#mine = this.#now + 0.12;
   }
@@ -210,7 +236,7 @@ export class Radio {
     this.#joked = now;
     this.#told.add(this.#last2 = one.name);
     this.which = 'tower';
-    if (one.id) this.#send([{ id: one.id, stop: 2 }]); else this.#cut([{ a: one.a, b: one.b, stop: 2 }]);
+    if (one.id) this.#send([{ id: one.id, stop: 2 }]); else this.#cut([{ ...one, stop: 2 }]);
     return true;
   }
 
@@ -221,7 +247,7 @@ export class Radio {
   say(text, plane = false, from = '') {
     const { synth, ears } = this, now = performance.now();
     this.own = false;
-    if (!plane && !this.#wanted()) return false;
+    if (!plane && (this.loading || !this.#wanted())) return false;
     if (!plane && this.#ready) {
       const cuts = this.talks === 'all' ? this.#bank?.bank.find(text) : null, list = cuts ?? (this.known ? pieces(text, (id) => this.has(id)) : null);
       if (list) {
@@ -238,9 +264,9 @@ export class Radio {
     if (!ears.on || !synth || (!plane && ((synth.speaking && now - this.#last < 15000) || this.talking))) return false;
     if (!plane) { this.#last = now; synth.cancel(); }
     const u = new SpeechSynthesisUtterance(spoken(plain(text)).toLowerCase()), all = synth.getVoices().filter((v) => /^en[-_]US/i.test(v.lang));
-    Object.assign(u, { voice: this.#man(all), rate: 1.22, pitch: 0.92, volume: 0.9, onend: () => ears.click(), onerror: () => {} });
+    Object.assign(u, { voice: this.#man(all), rate: 1.22, pitch: 0.92, volume: Math.min(1, 0.9 * this.#volume('tower')), onend: () => ears.click(), onerror: () => {} });
     if (plane) { // it waits until the controller is done
-      Object.assign(u, { voice: all.find((v) => /zira|aria|jenny|michelle|samantha/i.test(v.name)) ?? u.voice, rate: 1.05, pitch: 1, onend: null });
+      Object.assign(u, { voice: all.find((v) => /zira|aria|jenny|michelle|samantha/i.test(v.name)) ?? u.voice, rate: 1.05, pitch: 1, volume: Math.min(1, 0.9 * this.#volume('bells')), onend: null });
       const wait = this.talking ? (this.#until - this.#now) * 1000 + 60 : 0;
       setTimeout(() => { this.#robot = null; synth.speak(u); }, wait);
       return true;

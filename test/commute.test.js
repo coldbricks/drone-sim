@@ -37,7 +37,7 @@ function worker(more = {}) {
   const asked = [], told = [], c = new Commute(async (what, row, col) => {
     asked.push(`${what} ${row} ${col}`);
     if (more.down?.(what, row, col)) throw new Error(`${what} 502`);
-    await wait(3);
+    await wait(more.slow?.(what, row, col) ?? 3);
     if (what === 'ground') return flat(90);
     const at = [(row + 0.5) / STEP, (col + 0.5) / STEP];
     return map({ n: [0, 1100], s: [0, -1100], w: [-800, 0], e: [800, 0], m: [0, 0] }, [{ on: 's m n', count: [16000, 300, 40, 0.1, 0.5, 0] }, { on: 'w m e', count: [9000, 300, 40, 0.1, 0.5, 0] }], {}, at, 1000 * ((row % 50) * 60 + (((col % 50) + 50) % 50)));
@@ -78,6 +78,16 @@ test('it fetches what is missing, builds the roads and lets them drive', async (
   assert.ok(c.do({ do: 'step', dt: 0.1, out, at: 3 }).reply.paint.length < 12, 'later only those of who is new');
   await c.around({ lat: LAT, lon: LON, sea: -30, half: 1500 });
   assert.equal(asked.length, 2 * roads.of, 'nothing is asked for twice');
+});
+
+test('roads that come in two parts before anybody has looked: every car has its color', async () => {
+  const { c, told } = worker({ slow: (what, row, col) => ((row + col) % 2 ? 160 : 3) });
+  c.do({ do: 'set', hour: 'rush' });
+  await c.around({ lat: LAT, lon: LON, sea: -30, half: 1500 });
+  await wait(900);
+  assert.ok(told.filter((m) => m.roads).length > 1, 'they were built twice');
+  const { paint } = c.do({ do: 'step', dt: 0.1, out: new Float32Array(4096 * NUMBERS), at: 1 }).reply;
+  assert.equal(paint.length / 2, c.drivers.cars.reduce((n, x) => n + (x.tow >= 0 ? 2 : 1), 0));
 });
 
 test('the drone moves on: the same frame, the same cars, new roads ahead', async () => {
