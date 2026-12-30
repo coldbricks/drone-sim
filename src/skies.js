@@ -3,7 +3,7 @@
 import { plain as words } from './phrases.js';
 import { Vector3 } from 'three';
 import { FOOT, Sky, Watch, away, brasher, town } from './sky.js';
-import { Traffic, alert, conflict } from './traffic.js';
+import { Traffic, advisory, alert, conflict } from './traffic.js';
 import { Planes } from './planes.js';
 import { COLORS, Walls } from './walls.js';
 import { Letters } from './letters.js';
@@ -12,7 +12,7 @@ import { Places, STYLES, lines } from './tags.js';
 
 export const CALL = 'COLDBRICKS 1';
 const STORE = 'drone_sky', EVERY = 2.5, REPORT = 300, SEEN = 60000, _v = new Vector3(), _w = new Vector3();
-const USUAL = { planes: true, tags: 'radar', space: true, grid: false, watch: true };
+const USUAL = { planes: true, from: 'lol', tags: 'radar', space: true, grid: false, watch: true };
 const hex = (css, name, or) => { const v = css(name).trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v : or; };
 
 export class Skies {
@@ -25,6 +25,8 @@ export class Skies {
   danger = null; // the plane that comes too close
   lost = null; // why there are no planes, if there are none
   wants = false; // somebody else needs the planes, too: the scope
+  from = ''; // who told of the planes: 'lol', 'fi', or 'own', somebody's own receiver
+  again = 0; // when the service that has had enough of us can be asked again, as Date.now()
   #places = new Places();
   #next = -Infinity;
   #wait = EVERY;
@@ -54,7 +56,7 @@ export class Skies {
   turn(what, value = what === 'tags' ? STYLES[(STYLES.indexOf(this.set.tags) + 1) % STYLES.length] : !this.set[what]) {
     this.set[what] = value;
     this.store.setItem(STORE, JSON.stringify(this.set));
-    if (what === 'planes') { this.#next = -Infinity; this.#wait = EVERY; if (!value && !this.wants) this.traffic.planes.clear(); }
+    if (what === 'planes' || what === 'from') { this.again = 0; this.lost = null; this.#next = -Infinity; this.#wait = EVERY; if (!value && !this.wants) this.traffic.planes.clear(); }
     return value;
   }
 
@@ -65,9 +67,12 @@ export class Skies {
     if (now > this.#report) { this.#report = now + REPORT; this.ask('weather', lat, lon).then((w) => { this.weather = w.id ? w : null; }, () => { this.#report = now + 60; }); }
     if (this.#asking || now < this.#next || !(this.set.planes || this.wants)) return;
     this.#asking = true;
-    this.ask('planes', lat, lon).then((d) => { this.traffic.take(d, performance.now() / 1000, { sea: this.sky.sea, pressure: this.weather?.pressure }); this.lost = null; this.#wait = EVERY; }, (err) => { this.lost = err.message; this.#wait = Math.min(60, this.#wait * 2); })
+    this.ask('planes', lat, lon).then((d) => { this.traffic.take(d, performance.now() / 1000, { sea: this.sky.sea, pressure: this.weather?.pressure }); this.lost = null; this.again = 0; this.from = d.from; this.#wait = d.every ?? EVERY; }, (err) => { this.lost = err.message; this.again = err.again ? Date.now() + 1000 * err.again : 0; this.#wait = err.again ? Math.min(600, err.again) : Math.min(60, this.#wait * 2); })
       .finally(() => { this.#asking = false; this.#next = performance.now() / 1000 + this.#wait; });
   }
+
+  #spotted = 0;
+  #inside;
 
   /** The closest airport of a plane, looked up now and then, and how high the ground under it is, if anybody knows. */
   #under(p, now, drone) {
@@ -100,9 +105,18 @@ export class Skies {
     this.watch.on = set.watch;
     const said = sky.sea === null ? null : this.watch.step(dt, { lat: earth.lat, lon: earth.lon, msl: earth.h - sea, agl, flying });
     if (said && !this.cleared) { const text = brasher(said, CALL); this.told.say(words(text), 'warn', 12); this.told.voice(text); }
-    const c = flying && (on || this.wants) ? conflict(traffic.planes.values(), { lat: earth.lat, lon: earth.lon, h: earth.h, way: (drone.yaw * 180 / Math.PI + 360) % 360, vel: [drone.vel.x, -drone.vel.z, drone.vel.y] }) : null;
+    const own = { lat: earth.lat, lon: earth.lon, h: earth.h, way: (drone.yaw * 180 / Math.PI + 360) % 360, vel: [drone.vel.x, -drone.vel.z, drone.vel.y] }, sees = flying && (on || this.wants), c = sees ? conflict(traffic.planes.values(), own) : null;
     this.danger = c?.plane ?? null;
     if (c && set.watch && !(now - (this.#told.get(c.plane.hex) ?? -1e9) < 60)) { this.#told.set(c.plane.hex, now); const text = alert(c, CALL, sea); this.told.say(words(text), 'bad', 9); this.told.voice(text); this.told.alarm(); }
+    if (c && c.miles < 0.35 && Math.abs(c.up) < 450) this.told.near?.();
+    // not close, but on its way here: worth a word, now and then, and once for everybody
+    if (sees && !c && set.watch && now - this.#spotted > 75) {
+      const far = conflict(traffic.planes.values(), own, { side: 1.6 * 1852, tall: 1300 * FOOT, ahead: 110 });
+      this.#spotted = far ? now : now - 72;
+      if (far && far.miles > 0.8 && far.miles < 6.4 && !(now - (this.#told.get(far.plane.hex) ?? -1e9) < 900)) { this.#told.set(far.plane.hex, now); const text = advisory(far, CALL, sea); this.told.say(words(text), 'near', 8); this.told.voice(text); }
+    }
+    const { space: where, over } = this.watch.now, inside = flying && where && 'BCD'.includes(where.class) && !over ? where.id : null;
+    if (inside !== this.#inside) { if (inside && this.#inside !== undefined) this.told.enter?.(); this.#inside = inside; }
 
     // the walls, and what is written into the air
     if (space) this.walls.set(sky, earth);

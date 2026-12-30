@@ -77,7 +77,12 @@ export class Sky {
 }
 
 /** Who you have to call. */
-function office({ class: kind, name }) { const t = town(name); return kind === 'P' || kind === 'R' ? null : `${t} ${kind === 'B' || kind === 'C' ? 'APPROACH' : 'TOWER'}`; }
+/** What they are called on the radio, by the name of the airport: { ALB: [tower, approach control, frequency of the tower, of the approach control] }, from the FAA (web/towers.json). */
+export const RADIO = {};
+export const tower = ({ id, name }) => RADIO[id]?.[0] ?? town(name);
+function office({ class: kind, id, name }) { return kind === 'P' || kind === 'R' ? null : kind === 'B' || kind === 'C' ? `${RADIO[id]?.[1] || town(name)} APPROACH` : `${tower({ id, name })} TOWER`; }
+
+const PHONES = [10, 13, 17, 21, 24, 28, 32, 35, 39, 42, 46, 49, 51, 54, 58, 60, 63, 67, 71, 75, 78, 82, 86, 93, 97]; // 555-0100 to 0199 belong to nobody
 
 /** Watches one drone. */
 export class Watch {
@@ -100,7 +105,7 @@ export class Watch {
     if (!this.on || this.#since < 2.5 || this.#told.has(name(space))) return null;
     this.#told.add(name(space));
     this.deviations++;
-    return { what: 'deviation', space, office: office(space), phone: `555-01${String(10 + (this.deviations * 37) % 90)}`, times: this.deviations }; // numbers that belong to nobody
+    return { what: 'deviation', space, office: office(space), phone: `555-01${PHONES[(this.deviations * 7) % PHONES.length]}`, times: this.deviations };
   }
 
   /** A new flight: whatever happened before is forgotten. */

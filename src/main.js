@@ -36,6 +36,7 @@ import { HIGH as TALL, Numbers, WIDE as BROAD } from './numbers.js';
 import { Radar } from './radar.js';
 import { Glass, NAMES } from './glass.js';
 import { Radio } from './radio.js';
+import { RADIO } from './sky.js';
 import { CALL, Skies } from './skies.js';
 import { HIGH as DEEP, Operator, WIDE as LONG0 } from './operator.js';
 import { Roadway } from './roadway.js';
@@ -228,11 +229,12 @@ const actions = {
     drone.cut();
     if (drone.engines) say(drone.landed ? 'ENGINES READY. Push up to take off.' : 'ENGINES RUNNING', 'good', 1.6); else if (drone.landed) say('ENGINES OFF', '', 2);
     ears.chime(drone.engines ? 'on' : 'off');
+    if (drone.engines && drone.landed) aside2('takeoff', 1500, 120); else if (!drone.engines && !drone.landed) aside2('off', 900, 40);
     input.rumble(160, drone.engines ? 0.5 : 0.2, 0.6);
     learn('engines');
     tools();
   },
-  home: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'home' ? null : 'home'; say(drone.auto ? 'Coming home. Move a stick to take over.' : 'You have it', '', 3); },
+  home: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'home' ? null : 'home'; if (drone.auto) aside2('home', 1200, 120); say(drone.auto ? 'Coming home. Move a stick to take over.' : 'You have it', '', 3); },
   land: () => { if (drone.landed || drone.crashed) return; drone.auto = drone.auto === 'land' ? null : 'land'; say(drone.auto ? 'Landing here. Move a stick to stop.' : 'You have it', '', 3); },
   level: () => { drone.gimbal = drone.gimbal < -45 ? 0 : Math.abs(drone.gimbal) < 2 ? -90 : 0; },
   reset: () => { if (area?.start) { if (['wreck', 'rescue'].includes(play) && drone.crashed && !drone.crashed.high && trail.length) back(trail[0]); else toStart(); } },
@@ -257,7 +259,7 @@ const actions = {
     if (!first && Math.abs(off) <= 0.5) glide = Math.abs(tilt - drone.gimbal) > 25 ? { tilt, off: 0 } : null; // it stands where the ground is level, which is not always where one looked
   },
   dares: () => { smashing(); panel('dares'); dared(); },
-  throw: () => { if (play === 'rescue') return actions.shutter(); if (slewing) slew(false); smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); if (!wreck.thrown) flung.clear(); flung.add(wreck.arm); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.own.length) learn('throw'); },
+  throw: () => { if (play === 'rescue') return actions.shutter(); if (slewing) slew(false); smashing(); if (drone.crashed) return actions.reset(); wreck.drop(); if (!wreck.thrown) flung.clear(); flung.add(wreck.arm); if (wreck.arm.quake) aside2('quake', 2600, 60); else if (wreck.arm.name === 'METEOR') aside2('meteor', 900, 60); wreck.throw(ray, drone); input.rumble(140, 0.7, 0.3, 0.5); if (wreck.own.length) learn('throw'); },
   again: () => { smashing(); if (wreck.down) learn('again'); wreck.again(); crash.clear(); }, clear: () => { if (play === 'wreck') { wreck.clear(); crash.clear(); } },
   slow: () => { smashing(); wreck.slow = !wreck.slow; tools(); }, heavier: () => heavier(1), lighter: () => heavier(-1),
   game: () => { input.setGame(true); tools(); }, asdrone: () => { input.setGame(false); tools(); },
@@ -440,7 +442,7 @@ function tools() {
 
 const sim = {
   drone, input, hud, cam,
-  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get radar() { return radar; }, get newton() { return newton; }, get roadway() { return roadway; }, get crash() { return crash; }, get operator() { return operator; }, get landing() { return landing; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get radar() { return radar; }, get newton() { return newton; }, get roadway() { return roadway; }, get crash() { return crash; }, get radio() { return radio; }, get operator() { return operator; }, get landing() { return landing; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   /** What there is to do besides flying: 'free' is nothing, 'rings' shows the rings of the area and counts them, 'wreck' is for building and smashing. */
@@ -576,7 +578,7 @@ function fresh() {
 }
 
 /** The dares: what this round has done so far, and the list of them. */
-const flung = new Set(), dares = new Dares({ store: localStorage, told: (d) => { say(`${d.name}: DONE`, 'good', 4); ears.chime('good'); input.rumble(260, 0.5, 0.5); dared(); } });
+const flung = new Set(), dares = new Dares({ store: localStorage, told: (d) => { say(`${d.name}: DONE`, 'good', 4); aside2('dare', 2400); ears.chime('good'); input.rumble(260, 0.5, 0.5); dared(); } });
 function judge(bill) {
   const arms = [...flung], flat = [...bill.homes.values()].sort((a, b) => b.down - a.down)[0];
   if (dares.look({ homes: bill.homes, total: bill.total, cars: bill.cars, far: bill.far, thrown: wreck.thrown, plain: arms.length > 0 && arms.every((a) => a.tons), light: arms.length > 0 && arms.every((a) => a === ARMS[0]), mover: crash?.mover ?? null, lanes: roadway?.shut ?? 0, near: flat ? wreck.town.near(flat.x, flat.z, 45).length - 1 : 0 }) && !$('dares').hidden) dared();
@@ -588,18 +590,33 @@ function dared() {
 }
 
 /** The controller, and with whose voice: whatever somebody has read on voice.html. Again when there is something new. */
-let radio = null, heard = {};
+let radio = null, heard = {}, stored = null;
 async function hear() {
   try {
-    const { voice, rooms } = await api('voice'), get = async (path) => { const r = await fetch(path, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.arrayBuffer(); }, fresh = Object.keys(voice).filter((id) => voice[id] !== heard[id]), first = !Object.keys(heard).length;
+    const { voice, rooms, bank } = await api('voice'), get = async (path) => { const r = await fetch(path, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`${path}: ${r.status}`); return r.arrayBuffer(); }, fresh = Object.keys(voice).filter((id) => voice[id] !== heard[id]), first = !Object.keys(heard).length;
     for (const id of fresh) radio.forget(id);
     heard = voice;
+    radio.talks = localStorage.getItem('drone_talks') ?? 'all';
+    if (bank && bank !== stored) { radio.store(JSON.parse(new TextDecoder().decode(await get('api/voice?bank=1'))), (a, b) => get(`api/voice?from=${a}&to=${b}`)); stored = bank; if (radar) radar.by = radio.by; }
     if (first && fresh.length) await radio.rooms(rooms, (name) => get(`sounds/${name}.mp3`));
     await radio.learnAll(fresh, async (id) => new Uint8Array(await get(`api/voice?name=${id}`)));
   } catch (err) { console.warn('the voice of the controller', err); }
 }
 /** Something happened that the controller may want to say something about, a moment later. */
-const aside2 = (what, wait = 1400) => setTimeout(() => radio?.moment(what), wait);
+const aside2 = (what, wait = 1400, rest) => setTimeout(() => radio?.moment(what, rest), wait);
+/** What is worth a word and has no place of its own: looked at a few times a second. */
+let blocked = null, burnt = false, still = 0, noticed = 0;
+function notice(dt, idle) {
+  if ((noticed += dt) < 0.3) return;
+  const by = crash?.blocked ?? null, fire = wreck.burning > 25;
+  if (by && by !== blocked) aside2('road', 5200, 90);
+  if (fire && !burnt) aside2('fire', 3000, 60);
+  blocked = by;
+  burnt = fire;
+  still = idle ? still + noticed : 0;
+  if (still > 200) { still = -400; radio?.moment('idle', 600); }
+  noticed = 0;
+}
 
 /** It comes apart: in a hard crash, or too high. From here on the pieces fall on their own, and one watches from outside. */
 function breakUp(speed, high = false) {
@@ -623,7 +640,7 @@ let razed = 0, rushed = false;
 function barrier() {
   if (drone.vel.length() > 134 && !rushed) { rushed = true; aside2('fast', 900); } else if (drone.vel.length() < 60) rushed = false; // over 300 miles an hour
   const v = drone.vel.length(), now = v > SOUND * (supersonic ? 0.94 : 1);
-  if (now && !supersonic) { say('MACH 1', 'good', 1.6); ears.boom(4, 0.5, false); jolt = 1; input.rumble(500, 1, 1); wreck.shock(drone.pos, 420); }
+  if (now && !supersonic) { say('MACH 1', 'good', 1.6); aside2('mach', 2600, 60); ears.boom(4, 0.5, false); jolt = 1; input.rumble(500, 1, 1); wreck.shock(drone.pos, 420); }
   supersonic = now;
 }
 
@@ -992,6 +1009,7 @@ function onward(t) {
   if (world) { const murk = light.uniforms.airMurk.value; Object.assign(world.batch, heat.on ? { cover: null, sight: Infinity } : { cover: landing?.soup.cover ?? null, sight: murk > 1e-4 ? 6.5 / murk : Infinity }); } // the heat camera looks through both
   if (skies) hud.turn = skies.east;
   if (skies && !busy) look2(dt, watched);
+  notice(dt, !drone.landed && !drone.crashed && !drone.auto && drone.vel.length() < 0.6 && !slewing && !replay?.on && play !== 'rescue' && document.hasFocus());
   if (skies && !busy) skies.tick(dt, { drone, earth: world.toEarth(drone.pos), agl: env.ground === null ? null : drone.pos.y - env.ground, flying: !drone.landed && !drone.crashed && !slewing && !watched, camera, size, high: vr.on ? { angle: 0.021 } : 15 * size.y / innerHeight, clear: play === 'wreck', plain: play === 'rescue' || Boolean(landing?.blind), dot: wreck.dot, night: Math.min(1, Math.max(0, (2 - sunNow.height) / 8)) });
   if (roadway && !busy) {
     const view = { pos: drone.pos, camera, pixel: wreck.dot, wide: vr.on ? 0.3 : Math.cos(Math.atan(Math.tan(camera.fov * RAD / 2) * Math.hypot(1, camera.aspect))), dark: air.night ?? 0, sea: skies.sky.sea ?? 0, calm: !wreck.opening };
@@ -1068,6 +1086,7 @@ async function watch() {
   if (!there) return say('Something is still being built. Try again in a moment.', '', 4);
   jolt = 0;
   learn('replay');
+  aside2('tape', 900, 240);
   document.body.classList.add('watching');
   $('film').hidden = false;
   say('', '', 0.01);
@@ -1107,6 +1126,7 @@ function filmBar(t = 0) {
 }
 $('reel').oninput = () => { dragged = true; replay.playing = false; replay.seek($('reel').value / 1000); filmBar(); };
 $('reel').onchange = () => { dragged = false; $('reel').blur(); };
+$('skyFrom').onchange = (e) => { skies.turn('from', e.target.value); e.target.blur(); skyList.draw(); };
 
 const breath = new MessageChannel(), waiting = [];
 breath.port1.onmessage = () => waiting.shift()?.();
@@ -1380,7 +1400,7 @@ function show(dt, how) {
   sideways += ((calm && seat.view <= INSIDE && !drone.crashed ? Math.min(1, Math.max(0, Math.abs(drone.yawRate) - 0.25) / 0.9) * 0.9 : 0) - sideways) * (1 - Math.exp(-dt / 0.15));
   const now = {
     name: flying(), mode: `${play === 'wreck' ? `${armed()} · ` : ''}${drone.gear.name}`, speed: [text('spdNow'), text('spdUnit')], height: [text('altNow'), text('altUnit')], up: text('vs'), home: text('home'), time: text('time'), say: { text: $('say').hidden ? '' : text('say'), level: $('say').className },
-    tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: text('credit'), score: replay?.on ? `REPLAY ${text('reelTime')}` : wreck.on && !$('score').hidden ? `${text('part')} DOWN` : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
+    tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: text('credit'), score: replay?.on ? `REPLAY ${text('reelTime')}` : wreck.on && !$('score').hidden ? [text('cost'), text('part') && `${text('part')} DOWN`].filter(Boolean).join(' · ') : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
   };
   if (onFoot() && !drone.crashed && !busy) { // where is it?
     const way = _v.copy(drone.pos).sub(camera.position), l = way.length(), room = new Vector3().copy(way.divideScalar(l)).applyQuaternion(_turned.copy(seat.around).invert()), off = Math.atan2(room.x, -room.z) + heading(vr.head.q), a = Math.round(Math.atan2(Math.sin(off), Math.cos(off)) / RAD);
@@ -1423,6 +1443,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
   curtain('DRONE SIM');
   try {
     const s = await api('session', { method: 'POST' });
+    fetch('towers.json').then((r) => r.json()).then((t) => Object.assign(RADIO, t)).catch((err) => console.warn('what the towers are called', err));
     $('gpu').textContent = `${/RTX \d+|Intel|AMD|SwiftShader/i.exec(card)?.[0] ?? 'GPU'} · MAP LOAD ${s.used} OF ${s.cap} FREE ONES THIS MONTH`;
     sim.gpu = card;
     ears.files(s.sounds ?? []);
@@ -1454,10 +1475,11 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     } });
     replay = new Replay({ wreck, world, drone });
     search = new Search({ world, light, terrain, fly: rescue, units: () => hud.u, told: {
-      low: () => ears.chime('careful'),
+      low: () => { ears.chime('careful'); aside2('low', 1500); },
       wrong: () => { ears.chime('no'); input.rumble(260, 0.7, 0.2); },
       found: (at) => { // the lamp on her, and a moment later who is next
         ears.chime('good');
+        aside2('found', 3800);
         ears.voice(search.mission.name.toLowerCase(), at.distanceTo(camera.position));
         lens(false);
         lampOn = true;
@@ -1472,7 +1494,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     radio = new Radio(ears);
     hear();
     addEventListener('visibilitychange', () => { if (!document.hidden) hear(); }); // somebody comes back from reading
-    skies = new Skies({ world, light, finish, depth: DEPTH, ask: (what, lat, lon) => api(`${what}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}`), told: { say, voice: (text) => radio.say(text), alarm: () => ears.chime('careful') } });
+    skies = new Skies({ world, light, finish, depth: DEPTH, ask: (what, lat, lon) => api(`${what}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${what === 'planes' ? `&from=${skies.set.from}` : ''}`), told: { say, voice: (text) => radio.say(text), alarm: () => ears.chime('careful'), near: () => aside2('near', 5000, 90), enter: () => aside2('enter', 1200, 180) } });
     skies.colors(css);
     scene.add(skies.planes.group);
     landing = new Landing({ world, scene, light, air, skies, drone, call: CALL, go, speak: (text, who) => radio.say(text, who === 'plane', who), nice: () => aside2('landed', 2500), tell: say, free: () => sim.setPlay('free', true), sport: () => mode('S'), relight: (gray, quick) => {
@@ -1496,9 +1518,10 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     $('newton').hidden = !paged;
     $('newtonOn').setAttribute('aria-pressed', paged);
     roadway = new Roadway({ world, light, terrain, renderer, hour: () => hourIs });
-    crash = new Crash({ wreck, roadway, told: { took: () => aside2('car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
+    crash = new Crash({ wreck, roadway, told: { took: (n, kind) => aside2(/truck|tractor|trailer/.test(kind) ? 'truck' : /bus/.test(kind) ? 'bus' : 'car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
     wreck.paved = (at, half, n, into) => roadway.paved(at, half, n, into);
     wreck.prey = (from) => crash.prey(from);
+    wreck.crowd = (at, reach) => crash.crowd(at, reach);
     roadway.clock = () => (wreck.on && wreck.anchored ? wreck.clock : null);
     operator = new Operator({ look: () => ({ ...skies.look, line: '#2f4552' }), units: () => hud.u, way: roadway, blocked: () => crash.blocked, crash: () => crash.closed });
     roadway.told.look = (l) => operator.hear(l);

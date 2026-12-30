@@ -5,7 +5,7 @@ import { RATE, clean, even, match, noiseOf, parts, snip, wav, wet } from './voic
 
 const $ = (id) => document.getElementById(id), stage = $('stage'), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const TESTS = [
-  ['TRAFFIC ALERT', "TRAFFIC ALERT, COLDBRICKS 1. 2 O'CLOCK, 1 MILE, NORTHBOUND, 2,500, {BOEING 737|TYPE UNKNOWN}. DESCEND IMMEDIATELY."],
+  ['TRAFFIC ALERT', "TRAFFIC ALERT, COLDBRICKS 1, 2 O'CLOCK, 1 MILE, NORTHBOUND, {BOEING 737|TYPE UNKNOWN}, 2,500, {ADVISE YOU DESCEND IMMEDIATELY|DESCEND IMMEDIATELY}."],
   ['CLEARED FOR THE APPROACH', 'COLDBRICKS 1, 5 MILES FROM THE RUNWAY, FLY HEADING 350, MAINTAIN 2,300 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 1 APPROACH.'],
   ['CLEARED TO LAND', 'COLDBRICKS 1, {ALBANY TOWER|TOWER}, WIND 010 AT 12, RUNWAY 1, CLEARED TO LAND.'],
   ['CALL THIS NUMBER', 'COLDBRICKS 1, POSSIBLE PILOT DEVIATION. ADVISE YOU CONTACT {ALBANY APPROACH|THE TOWER} AT 555-0149.'],
@@ -43,7 +43,7 @@ const row = (l) => { const b = document.createElement('button'), t = document.cr
 /** The next take for something that happens. */
 function another(what, id = null) {
   const its = LINES.filter((l) => l.id === `any-${what}` || l.id.startsWith(`any-${what}-`)), last = its.at(-1), n = id ? Number(id.split('-').at(-1)) : Math.max(...its.map((l) => Number(l.id.split('-')[2] ?? 1))) + 1;
-  const l = { id: `any-${what}-${n}`, key: null, read: 'SOMETHING ELSE', hint: its[1].hint.replace('another one', `number ${n}`) };
+  const l = { id: `any-${what}-${n}`, key: null, read: '(YOUR OWN WORDS)', hint: its[1].hint.replace('another one', `number ${n}`) };
   LINES.splice(LINES.indexOf(last) + 1, 0, l);
   $('list').querySelector(`[data-id="${last.id}"]`).after(row(l));
   return LINES.indexOf(l);
@@ -81,6 +81,18 @@ for (const [name, text] of TESTS) {
     if (!radio.say(text)) $('said').textContent = 'Somebody is still talking.'; else if (!radio.own) $('said').textContent += ' (The computer says it: some of its words have not been read yet.)';
   };
   $('tests').append(b);
+}
+
+/** Whole sentences of one voice, if there is a store of them (tools/voice_store.mjs): who talks is a matter of taste then. */
+async function store() {
+  const get = async (path) => (await api(path)).arrayBuffer();
+  radio.store(JSON.parse(new TextDecoder().decode(await get('voice?bank=1'))), (a, b) => get(`voice?from=${a}&to=${b}`));
+  $('who').hidden = false;
+  $('stored').textContent = `${radio.stored.toLocaleString('en-US')} sentences are in the store. What is not in there is put together from them.`;
+  $('talks').value = radio.talks = localStorage.getItem('drone_talks') === 'mine' ? 'mine' : 'all';
+  $('talks').onchange = () => { radio.talks = $('talks').value; localStorage.setItem('drone_talks', radio.talks); $('joke').disabled = radio.talks === 'mine'; };
+  $('joke').disabled = radio.talks === 'mine';
+  $('joke').onclick = () => { pause(); ears.wake(); const all = radio.stories; $('said').textContent = radio.moment(all[Math.floor(Math.random() * all.length)], 0) ? radio.story : 'Somebody is still talking.'; };
 }
 
 // ------------------------------------------------- the microphone
@@ -272,5 +284,5 @@ coldbricksThemes(document.querySelector('[data-theme-select]')); // from the pag
 window.voicePage = { have, get at() { return at; }, get ear() { return ear; }, radio, phone, go };
 draw();
 state('');
-try { const { voice, rooms } = await (await api('voice')).json(); for (const id of Object.keys(voice)) { have.add(id); if (!LINES.some((l) => l.id === id)) { const what = /^any-([a-z]+)-\d+$/.exec(id)?.[1]; if (what && LINES.some((l) => l.id === `any-${what}-2`)) another(what, id); else have.delete(id); } } radio.rooms(rooms, async (name) => (await fetch(`sounds/${name}.mp3`)).arrayBuffer()); if (have.size && have.size < LINES.length && have.has(LINES[at].id)) at = LINES.findIndex((l) => !have.has(l.id)); } catch { gone(true); }
+try { const { voice, rooms, bank } = await (await api('voice')).json(); if (bank) store().catch((err) => console.warn('the store of sentences', err)); for (const id of Object.keys(voice)) { have.add(id); if (!LINES.some((l) => l.id === id)) { const what = /^any-([a-z]+)-\d+$/.exec(id)?.[1]; if (what && LINES.some((l) => l.id === `any-${what}-2`)) another(what, id); else have.delete(id); } } radio.rooms(rooms, async (name) => (await fetch(`sounds/${name}.mp3`)).arrayBuffer()); if (have.size && have.size < LINES.length && have.has(LINES[at].id)) at = LINES.findIndex((l) => !have.has(l.id)); } catch { gone(true); }
 go(at);

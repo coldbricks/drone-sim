@@ -175,7 +175,7 @@ export class Radar {
     }
 
     const z = new Date(), two = (n) => String(n).padStart(2, '0'), inches = weather?.pressure ? (weather.pressure * 0.02953).toFixed(2) : '--.--', { space, over } = skies.watch.now; // what stands in the corner
-    const corner = [`${two(z.getUTCHours())}${two(z.getUTCMinutes())}/${two(z.getUTCSeconds())} ${inches}`, weather ? `${weather.id?.slice(1) ?? ''} ${weather.from === null ? 'VRB' : String(weather.from).padStart(3, '0')}${two(Math.round(weather.wind / KNOT))}KT` : '', `RNG ${range} RR ${RINGS[range]}`, !set.planes && !skies.wants ? 'NO PLANES' : skies.lost ? 'NO DATA' : ''];
+    const corner = [`${two(z.getUTCHours())}${two(z.getUTCMinutes())}/${two(z.getUTCSeconds())} ${inches}`, weather ? `${weather.id?.slice(1) ?? ''} ${weather.from === null ? 'VRB' : String(weather.from).padStart(3, '0')}${two(Math.round(weather.wind / KNOT))}KT` : '', `RNG ${range} RR ${RINGS[range]}${this.by ? ` ${this.by}` : ''}`, !set.planes && !skies.wants ? 'NO PLANES' : skies.lost ? 'NO DATA' : ''];
     corner.filter(Boolean).forEach((l, i) => say(l, 8 * px, (12 + 13 * i) * px, l.startsWith('NO') ? look.near : look.ok));
     if (space && over && blink) say('DEVIATION', 8 * px, w - 14 * px, look.near, true);
   }

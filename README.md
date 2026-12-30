@@ -11,7 +11,7 @@
 ![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
 [![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
 
-[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Real sky](#the-real-sky) · [Landing](#land-on-the-needles) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
+[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Real sky](#the-real-sky) · [Landing](#land-on-the-needles) · [Rush hour](#rush-hour) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
 
 <img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
@@ -20,7 +20,8 @@
 </div>
 
 Any place on Earth that Google has in 3D, with the sun where it really is at that time of day. Eight drones, from one that flies like a DJI Mini 4 Pro to a jet that
-bursts windows. Real buildings that come apart stud by stud. And five lost animals to find in the dark with a heat camera.
+bursts windows. Real buildings that come apart stud by stud. The real planes overhead, the real roads with as many cars as really drive there, and a controller who has seen it all. And five lost
+animals to find in the dark with a heat camera.
 
 It runs in Chrome or Edge, from a small server on your own computer, and in a VR headset if you have one. Nothing to sign up for except your own Google key.
 
@@ -87,7 +88,7 @@ The temperatures are worked out, not painted on: asphalt keeps the day's sun, gr
 
 <sub>One real house. Laser points from a public scan, colored by a public aerial photo, then the frame, boards, siding and roof the sim builds from them. Then 36 tons of steel.</sub>
 
-Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a bomb, a meteor that comes at you out of the sky, an earthquake. Or build one of 24 things and smash that, from a
+Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a flare, a bomb, a meteor that comes at you out of the sky, an earthquake. Or build one of 24 things and smash that, from a
 row of trees or a castle to a skyscraper with 15,000 blocks.
 
 Google only has the outside of a building, and its terms do not allow taking that apart. So what breaks is our own building, put up behind Google's picture the moment you
@@ -116,6 +117,12 @@ aim at it, from public sources:
 above. A toilet bowl counts more than a chair leg, and the page says what it was, how far it went and how fast: *THE MATTRESS: 133 FT AT 48 MPH*. Take another angle, any speed, or just move a stick and fly the camera
 yourself. SAVE CLIP makes a video of it: 1080p, 60 pictures a second, with sound, never longer than 30 seconds, because that is what Google allows for clips of its world.
 
+**Fire.** A flare through the window, and the sofa burns. The sofa sets fire to whatever stands next to it, that to the ceiling, and the wind of the weather report pushes. The more of it burns, the less air is left: then it is not flames anymore that
+come out of the windows, but black smoke. Every piece that burned is gone, so what it carried comes down. A real house takes half an hour for that, this one a few minutes.
+
+**The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4) is for those who need a reason. There are ten: bring a house down with a single ball, break every window and leave
+the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway.
+
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
 usual roofs and Google's trees. Those a ball just flies through.
 
@@ -128,12 +135,19 @@ throw ever hits them.
 - **Labels like on radar.** Callsign, hundreds of feet, up or down, tens of knots, type: `SWA1234` over `058↓27 B738`. Or the same in plain words, or none
 - **Airspace.** What the FAA draws as lines on a chart stands here as glass walls: Class B in blue, Class C in magenta, Class D and E dashed, with a line every 500 feet and a bright seam on the ground. While you wreck something they go away
 - **Drone grid.** How high a drone may go without asking anybody, square by square, as the FAA publishes it
-- **A controller watches.** Climb into a Class C without asking and you hear about it, in the words of the book: *possible pilot deviation*. The phone number belongs to nobody. And when a real plane comes too close, you get a traffic alert
+- **A controller watches.** Climb into a Class C without asking and you hear about it, in the words of the book (FAA Order JO 7110.65): *possible pilot deviation*. The phone number belongs to nobody. When a real plane comes close, you hear where to look, and when it comes too
+  close, you get a traffic alert. The 737 towers of the FAA's list have the name they have on the radio, and their frequency
+- **With whose voice?** Your computer's, or yours. On <http://127.0.0.1:8107/voice.html> you read some 120 short lines, that takes some five minutes. It cuts them, takes the noise out, and lets them sound like an AM radio. From then on the controller is you. The recordings stay on your computer.
+  For more than that there is [a store of whole sentences](#change-it)
 - **Radar.** Press **RADAR**, or `\`: a scope like the ones under a tower. The antenna turns once in 4.8 seconds, and every target moves on when it was just looked at. Five dots behind each show where it was, a line where it will be in a
   minute. 3 to 40 miles, with the FAA's VFR sectional or IFR low altitude chart under it if you like. A click on a target turns the camera to the plane. You are `CBRICK1`
 
-Airspace and grid are there for the United States, planes for the whole world. All of it can be late or wrong. It is for fun, never for a real flight. And nobody learns where you fly: adsb.lol is only asked for a spot rounded to about
+Airspace and grid are there for the United States, planes for the whole world. All of it can be late or wrong. It is for fun, never for a real flight. And nobody learns where you fly: the planes are only asked for around a spot rounded to about
 seven miles, the FAA for a square of half a degree.
+
+**Where the planes come from.** [adsb.lol](https://adsb.lol) is open data, and answers 500 times a day for free. So the sim asks every 6 seconds, less often when few are left, and lets the planes fly on in between. That lasts for a good hour and a half. If you feed them from an antenna of your own, they give you
+a key for more: put it into `data/adsb.key`. **SKY** can switch to [adsb.fi](https://adsb.fi), new every 3 seconds, for personal use only, by [its terms](https://github.com/adsbfi/opendata). And if there is a receiver in your house, write the address of its `aircraft.json` (readsb, tar1090, dump1090)
+into `data/planes.url`: then nobody else is asked at all, and you fly with what your own antenna hears.
 
 ## Land on the needles
 
@@ -148,6 +162,23 @@ At 200 feet the clouds end. If you did it right, the lights of the runway are st
 - **AUTOLAND** flies it for you, in any drone. Touch a stick, and it is yours
 - **Clouds one can fly into.** You dip into the crests before the rest swallows you. Look down with the sun behind you: the rings of color around your own shadow are called a glory, and pilots see them all the time
 - **How good was it?** Afterwards you get that in dots, the way airlines measure it
+
+## Rush hour
+
+<img src="docs/road.jpg" width="100%" alt="A house lies across all three lanes of an interstate. Behind it the traffic backs up. A message sign says HOUSE ON ROADWAY, EXPECT DELAYS, and a diagram of speed over space and time shows the jam in red">
+
+<sub>I-87 near Albany, where really 105,000 vehicles a day go by. The road and its traffic are as in the sim. The green around it is only for this picture: Google's world may not be printed.</sub>
+
+There is traffic. The roads are the real ones from OpenStreetMap, with their lanes, turn lanes, lights, stop signs and roundabouts, and how many cars there are is what was counted there: the Federal Highway Administration has a number for
+almost every road that matters. At 3 AM the interstate is empty. At 5 PM it is not.
+
+Nobody runs on rails. In every car sits somebody who keeps a distance, wants to get on, looks for a better lane, lets somebody in, and gets impatient. So jams come out of nothing and run backward through the traffic, the way they do out there.
+
+- **All of it breaks.** Throw something at a car, and it stops being traffic: 13 pieces, or 38 and a load of boxes when it is a truck, with the speed it had. Doors, wheels and glass fly, sheet metal gets dents. What lies on the road stops everybody behind it. Not everybody makes it. And if your drone
+  is in the way of a car, the car wins
+- **TRAFFIC**, or the key left of 1, is the page of whoever watches the road: speed over space and time, so one sees the shockwaves; flow, density, and how good that is from A to F, as in the Highway Capacity Manual; how long the queue is; and a message sign. Drop a house on
+  the interstate, and it says *HOUSE ON ROADWAY, EXPECT DELAYS*
+- By the clock, or always the worst hour of the day. Counts are there for the United States; elsewhere the kind of road has to do. People drive on the left where they do
 
 ## Newton's page
 
@@ -186,8 +217,10 @@ Labels next to your hands say what the buttons do right now. The horizon stays l
 **VIEW** in the menu is for your eyes: how far ahead the drone flies and how high you sit, how large the world is (real size down to a model on the table), how strong the 3D is, and whether you want the screen
 in your hands and the labels.
 
+You throw where your right hand points, at moving cars, too. What it cost is written in front of you, too.
+
 **Where it stands:** flown on a Quest 3 over Virtual Desktop, on an RTX 5090 laptop. Measured with a headset made of nothing that asks for as much (`test/headset.cpp`, 3072 × 3264 for each eye): 90 pictures a
-second, also while a meteor comes down on something of ours. In a street full of houses one in ten comes late for two or three seconds after a hit. Something heavy on its way makes the picture a little coarser
+second, also while a meteor comes down on something of ours, and over an interstate with 1,400 cars around (2064 × 2208 for each eye). In a street full of houses one in ten comes late for two or three seconds after a hit. Something heavy on its way makes the picture a little coarser
 until it is over.
 
 **NO HEADSET, although it is on?** Start Chrome after the headset is connected. And with Virtual Desktop press **VR** twice (the next time once): its driver does not work inside the sandbox where Chrome keeps such
@@ -197,6 +230,8 @@ Without the sandbox nothing in that window is held back from the rest of the com
 ## Controls
 
 <img src="docs/controller.svg" width="100%" alt="What every button of the controller does">
+
+**F2** puts a head-up display in front of you: only a cross, or all of it, with the horizon, speed, height, heading, and a small circle that shows where you are really going.
 
 Laid out like DJI's own: left stick up, down and turn, right stick move, and the triggers tilt the camera. Built and flown with an **Xbox Elite Wireless Controller Series 2**,
 over Bluetooth and by cable. Any controller that Chrome knows as a standard gamepad should do. Press a button once, or Chrome does not tell the page about it.
@@ -235,6 +270,8 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Back to the start | View button | R |
 | Start at 3,500 feet | Hold View button | 4 |
 | Sky, radar, Newton's page | | / \\ ' |
+| The page of whoever watches the road | | The key left of 1 |
+| Head-up display: a cross, all of it, off | | F2 |
 | Land on the needles, again from the start | | ; |
 | Areas | Menu button, then D-pad and A | Tab |
 | Animal rescue | Hold Menu button | 0 |
@@ -276,6 +313,7 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Camera settings, slew | Hold right stick in, hold left stick in | I, Y |
 | Out, or never mind | B | X, Esc |
 | Sound, clear everything | | J, Z |
+| Dares | | F4 |
 
 **While you watch it again**
 
@@ -361,6 +399,7 @@ last check hardly any picture took longer than 30 milliseconds, not even with a 
 it still drew 50 and more, and only a whole house or a skyscraper came down slower than in real life. Other computers have not been measured yet. Slower ones get coarser tiles and
 smaller shadow maps.
 
+<a name="change-it"></a>
 <details>
 <summary><b>Change it</b></summary>
 
@@ -374,6 +413,7 @@ smaller shadow maps.
 | VR without a headset | `python test/vr_in_chrome.py`, on Windows, with Microsoft's C++ compiler. It builds a headset that is not there, puts it on, and tries everything |
 | Without starting a browser | `python server.py`, then open <http://127.0.0.1:8107/> |
 | Real sounds | Everything one hears is made from tones and noise on the spot. If you have better ones, put them into `web/sounds`: `blast.mp3`, `collapse.mp3`, `beam.mp3`, `debris.mp3`, `window.mp3`, `fire.mp3`, `meteor.mp3`, and for the animals `bella.mp3`, `ollie.mp3`, `maple.mp3`, `pepper.mp3`, `duke.mp3` |
+| A store of sentences | For a controller who never sounds like cut together: some hundred whole sentences of one voice, read by somebody or by a speech service you may use for that. `python tools/voice_times.py times.json text.txt=voice.wav` finds every word in them, `node tools/voice_store.mjs times.json` makes the store. New sentences are put together from the longest pieces that are there, cut where one takes a breath. `--stories` adds what is said when something happens. All of it stays in `data`. Only use a voice that is yours, or whose owner said yes |
 | Your own furniture | `node tools/goods.mjs sofa.glb sofa` cuts a model along the boxes the physics knows it by (`THINGS` in `src/house.js`) and puts it into `web/goods` |
 | Another port, data folder or key file | `DRONE_SIM_PORT`, `DRONE_SIM_DATA`, `DRONE_SIM_KEY`. Or one line in `data/key.path` that says where your key lies |
 
@@ -384,9 +424,11 @@ smaller shadow maps.
 | VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on, `wishes.js` how one likes to see it, `slices.js` work on the side, only when there is time for it |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
-| The sky | `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `skylist.js` the window. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
+| The sky | `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `voice.js` and `phrases.js` yours, `bank.js` new sentences out of old ones, `glass.js` the head-up display, `skylist.js` the window. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
+| Traffic | `roads.py` asks for the maps and counts, `roads.js` makes lanes and lights of them, `drivers.js` who drives and how, `commute.js` and `roads-worker.js` their thread, `cars.js` draws them, `roadway.js` holds it together, `operator.js` the page of whoever watches, `crash.js` where a car becomes a heap of parts |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
 | Wreck | `plans.js` what can be built, `kit.js` what it is built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `skins.js`, `smoke.js`, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |
+| Fire, bill, dares | `blaze.js` how fire goes from piece to piece, `bill.js` what everything costs, `dares.js` |
 | Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 | The street | `street.js` the houses around the one that breaks, `front.js` what one sees of them from outside, `hues.js` the color of their walls, `doors.js` driveways, garages, front doors and steps |
@@ -405,12 +447,12 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
-**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL), airspace, runways, charts and the drone grid from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
+**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL) or [adsb.fi](https://adsb.fi), airspace, runways, charts, the drone grid, and what towers are called on the radio (NASR, December 24, 2026) from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
 Dave Love, helijah, car66254, CityJet Training, Teemu_D and Muhamad Mirza Arrafi: [who made which](web/planes/CREDITS.txt).
 **Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
 [DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
-([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Furniture and cars:** our own, made with [Tripo](https://www.tripo3d.ai). **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
+([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Traffic:** roads © OpenStreetMap contributors (ODbL), counts from the Federal Highway Administration's HPMS, ground from the U.S. Geological Survey (3DEP). **Furniture, cars and trucks:** our own, made with [Tripo](https://www.tripo3d.ai). **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
 License texts that have to travel along are in [`licenses`](licenses).
 
 ## License

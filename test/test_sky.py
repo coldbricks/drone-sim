@@ -111,6 +111,7 @@ class Around(unittest.TestCase):
 class Now(unittest.TestCase):
     def setUp(self):
         sky._last.clear()
+        sky._rest.clear()
 
     def test_weather_of_the_closest(self):
         w = sky.weather(40.2, -90.2, Fake())
@@ -132,8 +133,45 @@ class Now(unittest.TestCase):
         for _ in range(5):
             sky.planes(40.2, -90.2, get)
         self.assertEqual(len(get.asked), 1)
-        sky._last[("planes", 40.2, -90.2)] = (time.time() - 5, sky._last[("planes", 40.2, -90.2)][1])
+        sky._last[("planes", "lol", 40.2, -90.2)] = (time.time() - 5, sky._last[("planes", "lol", 40.2, -90.2)][1])
         self.assertGreater(sky.planes(40.2, -90.2, Fake())["ago"], -.1)
+
+    def test_so_many_a_day(self):
+        """The service counts, and says how many are left. The fewer, the longer it takes until the next one."""
+        asked = []
+
+        def get(url, limit=0, patience=0, headers=None):
+            asked.append((url, headers))
+            if left[0] == 0:
+                raise urllib.error.HTTPError(url, 429, "Too Many Requests", {"x-ratelimit-reset": "7200"}, None)
+            return url, b'{"ac": []}', {"x-ratelimit-remaining": str(left[0])}
+        for left, pause in (([6000], 3), ([499], 6), ([250], 12), ([7], 24)):
+            sky._last.clear()
+            self.assertEqual(sky.planes(40.2, -90.2, get)["every"], pause)
+        key = ("planes", "lol", 40.2, -90.2)
+        sky._last[key] = (time.time() - 20, sky._last[key][1])
+        sky.planes(40.2, -90.2, get)
+        self.assertEqual(len(asked), 4, "somebody else asks too soon and gets the same answer")
+        sky._last.clear()
+        left = [0]
+        for _ in range(3):
+            with self.assertRaises(sky.Enough) as e:
+                sky.planes(40.2, -90.2, get)
+            self.assertAlmostEqual(e.exception.wait, 7200, delta=2)
+        self.assertEqual(len(asked), 5, "it is left alone until it wants to hear from us again")
+        sky.planes(40.2, -90.2, lambda url, *a, **k: (asked.append((url, None)), b'{"aircraft": []}')[::1], "fi")
+        self.assertIn("adsb.fi", asked[-1][0], "another service can be asked meanwhile")
+
+    def test_own_receiver_and_key(self):
+        asked = []
+
+        def get(url, limit=0, patience=0, headers=None):
+            asked.append((url, headers))
+            return url, json.dumps({"now": 1, "aircraft": [{"hex": "a", "lat": 40.3, "lon": -90.1, "alt_baro": 3000, "gs": 100, "track": 90}, {"hex": "far", "lat": 42, "lon": -90.1, "alt_baro": 3000}]}).encode()
+        d = sky.planes(40.2, -90.2, get, "lol", own="http://10.0.0.7/data/aircraft.json")
+        self.assertEqual(([p["hex"] for p in d["planes"]], d["from"], asked[0][0]), (["a"], "own", "http://10.0.0.7/data/aircraft.json"))
+        sky.planes(40.2, -90.2, get, key="K")
+        self.assertEqual(asked[1][1], {"x-api-key": "K"})
 
 
 

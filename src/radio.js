@@ -1,10 +1,11 @@
 // The controller on the radio. Whoever has read the lines on voice.html is heard with their own voice, put together from the pieces, over an AM radio, and very quietly the room behind them. Everybody else gets the computer's own voice, with the click of a radio before and after.
+import { Bank } from './bank.js';
 import { pieces, plain } from './phrases.js';
 import { cab, hiss, radio, tight, unwav } from './voice.js';
 export { spoken } from './phrases.js';
 import { spoken } from './phrases.js';
 
-const LOUD = 0.62, ROOM = 0.0032, HISS = 0.004, GAP = [0.012, 0.075, 0.24]; // how loud the voice is, how loud the room behind it (35 dB less than the voice: one feels it more than one hears it) and the hiss, and how long it is quiet after a piece, after a comma, and after a sentence
+const LOUD = 0.62, ROOM = 0.0032, HISS = 0.004, FLOW = [-0.004, 0.11, 0.26], GAP = [0.012, 0.075, 0.24]; // how loud the voice is, how loud the room behind it (35 dB less than the voice: one feels it more than one hears it) and the hiss, and how long it is quiet after a piece, after a comma, and after a sentence
 
 export class Radio {
   #last = 0;
@@ -14,7 +15,10 @@ export class Radio {
   #tape = null; // a real room, if there is a file of one
   #noise = null;
   #said = new Map();
+  #bank = null; // whole sentences of one voice, if there are some: { bank, get }
+  talks = 'all'; // 'all': the best there is, 'mine': only what somebody has read
   own = false; // was the last thing said with somebody's own voice?
+  by = ''; // whose store it is: the initials a controller signs with
 
   /** ears: { on, ctx, all: where it goes, click() }. */
   constructor(ears) { this.ears = ears; this.synth = globalThis.speechSynthesis; }
@@ -35,6 +39,10 @@ export class Radio {
   /** Real recordings of a control room, if there are some: names of files, get(name) gives one. */
   async rooms(names, get) { for (const name of names) { const file = await get(name).catch(() => null); if (file) (this.#tape ??= []).push(file); } }
 
+  /** A store of whole sentences (bank.js), as tools/voice_store.mjs makes it. get(a, b): the samples from a to b, 16 bits each. */
+  store(index, get) { this.#bank = index ? { bank: new Bank(index), get } : null; this.by = index?.by ?? ''; }
+  get stored() { return this.#bank?.bank.size ?? 0; }
+
   #sound(id) {
     const l = this.#lines.get(id), c = this.ears.ctx;
     if (l.sound?.ctx !== c) { const b = c.createBuffer(1, l.made.length, l.rate); b.copyToChannel(l.made, 0); l.sound = { ctx: c, b }; }
@@ -49,8 +57,21 @@ export class Radio {
     return room;
   }
 
-  /** Plays sounds one after the other as one transmission. list: [{ id, stop }]. */
-  #send(list) {
+  /** Gets pieces of the store and sends them. Nobody else gets a word in until they are there. */
+  async #cut(cuts) {
+    const c = this.ears.ctx, { bank: { rate }, get } = this.#bank;
+    this.#until = this.#now + 1.5;
+    try {
+      this.#send(await Promise.all(cuts.map(async ({ a, b: to, stop }) => {
+        const x = new Int16Array(await get(a, to)), b = c.createBuffer(1, x.length, rate), d = b.getChannelData(0), soft = Math.min(Math.round(rate * 0.005), x.length >> 2);
+        for (let i = 0; i < x.length; i++) d[i] = x[i] / 32768 * Math.min(1, (i + 1) / soft, (x.length - i) / soft);
+        return { b, stop };
+      })), FLOW);
+    } catch (err) { this.#until = 0; console.warn('the voice of the controller', err); }
+  }
+
+  /** Plays sounds one after the other as one transmission. list: [{ id, or b: the sound itself, stop }], gap: how long it is quiet after each. */
+  #send(list, gap = GAP) {
     const { ears } = this, c = ears.ctx, out = c.createGain(), t0 = this.#now + 0.06;
     out.gain.value = LOUD;
     out.connect(ears.all);
@@ -59,7 +80,7 @@ export class Radio {
     noise.copyToChannel(this.#noise, 0);
     let t = t0 + 0.07;
     const said = [];
-    for (const { id, stop } of list) { const s = c.createBufferSource(); s.buffer = this.#sound(id); s.connect(out); s.start(t); said.push([t, t + s.buffer.duration]); t += s.buffer.duration + GAP[stop]; }
+    for (const { id, b, stop } of list) { const s = c.createBufferSource(); s.buffer = b ?? this.#sound(id); s.connect(out); s.start(t); said.push([t, t + s.buffer.duration]); t += s.buffer.duration + gap[stop]; }
     const end = said.at(-1)[1] + 0.09, off = end + 0.05;
     // a little hiss for as long as the key is held, coming and going softly: nobody who sits in front of a scope hears the squelch
     h.buffer = noise;
@@ -96,14 +117,24 @@ export class Radio {
   /** Only one piece, to hear it. */
   piece(id) { if (this.has(id) && this.ears.ctx && !this.talking) this.#send([{ id, stop: 2 }]); }
 
-  #told = '';
-  /** Something happened, and somebody has read something for it. Not every time, or it gets old. */
+  #told = new Set();
+  #last2 = '';
+  #joked = -1e9;
+  /** What there is something to say about, and what was said last. */
+  get stories() { return this.#bank ? [...this.#bank.bank.moments.keys()] : []; }
+  get story() { return this.#last2; }
+  /** Something happened, and there is something to say about it. Not every time, or it gets old, and nothing twice before everything else was said once. */
   moment(what, rest = 25) {
-    const its = new RegExp(`^any-${what}(-\\d+)?$`), all = [...this.#lines.keys()].filter((id) => its.test(id)), mine = all.length > 1 ? all.filter((id) => id !== this.#told) : all, now = performance.now(); // not the same one twice in a row
-    if (!mine.length || !this.#ready || this.talking || now - (this.#said.get(what) ?? -1e9) < rest * 1000) return false;
+    const its = new RegExp(`^any-${what}(-\\d+)?$`), all = [...[...this.#lines.keys()].filter((id) => its.test(id)).map((id) => ({ id, name: id })), ...(this.talks === 'all' && this.#bank?.bank.moments.get(what) || []).map((m) => ({ ...m, name: m.text }))], now = performance.now();
+    let mine = all.filter((m) => !this.#told.has(m.name));
+    if (!mine.length && all.length) { for (const m of all) if (all.length < 3 || m.name !== this.#last2) this.#told.delete(m.name); mine = all.filter((m) => !this.#told.has(m.name)); }
+    if (!mine.length || !this.#ready || this.talking || now - (this.#said.get(what) ?? -1e9) < rest * 1000 || (rest && now - this.#joked < 7000)) return false;
+    const one = mine[Math.floor(Math.random() * mine.length)];
     this.#said.set(what, now);
-    this.#told = mine[Math.floor(Math.random() * mine.length)];
-    this.#send([{ id: this.#told, stop: 2 }]);
+    this.#joked = now;
+    this.#told.add(this.#last2 = one.name);
+    this.which = 'tower';
+    if (one.id) this.#send([{ id: one.id, stop: 2 }]); else this.#cut([{ a: one.a, b: one.b, stop: 2 }]);
     return true;
   }
 
@@ -114,13 +145,13 @@ export class Radio {
   say(text, plane = false, from = '') {
     const { synth, ears } = this, now = performance.now();
     this.own = false;
-    if (!plane && this.known && this.#ready) {
-      const list = pieces(text, (id) => this.has(id));
+    if (!plane && this.#ready) {
+      const cuts = this.talks === 'all' ? this.#bank?.bank.find(text) : null, list = cuts ?? (this.known ? pieces(text, (id) => this.has(id)) : null);
       if (list) {
         if (this.talking && now - this.#last < 15000) return false;
         this.#last = now;
         this.which = from;
-        this.#send(list);
+        if (cuts) this.#cut(cuts); else this.#send(list);
         this.own = true;
         return true;
       }

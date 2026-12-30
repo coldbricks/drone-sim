@@ -4,7 +4,7 @@ import { FOOT, away, bearing } from './sky.js';
 
 const RAD = Math.PI / 180, G = 9.81, MILE = 1852;
 export const KEEP = 35, DOT = 4.8; // seconds: whoever was not heard for that long is gone, and how often a radar like the one at an airport looks at everything
-const FADE = 0.9, JUMP = 4000;
+const FADE = 0.9, JUMP = 4000, TURN = 12;
 
 // Which of our models stands for which types, and how long the real ones are in meters.
 const SHAPES = Object.entries({
@@ -32,8 +32,17 @@ const TAILS = { SKI: 0xd4431a, MXY: 0x14264f, AAY: 0x1e4f9c, AVA: 0xb8141c, CMP:
 const FOR = { EDV: 'DAL', ENY: 'AAL', PDT: 'AAL', JIA: 'AAL', AWI: 'AAL', GJS: 'UAL', UCA: 'UAL', ASH: 'UAL', JZA: 'ACA', QXE: 'ASA' };
 export const tail = (call, or = 0xb8bcc0) => { const who = call?.slice(0, 3); return TAILS[FOR[who] ?? who] ?? or; };
 
-const NAMES = [[/^B7([0-9])[0-9MWXL]?$/, 'BOEING 7$17'], [/^B3[789X]M$/, 'BOEING 737'], [/^A(3[0-9])([0-9K])$/, 'AIRBUS A$1$2'], [/^A(19|20|21)N$/, 'AIRBUS A3$1'], [/^A35K$/, 'AIRBUS A350'], [/^BCS\d$/, 'AIRBUS A220'], [/^E75|^E170/, 'EMBRAER 175'], [/^E(19|29)/, 'EMBRAER 190'], [/^E(135|145|45X)/, 'EMBRAER 145'], [/^CRJ/, 'REGIONAL JET'], [/^C(130|30J)$/, 'HERCULES'], [/^C17$/, 'GLOBEMASTER'], [/^C172$/, 'SKYHAWK'], [/^C182$/, 'SKYLANE'], [/^SR2|^S22T/, 'CIRRUS'], [/^P28/, 'CHEROKEE'], [/^GLF|^GA\dC/, 'GULFSTREAM'], [/^H60|^UH60|^S70/, 'BLACK HAWK'], [/^DH8/, 'DASH 8'], [/^AT[47]/, 'A T R'], [/^PC12/, 'PILATUS'], [/^B[E3][25]0|^BE9/, 'KING AIR']];
-/** What a controller calls it. */
+/** What a controller calls it: how it is written, and how it is said (FAA Order JO 7110.65, 2-4-21). */
+export const NAMES = [
+  [/^B7([0-9])[0-9MWXL]?$/, 'BOEING 7$17'], [/^B3[789X]M$/, 'BOEING 737'], [/^A3(10|18|19|20|21)$/, 'AIRBUS A3$1'], [/^A3([03458])\w$/, 'AIRBUS A3$10'], [/^A(19|20|21)N$/, 'AIRBUS A3$1'], [/^BCS\d$/, 'AIRBUS A220'],
+  [/^E75|^E170/, 'EMBRAER 175'], [/^E(19|29)/, 'EMBRAER 190'], [/^E(135|145|45X)/, 'EMBRAER 145'], [/^E(35L|545|550)$/, 'LEGACY'], [/^E5[05]P/, 'PHENOM'], [/^CRJ/, 'REGIONAL JET'], [/^MD11/, 'MD-11'], [/^MD[89]/, 'MD-80'],
+  [/^C(130|30J)$/, 'HERCULES'], [/^C17$/, 'GLOBEMASTER'], [/^C5M?$/, 'GALAXY'], [/^K35/, 'KC-135'], [/^K46/, 'KC-46'], [/^F(15|16|18|35)/, 'F-$1'], [/^A10/, 'A-10'], [/^T38/, 'T-38'], [/^(T6|TEX2)$/, 'TEXAN'],
+  [/^C172$/, 'SKYHAWK'], [/^C182$/, 'SKYLANE'], [/^C15[02]$/, 'CESSNA 152'], [/^C206$/, 'STATIONAIR'], [/^C208$/, 'CARAVAN'], [/^C210$/, 'CENTURION'], [/^C(310|340|402|414|421)$/, 'TWIN CESSNA'], [/^C(25[ABCM]|5\d\w|6[58]\w|700|750)$/, 'CITATION'],
+  [/^LJ/, 'LEARJET'], [/^CL[36]/, 'CHALLENGER'], [/^GL(EX|\dT)/, 'GLOBAL EXPRESS'], [/^GLF|^GA\dC|^G[12]\d0$/, 'GULFSTREAM'], [/^F2TH|^F900|^FA\d/, 'FALCON'], [/^H25|^HA4T/, 'HAWKER'], [/^BE40/, 'BEECHJET'], [/^HDJT/, 'HONDA JET'], [/^SF50/, 'VISION JET'],
+  [/^SR2|^S22T/, 'CIRRUS'], [/^P28|^P32/, 'CHEROKEE'], [/^PA31/, 'NAVAJO'], [/^PA34/, 'SENECA'], [/^PA44/, 'SEMINOLE'], [/^PA46|^P46T|^M[56]00/, 'MALIBU'], [/^BE3[356]/, 'BONANZA'], [/^BE5[58]/, 'BARON'], [/^M20/, 'MOONEY'], [/^DA[2-6]/, 'DIAMOND'],
+  [/^B[E3][25]0|^BE9/, 'KING AIR'], [/^B190/, 'BEECH 1900'], [/^PC(12|24)/, 'PILATUS'], [/^TBM/, 'T B M'], [/^DH8/, 'DASH 8'], [/^DHC6/, 'TWIN OTTER'], [/^AT[47]/, 'A T R'],
+  [/^H60|^UH60|^S70/, 'BLACK HAWK'], [/^H47/, 'CHINOOK'], [/^H64/, 'APACHE'], [/^V22/, 'OSPREY'],
+];
 export function called(p) {
   for (const [is, name] of NAMES) { const m = is.exec(p.type ?? ''); if (m) return name.replace(/\$(\d)/g, (_, i) => m[i]); }
   return shape(p)?.model === 'heli' ? 'HELICOPTER' : p.type ?? 'TYPE UNKNOWN';
@@ -55,15 +64,17 @@ export function onward({ speed, way, turn = 0 }, dt) {
 export class Traffic {
   planes = new Map(); // hex -> what is known about it, and as `at` { lat, lon, h, way, bank, climb } where it is shown now
   heard = -Infinity; // when the last answer came, in seconds
+  every = 3; // so many seconds lie between two answers
 
   /** A new answer of the server. now: in seconds, the same clock as for step(). sea: how high sea level is over the ellipsoid there; pressure: in hPa, for planes that only know their height by air pressure. */
-  take({ planes, ago = 0 }, now, { sea = null, pressure = null } = {}) {
+  take({ planes, ago = 0, every = 3 }, now, { sea = null, pressure = null } = {}) {
     this.heard = now;
+    this.every = every;
     const lift = median(planes.filter((p) => p.high !== null && p.baro !== null).map((p) => p.high - p.baro)) ?? ((pressure ?? 1013.25) - 1013.25) * 8.4 + (sea ?? 0);
     for (const p of planes) {
       const was = this.planes.get(p.hex), t = now - ago - p.old, h = p.high ?? (p.baro !== null ? p.baro + lift : null);
       if (was && was.t >= t - 0.05) { Object.assign(was, { squawk: p.squawk, trouble: p.trouble, call: p.call ?? was.call }); continue; } // nothing new from this one
-      const gap = was ? t - was.t : 0, turn = was && gap > 0.6 && gap < 25 && p.way !== null && was.way !== null && !p.down ? Math.max(-4, Math.min(4, 0.6 * turned(was.way, p.way) / gap + 0.4 * was.turn)) : 0;
+      const gap = was ? t - was.t : 0, turn = was && gap > 0.6 && gap < 40 && p.way !== null && was.way !== null && !p.down ? Math.max(-4, Math.min(4, 0.6 * turned(was.way, p.way) / gap + 0.4 * was.turn)) : 0;
       const q = { ...p, way: p.way ?? was?.way ?? null, call: p.call ?? was?.call ?? null, t, h, turn, off: [0, 0, 0], trail: was?.trail ?? [], dot: was?.dot ?? -Infinity, at: was?.at ?? null, spot: was?.spot, base: was?.base, long: was?.long, far: was?.far };
       if (was?.at) { // from where one saw it to where it is: that way is gone in a second or two
         const is = this.#where(q, now), [e, n] = away(is, was.at), u = is.h !== null && was.at.h !== null ? was.at.h - is.h : 0;
@@ -74,15 +85,15 @@ export class Traffic {
   }
 
   #where(p, now) {
-    const dt = Math.max(0, Math.min(20, now - p.t)), [e, n, way] = p.down && p.speed < 1 ? [0, 0, p.way ?? 0] : onward(p, dt), { off } = p;
+    const dt = Math.max(0, Math.min(Math.max(20, 1.6 * this.every), now - p.t)), [a, b, way] = p.down && p.speed < 1 ? [0, 0, p.way ?? 0] : onward(p, Math.min(dt, TURN)), [c, d] = dt > TURN && way !== null ? onward({ speed: p.speed, way }, dt - TURN) : [0, 0], e = a + c, n = b + d, { off } = p; // nobody turns forever
     return { ...moved(p, [e + off[0], n + off[1]]), h: p.h === null ? null : p.h + p.rate * dt + off[2], way, bank: p.down ? 0 : Math.max(-38, Math.min(38, Math.atan(p.speed * p.turn * RAD / G) / RAD)), climb: p.speed > 5 ? Math.atan2(p.rate, p.speed) / RAD : 0 };
   }
 
   /** Once per picture. */
   step(dt, now) {
-    const k = Math.exp(-dt / FADE);
+    const k = Math.exp(-dt / Math.max(FADE, this.every / 5)), keep = Math.max(KEEP, 2.6 * this.every);
     for (const [hex, p] of this.planes) {
-      if (now - p.t > KEEP) { this.planes.delete(hex); continue; }
+      if (now - p.t > keep) { this.planes.delete(hex); continue; }
       for (let i = 0; i < 3; i++) p.off[i] *= k;
       const at = this.#where(p, now);
       if (p.at) at.bank = p.at.bank + (at.bank - p.at.bank) * (1 - Math.exp(-dt / 1.5)); // nobody rolls into a turn at once
@@ -110,5 +121,8 @@ export function conflict(planes, own, { side = 0.75 * MILE, tall = 500 * FOOT, a
 }
 
 const far = (m) => (m < 0.75 ? 'LESS THAN A MILE' : `${Math.round(m)} MILE${Math.round(m) === 1 ? '' : 'S'}`);
-/** FAA Order JO 7110.65, 2-1-6: the words for that. */
-export function alert(c, call, sea = 0) { const feet = Math.round((c.plane.at.h - sea) / FOOT / 100) * 100; return `TRAFFIC ALERT, ${call}. ${c.clock} O'CLOCK, ${far(c.miles)}, ${c.bound}, ${feet.toLocaleString('en-US')}, {${called(c.plane)}|TYPE UNKNOWN}. ${c.up > 0 ? 'DESCEND' : 'CLIMB'} IMMEDIATELY.`; }
+const where = (c, sea) => `${c.clock} O'CLOCK, ${far(c.miles)}, ${c.bound}, {${called(c.plane)}|TYPE UNKNOWN}, ${(Math.max(1, Math.round((c.plane.at.h - sea) / FOOT / 100)) * 100).toLocaleString('en-US')}`;
+/** FAA Order JO 7110.65, 2-1-6: the words for that. First where it is, then what to do, and the last word is IMMEDIATELY. */
+export function alert(c, call, sea = 0) { const go = `${c.up > 0 ? 'DESCEND' : 'CLIMB'} IMMEDIATELY`; return `TRAFFIC ALERT, ${call}, ${where(c, sea)}, {ADVISE YOU ${go}|${go}}.`; }
+/** 2-1-21: somebody to look out for, nothing to worry about yet. */
+export function advisory(c, call, sea = 0) { return `${call}, TRAFFIC, ${where(c, sea)}.`; }

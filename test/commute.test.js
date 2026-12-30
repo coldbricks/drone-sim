@@ -46,6 +46,20 @@ function worker(more = {}) {
   return { c, asked, told };
 }
 
+test('somebody who flies far away and comes back finds everybody driving again, without asking for the roads once more', async () => {
+  const { c, asked, told } = worker(), drive = () => { const r = c.do({ do: 'step', dt: 0.1, out: new Float32Array(4096 * NUMBERS), at: 1 }).reply; return r.none ? 0 : r.cars; };
+  await c.around({ lat: LAT, lon: LON, half: 1500 });
+  await wait(700);
+  assert.ok(drive() > 40);
+  await c.around({ lat: LAT + 0.2, lon: LON, half: 1500 });
+  await wait(700);
+  assert.ok(drive() > 40 && Math.abs(told.filter((m) => m.roads).at(-1).roads.lat - LAT - 0.2) < 1e-9);
+  const before = asked.length;
+  await c.around({ lat: LAT, lon: LON, half: 1500 });
+  assert.equal(asked.length, before);
+  assert.ok(Math.abs(told.filter((m) => m.roads).at(-1).roads.lat - LAT) < 1e-9 && drive() > 40, 'at once: the roads are still there');
+});
+
 test('it fetches what is missing, builds the roads and lets them drive', async () => {
   const { c, asked, told } = worker();
   c.do({ do: 'set', hour: 'rush' });

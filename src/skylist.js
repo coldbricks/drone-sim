@@ -6,6 +6,8 @@ import { called } from './traffic.js';
 const $ = (id) => document.getElementById(id), WAYS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
+/** When something goes on: 'at 7:00 PM', or 'tomorrow at 1:15 AM'. */
+export function soon(at, now = Date.now()) { const d = new Date(at), t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); return `${d.toDateString() === new Date(now).toDateString() ? '' : 'tomorrow '}at ${t}`; }
 /** Everybody around a spot, the closest first: [{ p, far: in meters, way: 'NE' }]. */
 export function around(planes, here, most = 14) {
   return [...planes].filter((p) => p.at).map((p) => { const [e, n] = away(here, p.at); return { p, far: Math.hypot(e, n), way: WAYS[Math.round(bearing(e, n) / 45) % 8] }; }).sort((a, b) => a.far - b.far).slice(0, most);
@@ -43,8 +45,10 @@ export class SkyList {
     put('skyReport', weather?.raw ?? '');
     this.#ways();
     const list = set.planes || skies.wants ? around(traffic.planes.values(), here()) : [];
-    put('skyWho', !set.planes ? 'Switched off.' : lost ? `No answer: ${lost}` : list.length ? '' : traffic.heard > 0 ? 'Nobody within 40 miles.' : 'Listening...');
+    put('skyWho', !set.planes ? 'Switched off.' : lost ? (skies.again > Date.now() ? `${lost}. It goes on ${soon(skies.again)}.` : `No answer: ${lost}`) : list.length ? '' : traffic.heard > 0 ? 'Nobody within 40 miles.' : 'Listening...');
     $('skyWho').hidden = !$('skyWho').textContent;
+    $('skyFrom').value = set.from;
+    put('skyHow', skies.from === 'own' ? 'Heard by your own receiver.' : set.from === 'fi' ? 'New every 3 seconds. For personal use only: whoever picks it agrees to its terms.' : `It answers 500 times a day, so there is something new every ${traffic.every} seconds. Few left: more slowly.`);
     const had = $('skyList').children;
     list.forEach(({ p, far, way }, i) => {
       const li = had[i] ?? $('skyList').appendChild(Object.assign(document.createElement('li'), { className: 'row', innerHTML: '<button class="wide"></button><span class="small"></span>' })), h = feet(p, sea);

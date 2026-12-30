@@ -129,7 +129,9 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 #kind{min-width:20ch}#mass{display:inline-block;min-width:8ch}
 #tip{position:fixed;bottom:88px;left:50%;transform:translateX(-50%);margin:0;padding:5px 14px;border-radius:8px;background:color-mix(in srgb,var(--recess) 80%,transparent);color:var(--bright);font-size:15px;white-space:pre}body:not(.smash) #tip{bottom:118px}#tip kbd{font-size:13px;margin:0 7px 0 18px}#tip kbd:first-child{margin-left:0}
 #score{position:fixed;top:64px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:4px 16px;white-space:nowrap;font-variant-numeric:tabular-nums}
-#score b{font-size:24px;line-height:32px;min-width:4ch;text-align:right;color:var(--bright)}#score .meter{width:220px;height:8px;background:var(--bg);border:1px solid var(--borderHi)}#partBar{display:block;height:100%;width:0;background:var(--bright)}
+#score b{font-size:24px;line-height:32px;min-width:4ch;text-align:right;color:var(--bright)}#score .meter{width:220px;height:8px;background:var(--bg);border:1px solid var(--borderHi)}#score #cost{min-width:0;color:var(--data,var(--bright))}#score #cost:empty,#score .meter[hidden]{display:none}
+#dareList li{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:6px 0;border-top:1px solid var(--border)}#dareList li:first-child{border-top:0}#dareList li span:last-child{grid-column:1/-1;color:var(--muted)}#dareList .best{color:var(--bright);font-variant-numeric:tabular-nums}#dareList .done .best{color:var(--ok)}
+#partBar{display:block;height:100%;width:0;background:var(--bright)}
 #say.good{color:var(--ok)}#say.warn{color:var(--caution)}
 #say.bad{background:color-mix(in srgb,var(--alarm) 74%,#000);color:#fff;font-weight:700}
 
@@ -152,8 +154,9 @@ button kbd{margin:-2px 7px -2px -3px}button[aria-pressed=true] kbd,#tip kbd{colo
 aside.window{background:var(--panel)}
 .fly{display:grid;grid-template-columns:1fr auto;gap:0 12px;width:100%;padding:7px 12px;text-align:left}.fly b{font-size:16px;color:var(--bright);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fly span{font-size:16px;font-variant-numeric:tabular-nums}.fly small{grid-column:1/-1;font-size:12px;font-weight:400;color:var(--muted)}.fly[aria-pressed=true] :is(b,span){color:var(--info)}.fly:focus{outline:2px solid var(--info);outline-offset:2px}#fleet .row select{padding:5px 8px}
 aside{position:fixed;top:64px;right:12px;width:420px;max-height:calc(100vh - 180px);display:flex;flex-direction:column;z-index:3}
-#radar,#newton{left:12px;right:auto;width:min(420px,37vh);max-height:none;overflow:hidden}body:has(#radar:not([hidden])) #newton{top:calc(110px + min(420px,37vh))}:is(#radar,#newton) .title{gap:8px}:is(#radar,#newton) .group{margin-left:auto;align-items:center}#radar .group b{min-width:5ch;text-align:center;color:var(--bright)}#scopeView,#newtonView{display:block;width:100%;aspect-ratio:1}#newtonView{aspect-ratio:440/424}
+#radar,#newton{left:12px;right:auto;width:min(420px,37vh);max-height:none;overflow:hidden}body:has(#radar:not([hidden])) #newton{top:calc(110px + min(420px,37vh))}:is(#radar,#newton) .title{gap:8px}:is(#radar,#newton) .group{margin-left:auto;align-items:center}#radar .group b{min-width:5ch;text-align:center;color:var(--bright);white-space:nowrap}:is(#radar,#newton) .title button{padding-inline:8px}#scopeView,#newtonView{display:block;width:100%;aspect-ratio:1}#newtonView{aspect-ratio:440/424}
 body:has(:is(#radar,#newton):not([hidden])) .tapeBox.left{left:max(24px + min(420px,37vh),50% - min(43vw,560px))}
+#traffic{left:auto;right:12px;width:min(440px,46vh);max-height:none;overflow:hidden}#traffic .title{gap:8px}#traffic .group{margin-left:auto}#trafficView{display:block;width:100%;aspect-ratio:440/424}#traffic>p{margin:0;padding:4px 10px 6px}body:has(#traffic:not([hidden])) .tapeBox.right{right:max(24px + min(440px,46vh),50% - min(43vw,560px))}
 .title{display:flex;justify-content:space-between;align-items:center;padding:6px 6px 6px 12px;border-bottom:1px solid var(--borderHi);color:var(--info);font-weight:700;letter-spacing:.06em}
 .title button{padding:0 10px}
 .body{padding:12px;overflow:auto}
@@ -206,6 +209,15 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 [data-faa] :is(#curtain,#worn){background:var(--kit-screen);color:var(--kit-screenText)}[data-faa] :is(#curtain,#worn) h2{color:var(--kit-screenText)}[data-faa] #curtain p{color:var(--kit-cautionMark)}
 [data-faa] .window .stick rect{fill:var(--kit-screen)}[data-faa] .window .stick circle{fill:var(--kit-screenText)}
 [data-faa] #credit{background:var(--kit-screen);color:var(--kit-screenText)}
+
+/* the head-up display: the instruments are only light on the glass, with a dark edge so that they can be read in front of a cloud */
+.glass :is(.heading,.tapeBox).screen{background:none;border-color:transparent;box-shadow:none}
+.glass :is(.heading,.tapeBox) text{fill:var(--ok);paint-order:stroke;stroke:color-mix(in srgb,var(--bg) 70%,transparent);stroke-width:3px}
+.glass :is(.heading,.tapeBox) text.over,.glass :is(.heading,.tapeBox) text.limit{fill:var(--caution)}
+.glass :is(.heading,.tapeBox) .tape path{stroke:var(--ok);stroke-width:2}
+.glass :is(.heading,.tapeBox) .box{fill:color-mix(in srgb,var(--bg) 35%,transparent);stroke:var(--ok)}
+.glass :is(.heading,.tapeBox) .small{color:var(--ok);text-shadow:0 0 2px var(--bg),0 0 2px var(--bg)}
+.glass .ground{opacity:.35}
 </style>
 <script id="coldbricks-script">
 const COLDBRICKS_THEMES = [
@@ -282,7 +294,7 @@ const coldbricksThemes = (() => {
  <h1>DRONE SIM</h1><span id="place"></span>
  <span class="group"><button data-mode="C" title="1">CINE</button><button data-mode="N" title="2">NORMAL</button><button data-mode="S" title="3">SPORT</button></span><button data-act="engines" id="enginesOn" title="Delete" aria-pressed="true">ENGINES</button>
  <span class="chip ok" id="source">KEYBOARD</span>
- <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="sky" title="/">SKY</button><button data-act="radar" id="radarOn" title="\">RADAR</button><button data-act="newton" id="newtonOn" title="'">NEWTON</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
+ <span class="group end"><button data-act="high" id="highGo" title="4">3500 FT AGL</button><button data-act="slew" id="slewOn" title="Y">SLEW</button><button data-act="wreck" id="wreckOn" title="X">WRECK</button><button data-act="rescue" id="lostOn" title="0">RESCUE</button><button data-act="rings" id="ringsOn" title="O">RINGS</button><button data-act="sky" title="/">SKY</button><button data-act="radar" id="radarOn" title="\">RADAR</button><button data-act="newton" id="newtonOn" title="'">NEWTON</button><button data-act="glass" id="glassOn" title="F2">HUD</button><button data-act="road" id="trafficOn" title="`">TRAFFIC</button><button data-act="fleet" id="fleetOn" title="5">DRONES</button><button data-act="areas" title="Tab">AREAS</button><button data-act="vr" id="vrOn" title="In a headset" aria-pressed="false">VR</button><button data-act="camera" title="I">CAMERA</button><button data-act="keys" title="K">CONTROLS</button><select id="theme" title="Theme" aria-label="Theme"></select></span>
 </header>
 
 <div class="heading screen"><svg viewBox="0 0 520 58" role="img" aria-label="Heading">
@@ -316,13 +328,13 @@ const coldbricksThemes = (() => {
 </div>
 
 <p id="course" class="line" hidden></p>
-<div class="screen" id="score" hidden><b id="part"></b><i class="meter"><i id="partBar"></i></i><span id="fell"></span></div>
+<div class="screen" id="score" hidden><b id="part"></b><i class="meter"><i id="partBar"></i></i><span id="fell"></span><b id="cost"></b></div>
 <p id="tip" hidden></p>
 <div class="window strip" id="wreck" hidden>
  <span class="group"><button data-act="kindBack" aria-label="What to build: the one before"><kbd data-key="[" data-pad="" data-pick="◀" data-game="◀"></kbd><i>◀</i></button><button data-act="build" id="kind"></button><button data-act="kind" aria-label="What to build: the next one"><kbd data-key="]" data-pad="" data-pick="▶" data-game="▶"></kbd><i>▶</i></button></span>
  <button data-act="build"><kbd data-key="B" data-pad="A"></kbd>BUILD</button><button data-act="throw"><kbd data-key="CLICK" data-pad="RB" data-game="RT"></kbd><span id="throwing">THROW</span></button>
  <span class="group"><button data-act="lighter" aria-label="What to throw: the one before"><kbd data-key="−" data-pad="◀" data-pick="" data-game="▼"></kbd><i>◀</i></button><button data-act="heavier"><kbd data-key="M" data-pad="▶" data-pick="" data-game="▲"></kbd><span id="mass"></span></button></span>
- <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
+ <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="dares"><kbd data-key="F4" data-pad=""></kbd><span id="dareCount">DARES</span></button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
 </div>
 <div class="window strip" id="film" hidden>
  <span class="group"><button data-act="takeBack" aria-label="What happened before"><kbd data-key="[" data-pad="◀"></kbd><i>◀</i></button><b id="takeName"></b><button data-act="takeNext" aria-label="What happened next"><kbd data-key="]" data-pad="▶"></kbd><i>▶</i></button></span>
@@ -378,6 +390,11 @@ const coldbricksThemes = (() => {
  <p class="small">It is night, and the heat camera shows what is warm. Put the cross on an animal, closer than <span id="closer"></span>, and press <span class="padOnly">RB</span><span class="keyOnly">space</span>. The wrong one costs a minute, a crash two. Come too close and they run.</p>
 </div></aside>
 
+<aside class="window" id="dares" hidden><div class="title"><span>DARES</span><button data-act="back" title="Esc">×</button></div><div class="body">
+ <ul id="dareList"></ul>
+ <p class="small">A round goes from the first throw until everything stands up again. The bill is what it would take to have it all back new.</p>
+</div></aside>
+
 <aside class="window" id="fleet" hidden><div class="title"><span>DRONES</span><button data-act="back" title="Esc">×</button></div><div class="body">
  <ul id="fleetList"></ul>
  <h2>YOUR OWN</h2>
@@ -393,9 +410,11 @@ const coldbricksThemes = (() => {
 <aside class="window" id="radar" hidden><div class="title"><span>RADAR</span><span class="group"><button data-act="vfr" id="vfr" title="Sectional chart">VFR</button><button data-act="ifr" id="ifr" title="Low altitude IFR chart">IFR</button><button data-act="scopeNear" aria-label="Fewer miles">−</button><b id="scopeRange"></b><button data-act="scopeFar" aria-label="More miles">+</button></span><button data-act="radar" title="\">×</button></div><canvas id="scopeView"></canvas></aside>
 <aside class="window" id="newton" hidden><div class="title"><span>NEWTON</span><span class="group"><button data-act="newtonFlight" id="newtonFlight">FLIGHT</button><button data-act="newtonHit" id="newtonHit">HIT</button></span><button data-act="newton" title="'">×</button></div><canvas id="newtonView"></canvas></aside>
 
+<aside class="window" id="traffic" hidden><div class="title"><span>TRAFFIC</span><span class="group"><button data-act="roadOff" id="roadOff">OFF</button><button data-act="roadClock" id="roadClock" title="As many cars as there are at this time of day">BY THE CLOCK</button><button data-act="roadRush" id="roadRush">RUSH HOUR</button></span><button data-act="road" title="`">×</button></div><canvas id="trafficView"></canvas><p class="small">Roads: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. Vehicle counts: FHWA, HPMS. Heights: USGS, 3DEP.</p></aside>
+
 <aside class="window" id="skies" hidden><div class="title"><span>SKY</span><button data-act="back" title="Esc">×</button></div><div class="body">
  <div class="row"><button data-act="traffic" id="skyPlanes">LIVE PLANES</button><button data-act="tags" id="skyTags"></button></div>
- <div class="row"><button data-act="airspace" id="skySpace">AIRSPACE</button><button data-act="grid" id="skyGrid">DRONE GRID</button><button data-act="watched" id="skyWatch">A CONTROLLER WATCHES</button></div>
+ <div class="row"><button data-act="airspace" id="skySpace">AIRSPACE</button><button data-act="grid" id="skyGrid">DRONE GRID</button><button data-act="watched" id="skyWatch">A CONTROLLER WATCHES</button><button data-act="voice" title="Read what the controller says, and hear it in the simulator">WITH YOUR VOICE</button></div>
  <h2>THE AIR HERE</h2>
  <p id="skyNow"></p>
  <p class="small" id="skyReport"></p>
@@ -405,7 +424,9 @@ const coldbricksThemes = (() => {
  <h2>UP THERE RIGHT NOW</h2>
  <p class="small" id="skyWho"></p>
  <ul id="skyList"></ul>
- <p class="small">Real planes, as their antennas report them. A click turns the camera to one. Planes: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, open data (ODbL). Airspace: FAA. Weather: National Weather Service. For fun, never for a real flight.</p>
+ <div class="row"><label for="skyFrom">PLANES FROM</label><select id="skyFrom"><option value="lol">ADSB.LOL</option><option value="fi">ADSB.FI</option></select><a class="small" href="https://github.com/adsbfi/opendata" target="_blank" rel="noopener">terms of adsb.fi</a></div>
+ <p class="small" id="skyHow"></p>
+ <p class="small">Real planes, as their antennas report them. A click turns the camera to one. Planes: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, open data (ODbL), or <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a>. Airspace: FAA. Weather: National Weather Service. For fun, never for a real flight.</p>
 </div></aside>
 
 <aside class="window" id="keys" hidden><div class="title"><span>CONTROLS</span><button data-act="back" title="Esc">×</button></div><div class="body">

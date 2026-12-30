@@ -6,9 +6,21 @@ const each = (n) => [...String(n)].map((d) => DIGITS[d]).join(' ');
 export function spoken(text) {
   return text.replace(/\b(\d{1,2}) O'CLOCK/g, (_, n) => `${HOURS[Number(n)]} O'CLOCK`)
     .replace(/\b(\d{1,3}),(\d{3})\b/g, (_, a, b) => `${each(a)} THOUSAND${b[0] === '0' ? '' : ` ${DIGITS[b[0]]} HUNDRED`}`)
+    .replace(/\b(WIND|HEADING) (\d{3})\b/g, (_, what, n) => `${what} ${each(n)}`) // a direction has three digits, and none of them is a hundred
     .replace(/\b(\d)00\b/g, (_, a) => `${DIGITS[a]} HUNDRED`)
     .replace(/(\d+)-(\d+)/g, (_, a, b) => `${each(a)}, ${each(b)}`)
     .replace(/\d+/g, each);
+}
+
+const TEENS = ['TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN'], TENS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
+/** 37 is THIRTY-SEVEN, the way a type of plane is said. */
+const group = (n) => (n < 10 ? HOURS[n] : n < 20 ? TEENS[n - 10] : `${TENS[Math.floor(n / 10)]}${n % 10 ? `-${HOURS[n % 10]}` : ''}`);
+/** The same as spoken(), as fluently as somebody says it who does nothing else all day: BOEING 737 is BOEING SEVEN THIRTY-SEVEN, 119.5 is ONE ONE NINER POINT FIVE. */
+export function aloud(text) {
+  return spoken(text.replace(/\bBOEING 777\b/g, 'BOEING TRIPLE SEVEN').replace(/\bBOEING 707\b/g, 'BOEING SEVEN OH SEVEN').replace(/\bBEECH 1900\b/g, 'BEECH NINETEEN HUNDRED').replace(/\b(AIRBUS )A300\b/g, '$1THREE HUNDRED')
+    .replace(/\b(BOEING |AIRBUS A?|EMBRAER |CESSNA )(\d)(\d\d)\b/g, (_, who, a, b) => `${who.replace(/A$/, '')}${HOURS[a]} ${group(Number(b))}`)
+    .replace(/\b([A-Z])([A-Z]?)-(\d)?(\d\d)\b/g, (_, a, b, c, d) => `${a}${b && ` ${b}`} ${c ? `${HOURS[c]} ` : ''}${group(Number(d))}`)
+    .replace(/\b(\d{3})\.(\d{1,3})\b/g, (_, a, b) => `${each(a)} POINT ${each(b)}`).replace(/\bRNAV\b/g, 'R-NAV'));
 }
 
 /** A sentence can say {ALBANY TOWER|TOWER}: the first if somebody has read it, or the next one. On the screen it is always the first. */
@@ -26,7 +38,7 @@ export const MOMENTS = [
   ['landed', 'A GOOD LANDING', 'COLDBRICKS ONE, NICE LANDING.'],
   ['car', 'YOU HIT A CAR ON THE ROAD', "COLDBRICKS ONE, THAT WAS SOMEBODY'S CAR."],
 ].flatMap(([id, when, read]) => [ // more of them: any-crash-3, any-crash-4 and so on
-  { id: `any-${id}`, key: null, read, hint: `WHEN ${when}. Say what you like, this is only an idea.` }, { id: `any-${id}-2`, key: null, read: 'SOMETHING ELSE', hint: `WHEN ${when}, another one. Or go on to the next.` }]);
+  { id: `any-${id}`, key: null, read, hint: `WHEN ${when}. Say what you like, this is only an idea.` }, { id: `any-${id}-2`, key: null, read: '(YOUR OWN WORDS)', hint: `WHEN ${when}, another one. Or go on to the next.` }]);
 
 /** Everything there is to read, the most useful first. id: the name of the file, key: the words in a sentence, read: what to say, hint. */
 export const SECTIONS = [
@@ -50,6 +62,8 @@ export const LINES = SECTIONS.flatMap((s) => s.lines);
 const BY_KEY = new Map(LINES.filter((l) => l.key && !l.id.endsWith('-end')).map((l) => [l.key, l.id])), LONGEST = Math.max(...[...BY_KEY.keys()].map((k) => k.split(' ').length));
 
 const ENDS = new Set(LINES.filter((l) => l.id.endsWith('-end')).map((l) => l.id));
+/** The words of a sentence as it is said: [{ w, stop }], stop: 1 for a comma after it, 2 for the end of a sentence. */
+export const tokens = (said) => [...said.matchAll(/([A-Z'-]+)([,.?!]*)/g)].map(([, w, stop]) => ({ w, stop: /[.?!]/.test(stop) ? 2 : stop ? 1 : 0 }));
 const words = (text) => [...spoken(text).matchAll(/([A-Z'-]+)([,.?!]*)/g)].map(([, w, stop]) => ({ w, stop: /[.?!]/.test(stop) ? 2 : stop ? 1 : 0 }));
 
 /** The pieces for a sentence: [{ id, stop }], or null if one of them was never read. has(id): is there one? stop: a comma (1) or the end of a sentence (2) comes after it. */

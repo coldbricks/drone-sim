@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { plain } from '../src/phrases.js';
 import { away } from '../src/sky.js';
-import { KEEP, Traffic, alert, called, conflict, onward, shape, tail } from '../src/traffic.js';
+import { KEEP, Traffic, advisory, alert, called, conflict, onward, shape, tail } from '../src/traffic.js';
 
 const plane = (more = {}) => ({ hex: 'abc', call: 'SWA672', type: 'B38M', size: 'A3', lat: 40, lon: -90, high: 3000, baro: 2950, down: false, speed: 200, way: 90, rate: 5, squawk: '1234', trouble: false, army: false, old: 0, ...more });
 const near = (a, b, e) => assert.ok(Math.abs(a - b) < e, `${a} is not about ${b}`);
@@ -69,6 +69,20 @@ test('a traffic alert in time, in the words of the book, and none for who passes
   t.take({ planes: [plane({ lat: 40, lon: -90 + 4000 / 85277, high: 1060, way: 270, speed: 120, rate: 0 }), plane({ hex: 'up', lat: 40.01, high: 9000, rate: 0 })] }, 5); t.step(0.02, 5);
   const c = conflict(t.planes.values(), own);
   assert.equal(c.plane.hex, 'abc'); assert.equal(c.clock, 3); near(c.miles, 2.16, 0.05); near(c.in, 32, 3);
-  assert.equal(plain(alert(c, 'COLDBRICKS 1', -31)), 'TRAFFIC ALERT, COLDBRICKS 1. 3 O\'CLOCK, 2 MILES, WESTBOUND, 3,600, BOEING 737. DESCEND IMMEDIATELY.');
+  assert.equal(plain(alert(c, 'COLDBRICKS 1', -31)), 'TRAFFIC ALERT, COLDBRICKS 1, 3 O\'CLOCK, 2 MILES, WESTBOUND, BOEING 737, 3,600, ADVISE YOU DESCEND IMMEDIATELY.');
+  assert.equal(plain(advisory(c, 'COLDBRICKS 1', -31)), 'COLDBRICKS 1, TRAFFIC, 3 O\'CLOCK, 2 MILES, WESTBOUND, BOEING 737, 3,600.');
   assert.equal(conflict(t.planes.values(), { ...own, h: 3000 }), null);
+});
+
+test('with half a minute between two answers they fly on, turn no longer than a turn takes, and nobody vanishes', () => {
+  const t = new Traffic(), go = (from, to) => { let last = null, most = 0; for (let now = from; now < to; now += 0.1) { t.step(0.1, now); const p = t.planes.get('abc'); if (last) { const [e, n] = away(last, p.at); most = Math.max(most, Math.hypot(e, n)); } last = p.at; } return most; };
+  t.take({ planes: [plane({ old: 0, way: 0, speed: 100 })], every: 24 }, 100);
+  assert.ok(go(100, 124) < 11, 'ten meters in a tenth of a second, all the time');
+  const { at } = t.planes.get('abc'), start = plane({ old: 0 }), [, n] = away(start, at);
+  assert.ok(Math.abs(n - 2390) < 40, `straight on: ${n}`);
+  t.take({ planes: [plane({ old: 0, way: 60, speed: 100, lat: at.lat + 0.002, lon: at.lon + 0.003 })], every: 24 }, 124);
+  assert.ok(go(124, 148) < 30, 'and no jump to where it really is');
+  assert.ok(Math.abs(((t.planes.get('abc').at.way - 60 + 540) % 360) - 180) < 40, 'it does not go around in circles');
+  go(148, 160);
+  assert.equal(t.planes.size, 1);
 });

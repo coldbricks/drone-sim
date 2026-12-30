@@ -2,6 +2,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILT } from './cars.js';
 import { CARS } from './drivers.js';
+import { PLANS } from './plans.js';
 
 const SOON = 0.42, G = 9.81, CELL = 4; // so many seconds ahead somebody becomes a thing: the physics needs a moment to take them in
 /** Half the width, the height, and how far it reaches to the back and to the front of its middle, for every kind. */
@@ -35,8 +36,8 @@ export function push(c, { p, reach, out }) {
 
 /** What a sign calls it. what: the kinds of things that lie there, see rubble() in wreck.js. */
 export function called(what) {
-  for (const [k, word] of [['building', 'BUILDING'], ['house', 'HOUSE'], ['tower', 'TOWER'], ['tree', 'TREE']]) if (what.has(k)) return word;
-  return [...what].some((k) => k !== 'car') ? 'DEBRIS' : null;
+  const own = [...what].find((k) => PLANS[k] && k !== 'house');
+  return what.has('building') ? 'BUILDING' : what.has('house') ? 'HOUSE' : own ? PLANS[own].name : what.has('tree') ? 'TREE' : [...what].some((k) => k !== 'car') ? 'DEBRIS' : null;
 }
 
 const _m = new Matrix4(), _o = new Vector3(), _d = new Vector3();
@@ -121,7 +122,7 @@ export class Crash {
       if (!car) continue;
       const v = car.v.clone(), extra = hit && { v: _d.fromArray(hit.v).applyQuaternion(this.wreck.turned).clone(), w: hit.w };
       if (extra) v.add(extra.v);
-      this.wreck.ride({ kind: CARS[car.kind].name, at: car.at.addScaledVector(car.v, this.lead), q: car.q, v, w: extra?.w, paint: car.paint }, (shown) => this.#seen(o.id, shown, car.v, Boolean(hit))).then((there) => { if (!there) return; this.took++; this.told.took?.(this.took); }).catch((err) => console.warn('That one keeps driving:', err.message));
+      this.wreck.ride({ kind: CARS[car.kind].name, at: car.at.addScaledVector(car.v, this.lead), q: car.q, v, w: extra?.w, paint: car.paint }, (shown) => this.#seen(o.id, shown, car.v, Boolean(hit))).then((there) => { if (!there) return; this.took++; this.told.took?.(this.took, CARS[car.kind].name); }).catch((err) => console.warn('That one keeps driving:', err.message));
     }
   }
 
@@ -155,6 +156,9 @@ export class Crash {
     this.#struck = now + 1500;
     this.told.struck?.(c, _d.copy(drone.vel).sub(c.v).length());
   }
+
+  /** Does anybody drive within reach of this spot, in the frame of the smashing? */
+  crowd(p, reach) { return this.on && this.roadway.cars.around(this.#frame(), p.x, p.z, reach).length > 0; }
 
   /** Whoever the cross is on: where they will be after so many seconds, in the scene. Null: nobody. ray: { eye, dir }. */
   prey(ray) {

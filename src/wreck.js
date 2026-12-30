@@ -466,6 +466,7 @@ export class Wreck {
     let sum = 0;
     for (let i = 3; i < hits.length; i += 7) sum += Math.min(hits[i], 4e5);
     this.loud = Math.min(1, this.loud + sum / 3e7 + hits.length / 7 * 0.0006);
+    const cars = this.built.filter((b) => b.car && b.first !== undefined), riding = (q) => cars.some((b) => q >= b.first && q < b.first + b.n); // what rides around on wheels has no plaster in it
     for (let i = 0; i < hits.length; i += 7) {
       const x = hits[i], y = hits[i + 1], z = hits[i + 2], energy = hits[i + 3], what = hits[i + 4], speed = hits[i + 5], m = what & 0xff, o = 16 * hits[i + 6], s = look.image.data;
       if (m === LEAF) { // a crown: leaves come off it, no dust
@@ -481,14 +482,19 @@ export class Wreck {
         if (m === MADE.glass) this.bits.burst(Math.round(10 + 22 * Math.min(3, size[0] * size[1])), [x, y, z], half, q, v.map((k) => 0.6 * k), 1 + 0.2 * speed, 0.085, 0.1, m, this.#floor(x, z, y), at);
         else {
           this.bits.burst(Math.round(Math.min(46, 9 + 130 * bulk)), [x, y, z], half, q, v.map((k) => 0.75 * k), 1 + 0.12 * speed, m === MADE.wood ? 0.42 : 0.1 + 0.16 * Math.cbrt(bulk), m === MADE.wood ? 0.14 : 0.8, m, this.#floor(x, z, y), at);
-          this.#puff(x, y, z, 0.4 + 0.9 * Math.cbrt(bulk), { dust: DUSTY.has(m) ? 1 : 0.3, tone: m === MADE.brick ? 0.9 : m === MADE.wood ? 0.3 : 0, v: v.map((k) => 0.25 * k), swell: 4 }, 1);
+          this.#puff(x, y, z, 0.4 + 0.9 * Math.cbrt(bulk), { dust: DUSTY.has(m) ? 1 : riding(hits[i + 6]) ? 0.05 : 0.3, tone: m === MADE.brick ? 0.9 : m === MADE.wood ? 0.3 : 0, v: v.map((k) => 0.25 * k), swell: 4 }, 1);
         }
         loud.push([m === MADE.glass ? 0.42 + 0.1 * Math.min(3, size[0] * size[1]) : 0.5, i, m]);
         continue;
       }
+      const road = this.#paved3(x, z, y), metal = m === MADE.sheet || m === MADE.steel;
+      if (metal && speed > 4 && energy > 200 && !(what & 0x100)) { // metal on asphalt, or on metal: no dust, but sparks
+        this.fire.on = true;
+        this.fire.embers.burst(Math.round(Math.min(26, 3 + 0.5 * speed + energy / 6e4)), [x, y + 0.05, z], 0.16, [0, 0.8, 0], 1.6 + 0.42 * Math.min(24, speed), 0.55, 0.012, 0.5, this.#floor(x, z, y), at, 1.35);
+      }
       const joint = what & 0x100, hard = joint ? 0.25 : Math.max(0, Math.min(1, Math.log10(1 + energy / 30) / 4.6)), dusty = DUSTY.has(m);
       if (m !== MADE.plastic && energy > 400 && Math.random() < 0.55) {
-        if (dusty || Math.random() < 0.25) this.#puff(x, y, z, Math.min(2.4, 0.3 + 0.032 * Math.cbrt(energy)), { dust: (dusty ? 1 : 0.35) * Math.min(0.55, 0.07 + energy / 2.5e5), tone: m === MADE.brick ? 0.85 : m === MADE.wood ? 0.35 : 0.06, swell: Math.min(9, 1 + energy / 4e4) }, 0.6 + 0.08 * speed);
+        if (m === MADE.sheet || (m === MADE.steel && road) || (cars.length && riding(hits[i + 6]))) { if (road && Math.random() < 0.3) this.bits.burst(Math.round(Math.min(10, 1 + energy / 40000)), [x, y, z], [0.3, 0.1, 0.3], null, [0, 1.2, 0], 1 + 0.2 * speed, 0.05, 0.7, MADE.stone, this.#floor(x, z, y), at); } else if (dusty || Math.random() < 0.25) this.#puff(x, y, z, Math.min(2.4, 0.3 + 0.032 * Math.cbrt(energy)), { dust: (dusty ? 1 : 0.35) * Math.min(0.55, 0.07 + energy / 2.5e5), tone: m === MADE.brick ? 0.85 : m === MADE.wood ? 0.35 : 0.06, swell: Math.min(9, 1 + energy / 4e4) }, 0.6 + 0.08 * speed);
         if (m !== MADE.steel) this.bits.burst(Math.round(Math.min(14, 1 + energy / 5000)), [x, y, z], [0.3, 0.2, 0.3], null, [0, 0.6, 0], 1 + 0.35 * speed, m === MADE.wood ? 0.16 : 0.07, m === MADE.wood ? 0.16 : 0.7, m, this.#floor(x, z, y), at);
       }
       if (joint && (look.image.data[o + 13] & 31) === SKIN.front && !this.#blown.has(hits[i + 6]) && this.newer[8 * hits[i + 6] + 3] > 0.2) this.#shatter(hits[i + 6], loud, i);
@@ -570,7 +576,7 @@ export class Wreck {
   #spread(t) {
     const { blaze, newer: P } = this, L = this.blocks.look.image.data, had = blaze.burning.size;
     for (const [id, i] of this.#single) { // a flare sets fire to what it lies on
-      const ball = id > 0 && this.#balls.get(id);
+      const ball = id > 0 ? this.#balls.get(id) : null; // the pieces of a drone have numbers below 0
       if (!ball?.arm.flare) continue;
       ball.lit ??= { from: t, next: t + 0.25 };
       if (!ball.lit.seen) { ball.lit.seen = true; this.#fires.push({ i, from: t - 1, until: t + 14, r: 0.3 }); }
@@ -603,19 +609,20 @@ export class Wreck {
   /** What falls drags air and dust along, what burns gives off flames and smoke. Once per step. */
   #stir(dt) {
     const { smoke, older: a, newer: b } = this, L = this.blocks.look.image.data, at = this.#t1;
-    if (this.moving) for (let k = 0, left = 48; k < 260 && left > 0; k++) {
+    const balls = new Set(this.#single.values()), cars = this.built.filter((b) => b.car && b.first !== undefined); // steel leaves no dust behind, and cars neither
+    if (this.moving) for (let k = 0, left = Math.min(48, this.#count >> 2); k < Math.min(260, this.#count) && left > 0; k++) {
       const i = 2 + Math.floor(Math.random() * (this.#count - 2)), o = 8 * i;
-      if (b[o + 3] > 0.75) continue;
+      if (b[o + 3] > 0.75 || balls.has(i) || cars.some((c) => i >= c.first && i < c.first + c.n)) continue;
       const v = [0, 1, 2].map((c) => (b[o + c] - a[o + c]) / dt), fast = Math.hypot(...v);
-      if (fast < 2.5 || fast > 60) continue;
+      if (fast < 2.5 || fast > 60 || L[16 * i + 3] === MADE.sheet || L[16 * i + 3] === MADE.steel || L[16 * i + 3] === MADE.glass || L[16 * i + 3] === MADE.plastic) continue; // these make no dust
       left--;
       const l = 16 * i, bulk = L[l] * L[l + 1] * L[l + 2], m = L[l + 3];
       if (m === LEAF) { if (Math.random() < 0.6) this.bits.burst(2, [b[o], b[o + 1], b[o + 2]], [0.4 * L[l], 0.4 * L[l + 1], 0.4 * L[l + 2]], null, v.map((x) => 0.5 * x), 1.5, 0.07, 0.2, LEAF, this.#floor(b[o], b[o + 2], b[o + 1]), at); continue; } // a crown loses leaves on the way down
       smoke.add([b[o], b[o + 1], b[o + 2]], 0.35 + 0.6 * Math.cbrt(bulk), { v: v.map((x) => 0.4 * x), dust: DUSTY.has(m) ? 0.14 : 0.05, tone: m === MADE.brick ? 0.85 : m === MADE.wood ? 0.35 : 0.05 });
     }
     smoke.wild = smoke.wild > 0.02 ? smoke.wild * Math.exp(-dt / 0.7) : 0;
-    const all = this.#fires.length, few = Math.min(64, all), more = Math.min(4.5, all / Math.max(1, few)) ** 0.8, first = Math.floor(Math.random() * all); // a house has hundreds of flames: every time some of them speak for all
-    for (let q = 0; q < few; q++) { const f = this.#fires[(first + Math.floor(q * all / few)) % all], o = 8 * f.i, k = Math.min(1, (at - f.from) * 0.5, (f.until - at) * 0.35) * more; if (b[o + 3] < 0.75 && b[o + 1] > -4000 && k > 0) smoke.add([b[o] + (Math.random() - 0.5) * f.r, b[o + 1] + 0.15 + 0.3 * Math.random(), b[o + 2] + (Math.random() - 0.5) * f.r], f.r * (0.7 + 0.5 * Math.random()), { heat: 9 * dt * k * (0.6 + 0.8 * Math.random()), soot: 0.9 * dt * k, v: [0, 6 * dt, 0] }); }
+    const all = this.#fires.length, few = Math.min(64, all), more = Math.min(6, all / Math.max(1, few)), hot = 9 * more ** 0.3 * (1 - 0.3 * Math.min(1, all / 60)), black = 0.9 * more ** 0.85 * (1 + 1.5 * Math.min(1, all / 60)), first = Math.floor(Math.random() * all); // a house has hundreds of flames: every time some of them speak for all. The more of it burns, the less air is left for the flames: then it makes black smoke instead
+    for (let q = 0; q < few; q++) { const f = this.#fires[(first + Math.floor(q * all / few)) % all], o = 8 * f.i, k = Math.min(1, (at - f.from) * 0.5, (f.until - at) * 0.35); if (b[o + 3] < 0.75 && b[o + 1] > -4000 && k > 0) smoke.add([b[o] + (Math.random() - 0.5) * f.r, b[o + 1] + 0.15 + 0.3 * Math.random(), b[o + 2] + (Math.random() - 0.5) * f.r], f.r * (0.7 + 0.5 * Math.random()), { heat: hot * dt * k * (0.6 + 0.8 * Math.random()), soot: black * dt * k, v: [0, 6 * dt, 0] }); }
     for (let q = 0; q < all / 26; q++) { const f = this.#fires[Math.floor(Math.random() * all)], o = 8 * f.i; if (Math.random() < 0.5 && b[o + 3] < 0.75 && b[o + 1] > -4000) this.fire.embers.one([b[o] + f.r * (Math.random() - 0.5), b[o + 1] + 0.3, b[o + 2] + f.r * (Math.random() - 0.5)], [0.6 * (Math.random() - 0.5) + 0.35 * this.wind[0], 2.4 + 2.5 * Math.random(), 0.6 * (Math.random() - 0.5) + 0.35 * this.wind[1]], 0.02 + 0.02 * Math.random(), 2.5 + 4 * Math.random(), this.#floor(b[o], b[o + 2], b[o + 1]), at); }
     this.#fires = this.#fires.filter((f) => { if (at > f.from + 2.2) this.#char(f.i); return at < f.until && b[8 * f.i + 3] < 0.95; });
     if (this.#sooty && performance.now() - this.#blackened > 350) { this.#sooty = false; this.#blackened = performance.now(); this.blocks.look.needsUpdate = true; }
@@ -692,6 +699,9 @@ export class Wreck {
     return h > -1e5 ? h : y - 30;
   }
 
+  /** Does something hit a road there, and not what lies on it? */
+  #paved3(x, z, y) { const l = this.land, n = SIZES.grid; if (!l?.road) return false; const i = Math.floor((x - l.x + l.half) / (2 * l.half) * n), j = Math.floor((z - l.z + l.half) / (2 * l.half) * n), o = (n - 1 - j) * n + i; return i >= 0 && j >= 0 && i < n && j < n && l.road[o] > 0 && y < l.px[o] - 5000 + 1.2; }
+
   /** The ground the physics knows, at a spot. */
   #landAt(x, z, l = this.land) {
     const n = SIZES.grid;
@@ -756,8 +766,8 @@ export class Wreck {
   async #pave(land) {
     const n = SIZES.grid, y = await this.paved?.(this.#out(_v.set(land.x, 0, land.z)).clone(), HALF, n, this.group).catch(() => null);
     if (!y) return;
-    const { px, house, bare } = land, M = n / 2;
-    for (let j = 0; j < n; j++) for (let i = 0, a = (n - 1 - j) * n, b = j * n; i < n; i++) { const h = y[b + i] + 5000, was = px[a + i]; if (h === h && was > h - 0.7 && was < h + (house?.[(j >> 1) * M + (i >> 1)] ? 0.7 : 30)) px[a + i] = bare[a + i] = h; }
+    const { px, house, bare } = land, M = n / 2, on = land.road = new Uint8Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0, a = (n - 1 - j) * n, b = j * n; i < n; i++) { const h = y[b + i] + 5000, was = px[a + i]; if (h === h) on[a + i] = 1; if (h === h && was > h - 0.7 && was < h + (house?.[(j >> 1) * M + (i >> 1)] ? 0.7 : 30)) px[a + i] = bare[a + i] = h; }
   }
 
   /** Tells the physics how high the ground is. */
@@ -1088,14 +1098,17 @@ export class Wreck {
   }
 
   /** The physics knows one place at a time. Moves it to another one, and what stood here is gone. */
-  async #move(to) {
-    const from = this.#since0;
-    await this.#load(to);
+  async #move(to, brisk = false) {
+    const from = this.#since0, loaded = this.#load(to);
+    await (brisk ? Promise.race([loaded, new Promise((ok) => { setTimeout(ok, 250); })]) : loaded);
     this.#sweep();
     this.#since0 = from; // it is still the same round
     for (const b of this.built.splice(0)) b.unpin();
     await this.#survey(to.clone(), true);
   }
+
+  /** Goes there as soon as whatever is on its way already is done. brisk: somebody has thrown something and waits, so the list of houses may come later. */
+  #go(to, brisk = false) { return this.#moving = this.#line = this.#line.then(() => (this.on ? this.#move(to, brisk) : null)).catch(() => {}).finally(() => { this.#moving = null; }); }
 
   /** The same for a drone on its way there: the ground is measured ahead of time, and what it broke stays until it is at the rim. */
   async #ahead2(drone, to) {
@@ -1124,7 +1137,7 @@ export class Wreck {
     this.#anchor(pos);
     const p = this.#in(pos), way = _w.copy(vel).applyQuaternion(_q.setFromRotationMatrix(_inv)).clone(), far = Math.min(130, 25 + 3 * v);
     this.town.look(this.world.toEarth(_v.copy(pos).addScaledVector(vel, 2)));
-    if (!this.#moving && !this.#waking.size && !(this.land && this.#known(p, 5))) { const to = p.clone().addScaledVector(way, Math.min(1.5, 70 / (v + 1))); this.#moving = this.#line = this.#line.then(() => (this.on ? this.#move(to) : null)).catch(() => {}).finally(() => { this.#moving = null; }); return; } // it was just put there
+    if (!this.#moving && !this.#waking.size && !(this.land && this.#known(p, 5))) { const to = p.clone().addScaledVector(way, Math.min(1.5, 70 / (v + 1))); this.#go(to); return; } // it was just put there
     if (v < 3) return;
     if (!this.#moving && !this.#known(_v.copy(p).addScaledVector(way, 2.2), 8)) {
       let rim = 0;
@@ -1228,7 +1241,7 @@ export class Wreck {
     this.#anchor(at);
     const p = this.#in(at);
     if (this.#moving) return;
-    if (!(this.land && this.#known(p, 14))) { if (!this.#waking.size && !this.moving) this.#moving = this.#line = this.#line.then(() => (this.on ? this.#move(p) : null)).catch(() => {}).finally(() => { this.#moving = null; }); return; }
+    if (!(this.land && this.#known(p, 14))) { if (!this.#waking.size && !this.moving) this.#go(p); return; }
     const near = this.#targets(p.clone().addScaledVector(dir.applyQuaternion(_q.setFromRotationMatrix(_inv)), 0.6), kind.ram), idle = this.built.filter((b) => b.home && b.first !== undefined && !b.seen && !near.some((h) => h.name === b.kind));
     if (idle.length > 3) this.#drop(idle[0]); // it did not fly there after all
     const next = near.find((h) => !this.#there(h.name));
@@ -1740,6 +1753,9 @@ export class Wreck {
       if (round !== this.#since0 || !this.on) return;
       const b = houses && this.built.find((x) => x.kind === near[0].name); // the lists do not always know how high a house is: when ours is lower than the one in the picture, the ball goes for ours
       if (b) { const s = b.shape; aim.y = Math.min(aim.y, b.at[1] + s.floors * s.H + 0.3 * s.rise - 0.2); }
+    } else if (aim) { // somebody who drives, far away from everything that was broken so far: the physics goes there. A throw that hits nothing leaves it where it is, or a miss would cost one the building
+      const round = this.#since0, prey = this.prey?.(ray), there = prey ? this.#in(prey(0.8)).clone() : arm.boom && this.crowd?.(aim, arm.boom.reach * 1.2) ? aim.clone() : null;
+      if (there && !this.#known(there, 20)) { await this.#go(there, true); if (round !== this.#since0 || !this.on) return; }
     }
     const { dir } = ray, r = arm.r ?? radius(arm.mass), from = this.#in(_v.copy(drone.pos).addScaledVector(dir, r + 0.5).addScaledVector(_up, -0.35 * r)), to = aim;
     const v = dir.clone().multiplyScalar(SPEED).applyQuaternion(_q.setFromRotationMatrix(_inv)), prey = to && this.prey?.(ray); // somebody who drives: it goes to where they will be
@@ -2006,7 +2022,7 @@ export class Wreck {
   }
   #offset2 = 0;
 
-  /** Where something lies on the ground that a driver has to stop for: { box, cell, n, on, what }, or null if there is nothing. what: the kinds of things. */
+  /** Where something lies on the ground that a driver has to stop for: { box, cell, n, on, what }, or null if there is nothing. what: the kinds of things that lie on a road. */
   rubble(cell = 1) {
     const a = this.#arena, P = this.newer, B = this.#base, n = Math.round(2 * HALF / cell);
     if (!a || !this.land || !this.built.length) return null;
@@ -2014,16 +2030,17 @@ export class Wreck {
     let some = 0;
     for (const b of this.built) {
       if (b.first === undefined) continue;
+      const stood = b.home || b.trees; // it was there before the road was drawn. What somebody put up on the road is in the way while it stands, too
       for (let i = b.first; i < b.first + b.n; i++) {
         const o = 8 * i, y = P[o + 1];
-        if (y < -4000 || P[o + 3] > 0.95 || (!b.car && Math.abs(P[o] - B[o]) + Math.abs(y - B[o + 1]) + Math.abs(P[o + 2] - B[o + 2]) < 0.6)) continue;
+        if (y < -4000 || P[o + 3] > 0.95 || (stood && Math.abs(P[o] - B[o]) + Math.abs(y - B[o + 1]) + Math.abs(P[o + 2] - B[o + 2]) < 0.6)) continue;
         const u = Math.floor((P[o] - x0) / cell), v = Math.floor((P[o + 2] - z0) / cell);
         if (u < 0 || v < 0 || u >= n || v >= n || on[v * n + u]) continue;
         const h = this.#landAt(P[o], P[o + 2]);
         if (h !== null && (y < h + 0.12 || y > h + 4.2)) continue;
         on[v * n + u] = 1;
         some++;
-        what.add(b.car ? 'car' : b.trees ? 'tree' : b.home ? (b.tall > 11 || b.size > 17 ? 'building' : 'house') : b.kind);
+        if (this.#paved3(P[o], P[o + 2], y)) what.add(b.car ? 'car' : b.trees ? 'tree' : b.home ? (b.tall > 11 || b.size > 17 ? 'building' : 'house') : b.kind);
       }
     }
     return some ? { box: [x0, z0, x0 + 2 * HALF, z0 + 2 * HALF], cell, n, on, what } : null;

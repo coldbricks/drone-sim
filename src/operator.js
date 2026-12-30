@@ -19,7 +19,7 @@ export function dots(lines) {
 const miles = (m) => { const v = m / MILE; return v < 0.75 ? '1/2 MILE' : v < 1.25 ? '1 MILE' : `${Math.round(v)} MILES`; };
 /** What a sign over this road says. blocked: what lies on it ('HOUSE'), or null. speed: along the road, -1 where nobody is, limit, at: which cell one stands at. */
 export function message({ blocked, speed, limit, at = 0, crash = 0 }) {
-  if (blocked) return [`${blocked} ON ROADWAY`, 'EXPECT DELAYS'].map((l) => l.slice(0, LETTERS));
+  if (blocked) return [...(blocked.length + 11 > LETTERS ? [blocked, 'ON ROADWAY'] : [`${blocked} ON ROADWAY`]), 'EXPECT DELAYS'].map((l) => l.slice(0, LETTERS));
   if (crash) return ['CRASH AHEAD', crash > 2 ? 'ROAD CLOSED' : 'KEEP LEFT', 'EXPECT DELAYS'];
   if (!speed?.length) return ['STAY ALERT', 'EYES ON THE ROAD'];
   let slow = 0, time = 0, far = 0;
@@ -44,6 +44,15 @@ export function wave(rows, limit, gap = 15) {
     if (fits > most) { most = fits; best = d; }
   }
   return most > 0.35 ? best * COLUMN / gap : null;
+}
+
+/** How long the longest line of standing cars is, in meters. row: speeds along the road, -1 where nobody is. */
+export function queue(row, limit) {
+  let best = 0, from = -1, empty = 0;
+  row?.forEach((v, i) => {
+    if (v >= 0 && v < 0.25 * limit) { if (from < 0) from = i; empty = 0; best = Math.max(best, i - from + 1); } else if (from >= 0 && (v >= 0 || ++empty > 2)) { from = -1; empty = 0; }
+  });
+  return best * COLUMN;
 }
 
 export class Operator {
@@ -138,7 +147,8 @@ export class Operator {
       say('YOU', X + W + 11, at, look.name, { size: 10 });
     }
     c.strokeStyle = look.line ?? look.dim; c.lineWidth = 1; c.strokeRect(X + 0.5, y2 + 10.5, W, H);
-    say(this.#wave !== null && this.#wave < -0.8 ? `JAMS ROLL BACK AT ${speed(-this.#wave)} ${metric ? 'KM/H' : 'MPH'}` : 'NO JAM', X, HIGH - 12, this.#wave !== null && this.#wave < -0.8 ? look.near : look.dim, { size: 11 });
+    const rolls = this.#wave !== null && this.#wave < -0.8, stands = queue(this.rows.at(-1), road?.limit ?? 25), long = metric ? (stands < 1000 ? `${stands} M` : `${(stands / 1000).toFixed(1)} KM`) : stands < 400 ? `${Math.round(stands * 3.28084 / 50) * 50} FT` : `${(stands / MILE).toFixed(1)} MI`;
+    say(rolls ? `JAMS ROLL BACK AT ${speed(-this.#wave)} ${metric ? 'KM/H' : 'MPH'}` : stands > 90 ? `QUEUE OF ${long}` : 'NO JAM', X, HIGH - 12, rolls || stands > 90 ? look.near : look.dim, { size: 11 });
     say(`${way.drove.toLocaleString('en-US')} ON THE ROAD`, 426, HIGH - 12, look.dim, { size: 11, at: 'right' });
 
     // flow against density, a point every half minute

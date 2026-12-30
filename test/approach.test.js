@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { plain } from '../src/phrases.js';
 import { Approach, Final, MINIMUMS, OFF, best, ends, runway, three } from '../src/approach.js';
 import { declination } from '../src/magnet.js';
-import { away } from '../src/sky.js';
+import { RADIO, away } from '../src/sky.js';
 
 test('a compass points where NOAA says it does', () => {
   for (const [year, km, lat, lon, want] of [[2025, 28, 89, -121, -99.77], [2025, 18, 0, 21, 1.29], [2025.5, 44, 33, -118, 11.10], [2026, 82, -64, 87, -81.74], [2026.5, 12, -79, 115, -137.58], [2027, 44, -43, -111, 24.31], [2027.5, 60, 27, 65, 1.85], [2028, 86, -85, -79, 41.09], [2028.5, 39, -65, -88, 29.45], [2029, 95, -70, 42, -55.06], [2029.5, 31, 13, -132, 9.04], [2029.5, 77, -18, 138, 4.45]]) {
@@ -61,12 +61,21 @@ function fly(steer, start = 40) { // an autopilot that follows the needles, or n
   return { f, said, t };
 }
 
+test('approach control hands over to the tower, under the name it has on the radio, on its frequency', () => {
+  RADIO[field.id] = ['KENNEDY', 'NEW YORK', '119.1', '125.7'];
+  try {
+    const { said } = fly((p, f) => ({ way: f.caught ? -p.loc * 9 : 25, speed: p.up < 12 ? 8 : 40, sink: p.gs < -0.4 && !f.down ? 0 : (f.down = true, p.up < 6 ? 0.8 : 40 * Math.tan(3 * Math.PI / 180) * (1 + p.gs * 0.6)) })), words = said.map(([who, t]) => `${who}: ${plain(t)}`), hand = words.indexOf('approach: COLDBRICKS 1, CONTACT KENNEDY TOWER, 119.1.'), land = words.findIndex((w) => w.startsWith('tower: COLDBRICKS 1, KENNEDY TOWER, WIND 290 AT 8,'));
+    assert.ok(hand > 0 && land > hand, words.join(' | '));
+  } finally { delete RADIO[field.id]; }
+});
+
 test('flown well: cleared, established, minimums, landed', () => {
   const { f, said } = fly((p, f) => ({ way: f.caught ? -p.loc * 9 : 25, speed: p.up < 12 ? 8 : 40, sink: p.gs < -0.4 && !f.down ? 0 : (f.down = true, p.up < 6 ? 0.8 : 40 * Math.tan(3 * Math.PI / 180) * (1 + p.gs * 0.6)) }));
   assert.equal(f.over, 'landed', said.map((s) => s[1]).join(' | '));
   const words = said.map(([, t]) => plain(t));
-  assert.match(words[0], /^COLDBRICKS 1, 2 MILES FROM THE RUNWAY, FLY HEADING 038, MAINTAIN 1?,?\d00 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 1 APPROACH\.$/);
+  assert.match(words[0], /^COLDBRICKS 1, 2 MILES FROM THE RUNWAY, FLY HEADING 040, MAINTAIN 1?,?\d00 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 1 APPROACH\.$/);
   assert.ok(words.includes('COLDBRICKS 1, SOME TOWER, WIND 290 AT 8, RUNWAY 1, CLEARED TO LAND.'), words.join(' | '));
+  assert.ok(!words.some((t) => t.includes('CONTACT')), 'nobody knows its frequency');
   assert.deepEqual(words.filter((w) => /MINIMUMS|HUNDRED|THOUSAND$/.test(w)), ['FIVE HUNDRED', 'APPROACHING MINIMUMS', 'MINIMUMS']);
   assert.ok(Math.abs(f.touch.side) < 8 && f.touch.past > 0 && f.touch.past < 700, JSON.stringify(f.touch));
   assert.match(f.verdict()[0], /^LANDED, \d+ FT past the threshold/);

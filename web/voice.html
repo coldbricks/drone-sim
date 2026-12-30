@@ -187,7 +187,7 @@ const coldbricksThemes = (() => {
   <div class="row"><label for="mic">MICROPHONE</label><select id="mic"><option value="">as in Windows</option></select><b id="heard"></b><span class="small" id="advice">Read what you see, the way you said it at work. When you stop, the next line comes by itself.</span></div>
  </section>
  <div id="side">
-  <section class="window" id="listen"><div class="title"><span>LISTEN</span></div><div class="group" id="tests"></div><p class="small" id="said"></p></section>
+  <section class="window" id="listen"><div class="title"><span>LISTEN</span></div><div class="group" id="tests"></div><div class="row" id="who" hidden><label for="talks">WHO TALKS</label><select id="talks"><option value="all">THE WHOLE STORE</option><option value="mine">ONLY WHAT I READ</option></select><button id="joke">SURPRISE ME</button></div><p class="small" id="said"></p><p class="small" id="stored"></p></section>
   <section class="window" id="phone"><div class="title"><span>FROM YOUR PHONE</span></div>
    <p>Read the list into your phone in one go, top to bottom, a short pause after every line. Then drop the file here. It finds the lines by itself. Said one wrong? Say it again, or leave it out.</p>
    <div class="row"><label for="which">I READ</label><select id="which"></select><label class="file"><input type="file" id="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg"><span class="button">CHOOSE THE FILE</span></label></div><p id="found" role="status"></p></section>

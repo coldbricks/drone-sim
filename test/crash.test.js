@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BOXES, beside, called, meets, push } from '../src/crash.js';
+import { PLANS } from '../src/plans.js';
 import { CARS } from '../src/drivers.js';
 
 const car = (more = {}) => ({ id: 1, kind: 0, p: [0, 0, 0], h: 0, v: [0, 0, -14], ...more }); // drives north at 50 km/h
@@ -51,6 +52,7 @@ test('what the sign says about what lies there', () => {
   assert.equal(called(new Set(['car', 'house'])), 'HOUSE');
   assert.equal(called(new Set(['building', 'tree'])), 'BUILDING');
   assert.equal(called(new Set(['tree', 'car'])), 'TREE');
-  assert.equal(called(new Set(['wall'])), 'DEBRIS');
+  assert.equal(called(new Set(['wall', 'tree', 'car'])), PLANS.wall.name);
+  assert.equal(called(new Set(['cable', 'car'])), 'DEBRIS');
   assert.equal(called(new Set(['car'])), null);
 });

@@ -68,7 +68,7 @@ export class Commute {
     this.mid = [x, -north]; this.half = half;
     if (this.drivers) this.drivers.eye = this.mid;
     this.#fetch();
-    if (have && Math.hypot(have.mid[0] - x, have.mid[1] + north) > 700) this.#build();
+    if (have ? Math.hypot(have.mid[0] - x, have.mid[1] + north) > 700 : this.#want.some((k) => this.#squares.has(k))) this.#build(); // somewhere else by now, or back at a place whose squares are still there
   }
 
   #fetch() {

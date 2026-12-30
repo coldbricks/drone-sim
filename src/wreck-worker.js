@@ -124,8 +124,9 @@ const jobs = {
         b.p = q;
       }
       for (const f of fuses.splice(0)) if (f.at <= S.time) { if (bombs.has(f.j)) blow(f.j, [...r.pose.subarray(8 * f.j, 8 * f.j + 3)]); } else fuses.push(f);
-      if (fuses.length || blasts.length || burns) still = 0;
+      if (fuses.length || blasts.length) still = 0;
     }
+    if (burns) still = tired = 0; // whatever burns gives way sooner or later
     if (born.size > 600) for (const id of born.keys()) if (!single.has(id)) born.delete(id);
     broken += r.broken;
     tired += n * STEP;

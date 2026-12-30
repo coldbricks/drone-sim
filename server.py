@@ -229,6 +229,28 @@ def voice(name):
     return DATA / "voice" / f"{name}.wav"
 
 
+def bank():
+    """When the store of whole sentences was made, if there is one."""
+    f = DATA / "voice_bank" / "index.json"
+    return int(f.stat().st_mtime) if f.exists() else None
+
+
+def stored(name):
+    f = DATA / "voice_bank" / name
+    if not f.is_file():
+        raise Refused(404, "There is no store of sentences. See tools/voice_store.mjs")
+    return f
+
+
+def cut(a, b):
+    """A piece of it, two bytes a sample."""
+    if not 0 <= a < b <= a + 600_000:
+        raise Refused(400, "No such piece")
+    with stored("voice.raw").open("rb") as f:
+        f.seek(2 * a)
+        return f.read(2 * (b - a))
+
+
 def hear(body):
     """What is said in a long recording, if this computer has a listener: data\\whisper.path holds the path of a Python with openai-whisper. See tools\\hear.py."""
     f = DATA / "whisper.path"
@@ -262,9 +284,15 @@ def put_voice(name, body):
 
 # ---------------------------------------------------------------- finding a place
 
-def get(url, limit=2_000_000, data=None, patience=12):
-    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers={"User-Agent": AGENT}), timeout=patience) as r:
-        return r.geturl(), r.read(limit)
+def get(url, limit=2_000_000, data=None, patience=12, headers=None):
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers={"User-Agent": AGENT, **(headers or {})}), timeout=patience) as r:
+        return r.geturl(), r.read(limit), r.headers
+
+
+def line(name):
+    """The first line of a file somebody has put into the data folder, or None."""
+    f = DATA / name
+    return (f.read_text(encoding="utf-8-sig").strip().splitlines() or [None])[0] if f.is_file() else None
 
 
 def place(lat, lon, name):
@@ -674,6 +702,8 @@ class Page(BaseHTTPRequestHandler):
         except Refused as e:
             self.close_connection = self.close_connection or size > 0
             self.send(e.status, {"error": str(e)} | ({"need": e.need} if e.need else {}))
+        except sky.Enough as e:
+            self.send(429, {"error": str(e), "again": round(e.wait)})
         except (ConnectionError, TimeoutError) as e:
             if isinstance(e, TimeoutError):
                 self.send(504, {"error": "The search did not answer. Try again."})
@@ -712,8 +742,12 @@ class Page(BaseHTTPRequestHandler):
                 return (put_drones(json.loads(body)),)
             case "POST", "/api/models":
                 return (put_model(ask.get("name", ""), body),)
+            case "GET", "/api/voice" if "from" in ask:
+                return cut(int(ask["from"]), int(ask["to"])), "application/octet-stream"
+            case "GET", "/api/voice" if "bank" in ask:
+                return stored("index.json").read_bytes(), "application/json"
             case "GET", "/api/voice":
-                return (voice(ask["name"]).read_bytes(), "audio/wav") if "name" in ask else ({"voice": voices(), "rooms": [n for n in ("cab", "tracon") if (ROOTS["/"] / "sounds" / f"{n}.mp3").exists()]},)
+                return (voice(ask["name"]).read_bytes(), "audio/wav") if "name" in ask else ({"voice": voices(), "bank": bank(), "rooms": [n for n in ("cab", "tracon") if (ROOTS["/"] / "sounds" / f"{n}.mp3").exists()]},)
             case "POST", "/api/voice":
                 return (put_voice(ask.get("name", ""), body),)
             case "POST", "/api/hear":
@@ -725,7 +759,7 @@ class Page(BaseHTTPRequestHandler):
             case "GET", "/api/weather":
                 return (sky.weather(float(ask["lat"]), float(ask["lon"]), get),)
             case "GET", "/api/planes":
-                return (sky.planes(float(ask["lat"]), float(ask["lon"]), get),)
+                return (sky.planes(float(ask["lat"]), float(ask["lon"]), get, ask.get("from"), own=line("planes.url"), key=line("adsb.key")),)
             case "GET", "/api/chart":
                 return sky.chart(ask["kind"], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "sky" / "charts"), "image/jpeg", "max-age=86400"
             case "GET", "/api/roads":

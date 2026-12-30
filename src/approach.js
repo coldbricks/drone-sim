@@ -1,6 +1,6 @@
 // An instrument approach, like on an ILS: a beam down the middle of the runway and one that comes down to it at three degrees, two needles that say how far off one is, a controller who clears one in, and minimums: whoever does not see the runway
 // 200 feet over it goes around. The numbers are the usual ones: the beam is 700 feet wide at the threshold, the path crosses it at 50 feet. Knows nothing of the screen. Meters over the sea, lat and lon in degrees.
-import { FOOT, away, bearing, town } from './sky.js';
+import { FOOT, RADIO, away, bearing, tower } from './sky.js';
 
 const RAD = Math.PI / 180, MILE = 1852, GLIDE = 3 * RAD, CROSS = 50 * FOOT, HALF = 350 * FOOT, BEHIND = 300;
 export const DOTS = 2, MINIMUMS = 200 * FOOT, OFF = 2.4; // so many dots to each side, and where a needle leaves the scale
@@ -68,13 +68,13 @@ export class Final {
   /** call: who flies, say(text, who): 'approach', 'tower', or 'plane' for the voice in the cockpit, turn: how far compasses point to the east here. */
   constructor(approach, { call, say, turn = 0, report = null, start }) { Object.assign(this, { approach, call, say, turn, report, start }); }
 
-  get place() { return town(this.approach.field.name); }
+  get place() { return tower(this.approach.field); }
   get name() { return `${this.approach.field.id} ${this.approach.name}`; }
 
   /** The clearance, in the order of the book: position, turn, altitude, clearance (FAA Order JO 7110.65, 5-9-4). */
   clear() {
     const { approach: a, call, start, turn } = this;
-    this.say(`${call}, ${Math.round(start.miles)} ${Math.round(start.miles) === 1 ? 'MILE' : 'MILES'} FROM THE RUNWAY, FLY HEADING ${three(start.way - turn)}, MAINTAIN ${start.feet.toLocaleString('en-US')} UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY ${runway(a.name)} APPROACH.`, 'approach');
+    this.say(`${call}, ${Math.round(start.miles)} ${Math.round(start.miles) === 1 ? 'MILE' : 'MILES'} FROM THE RUNWAY, FLY HEADING ${three(Math.round((start.way - turn) / 5) * 5)}, MAINTAIN ${start.feet.toLocaleString('en-US')} UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY ${runway(a.name)} APPROACH.`, 'approach');
   }
 
   #once(what, f) { if (this.#said.has(what)) return; this.#said.add(what); f(); }
@@ -85,6 +85,8 @@ export class Final {
     const s = this.now = this.approach.at(p), was = this.#was ?? s, { report } = this, sum = this.#sum;
     this.#was = s;
     if (Math.abs(s.loc) < 1) this.#once('on it', () => { this.caught = true; });
+    const { field } = this.approach, call = RADIO[field.id]?.[2];
+    if (call && s.miles < 0.86 * this.start.miles && s.miles > 1.6) this.#once('hand', () => this.say(`${this.call}, CONTACT {${this.place} TOWER|TOWER}, ${call}.`, 'approach')); // 2-1-17
     if (s.miles < Math.max(1.2, 0.62 * this.start.miles)) this.#once('tower', () => {
       const w = !report || !report.wind ? 'WIND CALM' : report.from === null ? `WIND VARIABLE AT ${Math.round(report.wind / 0.514444)}` : `WIND ${three(Math.round((report.from - this.turn) / 10) * 10)} AT ${Math.round(report.wind / 0.514444)}`;
       this.say(`${this.call}, {${this.place} TOWER|TOWER}, ${w}, RUNWAY ${runway(this.approach.name)}, CLEARED TO LAND.`, 'tower');

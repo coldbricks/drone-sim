@@ -3,12 +3,13 @@
 Everything comes from public sources without a key: the FAA's own map service, the National Weather Service, NOAA's model of where sea level is, and adsb.lol, where volunteers put together what their antennas
 hear (open data, ODbL). None of them learns where one flies: they are only asked for a square of half a degree, or for a spot rounded to a tenth of one, about seven miles.
 """
-import json, math, re, threading, time, urllib.parse
+import json, math, re, threading, time, urllib.error, urllib.parse
 
 FAA = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/{}/FeatureServer/0/query?"
 GEOID = "https://geodesy.noaa.gov/api/geoid/ght?"
 METAR = "https://aviationweather.gov/api/data/metar?"
-PLANES = "https://api.adsb.lol/v2/point/{:.1f}/{:.1f}/{}"
+PLANES = {"lol": "https://api.adsb.lol/v2/point/{:.1f}/{:.1f}/{}",  # open data (ODbL), 500 questions a day, more for those who feed it
+          "fi": "https://opendata.adsb.fi/api/v3/lat/{:.1f}/lon/{:.1f}/dist/{}"}  # one a second, for personal use. Whoever asks agrees to its terms, so only when somebody has picked it
 CHART = "https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/{}/MapServer/tile/{}/{}/{}"
 CHARTS = {"vfr": ("VFR_Sectional", 8, 12), "ifr": ("IFR_AreaLow", 7, 11)}  # which levels there are
 NEW = 28 * 86400  # so often there are new ones
@@ -18,6 +19,14 @@ KEEP = 21 * 86400  # the FAA's charts are good for 56 days, the heights for dron
 VERSION = 1
 LOCK, FLYING = threading.Lock(), threading.Lock()
 _last = {}  # what was asked a moment ago: many pages, one question
+_rest = {}  # which service does not want to hear from us before when
+
+
+class Enough(Exception):
+    """A service has had enough of our questions. wait: for so many seconds."""
+    def __init__(self, who, wait):
+        super().__init__(f"{who} has answered all it answers in a day")
+        self.wait = wait
 
 
 def _ask(get, layer, box, fields, where="1=1", shape=True):
@@ -159,16 +168,34 @@ def weather(lat, lon, get):
     return _again(("weather", lat, lon), 300, read)
 
 
-def planes(lat, lon, get, miles=40):
-    """Who flies around there right now. Heights are in meters over the ellipsoid of the GPS, like Google's world, or None with `baro`, the height by air pressure, when a plane does not send the other one."""
-    lat, lon = round(lat, 1), round(lon, 1)
+NAMES = {"lol": "adsb.lol", "fi": "adsb.fi", "own": "Your receiver"}
+
+
+def every(left):
+    """So many seconds between two questions: the fewer are left for today, the longer, and they last for an evening. left: None if nobody counts."""
+    return 3 if left is None or left > 1500 else 6 if left > 300 else 12 if left > 100 else 24
+
+
+def planes(lat, lon, get, source=None, own=None, key=None, miles=40):
+    """Who flies around there right now. Heights are in meters over the ellipsoid of the GPS, like Google's world, or None with `baro`, the height by air pressure, when a plane does not send the other one.
+    source: which service. own: the address of somebody's own receiver (aircraft.json of readsb, tar1090 or dump1090), then nobody else is asked. key: what adsb.lol gives to those who feed it."""
+    lat, lon, source = round(lat, 1), round(lon, 1), "own" if own else source if source in PLANES else "lol"
 
     def read():
         t = time.time()
-        d = json.loads(get(PLANES.format(lat, lon, miles), 6_000_000, patience=8)[1])
-        out = []
-        for p in d.get("ac") or []:
-            if p.get("lat") is None or p.get("lon") is None or (p.get("seen_pos") or 0) > 25:
+        if _rest.get(source, 0) > t:
+            raise Enough(NAMES[source], _rest[source] - t)
+        try:
+            _, body, *more = get(own or PLANES[source].format(lat, lon, miles), 6_000_000, patience=8, **({"headers": {"x-api-key": key}} if key and source == "lol" else {}))
+        except urllib.error.HTTPError as e:
+            if e.code != 429:
+                raise
+            wait = next((min(86400, max(5, int(v))) for v in (e.headers.get("Retry-After"), e.headers.get("x-ratelimit-reset")) if v and v.isdigit()), 60)
+            _rest[source] = t + wait
+            raise Enough(NAMES[source], wait) from None
+        d, left, out = json.loads(body), more[0].get("x-ratelimit-remaining") if more else None, []
+        for p in d.get("ac") or d.get("aircraft") or []:
+            if p.get("lat") is None or p.get("lon") is None or (p.get("seen_pos") or 0) > 25 or math.hypot(p["lat"] - lat, (p["lon"] - lon) * math.cos(math.radians(lat))) * 60 > miles + 1:
                 continue
             down = p.get("alt_baro") == "ground"
             number = lambda k: p[k] if isinstance(p.get(k), (int, float)) else None
@@ -176,8 +203,10 @@ def planes(lat, lon, get, miles=40):
             out.append({"hex": p["hex"], "call": (p.get("flight") or "").strip() or None, "type": p.get("t"), "size": p.get("category"), "lat": p["lat"], "lon": p["lon"], "high": round(p["alt_geom"] * FOOT, 1) if number("alt_geom") is not None else None,
                         "baro": round(p["alt_baro"] * FOOT, 1) if number("alt_baro") is not None else None, "down": down, "speed": round((number("gs") or 0) * 0.514444, 2), "way": number("track") if number("track") is not None else number("true_heading"),
                         "rate": round((rate or 0) * FOOT / 60, 2), "squawk": p.get("squawk"), "trouble": p.get("emergency") not in (None, "none", "") or p.get("squawk") in ("7500", "7600", "7700"), "army": bool((p.get("dbFlags") or 0) & 1), "old": round(p.get("seen_pos") or 0, 2)})
-        return {"time": t, "miles": miles, "planes": out}
-    d = _again(("planes", lat, lon), 2.4, read)
+        return {"time": t, "miles": miles, "planes": out, "from": source, "every": every(int(left) if left and left.isdigit() else None)}
+
+    ask = ("planes", source, lat, lon)
+    d = _again(ask, max(2.4, _last[ask][1]["every"] - 0.5) if ask in _last else 2.4, read)
     return {**d, "ago": round(time.time() - d["time"], 2)}
 
 

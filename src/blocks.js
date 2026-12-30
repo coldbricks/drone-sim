@@ -78,7 +78,7 @@ const PLACE = /* glsl */`
   float chance(float n) { return fract(sin(mod(n, 6283.) * 1.371) * 4375.85); }
   float mist(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r - .5; }
   int slot(float code) { int c = int(code); return (c & 15) | ((c >> 23) & 1) << 4; } // which of the sites, see slot() below
-  struct Placed { vec3 at, local, plain; vec4 q, size, rest, restQ, paint; float hurt, veil; }; // veil: 1 as long as it stands behind Google's picture of the same building
+  struct Placed { vec3 at, local, plain; vec4 q, size, rest, restQ, paint; float hurt, veil, bent; }; // veil: 1 as long as it stands behind Google's picture of the same building
   /** A box can also be a drum (narrower at the top), a piece of a ring (n of them all around, leaning in), or have slanted ends: see form() in kit.js. p: a point of the plain box, h: half its size. */
   vec3 mold(vec3 p, vec3 h, int code) {
     int what = (code >> 5) & 3; float a = float((code >> 7) & 255), b = float((code >> 15) & 255);
@@ -104,6 +104,7 @@ const PLACE = /* glsl */`
     vec3 p = mix(a.xyz, c.xyz, between); b.q = normalize(mix(qa, dot(qa, qc) < 0. ? -qc : qc, between));
     int s = slot(b.paint.x); vec4 site = sites[s]; vec3 r = b.rest.xyz, home = site.xyz + vec3(r.x * cos(site.w) + r.z * sin(site.w), r.y, r.z * cos(site.w) - r.x * sin(site.w));
     b.hurt = b.size.w == 3. || b.size.w == 5. || b.size.w == 8. ? 0. : smoothstep(0., .3, max(a.w, c.w)) * smoothstep(.01, .16, distance(p, home));
+    b.bent = b.size.w == 8. ? smoothstep(0., .38, max(a.w, c.w)) : 0.; // sheet metal does not break, it crumples
     bool hidden = false; b.veil = 0.;
     if (veiled[s] != 0. && i < ${PAD0} && (int(b.rest.w) & 512) != 0) { // it stands close behind the picture, or a bit in front of it, as the two never fit to the centimeter
       vec3 way = normalize(eyeAt - home); int side = (int(b.rest.w) >> 10) & 31; float a = float(side) * .39269908;

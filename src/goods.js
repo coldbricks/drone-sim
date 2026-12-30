@@ -120,10 +120,15 @@ export class Goods {
   }
 
   /** Where a corner is: gone and hidden boxes have no size, see place(). */
-  static WHERE = 'Placed it = place(vec3(1.)); vec3 there0 = dot(it.local, it.local) > 0. ? it.at - spin(it.q, it.local) + spin(it.q, position) : vec3(0., -9999., 0.);';
+  static WHERE = 'Placed it = place(vec3(1.)); bool sheet0 = it.bent > 0. && part > 31.5; vec3 there0 = dot(it.local, it.local) > 0. && !sheet0 ? it.at - spin(it.q, it.local) + spin(it.q, it.bent > 0. ? dent(it, position) : position) : vec3(0., -9999., 0.);';
+  /** Sheet metal that was hit: how far it gives way depends on where it was on the whole thing, so the dents run on from one piece to the next, and both sides of a thin wall go the same way. Whatever is made of sheet metal is hollow: once it is bent, what closes the cuts is left out (sheet0), and one looks into the dark behind the other side. */
+  static DENTS = `
+    vec3 fold(vec3 P) { return vec3(mist(P * 1.9), .8 * mist(P * 1.9 + 7.3), mist(P * 1.9 + 13.7)) * .42 + vec3(mist(P * 5.3 + 3.1), mist(P * 5.3 + 17.), mist(P * 5.3 + 29.)) * .13; }
+    vec3 dent(Placed it, vec3 p) { vec3 f = fold(it.rest.xyz + spin(it.restQ, p * step(vec3(.3), it.size.xyz))); return p * (1. - .1 * it.bent) + spin(vec4(-it.restQ.xyz, it.restQ.w), f) * it.bent; }
+    vec3 dentedNormal(Placed it, vec3 p, vec3 n) { vec3 a = normalize(abs(n.y) < .9 ? cross(n, vec3(0., 1., 0.)) : cross(n, vec3(1., 0., 0.))), c = cross(n, a), p0 = dent(it, p); return normalize(cross(dent(it, p + .06 * a) - p0, dent(it, p + .06 * c) - p0)); }`;
 
   #only(fragmentShader, more, tree = false) {
-    return new ShaderMaterial({ vertexShader: `${tree ? this.woody : this.place}\nvarying float y; ${tree ? 'varying vec2 vLeaf;' : ''}\nvoid main() { ${tree ? `${Goods.GROWN} vLeaf = uv;` : Goods.WHERE} vec4 p = vec4(there0, 1.); y = (modelMatrix * p).y; gl_Position = projectionMatrix * modelViewMatrix * p; if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.); }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...this.uniforms, ...more.uniforms } });
+    return new ShaderMaterial({ vertexShader: `${tree ? this.woody : this.place + Goods.DENTS}\nvarying float y; ${tree ? 'varying vec2 vLeaf;' : ''}\nvoid main() { ${tree ? `${Goods.GROWN} vLeaf = uv;` : Goods.WHERE} vec4 p = vec4(there0, 1.); y = (modelMatrix * p).y; gl_Position = projectionMatrix * modelViewMatrix * p; if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.); }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...this.uniforms, ...more.uniforms } });
   }
 
   #lit(map, normalMap, roughnessMap, grayOf, indoors) {
@@ -133,8 +138,8 @@ export class Goods {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.uniforms, { grayOf: { value: grayOf }, indoors: { value: indoors } });
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${this.place}\nvarying vec3 inPiece; flat varying vec4 vDye; flat varying float vFoam;`)
-        .replace('#include <beginnormal_vertex>', `${Goods.WHERE} vec3 objectNormal = spin(it.q, normal); inPiece = position; vFoam = (int(it.paint.y) & 31) == ${SKIN.carpet} ? 4. : it.size.w == 4. ? 3. : it.size.w; if (part < ${PIECES}.) vFoam = -1. - vFoam; vDye = vec4(mod(floor(vec3(it.paint.w / 65536., it.paint.w / 256., it.paint.w)), 256.) / 255., it.hurt);`)
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${this.place}${Goods.DENTS}\nvarying vec3 inPiece; flat varying vec4 vDye; flat varying float vFoam;`)
+        .replace('#include <beginnormal_vertex>', `${Goods.WHERE} vec3 objectNormal = spin(it.q, it.bent > 0. ? dentedNormal(it, position, normal) : normal); inPiece = position; vFoam = (int(it.paint.y) & 31) == ${SKIN.carpet} ? 4. : it.size.w == 4. ? 3. : it.size.w; if (part < ${PIECES}.) vFoam = -1. - vFoam; vDye = vec4(mod(floor(vec3(it.paint.w / 65536., it.paint.w / 256., it.paint.w)), 256.) / 255., it.hurt);`)
         .replace('#include <begin_vertex>', 'vec3 transformed = there0;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, it.veil);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 inPiece; flat varying vec4 vDye; flat varying float vFoam; uniform highp sampler3D chances; uniform float grayOf, indoors; // how bright the gray in its picture is, and whether it is as warm as a room')

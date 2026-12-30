@@ -43,6 +43,22 @@ class Server(unittest.TestCase):
         cls.server.wait()
         cls.tmp.cleanup()
 
+    def test_store_of_sentences(self):
+        """A voice as one long file: the list of words, and pieces of the sound."""
+        self.assertIsNone(ask("GET", "/api/voice")[1]["bank"])
+        for path in ("/api/voice?bank=1", "/api/voice?from=0&to=4"):
+            self.assertIn(ask("GET", path)[0], (400, 404), path)
+        store = self.data / "voice_bank"
+        store.mkdir(parents=True)
+        (store / "index.json").write_text('{"rate": 12000, "said": []}', encoding="utf-8")
+        (store / "voice.raw").write_bytes(bytes(range(40)))
+        self.assertIsInstance(ask("GET", "/api/voice")[1]["bank"], int)
+        self.assertEqual(ask("GET", "/api/voice?bank=1"), (200, {"rate": 12000, "said": []}))
+        self.assertEqual(ask("GET", "/api/voice?from=3&to=6"), (200, bytes(range(6, 12))))
+        for bad in ("from=-1&to=4", "from=6&to=3", "from=0&to=99999999", "from=x&to=3", "from=0"):
+            self.assertEqual(ask("GET", f"/api/voice?{bad}")[0], 400, bad)
+        self.assertEqual(ask("GET", "/api/voice?bank=1", headers={})[0], 403)
+
     def test_the_key_only_goes_to_our_own_page(self):
         self.assertEqual(ask("POST", "/api/session", headers={})[0], 403)  # another website cannot send this header without being asked first
         self.assertEqual(ask("POST", "/api/session", host="evil.example")[0], 403)
