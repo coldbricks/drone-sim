@@ -37,13 +37,14 @@ export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
 const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
-export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23 }, row: true }, { name: 'EARTHQUAKE', quake: true }];
+export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true }, row: true }, { name: 'EARTHQUAKE', quake: true }];
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
 const BLOW = 75; // how fast the blow goes through the street, in m/s
 const HOMES = 8, FADE = 0.45; // so many real houses stand open at once, and how long Google's trees take to go, in seconds
 const ASKS = 3, BITE = 2; // so many questions are on the way to the physics at once, and so many steps are in one at most
 const WAVE = 38; // how fast the picture of a low house goes, in m/s
+const BLAST = 11; // meters: so far around a bomb of the big plane nothing stays as it was
 const ROW = 62; // meters: so far around the one that gets smashed ours take the place of Google's houses
 const MUTE = Object.fromEntries(['hit', 'boom', 'quake', 'falls', 'crash', 'strike'].map((k) => [k, () => {}]));
 const LYING = 60, FAR = 700; // so many steel balls stay where they came to rest, and how far away the drone is from everything before the physics lets go of it, in meters
@@ -495,6 +496,7 @@ export class Wreck {
       if (run !== this.#run) return;
       if (!built || built.no) continue; // it is full: the rest stays as it is
       aside.drop(r);
+      if (!trees && !car) this.#downs += r.down ?? 0; // the physics may be asleep, and then it does not say so itself
       Object.assign(item, { first: built.first, n: built.n, stamp: built.stamp, mass: built.mass, bonds: built.bonds, slot: place, unpin: car ? () => {} : this.world.pin(this.#out(new Vector3(...at)), size + 8) });
       this.#ruins.delete(item.kind);
       this.built.push(item);
@@ -1401,6 +1403,16 @@ export class Wreck {
     this.#planting = this.#plant(home, this.#in(at).clone()).then((done) => { if (done) this.#tried.set(home.id, town.trees); }).catch((err) => { console.warn('No trees:', err.message); }).finally(() => { this.#planting = null; });
   }
 
+  /** Has real trees planted wherever a row of bombs comes down: Google's would just stand there afterward. spots: [x, z] each. */
+  async #strip(aim, spots) {
+    const { town } = this;
+    await this.#planting;
+    const ours = this.built.flatMap((b) => b.trees ?? []), wax = town.wood(aim.x, aim.z, REACH).some((t) => spots.some(([x, z]) => Math.hypot(t.x - x, t.z - z) < t.r + BLAST) && !ours.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 2));
+    if (!wax || this.#planting || !this.on || !this.blocks.goods.ready) return;
+    const e = this.world.toEarth(this.#out(_v.copy(aim)).clone()), place = town.clearing(e.lat, e.lon);
+    await (this.#planting = this.#plant(place, aim.clone(), spots).catch((err) => { console.warn('No trees:', err.message); }).finally(() => { this.#planting = null; }));
+  }
+
   /** Has the ground measured that far around a spot, unless that is known. Only as long as nothing is broken there. */
   async #reach(at, reach, turn, gone) {
     if (this.land && this.#known(at, reach + 6) && this.land.homes === this.town.homes) return true; // else it was measured before anybody knew what stands there
@@ -1408,9 +1420,9 @@ export class Wreck {
     return Boolean(ready) && !gone();
   }
 
-  /** The work for that. The long parts of it run beside everything else, only what changes the place waits in the line. True when it is done, or there is nothing to do. */
-  async #plant(home, at) {
-    const { gap, town, things } = this, run = this.#run, reach = this.fine ? REACH : 0.75 * REACH, most = this.fine ? TREES : TREES / 2, gone = () => !this.on || !this.#runs(run) || this.film, turn = (work) => { const p = this.#line = this.#line.then(() => (gone() ? null : work())).catch((err) => { console.warn('No trees:', err.message); return null; }); return p; };
+  /** The work for that. The long parts of it run beside everything else, only what changes the place waits in the line. True when it is done, or there is nothing to do. spots: only close to these. */
+  async #plant(home, at, spots = null) {
+    const { gap, town, things } = this, run = this.#run, reach = this.fine || spots ? REACH : 0.75 * REACH, most = this.fine ? TREES : TREES / 2, gone = () => !this.on || !this.#runs(run) || this.film, turn = (work) => { const p = this.#line = this.#line.then(() => (gone() ? null : work())).catch((err) => { console.warn('No trees:', err.message); return null; }); return p; };
     if (!(await this.#reach(at, reach, turn, gone))) return false;
     town.put(home);
     const { land } = this, n = SIZES.grid, pick = (px) => (x, z) => { const i = Math.floor((x - land.x + land.half) / (2 * land.half) * n), j = Math.floor((z - land.z + land.half) / (2 * land.half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : px[(n - 1 - j) * n + i]; return h > 0 ? h - 5000 : null; };
@@ -1418,7 +1430,8 @@ export class Wreck {
     for (const h of near) if (!h.busy && !this.#lots.has(h.id)) await this.#align(h); // or a piece of their walls counts as a tree
     const here = { raw: pick(land.raw), bare: pick(land.bare) }, wood = await lined(town.wood(home.x, home.z, reach + 14), home.x, home.z, here), had = this.built.flatMap((b) => b.trees ?? []);
     here.house = await footprints(land, near.map((h) => h.out), wood);
-    const me = this.#in(this.#eye).clone(), list = (await plant(wood, { ...here, reach, most })).filter((t) => !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 1.5) && !(Math.hypot(me.x - t.x, me.z - t.z) < t.r + 1.5 && me.y > t.y + 0.1 * t.h && me.y < t.y + t.h + 1.5)); // none right where the drone is
+    const first = spots ? wood.filter((t) => !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 2)).map((t) => ({ ...t, far: Math.min(...spots.map(([x, z]) => Math.hypot(t.x - x, t.z - z))) - t.r })).sort((a, b) => a.far - b.far) : wood;
+    const me = this.#in(this.#eye).clone(), list = (await plant(first, { ...here, reach: spots ? BLAST : reach, most })).filter((t) => !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 1.5) && !(Math.hypot(me.x - t.x, me.z - t.z) < t.r + 1.5 && me.y > t.y + 0.1 * t.h && me.y < t.y + t.h + 1.5)); // none right where the drone is
     if (gone() || !list.length) return !gone();
     const y0 = here.bare(home.x, home.z) ?? at.y, kind = `trees/${++this.#groves}`, cooked = await this.#cook(kind, { trees: list.map((t) => ({ ...t, x: t.x - home.x, y: t.y - y0, z: t.z - home.z })) });
     if (gone() || !this.#known(at, 20)) return false;
@@ -2402,20 +2415,21 @@ export class Wreck {
       if (on && on.distanceTo(aim) < 45) near.push(...this.#targets(on, arm));
       if (h && !near.some((x) => x.name === h.name)) near.push(h);
     }
-    if (aim && !houses && !this.#planting) { // trees that are still Google's: ours have to stand there first
-      const reach = lane0 ? 40 : boom ? boom.reach : 5, ours = this.built.flatMap((b) => b.trees ?? []);
+    if (aim && !houses && !lane0 && !this.#planting) { // trees that are still Google's: ours have to stand there first
+      const reach = boom ? boom.reach : 5, ours = this.built.flatMap((b) => b.trees ?? []);
       if (this.town.wood(aim.x, aim.z, reach + 4).some((t) => !ours.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 2))) this.#wooded(aim, this.#out(_v.copy(aim)).clone());
     }
-    if (aim && this.#planting) {
+    if (aim && !lane0 && this.#planting) {
       const round = this.#since0;
       this.opening = true;
       await Promise.race([this.#planting, new Promise((ok) => { setTimeout(ok, 3500); })]);
       this.opening = false;
       if (round !== this.#since0 || !this.on) return;
     }
-    if (near.length) { // real houses: what is behind their walls has to stand there first
+    if (near.length || lane0) { // real houses: what is behind their walls has to stand there first
       if (this.primed && !this.ready) await Promise.race([this.primed, new Promise((ok) => { setTimeout(ok, 5000); })]);
       const round = this.#since0, all = near.map((h) => this.#wake(h, aim));
+      if (lane0) all.push(this.#strip(aim, lane0.spots)); // the plane needs a moment to get there, so what is not ready then still has a chance
       this.opening = true;
       await Promise.race([boom || !houses ? Promise.all(all) : all[0], new Promise((ok) => { setTimeout(ok, boom ? 4000 : 6000); })]);
       this.opening = false;
@@ -3158,7 +3172,7 @@ export class Wreck {
         const { r, arm } = this.#balls.get(id) ?? {};
         if (!r || n >= BALLS + 2) continue;
         this.balls.setColorAt(n, arm.color ? _c.set(arm.color) : this.gray);
-        const bomb = arm.boom && !arm.boom.through, s = 8 * i;
+        const bomb = arm.boom && arm.name !== 'METEOR', s = 8 * i;
         if (bomb && _w.set(b[s] - a[s], b[s + 1] - a[s + 1], b[s + 2] - a[s + 2]).lengthSq() > 1e-4) q.setFromUnitVectors(_ahead, _w.normalize()); // its nose goes first
         this.balls.setMatrixAt(n++, _m.compose(at, q, _w.set(r, r, bomb ? 3.1 * r : r)));
         if (arm.name === 'METEOR') this.fire.fly(id, at, this.clock);

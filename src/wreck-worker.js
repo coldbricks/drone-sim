@@ -177,7 +177,9 @@ const jobs = {
       for (const [i, b] of bombs) { // what was thrown goes off when something stops it. through: a tree or a house does not
         if (b.at > seen) continue;
         const q = [...r.pose.subarray(8 * i, 8 * i + 3)], u = b.p && q.map((x, k) => (x - b.p[k]) / (steps * STEP));
-        if (b.v && u && Math.hypot(...u.map((x, k) => x - b.v[k])) > (b.through ? Math.max(7, 0.45 * Math.hypot(...b.v)) : 7)) {
+        const jolt = b.v && u ? Math.hypot(...u.map((x, k) => x - b.v[k])) : 0;
+        if (b.through && jolt > 7) b.last ??= S.time + 0.4; // whatever it got through, it does not stay in there as a dud
+        if (jolt > (b.through ? Math.max(7, 0.45 * Math.hypot(...b.v)) : 7) || S.time > b.last) {
           if (!b.fuse) { blow(i, q); continue; }
           fuses.push({ j: i, at: S.time + b.fuse }); // it gets through the wall first
           b.v = null;
