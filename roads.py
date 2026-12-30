@@ -7,7 +7,8 @@ What they answer is kept in data/roads.
 import json, math, re, threading, time, urllib.parse
 from array import array
 
-OSM = "https://overpass-api.de/api/interpreter"
+import overpass
+
 HPMS = "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/HPMS_National_Current/FeatureServer/0/query?"
 GROUND = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage?"
 STEP = 50  # squares per degree
@@ -79,7 +80,7 @@ def from_osm(row, col, get):
     s, w, n, e = box(row, col, BLOCK)
     b = f"({s:.2f},{w:.2f},{n:.2f},{e:.2f})"
     ask = f'[out:json][timeout:25];way["highway"~"^({"|".join(KINDS[:5])})(_link)?$|^({"|".join(KINDS[5:])})$"]{b}->.r;.r out body geom;node(w.r)["highway"~"^(traffic_signals|stop|give_way)$"];out body;'
-    found = json.loads(get(OSM, 60_000_000, urllib.parse.urlencode({"data": ask}).encode(), 30)[1])["elements"]
+    found = overpass.ask(get, ask, 30)
     ways = [r for r in (way(x) for x in found if x["type"] == "way") if r]
     signs = [{"id": x["id"], "at": [round(x["lon"], 7), round(x["lat"], 7)], "kind": x["tags"]["highway"], **({"way": x["tags"]["direction"]} if x["tags"].get("direction") in ("forward", "backward") else {}), **({"all": 1} if x["tags"].get("stop") == "all" else {})}
              for x in found if x["type"] == "node"]

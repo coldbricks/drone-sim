@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import overpass
 import roads
 import sky
 
@@ -348,7 +349,7 @@ def find(q, near=None):
 # Where buildings stand comes from two public lists: OpenStreetMap (every house on its own, some with floors and heights) and USA Structures by FEMA and Oak
 # Ridge National Laboratory (what a building is for, many heights). Nothing of it comes from Google. Both are only ever asked for a square of 0.01 degrees,
 # about a kilometer, never for the spot one flies at, and the answer is kept in data/buildings.
-OSM = "https://overpass-api.de/api/interpreter"
+OSM = overpass.HOSTS[0]
 FEMA = "https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/USA_Structures_View/FeatureServer/0/query"
 KINDS = {"house": "house detached residential semidetached_house terrace bungalow cabin farm static_caravan", "flats": "apartments dormitory hotel", "shed": "garage garages shed carport barn greenhouse hut farm_auxiliary stable",
          "school": "school university college kindergarten", "church": "church cathedral chapel mosque synagogue temple religious", "office": "office commercial government public civic hospital fire_station train_station library",
@@ -480,7 +481,7 @@ def from_osm(south, west, north, east, patience=25):
            f'(relation["building"]{box};relation["building:part"]{box};);out body geom;'  # with "tags" a relation would come without its shape
            f'(node["power"~"^(tower|portal|pole)$"]{box};node["man_made"~"^({made})$"]{box};node["advertising"="billboard"]{box};node["highway"="street_lamp"]{box};node["generator:source"="wind"]{box};);out;')
     out, parts, lots, aisles, ways, others = [], [], [], [], {}, []
-    for e in json.loads(get(OSM, 60_000_000, urllib.parse.urlencode({"data": ask}).encode(), patience)[1])["elements"]:
+    for e in overpass.ask(get, ask, patience):
         t = e.get("tags", {})
         if "building" not in t and "building:part" not in t:
             line = [[round(p["lon"], 7), round(p["lat"], 7)] for p in e.get("geometry", [])]

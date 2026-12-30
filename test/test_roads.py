@@ -3,7 +3,7 @@ import json, struct, sys, tempfile, time, unittest, urllib.error, urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import roads
+import overpass, roads
 
 ROW, COL = 2000, -4501  # from 40.00 north, 90.02 west: with its three neighbors to the north and the west it is asked for at once
 NODES = {1: (-90.015, 40.010), 2: (-90.010, 40.010), 3: (-90.005, 40.010), 4: (-90.010, 40.005), 5: (-90.010, 40.015), 6: (-90.015, 40.0108), 7: (-90.005, 40.0108)}
@@ -43,6 +43,7 @@ class Roads(unittest.TestCase):
     def setUp(self):
         self.disk = {}
         roads._failed.clear()
+        overpass._down.clear()
 
     def ask(self, get):
         return roads.square(ROW, COL, get, lambda n, d: self.disk.get(n, d), self.disk.__setitem__)
@@ -94,7 +95,7 @@ class Roads(unittest.TestCase):
         get = Fake("osm")
         for _ in range(2):
             self.assertRaises((OSError, ValueError), self.ask, get)
-        self.assertEqual(len(get.asked), 1, "It is left alone for a moment")
+        self.assertEqual(len(get.asked), len(overpass.HOSTS), "They are left alone for a moment")
         self.assertRaises(ValueError, roads.square, 9999, 0, get, None, None)
 
     def test_ground(self):

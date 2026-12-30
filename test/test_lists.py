@@ -5,7 +5,7 @@ from pathlib import Path
 TMP = tempfile.TemporaryDirectory()
 os.environ["DRONE_SIM_DATA"] = TMP.name
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import server  # noqa: E402
+import overpass, server  # noqa: E402
 
 ROW, COL, LAT, LON = 4266, -7380, 42.665, -73.795
 box = lambda x, y, w=0.0001, h=0.0001: [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]
@@ -40,11 +40,31 @@ class Lists(unittest.TestCase):
                     return url, answer if isinstance(answer, bytes) else json.dumps(answer).encode()
             raise OSError("no net")
         server.get = get
+        overpass._down.clear()
         for f in Path(TMP.name).rglob("*.j*"):
             f.unlink()
 
     def tearDown(self):
         server.get = self.get
+
+    def test_when_the_map_service_is_down_another_one_is_asked(self):
+        first, second = overpass.HOSTS
+        house = {"elements": [way(1, box(LON, LAT), building="house")]}
+        self.answers = {first: OSError("handshake"), second: house, server.FEMA: {"features": []}}
+        self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1"])
+        self.asked.clear()
+        self.assertEqual([b["id"] for b in server.square(ROW, COL + 1)], ["w1"])
+        self.assertEqual([u for u in self.asked if "overpass" in u], [second], "the one that is down is left alone for a while")
+        overpass._down.clear()
+        self.answers[first] = {"remark": "runtime error: Query timed out", "elements": []}  # that is no empty place
+        self.assertEqual([b["id"] for b in server.square(ROW, COL + 2)], ["w1"])
+        overpass._down.clear()
+        self.answers[second] = OSError("busy")
+        self.answers[server.FEMA] = OSError("busy")
+        with self.assertRaises(server.Refused):
+            server.square(ROW, COL + 3)
+        self.answers[first] = house  # and when both are resting they are asked all the same
+        self.assertEqual([b["id"] for b in server.square(ROW, COL + 3)], ["w1"])
 
     def test_both_lists_become_one(self):
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), way(2, box(LON + .001, LAT), building="yes", building_levels="3", name="Works"), way(3, box(LON, LAT + .001), building="roof")]},
