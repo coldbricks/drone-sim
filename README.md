@@ -120,7 +120,7 @@ yourself. SAVE CLIP makes a video of it: 1080p, 60 pictures a second, with sound
 **Fire.** A flare through the window, and the sofa burns. The sofa sets fire to whatever stands next to it, that to the ceiling, and the wind of the weather report pushes. The more of it burns, the less air is left: then it is not flames anymore that
 come out of the windows, but black smoke. Every piece that burned is gone, so what it carried comes down. A real house takes half an hour for that, this one a few minutes.
 
-**The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4) is for those who need a reason. There are ten: bring a house down with a single ball, break every window and leave
+**The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4, or in the headset's menu) is for those who need a reason. There are ten: bring a house down with a single ball, break every window and leave
 the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway.
 
 The first visit to a square kilometer takes some 20 seconds of loading in the background. Outside the United States it works wherever OpenStreetMap knows the houses, with
@@ -149,6 +149,7 @@ does anything the controller has not said, and you hear and read every word: *So
 - **Get in the way,** and they are told: *UAS activity, 12 o'clock, less than a mile, quadcopter.* Stay on the final, and they go around: *drone on the final*
 - **[Land on the needles](#land-on-the-needles),** and you are one of them. The airport turns around for you, and the one behind you hears *number 2, follow the drone on a 2 mile final*
 - **They have windows.** *Did a house just fall down over there?*
+- **Too much talk?** **F8**, or ATC RADIO in the headset's menu: you hear everybody, only what is said to you, or nobody. The words stay on the screen
 
 In the last check it worked 153 hours at 64 real airports, from Atlanta to Aspen: 1,854 landings, three of them only after going around, and once two planes passed each other with 889 feet between them instead of 1,000.
 
@@ -216,16 +217,18 @@ The radar hangs to the left of your seat if you want it (**Y**, SKY), Newton's p
 |---|---|---|
 | Stick | Up, down, turn | Move |
 | Trigger | Slow motion. On the ground: camera down | Throw, or shutter, where you point. On the ground: camera up |
-| Grip | Everything back up | Faster. On the ground, or as a giant: go there |
+| Grip, held | Slow and exact. In WRECK: everything back up | Faster than its fastest gear. On the ground, or as a giant: go there |
 | Lower button | **X**: next seat | **A**: build. In a rescue: lamp |
 | Upper button | **Y**: menu with drones, places, light, watching it again, all of it | **B**: something else to throw, to build, to fly |
 | Click the stick | Land | Sit straight again |
 | Both sticks down and in | Engines off, and on again | |
 
-Labels next to your hands say what the buttons do right now. The horizon stays level whatever the drone does, nothing shakes, and in turns it gets dark at the sides (the menu can switch that off).
+Look at your hands and labels say what the buttons do right now. TAGS ON YOUR HANDS in the menu takes them away. The horizon stays level whatever the drone does, nothing shakes, and in turns it gets dark at the sides (the menu can switch that off).
 
-**VIEW** in the menu is for your eyes: how far ahead the drone flies and how high you sit, how large the world is (real size down to a model on the table), how strong the 3D is, and whether you want the screen
-in your hands and the labels.
+**VIEW** in the menu is for your eyes: how far ahead the drone flies and how high you sit, how large the world is (real size down to a model on the table), how strong the 3D is, how much haze there is, how bright, how
+colorful and how sharp it all looks, and whether you want the screen in your hands and the labels.
+
+**PLACE** keeps the spot where the drone is with one press, by the name a controller would give it (*4.2 NM NW OF ALB*). And it flies to an address: there is a keyboard to point at.
 
 You throw where your right hand points, at moving cars, too. What it cost is written in front of you, too.
 
@@ -282,6 +285,8 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Sky, radar, Newton's page | | / \\ ' |
 | The page of whoever watches the road | | The key left of 1 |
 | Head-up display: a cross, all of it, off | | F2 |
+| ATC radio: everybody, only what is for you, off | | F8 |
+| Save the spot where the drone is | | F9 |
 | Land on the needles, again from the start | | ; |
 | Areas | Menu button, then D-pad and A | Tab |
 | Animal rescue | Hold Menu button | 0 |
@@ -350,7 +355,7 @@ CINE and NORMAL stop for obstacles, SPORT does not, like the real one.
 <br>
 
 1. AREAS, type an address, a place, `lat, lon` or paste a Google Maps link, GO.
-2. SAVE THIS AREA. From then on every change is kept.
+2. SAVE THIS AREA. From then on every change is kept. Found something on the way? SAVE THE SPOT WHERE THE DRONE IS makes a place of its own out of it, without touching this one.
 3. RING HERE puts a ring where the drone is. Two or more rings are a race against your best time.
 4. START HERE makes this spot and this view the start.
 5. ADD 3D MODEL puts a `.glb` file on the ground. It is solid, so you can hit it.

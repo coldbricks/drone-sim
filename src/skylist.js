@@ -2,12 +2,20 @@
 import { FOOT, away, bearing, town } from './sky.js';
 import { feet } from './tags.js';
 import { called } from './traffic.js';
+import { LISTEN } from './skies.js';
 
 const $ = (id) => document.getElementById(id), WAYS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
 
 /** When something goes on: 'at 7:00 PM', or 'tomorrow at 1:15 AM'. */
 export function soon(at, now = Date.now()) { const d = new Date(at), t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); return `${d.toDateString() === new Date(now).toDateString() ? '' : 'tomorrow '}at ${t}`; }
+/** What a spot is called that nobody gave a name: how far it is from the closest airport and which way, as a controller would say it. near: what sky.field() answers. */
+export function whereabouts({ lat, lon }, near) {
+  if (!near || near.far > 60 * 1852) return `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+  const { id, at } = near.field, [e, n] = away({ lon: at[0], lat: at[1] }, { lat, lon }), miles = Math.hypot(e, n) / 1852;
+  return miles < 0.8 ? `OVER ${id}` : `${miles < 9.95 ? miles.toFixed(1) : Math.round(miles)} NM ${WAYS[Math.round(bearing(e, n) / 45) % 8]} OF ${id}`;
+}
+
 /** Everybody around a spot, the closest first: [{ p, far: in meters, way: 'NE' }]. */
 export function around(planes, here, most = 14) {
   return [...planes].filter((p) => p.at).map((p) => { const [e, n] = away(here, p.at); return { p, far: Math.hypot(e, n), way: WAYS[Math.round(bearing(e, n) / 45) % 8] }; }).sort((a, b) => a.far - b.far).slice(0, most);
@@ -39,7 +47,6 @@ export class SkyList {
   /** What was said on the radio. */
   #radio() {
     const { made, set } = this.skies, last = made.log.slice(-6), key = `${made.log.length} ${last.at(-1)?.t}`;
-    $('skyListen').setAttribute('aria-pressed', set.listen);
     $('skyBusy').value = set.busy;
     put('skyField', `${made.tracon.field.name ?? made.tracon.field.id}, RUNWAY ${made.tracon.end.name}`);
     if (key === this.#said) return;
@@ -51,6 +58,8 @@ export class SkyList {
   draw() {
     const { skies, here } = this, { set, line, weather, traffic, lost } = skies, press = (id, on) => $(id).setAttribute('aria-pressed', on), sea = skies.sky.sea ?? 0, { up } = skies.watch.now;
     press('skyPlanes', set.planes); press('skySpace', set.space); press('skyGrid', set.grid); press('skyWatch', set.watch); press('skyTags', set.tags !== 'off');
+    press('skyListen', set.listen !== 'off');
+    put('skyListen', `ATC RADIO: ${LISTEN[set.listen]}`);
     put('skyTags', { radar: 'LABELS LIKE ON RADAR', plain: 'LABELS IN PLAIN WORDS', off: 'NO LABELS' }[set.tags]);
     put('skyNow', skies.sky.lost ? `The FAA does not answer: ${skies.sky.lost}` : line ? `${line.text}${line.over ? ', AND YOU ARE HIGHER' : ''}` : `Nobody controls the air here. A drone may go up to 400 ft.${up && up.by < 3000 ? ` ${/[PR]/.test(up.space.class) ? up.space.name : `Class ${up.space.class} ${town(up.space.name)}`} begins ${(Math.round(up.by / FOOT / 50) * 50).toLocaleString('en-US')} ft over you.` : ''}`);
     $('skyNow').className = line?.over ? 'late' : '';

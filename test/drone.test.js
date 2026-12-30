@@ -182,3 +182,15 @@ test('engines off close to the ground: from three feet it lands on its legs, fro
   fly(d, 1, { throttle: 1 }, floor);
   assert.ok(d.engines && !d.landed && d.pos.y > 1, 'the left stick up starts them again');
 });
+
+test('the button for more: every drone goes faster than its fastest gear while it is held, and is itself again afterward', () => {
+  for (const kind of FLEET) {
+    const top = (hurry) => { const d = start('S', 4000); d.kind = kind; for (let i = 0; i < 240 * 40; i++) { d.hurry = hurry; d.step(1 / 240, { ...REST, pitch: 1 }, { ...open, ground: null }); } return d; }, a = top(false).vel.length(), d = top(true), b = d.vel.length();
+    assert.ok(b > 1.4 * a && b < 1.75 * a, `${kind.id}: ${mph(a).toFixed(0)} and ${mph(b).toFixed(0)} mph`);
+    d.hurry = false;
+    fly(d, 25, { pitch: 1 }, { ...open, ground: null });
+    assert.ok(Math.abs(d.vel.length() / a - 1) < 0.06 && d.rush === 0, `${kind.id}: ${mph(d.vel.length()).toFixed(0)} mph`);
+  }
+  const d = start('S'); d.hurry = true; fly(d, 1, { pitch: 1 }); d.place(new Vector3(), 0);
+  assert.ok(!d.hurry && d.rush === 0, 'a new one starts without it');
+});

@@ -8,7 +8,7 @@ import { photoDay, photoTime, sunFor, timeOf, zone } from './clock.js';
 import { Course } from './course.js';
 import { CRASH, Drone, forward } from './drone.js';
 import { Ears } from './ears.js';
-import { DEPTH, Finish } from './finish.js';
+import { DEPTH, Finish, TASTE } from './finish.js';
 import { FLEET, SOUND, kindOf } from './fleet.js';
 import { Heat, PALETTES, airAt, degrees } from './heat.js';
 import { Hangar } from './hangar.js';
@@ -29,7 +29,7 @@ import { ARMS, KINDS, Wreck, nameOf } from './wreck.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
 import { byHand, give } from './slices.js';
-import { WISHES, Wishes } from './wishes.js';
+import { PICTURE, WISHES, Wishes } from './wishes.js';
 import { Landing } from './landing.js';
 import { flight, wind as windOf } from './newton.js';
 import { HIGH as TALL, Numbers, WIDE as BROAD } from './numbers.js';
@@ -37,13 +37,13 @@ import { Radar } from './radar.js';
 import { Glass, NAMES } from './glass.js';
 import { Radio } from './radio.js';
 import { RADIO } from './sky.js';
-import { CALL, Skies } from './skies.js';
+import { CALL, LISTEN, Skies } from './skies.js';
 import { HIGH as DEEP, Operator, WIDE as LONG0 } from './operator.js';
 import { Roadway } from './roadway.js';
 import { Crash } from './crash.js';
 import { Dares, DARES } from './dares.js';
 import { dollars } from './bill.js';
-import { SkyList } from './skylist.js';
+import { SkyList, whereabouts } from './skylist.js';
 
 const $ = (id) => document.getElementById(id), RAD = Math.PI / 180;
 const WIDE = 0.6966; // half the width of the picture at 1 m: 82.1 degrees corner to corner on a 4:3 chip, the Mini 4 Pro's 24 mm lens
@@ -291,8 +291,9 @@ const actions = {
   road: () => { desked = !desked; localStorage.setItem('drone_desk', desked ? 'on' : 'off'); $('traffic').hidden = !desked; $('trafficOn').setAttribute('aria-pressed', desked); deskDue = 0; watchedAt = null; if (desked && roadway.mode === 'off') drive('clock'); }, roadOff: () => drive('off'), roadClock: () => drive('clock'), roadRush: () => drive('rush'), roadNext: () => drive({ off: 'clock', clock: 'rush', rush: 'off' }[roadway.mode]),
   approach: () => { if (landing.on) toStart(); else landing.start(); }, lowClouds: () => { landing.turn('clouds'); skyList.draw(); }, autoland: () => { landing.turn('auto'); skyList.draw(); say(landing.auto ? 'AUTOLAND: hands off. Any stick takes over.' : 'You fly it.', '', 3); },
   glass: () => { say(`HEAD-UP DISPLAY: ${glass.turn()}`, '', 1.6); worn(); }, voice: () => open('voice.html', 'voice'),
-  sky: () => panel('skies'), ...Object.fromEntries(Object.entries({ traffic: 'planes', tags: 'tags', airspace: 'space', grid: 'grid', watched: 'watch', listen: 'listen' }).map(([k, what]) => [k, () => { skies.turn(what); skyList.draw(); }])),
-  areas: () => panel('areas'), keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
+  listen: () => { const who = skies.turn('listen'); radio.tune(who); say(`ATC RADIO: ${LISTEN[who]}`, '', 2); skyList.draw(); },
+  sky: () => panel('skies'), ...Object.fromEntries(Object.entries({ traffic: 'planes', tags: 'tags', airspace: 'space', grid: 'grid', watched: 'watch' }).map(([k, what]) => [k, () => { skies.turn(what); skyList.draw(); }])),
+  areas: () => panel('areas'), mark: () => { if (!busy) areas.mark(); }, keys: () => panel('keys'), back: () => { if (WINDOWS.some((p) => !$(p).hidden)) { document.activeElement?.blur(); panel('areas', false); } else if (slewing) slew(false); else drone.auto = null; },
   prev: () => listed().step(-1), next: () => listed().step(1), pick: () => { const { chosen: b } = listed(); if (b) { panel('areas', false); b.click(); } },
   winter: () => { const next = !climate.snow ? [1, 0.5] : climate.falling ? [1, 0] : [0, 0]; sim.setWinter(...next); say(next[1] ? 'It snows' : next[0] ? 'Snow and a clear sky' : 'No snow', '', 2); }, // falling, lying, gone
   light: () => sim.nextLight(), earlier: () => sim.turnClock(-15), later: () => sim.turnClock(15), units: () => { say(`${hud.nextUnits()} units`, '', 1.5); tools(); hangar?.draw(); },
@@ -312,7 +313,7 @@ input.mouse(canvas);
 
 // ------------------------------------------------ the camera window
 
-const length = (m) => `${Math.round(m * hud.u.height[0] * (hud.name === 'METRIC' ? 10 : 1)) / (hud.name === 'METRIC' ? 10 : 1)} ${hud.u.height[1]}`, lines = () => cam.rows(drone, length, play === 'wreck' && input.game, heat.on ? heat : null, { on: lampOn, step: () => { lampOn = !lampOn; } }, { name: NAMES[glass.mode], step: () => { glass.turn(); worn(); } });
+const length = (m) => `${Math.round(m * hud.u.height[0] * (hud.name === 'METRIC' ? 10 : 1)) / (hud.name === 'METRIC' ? 10 : 1)} ${hud.u.height[1]}`, lines = () => cam.rows(drone, length, play === 'wreck' && input.game, heat.on ? heat : null, { on: lampOn, step: () => { lampOn = !lampOn; } }, { name: NAMES[glass.mode], step: () => { glass.turn(); worn(); } }, tasted);
 function tune(move, by = 0) {
   const all = lines(), was = cam.view;
   cam.row = (cam.row + move + all.length) % all.length;
@@ -465,6 +466,8 @@ const sim = {
     if (!quiet) say({ rings: course.rings.length ? 'RINGS' : 'RINGS: put the first one here', wreck: '', free: 'JUST FLYING' }[what] ?? '', '', 1.5);
     if (wreck.on) begin();
   },
+  /** What a spot is called that has no name yet. */
+  called: (at) => whereabouts(at, skies.sky.field(at.lat, at.lon)),
   start: () => ({ ...world.toEarth(drone.pos), heading: Math.round((drone.yaw / RAD + 360) % 360), gimbal: Math.round(drone.gimbal) }),
   look: () => { const p = world.hit(camera.position, camera.getWorldDirection(_v).clone()); return p && world.toEarth(p); },
   /** how: 'photo', 'now', 'night', or minutes after midnight on the day Google took its pictures. */
@@ -606,7 +609,7 @@ async function hear() {
 }
 /** Something happened that the controller may want to say something about, a moment later. */
 const CAB = new Set('land option number enter closed extend base wait go hold wake exit around uas free'.split(' ')); // who works in the tower says these, and everything else comes out of the room with the radars
-const aside2 = (what, wait = 1400, rest) => setTimeout(() => { if (!(skies?.set.listen && Math.random() < 0.5 && skies.made.gossip(what))) radio?.moment(what, rest); }, wait); // now and then somebody up there has seen it
+const aside2 = (what, wait = 1400, rest) => setTimeout(() => { if (!(skies?.set.listen === 'all' && Math.random() < 0.5 && skies.made.gossip(what))) radio?.moment(what, rest); }, wait); // now and then somebody up there has seen it
 /** What is worth a word and has no place of its own: looked at a few times a second. */
 let blocked = null, burnt = false, still = 0, noticed = 0;
 function notice(dt, idle) {
@@ -996,6 +999,7 @@ function onward(t) {
     if (!search.moved && Object.values(sticks).some((v) => Math.abs(v) > 0.15)) search.moved = true;
     search.tick(dt, t, { drone, above: env.ground === null ? 100 : drone.pos.y - env.ground, camera: sight(), sight: !vr.on && cam.view === 2 ? 0 : heat.on ? 75 * drone.zoom : lampOn ? 26 : 0, lamp: glow, waits: !$('lost').hidden || (vr.on && cabin.page !== null), sharp: 2 * Math.tan(camera.fov * RAD / 2) / size.y });
   }
+  taste();
   if (climate.falling || flakes.mesh.visible) flakes.tick(dt, climate.falling, camera.position, drone.vel);
   meet();
   if (!vr.on) timer.begin();
@@ -1211,8 +1215,13 @@ function wish() {
   const small = wishes.get('size');
   vr.depth = seat.view === BEHIND ? Math.min(2, wishes.get('depth')) : wishes.get('depth'); // right behind a drone the eyes could not follow more than that
   if (seat.small !== small) { seat.small = small; seat.sit(seat.view); }
-  if (cabin) cabin.wants = { screen: Boolean(wishes.get('screen')), labels: Boolean(wishes.get('labels')) };
+  if (cabin) cabin.wants = { screen: wishes.get('screen'), labels: wishes.get('labels') };
+  vr.fixed = wishes.get('sharp') < 0 ? null : wishes.get('sharp');
 }
+const clear = light.uniforms.airLoss.value.clone(); // what the air takes away on a clear day
+/** The picture as somebody likes it, on the screen and in the headset. */
+function taste() { light.uniforms.airLoss.value.copy(clear).multiplyScalar(wishes.get('haze')); TASTE.value.set(wishes.get('bright'), wishes.get('color')); }
+const tasted = PICTURE.map((k) => ({ name: WISHES[k].name, get value() { return wishes.said(k); }, step: (by) => wishes.step(k, by), back: () => wishes.reset([k]) })); // for the window on the screen
 let cabin = null, blink = 0, sideways = 0, calm = localStorage.getItem(STORE) !== 'off', hurried = null, cut = null; // blink: 1 right after a jump to another seat, sideways: how dark it gets to the sides in a turn, cut: the seat it was dark for
 
 /** The headset hangs on another graphics card than the page: once more, over there. */
@@ -1253,6 +1262,8 @@ async function putOn() {
 }
 
 function takenOff() {
+  drone.hurry = false;
+  if (hurried) { mode(hurried); hurried = null; }
   byHand(false);
   wreck?.byHand(false);
   ready = due = null;
@@ -1304,31 +1315,42 @@ function press() {
   vr.pad.buttons[4].pressed = play === 'wreck' && left.held.has('trigger'); // slow motion
   vr.pad.buttons[6].value = tilts ? left.pull : 0; // with the picture in the hands they tilt the camera, like the dial of the real one
   vr.pad.buttons[7].value = tilts ? right.pull : 0;
-  if (hurried && !right.held.has('grip')) { mode(hurried); hurried = null; }
+  const flies = !busy && !cabin.page && !replay?.on && !drone.crashed && seat.view < GROUND, slow = flies && left.held.has('grip') && !stands(), fast = flies && right.held.has('grip');
+  drone.hurry = fast && !slow; // the right grip: more than there is
+  if (hurried && !(fast || slow)) { mode(hurried); hurried = null; }
   if (l.has('high')) return cabin.open(cabin.page ? null : 'main');
   if (cabin.page) {
     if (r.has('high')) return cabin.open(cabin.page === 'main' ? null : 'main');
-    if ((r.has('trigger') || r.has('low')) && cabin.chosen) { vr.rumble(25, 0.5, 'right'); cabin.chosen.act(); }
+    if ((r.has('trigger') || r.has('low')) && cabin.chosen) { vr.rumble(25, 0.5, 'right'); cabin.tap(); cabin.chosen.act(); }
     return;
   }
   if (busy) return;
   if (l.has('low')) move();
   if (r.has('stick')) { seat.straighten(vr.head.p, vr.head.q); blink = 2; }
   if (r.has('grip')) {
-    if (seat.view >= GROUND) { const p = world.hit(ray.eye, ray.dir, 2500 * Math.sqrt(seat.big)); if (p) { seat.stand(p); blink = 2; } } else if (drone.mode !== 'S') { hurried = drone.mode; mode('S'); }
+    if (seat.view >= GROUND) { const p = world.hit(ray.eye, ray.dir, 2500 * Math.sqrt(seat.big)); if (p) { seat.stand(p); blink = 2; } } else { if (drone.mode !== 'S') { hurried ??= drone.mode; mode('S'); } else say('FASTER', 'good', 0.9); vr.rumble(40, 0.6, 'right'); }
   }
+  if (l.has('grip') && flies && !stands() && play !== 'rescue') { if (drone.mode !== 'C') { hurried ??= drone.mode; mode('C'); } vr.rumble(25, 0.3, 'left'); } // the left one: slow and exact
   if (replay?.on) { if (r.has('low')) actions.play(); if (r.has('high')) actions.replay(); if (r.has('trigger')) actions.takeNext(); if (l.has('grip')) actions.rewind(); return; }
   if (drone.crashed) { if (r.has('trigger') || r.has('low')) actions.reset(); return; }
   if (l.has('stick')) actions.land();
   if (play === 'rescue') { if (r.has(tilts ? 'low' : 'trigger')) actions.shutter(); if (tilts ? l.has('grip') : r.has('low')) actions.lamp(); if (r.has('high')) actions.eye(); return; }
-  if (l.has('grip') && play === 'wreck') actions.again();
+  if (l.has('grip') && stands()) actions.again();
   if (r.has('trigger') && !tilts) { if (wreck.picking && !wreck.building) actions.build(); else actions.throw(); }
   if (r.has('low')) actions.a();
   if (r.has('high')) { if (play !== 'wreck') another(1); else if (wreck.picking) actions.kind(); else actions.heavier(); }
 }
-const menu = () => cabin?.page != null, move = () => { seat.sit((seat.view + 1) % SEATS.length); say(SEATS[seat.view], '', 1.5); };
+const stands = () => play === 'wreck' && wreck.own.length > 0, menu = () => cabin?.page != null, move = () => { seat.sit((seat.view + 1) % SEATS.length); say(SEATS[seat.view], '', 1.5); };
 const another = (by) => hangar.fly(null, FLEET[(FLEET.indexOf(drone.kind) + by + FLEET.length) % FLEET.length]);
 const then = (f) => () => { cabin.open(null); f(); }, go2 = (page) => () => cabin.open(page), BACK = { name: 'BACK', act: go2('main') };
+
+let real = 'lol';
+/** The real sky, a made-up one, none. */
+const nextSky = () => { const { planes, from } = skies.set; if (!planes) { skies.turn('planes', true); skies.turn('from', real); } else if (from !== 'sim') { real = from; skies.turn('from', 'sim'); } else skies.turn('planes', false); skyList.draw(); };
+
+let typed = '';
+/** Off to what was typed. */
+async function seek() { const q = typed.trim(); say(`LOOKING FOR ${q}`, '', 8); const no = await areas.find(q); if (no) say(no, 'warn', 9); else typed = ''; }
 
 /** What is in the menu. */
 const pages = {
@@ -1336,35 +1358,40 @@ const pages = {
     { name: 'JUST FLY', on: play === 'free', act: then(() => sim.setPlay('free')) }, { name: 'WRECK', on: play === 'wreck', act: then(() => sim.setPlay('wreck')) }, { name: 'ANIMAL RESCUE', on: play === 'rescue', act: go2('rescue') }, { name: 'RINGS', on: play === 'rings', act: then(() => sim.setPlay('rings')) },
     { name: 'DRONE', value: flying(), act: go2('drones') }, { name: 'PLACE', value: area?.name ?? '', act: go2('places') }, { name: 'YOU ARE', value: SEATS[seat.view], act: move }, { name: 'LIGHT', value: sunNow.label, act: actions.light },
     { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: replay?.on ? 'END THE REPLAY' : 'WATCH IT AGAIN', on: Boolean(replay?.on), off: !wreck.taped, act: then(actions.replay) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.own.length, act: then(actions.clear) },
-    { name: 'SOUND', value: ears.on ? 'ON' : 'OFF', act: actions.sound }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: agl(HIGH), off: play === 'rescue', act: then(actions.high) }, { name: 'COME HOME', act: then(actions.home) },
-    { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'VIEW', value: 'DISTANCE, SIZE, 3D', act: go2('view') }, { name: 'SKY', value: 'PLANES, RADAR, LANDING', act: go2('sky') }, { name: 'LEAVE VR', act: () => vr.stop() },
+    { name: 'DARES', value: `${dares.count} OF ${DARES.length} DONE`, act: go2('dares') }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: agl(HIGH), off: play === 'rescue', act: then(actions.high) }, { name: 'COME HOME', act: then(actions.home) },
+    { name: 'SOUND', value: ears.on ? 'ON' : 'OFF', act: actions.sound }, { name: 'ATC RADIO', value: LISTEN[skies.set.listen], act: actions.listen }, { name: 'PLANES', value: !skies.set.planes ? 'NONE' : skies.set.from === 'sim' ? 'SIMULATED' : 'THE REAL SKY', act: nextSky }, { name: 'TAGS ON YOUR HANDS', value: wishes.tags ? 'WHEN YOU LOOK' : 'OFF', act: () => wishes.untag() },
+    { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'VIEW', value: 'PICTURE, HAZE, SIZE, 3D', act: go2('view') }, { name: 'SKY', value: 'PLANES, RADAR, LANDING', act: go2('sky') }, { name: 'LEAVE VR', act: () => vr.stop() },
   ] }),
   view: () => ({ title: 'VIEW', items: [
     ...Object.entries(WISHES).map(([k, { name }]) => ({ name, value: wishes.said(k), act: () => wishes.next(k) })), { name: 'DARK SIDES IN TURNS', value: calm ? 'ON' : 'OFF', act: () => { calm = !calm; localStorage.setItem(STORE, calm ? 'on' : 'off'); } }, { name: 'YOU ARE', value: SEATS[seat.view], act: move },
     { name: 'HEAD-UP DISPLAY', value: NAMES[glass.mode], act: actions.glass }, { name: 'NEWTON\'S PAGE', value: paged ? 'ON YOUR RIGHT' : 'OFF', act: actions.newton }, { name: 'AS IT WAS', off: wishes.usual, act: () => wishes.reset() }, BACK,
   ] }),
   sky: () => ({ title: 'SKY', items: [
-    { name: 'PLANES', value: skies.set.planes ? 'ON' : 'OFF', act: actions.traffic }, { name: 'WHERE THEY ARE FROM', value: skies.set.from === 'sim' ? 'SIMULATED' : skies.invents ? 'SIMULATED FOR NOW' : 'THE REAL SKY', off: !skies.set.planes, act: () => skies.turn('from', skies.set.from === 'sim' ? 'lol' : 'sim') }, { name: 'THE OTHERS ON THE RADIO', value: skies.set.listen ? 'YOU HEAR THEM' : 'OFF', off: !skies.invents, act: actions.listen }, { name: 'LABELS', value: { radar: 'LIKE ON RADAR', plain: 'IN PLAIN WORDS', off: 'OFF' }[skies.set.tags], act: actions.tags }, { name: 'AIRSPACE', value: skies.set.space ? 'ON' : 'OFF', act: actions.airspace },
+    { name: 'PLANES', value: skies.set.planes ? 'ON' : 'OFF', act: actions.traffic }, { name: 'WHERE THEY ARE FROM', value: skies.set.from === 'sim' ? 'SIMULATED' : skies.invents ? 'SIMULATED FOR NOW' : 'THE REAL SKY', off: !skies.set.planes, act: () => skies.turn('from', skies.set.from === 'sim' ? 'lol' : 'sim') }, { name: 'ATC RADIO', value: LISTEN[skies.set.listen], act: actions.listen }, { name: 'LABELS', value: { radar: 'LIKE ON RADAR', plain: 'IN PLAIN WORDS', off: 'OFF' }[skies.set.tags], act: actions.tags }, { name: 'AIRSPACE', value: skies.set.space ? 'ON' : 'OFF', act: actions.airspace },
     { name: 'DRONE GRID', value: skies.set.grid ? 'ON' : 'OFF', act: actions.grid }, { name: 'A CONTROLLER WATCHES', value: skies.set.watch ? 'YES' : 'NO', act: actions.watched }, { name: 'RADAR', value: scoped ? 'ON YOUR LEFT' : 'OFF', act: actions.radar }, { name: 'RADAR SHOWS', value: `${radar.range} MILES`, off: !scoped, act: () => { if (radar.range === 40) radar.zoom(-9); else radar.zoom(1); } }, { name: 'CHART UNDER IT', value: { vfr: 'VFR', ifr: 'IFR LOW' }[radar.chart] ?? 'NONE', off: !scoped, act: () => radar.under({ vfr: 'ifr', ifr: 'ifr' }[radar.chart] ?? 'vfr') },
     { name: 'TRAFFIC', value: { off: 'NONE', clock: 'AS MUCH AS THERE IS', rush: 'RUSH HOUR' }[roadway.mode], act: actions.roadNext }, { name: 'THE ROAD\'S PAGE', value: desked ? 'ON YOUR RIGHT' : 'OFF', act: actions.road },
     { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter },
     { name: 'LAND ON THE NEEDLES', value: landing.on ? 'ONCE MORE' : (([e]) => (e ? `${e.field.id} ${e.name}` : 'NO RUNWAY HERE'))(landing.choices(world.toEarth(drone.pos))), act: then(actions.approach) }, { name: 'LOW CLOUDS', value: landing.clouds ? 'DOWN TO 200 FT' : 'NONE', act: actions.lowClouds }, { name: 'AUTOLAND', value: landing.auto ? 'IT FLIES' : 'YOU FLY', act: actions.autoland }, BACK,
   ] }),
   drones: () => ({ title: 'DRONES', items: [...FLEET.map((k) => ({ name: k.name, value: quick(k.modes.S.h, k.modes.S.surge), on: !hangar.now && drone.kind === k, act: then(() => hangar.fly(null, k)) })), ...hangar.list.slice(0, 11).map((x) => ({ name: x.file.replace(/\.glb$/i, ''), on: hangar.now === x.file, act: then(() => hangar.fly(x)) })), BACK] }),
-  places: () => ({ title: 'PLACES', items: [...areas.list.slice(0, 19).map((a) => ({ name: a.name, on: a.id === area?.id, act: then(() => go(a)) })), BACK] }),
+  dares: () => ({ title: `DARES, ${dares.count} OF ${DARES.length} DONE`, items: [...dares.rows().map((r) => ({ name: r.name, value: r.done ? 'DONE' : r.best || 'NOT YET', on: r.done, tell: r.say, act: then(() => { if (play !== 'wreck') sim.setPlay('wreck'); say(r.say, '', 9); }) })), { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, BACK,
+    { name: cabin.chosen?.tell ?? 'One round goes from the first throw until everything stands up again.', field: true, empty: !cabin.chosen?.tell, off: true, wide: 4 }] }),
+  places: () => ({ title: 'PLACES', items: [{ name: 'SAVE THIS SPOT', value: busy ? '' : sim.called(sim.start()), off: busy, act: actions.mark }, { name: 'GO TO AN ADDRESS', value: 'TYPE IT', act: go2('type') }, ...areas.list.slice(0, 25).map((a) => ({ name: a.name, on: a.id === area?.id, act: then(() => go(a)) })), BACK] }),
+  type: () => ({ title: 'WHERE TO?', across: 10, items: [{ name: typed ? `${typed}_` : 'An address, a town, an airport', field: true, empty: !typed, off: true, wide: 10 }, ...[...'1234567890QWERTYUIOPASDFGHJKL,ZXCVBNM.-\''].map((k) => ({ name: k, act: () => { if (typed.length < 80) typed += k; } })),
+    { name: 'BACK', wide: 2, act: go2('places') }, { name: 'SPACE', wide: 4, act: () => { if (typed && !typed.endsWith(' ')) typed += ' '; } }, { name: 'DELETE', wide: 2, off: !typed, act: () => { typed = typed.slice(0, -1); } }, { name: 'GO', wide: 2, on: Boolean(typed.trim()), off: !typed.trim(), act: then(seek) }] }),
   rescue: () => ({ title: 'WHO IS LOST?', items: [...MISSIONS.map((m) => ({ name: m.name, value: search.best[m.id] ? lap(search.best[m.id]) : 'MISSING', on: play === 'rescue' && search.mission === m, act: then(() => search.fly(m)) })), { name: 'END THE SEARCH', off: play !== 'rescue', act: then(actions.quit) }, BACK] }),
 };
 
 /** What the buttons do, for the labels next to them. */
 function labels() {
   if (cabin.page) return { left: [['Y', 'closes this']], right: [['TRIGGER', 'takes it'], ['B', 'goes back']] };
-  const walk = seat.view >= GROUND, seatNext = SEATS[(seat.view + 1) % SEATS.length].toLowerCase(), left = [['STICK', 'up, down, turn'], ['X', `sit ${seatNext}`], ['Y', 'menu']], grip = ['GRIP', walk ? 'go there' : 'faster'];
+  const walk = seat.view >= GROUND, seatNext = SEATS[(seat.view + 1) % SEATS.length].toLowerCase(), left = [['STICK', 'up, down, turn'], ['X', `sit ${seatNext}`], ['Y', 'menu']], grip = ['GRIP', walk ? 'go there' : 'faster'], still = walk ? [] : [['GRIP', 'slow, exact']];
   if (replay?.on) return { left: [['TRIGGER', 'slower'], ['GRIP', 'from the beginning'], ['X', `sit ${seatNext}`], ['Y', 'menu']], right: [['A', replay.playing ? 'pause' : 'play'], ['B', 'ends the replay'], ['TRIGGER', 'next throw'], ...(walk ? [['GRIP', 'go there']] : [])] };
   if (drone.crashed) return { left, right: [['TRIGGER', 'next drone']] };
   if (onFoot() && play !== 'wreck') return { left: [...left, ['TRIGGER', 'camera down'], ...(play === 'rescue' ? [['GRIP', 'lamp']] : [])], right: [['STICK', 'flies'], ['TRIGGER', 'camera up'], ...(play === 'rescue' ? [['A', 'is that the one?'], ['B', heat.on ? 'normal camera' : 'heat camera']] : [['A', 'wreck'], ['B', 'next drone']]), grip] };
   if (play === 'rescue') return { left, right: [['STICK', 'flies'], ['TRIGGER', 'found it'], ['A', 'lamp'], ['B', heat.on ? 'normal camera' : 'heat camera'], grip] };
-  if (play !== 'wreck') return { left, right: [['STICK', 'flies'], ['TRIGGER', 'throws'], ['A', 'wreck'], ['B', 'next drone'], grip] };
-  return { left: [...left, ['TRIGGER', 'slow motion'], ['GRIP', 'stand it up']], right: [['STICK', 'flies'], ['TRIGGER', wreck.picking ? 'puts it there' : $('throwing').textContent.toLowerCase()], ['A', wreck.picking ? 'puts it there' : 'build'], ['B', wreck.picking ? 'something else' : `now ${armed()}`], grip] };
+  if (play !== 'wreck') return { left: [...left, ...still], right: [['STICK', 'flies'], ['TRIGGER', 'throws'], ['A', 'wreck'], ['B', 'next drone'], grip] };
+  return { left: [...left, ['TRIGGER', 'slow motion'], ...(stands() ? [['GRIP', 'stand it up']] : still)], right: [['STICK', 'flies'], ['TRIGGER', wreck.picking ? 'puts it there' : $('throwing').textContent.toLowerCase()], ['A', wreck.picking ? 'puts it there' : 'build'], ['B', wreck.picking ? 'something else' : `now ${armed()}`], grip] };
 }
 
 /** What the drone's own camera sees, thirty times a second, as long as one stands on the ground and looks at the screen in the hands. The heat camera is only in there. */
@@ -1403,7 +1430,7 @@ function show(dt, how) {
   if (blink < 0.004) blink = 0;
   sideways += ((calm && seat.view <= INSIDE && !drone.crashed ? Math.min(1, Math.max(0, Math.abs(drone.yawRate) - 0.25) / 0.9) * 0.9 : 0) - sideways) * (1 - Math.exp(-dt / 0.15));
   const now = {
-    name: flying(), mode: `${play === 'wreck' ? `${armed()} · ` : ''}${drone.gear.name}`, speed: [text('spdNow'), text('spdUnit')], height: [text('altNow'), text('altUnit')], up: text('vs'), home: text('home'), time: text('time'), say: { text: $('say').hidden ? '' : text('say'), level: $('say').className },
+    dt, name: flying(), mode: `${play === 'wreck' ? `${armed()} · ` : ''}${drone.gear.name}`, speed: [text('spdNow'), text('spdUnit')], height: [text('altNow'), text('altUnit')], up: text('vs'), home: text('home'), time: text('time'), say: { text: $('say').hidden ? '' : text('say'), level: $('say').className },
     tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: text('credit'), score: replay?.on ? `REPLAY ${text('reelTime')}` : wreck.on && !$('score').hidden ? [text('cost'), text('part') && `${text('part')} DOWN`].filter(Boolean).join(' · ') : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
   };
   if (onFoot() && !drone.crashed && !busy) { // where is it?
@@ -1498,7 +1525,8 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     radio = new Radio(ears);
     hear();
     addEventListener('visibilitychange', () => { if (!document.hidden) hear(); }); // somebody comes back from reading
-    skies = new Skies({ world, light, finish, depth: DEPTH, ask: (what, lat, lon) => api(`${what}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${what === 'planes' ? `&from=${skies.set.from}` : ''}`), told: { say, voice: (text) => radio.say(text), radio: (p) => radio.chat(p.say, p.p?.one ?? null, CAB.has(p.kind) ? 'tower' : ''), taken: () => radio.taken, can: (text, one) => radio.can(text, one), alarm: () => ears.chime('careful'), near: () => aside2('near', 5000, 90), enter: () => aside2('enter', 1200, 180) } });
+    skies = new Skies({ world, light, finish, depth: DEPTH, ask: (what, lat, lon) => api(`${what}?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${what === 'planes' ? `&from=${skies.set.from}` : ''}`), told: { say, voice: (text) => radio.say(text), radio: (p) => radio.chat(p.say, p.p?.one ?? null, CAB.has(p.kind) ? 'tower' : ''), taken: () => radio.taken, can: (text, one) => radio.can(text, one), alarm: () => { if (skies.set.listen !== 'off') ears.chime('careful'); }, near: () => aside2('near', 5000, 90), enter: () => aside2('enter', 1200, 180) } });
+    radio.tune(skies.set.listen);
     skies.colors(css);
     scene.add(skies.planes.group);
     landing = new Landing({ world, scene, light, air, skies, drone, call: CALL, go, speak: (text, who) => radio.say(text, who === 'plane', who), nice: () => aside2('landed', 2500), tell: say, free: () => sim.setPlay('free', true), sport: () => mode('S'), relight: (gray, quick) => {

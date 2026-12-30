@@ -42,6 +42,9 @@ function inTheWay({ dir, dist, normal }) {
   return Object.assign(_way, { dist, stop: STOP, least: 0 });
 }
 
+/** A gear with more in it. k: how much of that, 0 to 1. */
+const hurried = (m, k) => ({ ...m, h: m.h * (1 + 0.6 * k), up: m.up * (1 + 0.6 * k), down: m.down * (1 + 0.6 * k), accel: m.accel * (1 + 0.5 * k), lift: (m.lift ?? 7) * (1 + 0.5 * k) });
+
 export class Drone {
   kind = MINI; // which one it is, see fleet.js
   mode = 'N';
@@ -56,6 +59,8 @@ export class Drone {
   look = 1; // how fast it and its camera turn, against the usual
   want = null; // while slewing: the height it was sent to, or null
   agile = 1; // how much faster than the real one it turns and tilts its camera, for aiming
+  hurry = false; // somebody holds the button for more: then it goes half as fast again, and pulls harder
+  rush = 0; // how much of that is there by now, 0 to 1
   lean = { pitch: 0, roll: 0 };
   home = new Vector3();
   landed = false;
@@ -88,7 +93,8 @@ export class Drone {
     this.crashed = this.auto = null;
     this.engines = true;
     this.power = 1;
-    this.extra = this.swing = 0;
+    this.extra = this.swing = this.rush = 0;
+    this.hurry = false;
   }
 
   /** Engines off, or on again. In the air it falls until they run again. */
@@ -124,7 +130,9 @@ export class Drone {
   step(dt, st, env) {
     dt = Math.max(0, Math.min(dt, 0.05));
     if (this.crashed) return this.#fall(dt, env);
-    const m = this.gear, { tilt, roll, tough, r } = this.kind;
+    this.rush += ((this.hurry && !this.auto ? 1 : 0) - this.rush) * ease(dt, this.hurry ? 0.25 : 0.7);
+    if (this.rush < 0.001) this.rush = 0;
+    const m = this.rush ? hurried(this.gear, this.rush) : this.gear, { tilt, roll, tough, r } = this.kind;
     if (!this.landed) this.time += dt;
 
     this.#camera(dt, st);

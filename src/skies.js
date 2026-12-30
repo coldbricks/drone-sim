@@ -13,8 +13,12 @@ import { Places, STYLES, lines } from './tags.js';
 
 export const CALL = 'COLDBRICKS 1';
 const STORE = 'drone_sky', EVERY = 2.5, REPORT = 300, SEEN = 60000, _v = new Vector3(), _w = new Vector3();
-const USUAL = { planes: true, from: 'lol', busy: 'normal', listen: true, tags: 'radar', space: true, grid: false, watch: true };
+/** Whose voices one hears on the radio: everybody's, only what is said to the drone, or nobody's. */
+export const LISTEN = { all: 'EVERYBODY', mine: 'ONLY WHAT IS FOR YOU', off: 'OFF' };
+const USUAL = { planes: true, from: 'lol', busy: 'normal', listen: 'all', tags: 'radar', space: true, grid: false, watch: true };
 const hex = (css, name, or) => { const v = css(name).trim(); return /^#[0-9a-f]{6}$/i.test(v) ? v : or; };
+
+const after = (list, one) => list[(list.indexOf(one) + 1) % list.length];
 
 export class Skies {
   traffic = new Traffic();
@@ -40,10 +44,11 @@ export class Skies {
   constructor({ world, light, finish, depth, ask, told, store = localStorage }) {
     let kept = {};
     try { kept = JSON.parse(store.getItem(STORE) ?? '{}'); } catch { /* then as usual */ }
+    if (!(kept?.listen in LISTEN)) kept = { ...kept, listen: kept?.listen === false ? 'mine' : 'all' }; // it was only on or off before
     Object.assign(this, { world, ask, told, store, set: { ...USUAL, ...kept } });
     this.sky = new Sky((lat, lon) => ask('sky', lat, lon));
     this.watch = new Watch(this.sky);
-    this.made = new MadeUp({ sky: this.sky, speak: (part) => (this.set.listen ? told.radio?.(part) ?? null : null), taken: () => told.taken?.() ?? false, can: (text, one) => told.can?.(text, one) ?? true, height: (lat, lon) => world.surface(lat, lon) });
+    this.made = new MadeUp({ sky: this.sky, speak: (part) => (this.set.listen === 'all' ? told.radio?.(part) ?? null : null), taken: () => told.taken?.() ?? false, can: (text, one) => told.can?.(text, one) ?? true, height: (lat, lon) => world.surface(lat, lon) });
     this.made.busy = this.set.busy;
     this.planes = new Planes(light);
     this.walls = new Walls(world, { DEPTH: depth, u: finish.u });
@@ -56,7 +61,7 @@ export class Skies {
   colors(css) { this.look = { name: hex(css, '--kit-callsign', hex(css, '--bright', '#f1fcff')), text: hex(css, '--text', '#e6edee'), dim: hex(css, '--muted', '#a2b9ca'), bad: hex(css, '--alarm', '#ff1320'), ok: hex(css, '--ok', '#65e7b1'), near: hex(css, '--caution', '#f8c475'), field: hex(css, '--bg', '#04090e') }; }
 
   /** Turns one of its switches. */
-  turn(what, value = what === 'tags' ? STYLES[(STYLES.indexOf(this.set.tags) + 1) % STYLES.length] : !this.set[what]) {
+  turn(what, value = what === 'tags' ? after(STYLES, this.set.tags) : what === 'listen' ? after(Object.keys(LISTEN), this.set.listen) : !this.set[what]) {
     this.set[what] = value;
     this.store.setItem(STORE, JSON.stringify(this.set));
     if (what === 'busy') { this.made.busy = value; this.made.stop(this.traffic); }

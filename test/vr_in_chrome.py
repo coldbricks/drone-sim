@@ -3,7 +3,7 @@ and put on again, and counts how many of the pictures it asks for come in time. 
 
 Before anything asks for a VR session, our own driver has to have answered this browser. So a headset that really hangs on this computer is left alone.
 Needs Windows, the C++ compiler of Microsoft's Build Tools with a Windows SDK, Chrome, `pip install playwright pillow numpy`, and the page running with a key. The headers come from Khronos, once. One run is one map load.
-python test/vr_in_chrome.py [look] [smash] [rescue] [--port 8107] [--size 2064x2208] [--hz 90] [--other] [--keep]"""
+python test/vr_in_chrome.py [look] [menu] [smash] [rescue] [--port 8107] [--size 2064x2208] [--hz 90] [--other] [--keep]"""
 import argparse, ctypes as C, json, math, mmap, os, re, struct, subprocess, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
@@ -228,6 +228,105 @@ def look(c):
     c.ok("and on again", c.wait("sim.ears.ctx?.state !== 'suspended'", 4) and s.frames > n)
 
 
+def menu(c):
+    """Everything one points at: the crosshair, the switches, the keyboard. And what a pointing hand must not do to the sky."""
+    rig, at = c.rig, (.17, .95, -.3)
+    page, say, value = "()=>sim.vr().cabin.page", "()=>document.getElementById('say').textContent", "(n)=>sim.vr().cabin.chosen?.name===n?String(sim.vr().cabin.chosen.value??''):null"
+
+    def point(name):
+        p = c.js("(n)=>sim.vr().cabin.find(n)?.toArray()", name)
+        assert p, f"{name} is not on the page"
+        x, y, z = (a - b for a, b in zip(p, at))
+        rig.hand("right", at, math.degrees(math.atan2(x, -z)), math.degrees(math.atan2(y, math.hypot(x, z))))
+        time.sleep(.12)
+
+    def press(name):
+        point(name)
+        rig.press("right", "trigger", .07)
+
+    c.js("()=>{sim.setPlay('wreck',true);T.up(300);sim.vr().seat.sit(0)}")
+    rig.look(0, 38)
+    for k, (yaw, pitch) in enumerate([(90, 0), (-80, 20), (170, 35), (0, -52)]):  # the sky is even: whatever is thin and runs across it does not belong there
+        rig.hand("right", at, yaw, pitch)
+        time.sleep(.35)
+        e = rig.eyes()[0]
+        h, w, _ = e.shape
+        sky = e[:h // 2, w // 5:-w // 5]
+        thin = np.abs(sky[:, 4:-4] - (sky[:, :-8] + sky[:, 8:]) / 2).max(2) > 14
+        c.ok(f"no ring in the sky, hand {k + 1} of 4", thin.any(1).mean() < .2, f"{thin.any(1).mean():.0%} of the lines have something thin in them")
+    rig.look()
+    if c.js(page) is None:
+        rig.press("left", Y_B)
+    c.ok("a crosshair is on the menu", (point("DRONE") or True) and c.js("()=>sim.vr().cabin.aimed") and c.js("()=>sim.vr().cabin.chosen?.name") == "DRONE")
+    c.keep and rig.keep("crosshair")
+    rig.hand("right", at, 80, 0)
+    time.sleep(.15)
+    c.ok("and only there", not c.js("()=>sim.vr().cabin.aimed"))
+    for name, words in (("ATC RADIO", {"EVERYBODY", "ONLY WHAT IS FOR YOU", "OFF"}), ("TAGS ON YOUR HANDS", {"WHEN YOU LOOK", "OFF"})):
+        point(name)
+        was, seen = c.js(value, name), []
+        for _ in words:
+            rig.press("right", "trigger", .07)
+            time.sleep(.1)
+            seen.append(c.js(value, name))
+        c.ok(f"{name}: one press after the other", set(seen) == words and seen[-1] == was, " > ".join(seen))
+    c.ok("the radio does what the switch says", c.js("()=>sim.radio.hears===sim.skies.set.listen"))
+    press("DARES")
+    point("THE THRONE")
+    time.sleep(.1)
+    c.ok("a dare says what it wants when one points at it", "Make a toilet fly 100 feet." in c.js("()=>sim.vr().cabin.names"))
+    c.keep and rig.keep("dares")
+    rig.press("right", Y_B)
+    press("VIEW")
+    air = "()=>sim.light.uniforms.airLoss.value.y*1e6"
+    one = c.js(air)
+    press("HAZE")
+    time.sleep(.1)
+    two = c.js(air)
+    for _ in range(4):
+        rig.press("right", "trigger", .07)
+    time.sleep(.1)
+    c.ok("haze: more, and around to where it was", two > 1.5 * one and abs(c.js(air) - one) < .01, f"{one:.1f}, {two:.1f}")
+    press("SHARPNESS")
+    time.sleep(.6)
+    c.ok("sharpness: always the finest", c.js("()=>sim.vr().vr.sharp") == 6)
+    for _ in range(3):
+        rig.press("right", "trigger", .07)
+    c.ok("and by itself again", c.js("()=>sim.vr().vr.fixed") is None)
+    c.keep and rig.keep("view")
+    rig.press("right", Y_B)
+    press("PLACE")
+    had = c.js("()=>sim.areas.list.length")
+    press("SAVE THIS SPOT")
+    time.sleep(.8)
+    kept = c.js("()=>{const a=sim.areas.list.at(-1);return [a.id,a.name,a.start.lat]}")
+    c.ok("this spot is a place now", c.js("()=>sim.areas.list.length") == had + 1, kept[1])
+    c.keep and rig.keep("places")
+    c.js("async(id)=>{await fetch('api/areas/'+id,{method:'DELETE',headers:{'X-Drone-Sim':'1'}});await sim.areas.load()}", kept[0])
+    c.ok("and gone again", c.js("()=>sim.areas.list.length") == had)
+    press("GO TO AN ADDRESS")
+    for k in "42.65,-73.75X":
+        press(k)
+    press("DELETE")
+    c.ok("typed by pointing", "42.65,-73.75_" in c.js("()=>sim.vr().cabin.names"))
+    c.keep and rig.keep("type")
+    press("GO")
+    c.ok("and it flies there", c.wait("Math.abs(sim.area.start?.lat-42.65)<.01 && !sim.busy", 60), c.js("()=>sim.area.name"))
+    rig.hands()
+    before = c.js("()=>sim.drone.kind.modes.S.h")
+    c.js("()=>{sim.setPlay('free',true);T.up(300)}")
+    rig.s.hand[1].y, rig.s.hand[1].squeeze = 1, 1
+    time.sleep(6)
+    fast = c.js("()=>sim.drone.vel.length()")
+    c.ok("right grip: faster than its fastest gear", fast > 1.25 * before, f"{fast:.0f} instead of {before:.0f} m/s")
+    rig.s.hand[1].squeeze, rig.s.hand[0].squeeze = 0, 1
+    time.sleep(.4)
+    c.ok("left grip: slow and exact", c.js("()=>sim.drone.mode") == "C")
+    rig.s.hand[1].y = rig.s.hand[0].squeeze = 0
+    time.sleep(.3)
+    c.ok("and as it was, once both are let go", c.js("()=>sim.drone.mode!=='C'&&!sim.drone.hurry"))
+
+
 def smash(c):
     """A house, a meteor, and everything back up, with nothing but the two controllers."""
     rig = c.rig
@@ -271,7 +370,7 @@ def rescue(c):
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("parts", nargs="*", help="look, smash, rescue: only these")
+    a.add_argument("parts", nargs="*", help="look, menu, smash, rescue: only these")
     a.add_argument("--port", type=int, default=8107)
     a.add_argument("--size", default="2064x2208", help="of the picture for one eye")
     a.add_argument("--hz", type=int, default=90)
@@ -309,7 +408,7 @@ def main():
             c.ok("and says so", "PRESS VR ONCE MORE" in page.evaluate(say), page.evaluate(say))
             page.click("#vrOn")
         c.ok("VR: it starts", c.wait("sim.vr().vr.on", 20), page.evaluate(say))
-        for part in () if o.other else [p for p in (look, smash, rescue) if not o.parts or p.__name__ in o.parts]:
+        for part in () if o.other else [p for p in (look, menu, smash, rescue) if not o.parts or p.__name__ in o.parts]:
             try:
                 part(c)
             except Exception as e:

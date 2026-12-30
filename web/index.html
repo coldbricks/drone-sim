@@ -370,6 +370,7 @@ const coldbricksThemes = (() => {
  <ul id="list"></ul>
  <h2>THIS AREA</h2>
  <div class="row"><input id="name" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Name"><button id="save">SAVE THIS AREA</button></div>
+ <div class="row"><button id="mark" title="F9">SAVE THE SPOT WHERE THE DRONE IS</button></div>
  <div class="row"><button id="ring" title="G">RING HERE</button><button id="unring" title="Backspace">UNDO RING</button><span><span id="ringCount">0</span> RINGS</span></div>
  <div class="row"><button id="here">START HERE</button><button id="model">ADD 3D MODEL</button><input id="file" type="file" accept=".glb" hidden></div>
  <ul id="models"></ul>
@@ -415,6 +416,7 @@ const coldbricksThemes = (() => {
 <aside class="window" id="skies" hidden><div class="title"><span>SKY</span><button data-act="back" title="Esc">×</button></div><div class="body">
  <div class="row"><button data-act="traffic" id="skyPlanes">PLANES</button><select id="skyFrom" aria-label="Where the planes are from"><option value="lol">REAL, FROM ADSB.LOL</option><option value="fi">REAL, FROM ADSB.FI</option><option value="sim">SIMULATED</option></select><button data-act="tags" id="skyTags"></button></div>
  <div class="row"><button data-act="airspace" id="skySpace">AIRSPACE</button><button data-act="grid" id="skyGrid">DRONE GRID</button><button data-act="watched" id="skyWatch">A CONTROLLER WATCHES</button><button data-act="voice" title="Read what the controller says, and hear it in the simulator">WITH YOUR VOICE</button></div>
+ <div class="row"><button data-act="listen" id="skyListen" title="F8"></button></div>
  <h2>THE AIR HERE</h2>
  <p id="skyNow"></p>
  <p class="small" id="skyReport"></p>
@@ -425,7 +427,7 @@ const coldbricksThemes = (() => {
   <h2>ON THE RADIO</h2>
   <p class="small" id="skyField"></p>
   <ul id="skyLog"></ul>
-  <div class="row"><button data-act="listen" id="skyListen">LISTEN</button><label for="skyBusy">HOW BUSY</label><select id="skyBusy"><option value="quiet">QUIET</option><option value="normal">NORMAL</option><option value="push">A PUSH</option></select></div>
+  <div class="row"><label for="skyBusy">HOW BUSY</label><select id="skyBusy"><option value="quiet">QUIET</option><option value="normal">NORMAL</option><option value="push">A PUSH</option></select></div>
  </div>
  <h2>UP THERE RIGHT NOW</h2>
  <p class="small" id="skyWho"></p>
@@ -460,6 +462,8 @@ const coldbricksThemes = (() => {
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
  <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
  <tr><td>Sound, clear everything</td><td></td><td>J, Z</td></tr>
+ <tr><td>ATC radio: everybody, only what is for you, off</td><td></td><td>F8</td></tr>
+ <tr><td>Save the spot where the drone is</td><td></td><td>F9</td></tr>
 </table>
 <table id="gameKeys" hidden>
  <tr><th></th><th>XBOX</th><th>KEYBOARD, MOUSE</th></tr>
@@ -481,6 +485,8 @@ const coldbricksThemes = (() => {
  <tr><td>Slew: put the drone anywhere, type an altitude</td><td>Hold left stick in</td><td>Y</td></tr>
  <tr><td>Out, or never mind</td><td>B</td><td>X, Esc</td></tr>
  <tr><td>Sound, clear everything</td><td></td><td>J, Z</td></tr>
+ <tr><td>ATC radio: everybody, only what is for you, off</td><td></td><td>F8</td></tr>
+ <tr><td>Save the spot where the drone is</td><td></td><td>F9</td></tr>
 </table>
 <h2>ANIMAL RESCUE</h2>
 <table>

@@ -7,6 +7,9 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { DEVELOP } from './develop.js';
 import { PALETTE } from './heat.js';
 
+/** How one likes the picture: how bright, and how strong its colors are, 1 and 1 as it is. The same for every camera. */
+export const TASTE = { value: new Vector2(1, 1) };
+
 export const DEPTH = /* glsl */`
   varying vec2 spot; uniform sampler2D depth; uniform vec2 lens, ndc, small; // the two numbers of the lens that matter, how depths are written; how many pixels the small pictures have
   float away(vec2 at) { return lens.y / (textureLod(depth, at, 0.).r * ndc.x + ndc.y + lens.x); }`;
@@ -30,10 +33,10 @@ const SHADE = /* glsl */`${DEPTH}
 /** For a headset: a spot right on what the hand points at, however far that is, and how dark it gets to the sides, or everywhere. */
 const HAND = /* glsl */`
   uniform vec4 beam; uniform vec3 beamWay, beamIs; uniform vec2 dusk; // beam: where the hand is as the camera sees it, and how large the spot is one meter away. beamWay: where it points, beamIs: the color of the spot
-  vec3 pointed(vec3 c, vec2 at, vec2 open) {
+  vec3 pointed(vec3 c, vec2 at, vec2 open) { // only close to it: exactly across from where the hand points d leaps from pixel to pixel, and its soft edge would run around the whole sky as a thin ring
     if (beam.w > 0.) {
-      vec3 o = vec3(at * open, -1.) * away(spot) - beam.xyz; float t = dot(o, beamWay), d = length(o - beamWay * t) / (beam.w * max(t, .3)), e = max(fwidth(d), .02);
-      if (t > 0.) c = mix(c, beamIs, max(1. - smoothstep(.2 - e, .2 + e, d), (1. - smoothstep(.09, .09 + e, abs(d - .9))) * .85));
+      vec3 o = vec3(at * open, -1.) * away(spot) - beam.xyz; float t = dot(o, beamWay), d = length(o - beamWay * t) / (beam.w * max(t, .3)), e = clamp(fwidth(d), .02, 1.5);
+      if (t > 0. && d < 3.) c = mix(c, beamIs, max(1. - smoothstep(.2 - e, .2 + e, d), (1. - smoothstep(.09, .09 + e, abs(d - .9))) * .85));
     }
     return dusk.x + dusk.y > 0. ? c * (1. - dusk.x * smoothstep(.5, 1.1, length(at * open))) * (1. - dusk.y) : c;
   }`;
@@ -63,7 +66,7 @@ const UP = /* glsl */`
 
 const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP} ${HAND}
   uniform sampler2D pic, smoke, shade, glow; uniform float smoking, shading, streaks, own, changing; uniform vec2 dots, px; uniform mat4 before; // before: from a spot in this picture to where it was in the one before
-  uniform vec4 wave; uniform vec2 open, mid, push; // wave: the middle of a wave of pressure as the camera sees it, and how wide it is by now, push: how thick it is and how hard it bends the light
+  uniform vec2 taste; uniform vec4 wave; uniform vec2 open, mid, push; // wave: the middle of a wave of pressure as the camera sees it, and how wide it is by now, push: how thick it is and how hard it bends the light
   /** Where one tile takes the place of another, the two share the pixels, grain by grain (light.js). Evenly over three by three pixels both are there at once, and it is a soft change. Only what stands behind such a tile shines through it. */
   vec3 even(vec4 c, float z) {
     ivec2 at = ivec2(spot / px), end = textureSize(pic, 0) - 1; float m = clamp(2. - 2. * c.a, 0., 1.), all = 1.; vec3 sum = max(c.rgb, vec3(0.));
@@ -89,7 +92,8 @@ const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP} ${HAND}
     if (smoking > 0.) { vec4 s = up(smoke, z); c = c * s.a + s.rgb; }
     c *= 1. + min(ring * push.y * 3., .25);
     vec3 g = vec3(0.); for (int l = 0; l < 6; l++) { vec2 o = exp2(float(l)) * .5 / dots; g += (textureLod(glow, spot + o, float(l)).rgb + textureLod(glow, spot - o, float(l)).rgb + textureLod(glow, spot + vec2(o.x, -o.y), float(l)).rgb + textureLod(glow, spot + vec2(-o.x, o.y), float(l)).rgb) * .25 * (l < 2 ? .10 : .055); }
-    gl_FragColor = vec4(develop(c + g), 1.);
+    vec3 seen = develop((c + g) * taste.x); if (taste.y != 1.) seen = max(mix(vec3(dot(seen, vec3(.2126, .7152, .0722))), seen, taste.y), vec3(0.));
+    gl_FragColor = vec4(seen, 1.);
     #include <colorspace_fragment>
     gl_FragColor.rgb = pointed(gl_FragColor.rgb, spot0 * 2. - 1. + mid, open);
     gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
@@ -146,7 +150,7 @@ export class Finish {
     this.raw = raw;
     this.exact = exact;
     ndc.value.set(exact ? 1 : 2, exact ? 0 : -1);
-    const u = this.u = { pic: { value: null }, depth: { value: null }, smoke: { value: null }, shade: { value: null }, glow: { value: null }, raw: { value: 0 }, ndc, lens: { value: new Vector2() }, small: { value: new Vector2() }, open: { value: new Vector2() }, mid: { value: new Vector2() }, beam: { value: new Vector4() }, beamWay: { value: new Vector3() }, beamIs: { value: new Vector3(1, 1, 1) }, dusk: { value: new Vector2() }, px: { value: new Vector2() }, dots: { value: new Vector2() }, zone: { value: new Vector4() }, smoking: { value: 0 }, shading: { value: 0 },
+    const u = this.u = { pic: { value: null }, depth: { value: null }, smoke: { value: null }, shade: { value: null }, glow: { value: null }, raw: { value: 0 }, ndc, lens: { value: new Vector2() }, small: { value: new Vector2() }, open: { value: new Vector2() }, mid: { value: new Vector2() }, beam: { value: new Vector4() }, beamWay: { value: new Vector3() }, beamIs: { value: new Vector3(1, 1, 1) }, dusk: { value: new Vector2() }, taste: TASTE, px: { value: new Vector2() }, dots: { value: new Vector2() }, zone: { value: new Vector4() }, smoking: { value: 0 }, shading: { value: 0 },
       wave: { value: new Vector4() }, push: { value: new Vector2(1, 0) }, streaks: { value: 0 }, own: { value: 0 }, changing: { value: 0 }, before: { value: new Matrix4() }, cold: { value: null }, chip: { value: new Vector2(1280, 720) }, span: { value: new Vector2(0, 30) }, palette: { value: 0 }, tick: { value: 0 }, hotFrom: { value: 20 } };
     this.quads = Object.fromEntries(Object.entries({ SHADE, SOFTEN, GLOW, LAST, CHIP, FIELDS, HEAT }).map(([k, fragmentShader]) => [k, new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader, depthTest: false, depthWrite: false, blending: NoBlending }))]));
     this.fields = new WebGLRenderTarget(64, 36, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });

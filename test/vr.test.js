@@ -125,3 +125,19 @@ test('how often the headset asks: right even when nearly every picture comes lat
   }
   assert.equal(beatOf([300, 400]), null);
 });
+
+test('somebody wants it one way: exactly as fine as that, whatever comes late, and by itself again afterward', () => {
+  const vr = make();
+  vr.fixed = 6; vr.sharp = 3;
+  assert.equal(vr.spent(1, 1e6), true, 'at once');
+  for (let t = 1e6; t < 1.02e6; t += 22) { vr.gap = 22; assert.equal(vr.spent(30, t), false); }
+  assert.equal(vr.sharp, 6);
+  assert.equal(vr.brace(true), false, 'not even for a meteor');
+  assert.equal(vr.sharp, 6);
+  vr.fixed = 2;
+  vr.spent(1, 1.03e6);
+  assert.equal(vr.sharp, 2);
+  vr.fixed = null;
+  fly(vr, 60, () => 4, 1.04e6);
+  assert.equal(vr.sharp, 6);
+});

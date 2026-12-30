@@ -64,3 +64,11 @@ test('the heat camera has two lines of its own', () => {
   l.save();
   assert.equal(new Look(s).marker, false);
 });
+
+test('more lines can be in the window, and BACK TO NORMAL counts for them, too', () => {
+  const l = new Look(shelf()), d = { zoom: 1 }, haze = { name: 'HAZE', value: 'NONE', by: 0, step(n) { this.by += n; }, back() { this.by = 0; } }, all = l.rows(d, feet, true, null, null, null, [haze]);
+  assert.ok(all.indexOf(haze) > 0 && all.indexOf(haze) < all.length - 1);
+  haze.step(-1);
+  all.at(-1).step(1);
+  assert.equal(haze.by, 0);
+});

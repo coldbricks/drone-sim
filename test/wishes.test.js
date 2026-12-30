@@ -26,3 +26,30 @@ test('nonsense in the memory, or no memory at all, is as usual', () => {
   assert.ok(new Wishes(null).usual);
   assert.ok(new Wishes({ getItem() { throw new Error('forbidden'); }, setItem() { throw new Error('forbidden'); } }).usual);
 });
+
+test('everything on the hands goes away with one press, and comes back with the next', () => {
+  const m = memory(), w = new Wishes(m);
+  assert.ok(w.tags);
+  w.untag();
+  assert.deepEqual([w.tags, w.get('labels'), w.get('screen')], [false, 0, 0]);
+  assert.ok(!new Wishes(m).tags, 'the next time, too');
+  w.untag();
+  assert.deepEqual([w.tags, w.get('labels'), w.get('screen')], [true, 1, 1]);
+  w.next('screen'); // only one of the two is there: still something to switch off
+  assert.ok(w.tags);
+  w.untag();
+  assert.ok(!w.tags);
+});
+
+test('the picture: as it is unless somebody wants it otherwise, step by step to the ends, and back without touching the rest', () => {
+  const w = new Wishes(memory());
+  assert.deepEqual(['haze', 'bright', 'color', 'sharp'].map((k) => w.get(k)), [1, 1, 1, -1]);
+  for (let i = 0; i < 9; i++) w.step('haze', -1);
+  assert.equal(w.get('haze'), 0);
+  for (let i = 0; i < 9; i++) w.step('haze', 1);
+  assert.equal(w.said('haze'), 'A LOT');
+  w.next('far');
+  const far = w.get('far');
+  w.reset(['haze']);
+  assert.deepEqual([w.get('haze'), w.get('far')], [1, far]);
+});

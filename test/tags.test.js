@@ -64,10 +64,29 @@ test('who flies for somebody wears that color', async () => {
 });
 
 test('a long message from the radio takes two lines in the headset', async () => {
-  const { inTwo, rows } = await import('../src/cabin.js');
-  assert.deepEqual([4, 20, 21, 25].map(rows), [5, 5, 6, 7], 'no button falls off the menu');
+  const { inTwo, wrap } = await import('../src/cabin.js');
   assert.deepEqual(inTwo('LANDED. Push up to take off.'), ['LANDED. Push up to take off.']);
   const two = inTwo('COLDBRICKS 1, POSSIBLE PILOT DEVIATION. ADVISE YOU CONTACT ALBANY APPROACH AT 555-0147.');
   assert.equal(two.length, 2);
   assert.ok(Math.abs(two[0].length - two[1].length) < 14 && two.join(' ').endsWith('AT 555-0147.'));
+});
+
+test('every button of the menu is on it, next to the others and not on top of them', async () => {
+  const { tiles } = await import('../src/cabin.js'), apart = (a, b) => a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01;
+  for (const [items, across] of [...[1, 4, 20, 21, 24, 28].map((n) => [Array(n).fill({})]), [[{ wide: 10 }, ...Array(40).fill({}), { wide: 2 }, { wide: 4 }, { wide: 2 }, { wide: 2 }], 10]]) {
+    const all = tiles(items, across);
+    assert.equal(all.length, items.length);
+    for (const t of all) assert.ok(t.x >= 18 && t.y >= 120 && t.x + t.w <= 1382.01 && t.y + t.h <= 942.01 && t.h > 95, JSON.stringify(t));
+    all.forEach((a, i) => all.slice(i + 1).forEach((b) => assert.ok(apart(a, b))));
+  }
+  const keys = tiles([{ wide: 10 }, ...Array(40).fill({})], 10);
+  assert.ok(Math.abs(keys[0].w - 1364) < 0.01 && keys[1].y > keys[0].y && keys[10].y === keys[1].y && keys[11].y > keys[10].y, 'one line for what was typed, and ten keys in a row');
+});
+
+test('who made the world stands in lines short enough to read, and no word is lost', async () => {
+  const { wrap } = await import('../src/cabin.js'), text = 'Google Maps · Google; Airbus; Landsat / Copernicus · What breaks is our own work: outlines © OpenStreetMap contributors and USA Structures · Traffic: roads © OpenStreetMap contributors, counts by the FHWA';
+  const all = wrap(text, 96);
+  assert.ok(all.length > 1 && all.length < 4 && all.every((l) => l.length <= 96 && !/^·|·$/.test(l)));
+  for (const w of text.split(/[ ·]+/)) assert.ok(all.join(' ').includes(w), w);
+  assert.deepEqual(wrap(''), []);
 });

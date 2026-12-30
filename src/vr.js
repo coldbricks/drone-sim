@@ -48,6 +48,7 @@ export class Vr {
   took = 0; // milliseconds from the beginning of a picture until it was drawn, with the graphics card if it waits for that
   sharp = SHARP.length - 1; // how finely it is drawn, one of the steps above
   most = 12.6e6; // so many pixels the headset's picture has at most, both eyes together. Many ask for far more, and then handing it over alone takes a good part of the time
+  fixed = null; // somebody wants it exactly this fine, one of the steps, whatever comes late. null: it finds out by itself
   braced = false; // something heavy is on its way: it is drawn coarser before that, not after the first pictures came late, see brace()
   #calm = 0; // how fine it was before
   depth = 1; // how far apart the eyes are, times as far as they really are
@@ -145,7 +146,7 @@ export class Vr {
 
   /** on: the physics needs the graphics card as well for a while. Two steps coarser at once, and as fine as before when that is over. True when it changed. */
   brace(on) {
-    if (on === this.braced) return false;
+    if (on === this.braced || this.fixed !== null) return false;
     this.braced = on;
     const was = this.sharp;
     if (on) { this.#calm = was; this.sharp = Math.max(Math.min(was, 2), was - 2); } else { this.sharp = Math.max(was, Math.min(this.#calm, was + 2)); this.#up = 0; }
@@ -309,6 +310,7 @@ export class Vr {
    *  time the browser and the headset need for themselves. Too many of them twice in a row, or far too many: coarser, step by step, until it is good. If it does not get better, something else is in the way, or the headset only asks half
    *  as often on purpose: then it is as sharp as before and left alone for a while. And finer again as soon as that seems to fit, each time a little later when it did not. True when it changed. */
   spent(card, now = performance.now()) {
+    if (this.fixed !== null) { const same = this.sharp === this.fixed; this.sharp = this.fixed; this.braced = false; this.#cost = []; this.#seen = this.#late = 0; this.#since = now; return !same; }
     const { gap, beat, sharp: was, waits } = this, quick = beat < 9.5; // 120 times a second and more: there a late one is shorter, and it is worth a little sharpness, but not all of it
     if (now - this.#since < 700 || gap > 400) { this.#cost = []; this.#seen = this.#late = 0; return false; } // what was just loaded or made does not count
     if (waits) card = this.took;

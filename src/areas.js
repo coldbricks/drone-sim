@@ -20,6 +20,7 @@ export class Areas {
     this.sim = sim;
     $('go').onsubmit = (e) => { e.preventDefault(); this.find($('where').value); };
     $('save').onclick = () => this.keep();
+    $('mark').onclick = () => this.mark();
     $('here').onclick = () => { this.now.start = sim.start(); this.now.moved = true; this.changed('Start moved here'); };
     $('ring').onclick = () => this.ring();
     $('unring').onclick = () => this.unring();
@@ -35,8 +36,9 @@ export class Areas {
 
   async load() { this.list = (await api('areas')).areas; }
 
+  /** Flies to an address or a place. Gives what is wrong with it, or null. */
   async find(q) {
-    if (!q.trim()) return;
+    if (!q.trim()) return null;
     $('found').textContent = 'Searching...';
     try {
       const p = await api(`find?q=${encodeURIComponent(q)}&near=${this.sim.near().map((x) => x.toFixed(4))}`);
@@ -44,7 +46,21 @@ export class Areas {
       $('where').value = '';
       $('where').blur();
       await this.sim.go({ name: p.name, spot: { lat: p.lat, lon: p.lon }, rings: [], models: [], layers: [] });
-    } catch (err) { $('found').textContent = err.message; }
+      return null;
+    } catch (err) { return $('found').textContent = err.message; }
+  }
+
+  /** Keeps the spot where the drone is right now as a place of its own, whatever else is here, and gives it a name nobody has to type. */
+  async mark() {
+    const { sim } = this, start = sim.start(), had = new Set(this.list.map((x) => x.name)), name = sim.called(start);
+    let one = name;
+    for (let i = 2; had.has(one); i++) one = `${name}, NO. ${i}`;
+    try {
+      const { name: kept } = await api('areas', { method: 'POST', body: { name: one, start, rings: [], models: [], layers: [], light: sim.shown, photo: this.now?.photo } });
+      await this.load();
+      this.draw();
+      say(`${kept} IS SAVED`, 'good', 4);
+    } catch (err) { say(err.message, 'warn', 8); }
   }
 
   /** Everything an area is, from what is in the world right now. */

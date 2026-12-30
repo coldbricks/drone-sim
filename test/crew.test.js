@@ -67,3 +67,37 @@ test('without the sound on, or without a voice, nobody hears anything and the tr
   ears.on = false;
   assert.equal(r.chat('COLDBRICKS ONE, GO AROUND.'), null);
 });
+
+test('one switch: everybody, only what is for the drone, or nobody at all, and whoever speaks right then stops', async () => {
+  const lines = ['SOUTHWEST THIRTY-EIGHT, TURN LEFT HEADING ONE ZERO ZERO.', 'COLDBRICKS ONE, CONTACT TOWER.'], OTHER = 'SOUTHWEST THIRTY-EIGHT, TURN LEFT HEADING 100.', OWN = 'COLDBRICKS 1, CONTACT TOWER.', loud = (g) => Math.abs(g.gain.value - 0.62 * 0.72) < 1e-6 || g.gain.value === 0.62;
+  for (const [who, others, own] of [['all', true, true], ['mine', false, true], ['off', false, false]]) {
+    const a = radio(), b = radio();
+    a.r.store(store(lines), get); b.r.store(store(lines), get);
+    a.r.tune(who); b.r.tune(who);
+    assert.equal(a.r.chat(OTHER) !== null, others, who);
+    assert.equal(b.r.say(OWN), own, who);
+    await settle();
+    assert.deepEqual([a.ctx.gains.some(loud), b.ctx.gains.some(loud)], [others, own], who);
+  }
+  const { r, ctx } = radio(); // in the middle of a sentence
+  r.store(store(lines), get);
+  r.chat(OTHER);
+  await settle();
+  const g = ctx.gains.find(loud);
+  r.tune('mine');
+  assert.equal(g.gain.goes, 0, 'the others stop');
+  ctx.currentTime += 0.2;
+  assert.ok(!r.taken && r.say(OWN), 'and it is quiet');
+  await settle();
+  const h = ctx.gains.filter(loud).at(-1);
+  r.tune('mine');
+  assert.equal(h.gain.goes, undefined, 'what is for the drone goes on');
+  r.tune('off');
+  assert.equal(h.gain.goes, 0);
+  const late = radio(); // its sound was still on its way
+  late.r.store(store(lines), get);
+  assert.ok(late.r.chat(OTHER) !== null);
+  late.r.tune('off');
+  await settle();
+  assert.ok(!late.ctx.gains.some(loud) && !late.r.taken, 'nobody says anything after that');
+});
