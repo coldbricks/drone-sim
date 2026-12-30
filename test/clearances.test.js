@@ -9,8 +9,8 @@ import { KNOWN } from '../src/wings.js';
 const a = { name: 'ALBANY', tower: 'ALBANY', center: 'BOSTON', runway: '19', leave: '28', ils: true, letter: 'BRAVO', altimeter: '2992', freq: { tower: '119.5', ground: '121.7', center: '132.65' } }, first = (l) => l[0], say = (f, x = {}) => plain(f('SOUTHWEST 38', a, x, first));
 
 test('clearances have the order of the book', () => {
-  assert.equal(say(ATC.clear, { miles: 6, by: 'L', heading: '220', high: 2500 }), 'SOUTHWEST 38, 6 MILES FROM THE RUNWAY, TURN LEFT HEADING 220, MAINTAIN 2,500 UNTIL ESTABLISHED ON THE LOCALIZER, CLEARED ILS RUNWAY 19 APPROACH.'); // 5-9-4: position, turn, altitude, clearance
-  assert.equal(plain(ATC.clear('X', { ...a, ils: false }, { miles: 6, by: 'R', heading: '160', high: 2500 })), 'X, 6 MILES FROM THE RUNWAY, TURN RIGHT HEADING 160, MAINTAIN 2,500 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 19 APPROACH.');
+  assert.equal(say(ATC.clear, { miles: 6, by: 'L', heading: '220', high: 2500 }), 'SOUTHWEST 38, 6 MILES FROM THE AIRPORT, TURN LEFT HEADING 220, MAINTAIN 2,500 UNTIL ESTABLISHED ON THE LOCALIZER, CLEARED ILS RUNWAY 19 APPROACH.'); // 5-9-4: position, turn, altitude, clearance
+  assert.equal(plain(ATC.clear('X', { ...a, ils: false }, { miles: 6, by: 'R', heading: '160', high: 2500 })), 'X, 6 MILES FROM THE AIRPORT, TURN RIGHT HEADING 160, MAINTAIN 2,500 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 19 APPROACH.');
   assert.equal(say(ATC.land, { wind: { from: '210', at: 8 } }), 'SOUTHWEST 38, ALBANY TOWER, RUNWAY 19, WIND 210 AT 8, CLEARED TO LAND.'); // 3-10-5: the runway first
   assert.equal(say(ATC.go, { wind: { calm: true } }), 'SOUTHWEST 38, FLY RUNWAY HEADING, WIND CALM, RUNWAY 28, CLEARED FOR TAKEOFF.'); // 3-9-10
   assert.equal(say(ATC.wait, { traffic: 4 }), 'SOUTHWEST 38, RUNWAY 28, LINE UP AND WAIT. TRAFFIC, 4 MILE FINAL.'); // 3-9-4

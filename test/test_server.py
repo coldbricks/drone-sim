@@ -1,5 +1,5 @@
 """The server, tried from outside: a copy of its own on another port, with a made-up key and an empty data folder.  python -m unittest discover test"""
-import http.client, json, os, shutil, subprocess, sys, tempfile, time, unittest, urllib.parse
+import http.client, json, os, re, shutil, subprocess, sys, tempfile, time, unittest, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 import roads
@@ -162,6 +162,9 @@ class Server(unittest.TestCase):
         if len(opened) == 2:  # else there is neither Chrome nor Edge on this computer
             vr, plain = opened
             self.assertIn("--no-sandbox", vr)
+            rule = next(a for a in vr if a.startswith("--host-resolver-rules="))
+            self.assertTrue(rule.startswith("--host-resolver-rules=MAP * ~NOTFOUND"), "it finds no other computer")
+            self.assertEqual(re.findall(r"EXCLUDE ([^,]+)", rule), ["127.0.0.1", "localhost", "tile.googleapis.com"])
             self.assertTrue(any(a.startswith("--user-data-dir=") and a.endswith("chrome-vr") for a in vr), "a profile of its own")
             self.assertTrue(any(a.startswith("--app=http://127.0.0.1:") for a in vr), "and only our page")
             self.assertNotIn("--no-sandbox", plain)
@@ -173,6 +176,23 @@ class Server(unittest.TestCase):
         status, page = ask("GET", "/")
         self.assertEqual(status, 200)
         self.assertNotIn(KEY.encode(), page)
+
+    def test_a_path_never_leads_to_another_computer(self):
+        import server
+        went, was = [], server.Path.resolve
+        server.Path.resolve = lambda self, *a, **k: went.append(str(self)) or was(self, *a, **k)
+        try:
+            for path in ("/\\\\192.0.2.1\\share\\a.png", "//192.0.2.1/share/a.png", "/models/\\\\192.0.2.1\\share\\a.glb", "/skins/\\\\192.0.2.1\\share\\a.jpg", "/C:/a.png", "/app.js:other"):
+                self.assertIsNone(server.page_file(path), path)
+            self.assertEqual(went, [], "it did not even look")
+            self.assertIsNotNone(server.page_file("/index.html"))
+        finally:
+            server.Path.resolve = was
+        self.assertEqual(ask("GET", "/%5c%5c192.0.2.1%5cshare%5ca.png")[0], 404)
+
+    def test_our_pictures_are_not_for_other_websites(self):
+        for site, mode, dest, status in (("cross-site", "no-cors", "image", 403), ("same-site", "no-cors", "script", 403), ("cross-site", "navigate", "iframe", 403), ("cross-site", "navigate", "document", 200), ("none", "navigate", "document", 200), ("same-origin", "no-cors", "image", 200)):
+            self.assertEqual(ask("GET", "/index.html", headers={"Sec-Fetch-Site": site, "Sec-Fetch-Mode": mode, "Sec-Fetch-Dest": dest})[0], status, (site, mode, dest))
 
     def test_surfaces_are_the_sharp_ones_or_the_small_ones(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -253,6 +273,31 @@ class Server(unittest.TestCase):
         (self.data / "roads" / "2132_-3688.json").write_text(json.dumps({"version": roads.VERSION, "at": round(time.time()), "counted": True, "ways": ways, "signs": []}), encoding="utf-8")
         self.assertEqual(ask("GET", "/api/spans?row=2132&col=-3688"), (200, ways[:1]))
         self.assertEqual(ask("GET", "/api/spans?row=nowhere&col=0")[0], 400)
+
+    def test_a_service_that_hangs_up_is_told_and_nobody_waits_forever(self):
+        import server
+        page, was = server.Page.__new__(server.Page), server.Page.route
+        page.headers, page.close_connection = {"Host": f"127.0.0.1:{server.PORT}", "X-Drone-Sim": "1"}, False
+        try:
+            for wrong, status in ((http.client.RemoteDisconnected("Remote end closed connection without response"), 502), (ConnectionResetError(10054, "reset"), 502), (http.client.IncompleteRead(b"half"), 502),
+                                  (urllib.error.URLError("no net"), 502), (TimeoutError(), 504), (ValueError("no number"), 400), (server.Refused(404, "Not here"), 404)):
+                def route(self, body):
+                    raise wrong
+                server.Page.route = route
+                code, body = page.reply()
+                self.assertEqual(code, status, wrong)
+                self.assertTrue(body["error"])
+        finally:
+            server.Page.route = was
+
+    def test_a_short_link_only_leads_to_google(self):
+        import server
+        go = server.OnlyGoogle()
+        ask = urllib.request.Request("https://maps.app.goo.gl/x")
+        self.assertEqual(go.redirect_request(ask, None, 302, "", {}, "https://www.google.com/maps/@42,-73").full_url, "https://www.google.com/maps/@42,-73")
+        for url in ("http://192.168.1.1/", "http://169.254.169.254/latest", "https://example.com/google.com", "https://google.com.example.com/", "http://127.0.0.1:8107/api/key"):
+            with self.assertRaises(server.Refused, msg=url):
+                go.redirect_request(ask, None, 302, "", {}, url)
 
     def test_places_without_the_internet(self):
         find = lambda q: ask("GET", "/api/find?q=" + urllib.parse.quote(q, safe=""))

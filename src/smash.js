@@ -7,8 +7,12 @@ const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLO
 const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
+const AT = { big: 28, rope: 28 + BIG, tune: 32 + BIG, room: 40 + BIG, late: 56 + BIG, base: 60 + BIG, all: 64 + BIG }; // where what is in `now`, see Now in smash.wgsl.js
 const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things']);
 const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
+
+/** Is it on the list of what is large? A ball is, whatever its size: it is so heavy that it gets its turn after all that it touches. */
+const large = (t) => Boolean(t.ball) || Math.max(...t.s) > 5.6;
 
 export class Smash {
   n = 2; // things so far, with the ground and the drone
@@ -19,6 +23,7 @@ export class Smash {
   big = [1]; // what is too large for the cells: the drone, balls, long beams
   rope = null; // { i, length }
   push = [0, -9.81, 0];
+  low = 0; // the lowest ground there is
   sea = null; // how high the water stands, if there is any: whatever lies more than 3.5 meters under that is under water
   late = 0; // 0 to 1: is the worst over? Then it goes by these rules, and things come to rest sooner. Up to 2: boards that are stuck in each other tremble, and are held tighter and tighter
   later = { stiff: 16, fade: 0.995, learn: 1, rub: 8 }; // rub: how hard wood rubs on wood, see the shader. A stronger calm on top of that would hold a floor in the air whose posts are gone
@@ -33,7 +38,7 @@ export class Smash {
   contacts = CONTACTS; // how many there were lately
   turns = null; // how many things of each color there were lately
   #staging = [];
-  #now = new ArrayBuffer(336);
+  #now = new ArrayBuffer(4 * AT.all);
   #land = [[0, 0, 0, 0], [0, 0, 0, 0]];
   #blast = null;
 
@@ -126,7 +131,7 @@ export class Smash {
    *  bonds: [{ a, b, n: direction from b to a as a sees it, la, lb: four points each, pull, shear: how much a point holds, force: what each point carried when it stood before, five numbers each }], a and b counted within the list, b = -1 is the ground. */
   static pack(list, bonds = [], colors = null) {
     const n = list.length, m = bonds.length, thing = new ArrayBuffer(n * 64), f = new Float32Array(thing), u = new Uint32Array(thing), pose = new Float32Array(n * 8), motion = new Float32Array(n * 8), mark = new Uint32Array(n), big = [];
-    list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (t.ball || Math.max(...t.s) > 5.6) big.push(i); });
+    list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (large(t)) big.push(i); });
     const glue = new Float32Array(m * 36), hold = new ArrayBuffer(m * 304), hf = new Float32Array(hold), hu = new Uint32Array(hold), next = new Uint32Array(4 * m).fill(NONE), start = new Uint32Array(2 * n).fill(NONE); // see links in smash.wgsl.js
     bonds.forEach((g, k) => {
       glue.set([...g.n, 0], 36 * k);
@@ -189,7 +194,7 @@ export class Smash {
     }
     let motion = pack.motion;
     if (v) { motion = motion.slice(); for (let i = 0; i < 8 * n; i += 8) { const [a, b, c] = to.w ?? [0, 0, 0], x = pose[i] - x0, y = pose[i + 1] - y0, z = pose[i + 2] - z0; motion[i] = v[0] + b * z - c * y; motion[i + 1] = motion[i + 3] = v[1] + c * x - a * z; motion[i + 2] = v[2] + a * y - b * x; motion[i + 4] = a; motion[i + 5] = b; motion[i + 6] = c; } } // it comes along with a speed of its own
-    for (const i of pack.big) this.#big(first + i);
+    for (const i of pack.big) f[16 * i + 14] = this.#big(first + i);
     queue.writeBuffer(b.things, first * 64, thing);
     queue.writeBuffer(b.pose, first * 32, pose);
     queue.writeBuffer(b.motion, first * 32, motion);
@@ -256,18 +261,19 @@ export class Smash {
     this.turns = null;
   }
 
-  #big(i) { if (this.big.length < BIG) this.big.push(i); }
+  /** Puts it on the list of what is large, if there is room. Gives what the shader wants to know about that, see Thing. */
+  #big(i) { if (this.big.length >= BIG) return 0; this.big.push(i); return 1; }
 
   /** One single thing, in a place that was left free if there is one. */
   put(t) {
     if (!this.free.length) return this.add([t]);
     const i = this.free.pop(), thing = new ArrayBuffer(64), { queue } = this.device;
     Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, t);
+    if (large(t)) new Float32Array(thing)[14] = this.#big(i);
     queue.writeBuffer(this.b.things, i * 64, thing);
     queue.writeBuffer(this.b.pose, i * 32, new Float32Array([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])]));
     queue.writeBuffer(this.b.motion, i * 32, new Float32Array([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0]));
     for (const k of [1, 2, 3]) queue.writeBuffer(this.b.marks, (k * MOST + i) * 4, new Uint32Array(1));
-    if (t.ball || Math.max(...t.s) > 5.6) this.#big(i);
     return i;
   }
 
@@ -287,7 +293,7 @@ export class Smash {
   /** Where the drone is and how fast, or null when it is not there. */
   fly(p, v, r = 0.24) {
     const { queue } = this.device, thing = new ArrayBuffer(64);
-    if (Boolean(p) !== Boolean(this.flies) || (p && r !== this.girth)) { this.girth = r; if (p) Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, { p: [0, 0, 0], ball: r, mass: 900, made: 4, grip: 0.4 }); queue.writeBuffer(this.b.things, 64, thing); }
+    if (Boolean(p) !== Boolean(this.flies) || (p && r !== this.girth)) { this.girth = r; if (p) Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, { p: [0, 0, 0], ball: r, mass: 900, made: 4, grip: 0.4 }); new Float32Array(thing)[14] = 1; queue.writeBuffer(this.b.things, 64, thing); }
     this.flies = p;
     if (!p) return;
     queue.writeBuffer(this.b.pose, 32, new Float32Array([...p, 0, 0, 0, 0, 1]));
@@ -298,6 +304,7 @@ export class Smash {
   ground(y, x, z, cell, which = 0) {
     this.device.queue.writeTexture({ texture: this.map, origin: [0, 0, which] }, y, { bytesPerRow: GRID * 4 }, [GRID, GRID]);
     this.#land[which] = [x, z, cell, 1];
+    if (which === 0) { let low = Infinity; for (let i = 0; i < y.length; i += 41) if (y[i] < low && y[i] > -4000) low = y[i]; this.low = Number.isFinite(low) ? low : 0; }
   }
 
   /** Only a piece of it, from this cell on. */
@@ -341,13 +348,12 @@ export class Smash {
     f[11] = tune.calm;
     f.set([...this.#land[0], ...this.#land[1]], 12);
     f.set(this.#blast ?? new Array(8).fill(0), 20);
-    u.set(big, 28);
-    f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], 52);
-    u.set(room, 64);
-    f[80] = later.rub * Math.min(1, late);
-    f[81] = Math.max(0, late - 1);
-    f[82] = this.sea ?? 0; f[83] = this.sea === null ? 0 : 1;
-    f.set([tune.start, tune.top, tune.hold, to('learn'), tune.apart, tune.firm, tune.quick, tune.touch], 56);
+    u.set(big, AT.big);
+    f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], AT.rope);
+    u.set(room, AT.room);
+    f.set([later.rub * Math.min(1, late), Math.max(0, late - 1), this.sea ?? 0, this.sea === null ? 0 : 1], AT.late);
+    f[AT.base] = this.low - 200;
+    f.set([tune.start, tune.top, tune.hold, to('learn'), tune.apart, tune.firm, tune.quick, tune.touch], AT.tune);
     this.device.queue.writeBuffer(this.b.now, 0, this.#now);
   }
 

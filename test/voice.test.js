@@ -13,11 +13,15 @@ test('every line has a name of its own, one that is a good name for a file', () 
   assert.ok(SECTIONS.every((s) => s.name && s.lines.length));
 });
 
+test('a direction and a speed are said digit by digit, an altitude is not', () => {
+  for (const [text, said] of [['REDUCE SPEED TO 200.', 'REDUCE SPEED TO TWO ZERO ZERO.'], ['SLOWING TO 200', 'SLOWING TO TWO ZERO ZERO'], ['REDUCE SPEED TO 190.', 'REDUCE SPEED TO ONE NINER ZERO.'], ['FLY HEADING 300', 'FLY HEADING THREE ZERO ZERO'], ['WIND 200 AT 10', 'WIND TWO ZERO ZERO AT ONE ZERO'], ['MAINTAIN 5,800', 'MAINTAIN FIVE THOUSAND EIGHT HUNDRED'], ['MAINTAIN 900', 'MAINTAIN NINER HUNDRED']]) assert.equal(spoken(text), said);
+});
+
 test('sentences are put together from the pieces, digit by digit, the last digit going down', () => {
   assert.deepEqual(ids(ALERT), ['traffic-alert', 'coldbricks-one', 'two-oclock', 'less-than-a-mile', 'northbound', 'two-thousand', 'five-hundred', 'boeing-seven-three-seven', 'descend-immediately']);
   assert.deepEqual(ids('COLDBRICKS 1, WIND 010 AT 12, RUNWAY 28 LEFT, CLEARED TO LAND.'), ['coldbricks-one', 'wind', 'zero', 'one', 'zero', 'at', 'one', 'two-end', 'runway', 'two', 'eight', 'left', 'cleared-to-land']);
   assert.deepEqual(pieces('COLDBRICKS 1, GO AROUND.', all).map((p) => p.stop), [1, 2]);
-  assert.deepEqual(ids('MAINTAIN 12,900'), ['maintain', 'one', 'two-end', 'thousand', 'niner-hundred'].filter((x) => x !== 'thousand') && ids('MAINTAIN 12,900'), 'twelve thousand has no piece of its own');
+  assert.deepEqual(ids('MAINTAIN 12,900'), ['maintain', 'one', 'two-thousand', 'niner-hundred'], 'one two thousand, as the book wants it');
 });
 
 test('what nobody has read is said in simpler words, or not with this voice at all', () => {

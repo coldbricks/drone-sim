@@ -21,7 +21,9 @@ const packs = new Map(), waiting = new Map(); // kind -> what cook-worker.js mad
 let cook = null, told = 0; // the way to it
 let done = 0, pressed = 0; // when the last answer was ready, and how long the steps take, measured by the time they stand for: over 1 it falls behind
 
+let gone = false; // there is no graphics card for this, and never will be
 const begin = Smash.create().then((s) => { S = s; S.singles = 160; S.clear(); });
+begin.catch(() => { gone = true; });
 
 /** A finished building, as soon as it is here. made: which one it has to be at least, as a house may be made anew. */
 const pack = (kind, made = 0) => (packs.get(kind)?.made >= made ? packs.get(kind) : new Promise((ok) => { waiting.set(kind, [...(waiting.get(kind) ?? []), ok]); }));
@@ -261,6 +263,6 @@ const jobs = {
 self.onmessage = async ({ data }) => {
   const { do: what, ask } = data, tick = what === 'tick', then = run;
   let out;
-  try { await begin; out = await jobs[what](data); if (S.lost) throw new Error(S.lost); } catch (err) { return self.postMessage({ ask, tick, error: err.message ?? String(err) }); }
+  try { await begin; out = await jobs[what](data); if (S.lost) throw new Error(S.lost); } catch (err) { return self.postMessage({ ask, tick, error: err.message ?? String(err), fatal: gone || Boolean(S?.lost) }); }
   if (tick || ask) self.postMessage({ ask, tick, at: performance.timeOrigin + performance.now(), ...out, run: tick ? then : run }, out?.pose ? [out.pose.buffer, out.hits.buffer] : []);
 };

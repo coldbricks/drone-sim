@@ -8,7 +8,7 @@ Google key: read anew every time from the file it is in (see key_file), handed t
 as one billable "root tileset request", good for three hours of flying; the first 1,000 a month are free, then $6 per 1,000
 (developers.google.com/maps/billing-and-pricing/pricing, read 2026-12-27). This server counts them and stops at CAP, so it cannot cost money.
 """
-import base64, json, math, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
+import base64, http.client, json, math, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,10 +40,10 @@ def load(name, default):
         return default
 
 
-def save(name, value):
+def save(name, value, indent=1):
     tmp = DATA / (name + ".tmp")
     tmp.parent.mkdir(parents=True, exist_ok=True)
-    tmp.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps(value, indent=indent, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, DATA / name)
 
 
@@ -302,6 +302,24 @@ def get(url, limit=2_000_000, data=None, patience=12, headers=None):
         return r.geturl(), r.read(limit), r.headers
 
 
+GOOGLE = re.compile(r"([a-z0-9-]+\.)*(google\.[a-z.]{2,6}|goo\.gl)")
+
+
+class OnlyGoogle(urllib.request.HTTPRedirectHandler):
+    """A short link leads to a map, and nowhere else: not to other websites, and not to anything in the own network."""
+
+    def redirect_request(self, req, fp, code, msg, headers, url):
+        if not GOOGLE.fullmatch((urllib.parse.urlparse(url).hostname or "").lower()):
+            raise Refused(400, "Only Google Maps and Google Earth links")
+        return super().redirect_request(req, fp, code, msg, headers, url)
+
+
+def unfold(link):
+    """Where a short link of Google leads."""
+    with urllib.request.build_opener(OnlyGoogle).open(urllib.request.Request(link, headers={"User-Agent": AGENT}), timeout=12) as r:
+        return r.geturl()
+
+
 def line(name):
     """The first line of a file somebody has put into the data folder, or None."""
     f = DATA / name
@@ -323,9 +341,9 @@ def find(q, near=None):
     if re.match(r"https?://", q):
         host = (urllib.parse.urlparse(q).hostname or "").lower()
         if host in ("maps.app.goo.gl", "goo.gl"):
-            q = get(q, 1000)[0]
+            q = unfold(q)
             host = (urllib.parse.urlparse(q).hostname or "").lower()
-        if not re.fullmatch(r"([a-z0-9-]+\.)*google\.[a-z.]{2,6}", host):
+        if not GOOGLE.fullmatch(host):
             raise Refused(400, "Only Google Maps and Google Earth links")
         text = urllib.parse.unquote_plus(q)
         name = (re.search(r"/(?:place|search)/([^/@?]+)", text) or [None, "Shared spot"])[1].strip()[:60]
@@ -673,13 +691,16 @@ def mercator(lon, lat):
 def scans_at(lon, lat):
     """The names of the laser scans that cover a spot, the newest first."""
     with SCANNING:
-        if not (known := load("scans.json", None)):
+        try:
+            known = load("scans.json", None)
+        except ValueError:  # somebody switched the computer off while it was written: it is only a copy
+            known = None
+        if not known:
             known = []
             for f in json.loads(get(SCAN_LIST, 60_000_000, None, 40)[1])["features"]:
                 g = f["geometry"]
                 known.append([f["properties"]["name"], [[[round(x, 3), round(y, 3)] for x, y, *_ in poly[0]] for poly in (g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]) if len(poly[0]) > 3]])
-            DATA.mkdir(parents=True, exist_ok=True)
-            (DATA / "scans.json").write_text(json.dumps(known), encoding="utf-8")
+            save("scans.json", known, None)
     here = [name for name, polys in known if any(inside(lon, lat, ring) for ring in polys)]
     return sorted(here, key=lambda name: max([int(y) for y in re.findall(r"(?:19|20)\d\d", name)] or [0]), reverse=True)
 
@@ -838,6 +859,8 @@ def buildings(lat, lon, reach=180):
 
 def page_file(path):
     """The file of the page behind a path, if there is one and it is meant to be seen. A surface that tools/skins.py did not make yet is the small one the program comes with."""
+    if re.search(r"[\\:\x00-\x1f]|//", path):  # \\server\share is another computer: Windows would knock there with your name before anybody could say no
+        return None
     for prefix, root in ROOTS.items():
         if path.startswith(prefix):
             for name in (path[len(prefix):] or "index.html", re.sub(r"^/skins/(\w+)\.jpg$", r"surfaces/\1.avif", path).lstrip("/")):
@@ -852,6 +875,7 @@ def page_file(path):
 
 class Page(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 120  # seconds: whoever says nothing for that long is not there anymore
     log_message = lambda *a: None
 
     def send(self, status, body, kind="application/json", cache="no-store"):
@@ -872,6 +896,8 @@ class Page(BaseHTTPRequestHandler):
         here = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
         if self.headers.get("Host") not in here or self.headers.get("Origin") not in (None, *(f"http://{h}" for h in here)):
             return False
+        if self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site") and (self.headers.get("Sec-Fetch-Mode"), self.headers.get("Sec-Fetch-Dest")) != ("navigate", "document"):  # a link to us is fine, our pictures in somebody else's page are not
+            return False
         return self.headers.get("X-Drone-Sim") == "1" or (self.command in ("GET", "HEAD") and not self.where().startswith("/api/"))
 
     def where(self):
@@ -879,6 +905,14 @@ class Page(BaseHTTPRequestHandler):
         return urllib.parse.unquote(urllib.parse.urlparse(self.path).path)
 
     def answer(self):
+        """Whatever goes wrong, the page gets to know it: it waits as long as nobody says anything."""
+        try:
+            self.send(*self.reply())
+        except (ConnectionError, TimeoutError):  # the page itself is gone
+            self.close_connection = True
+
+    def reply(self):
+        """What to send: status, body, and what else send() takes."""
         size = 0
         try:
             size = int(self.headers.get("Content-Length") or 0)
@@ -889,19 +923,18 @@ class Page(BaseHTTPRequestHandler):
                 raise Refused(413, "Too big")
             body = self.rfile.read(size) if size else b""
             size = 0
-            self.send(200, *self.route(body))
+            return 200, *self.route(body)
         except Refused as e:
             self.close_connection = self.close_connection or size > 0
-            self.send(e.status, {"error": str(e)} | ({"need": e.need} if e.need else {}))
+            return e.status, {"error": str(e)} | ({"need": e.need} if e.need else {})
         except sky.Enough as e:
-            self.send(429, {"error": str(e), "again": round(e.wait)})
-        except (ConnectionError, TimeoutError) as e:
-            if isinstance(e, TimeoutError):
-                self.send(504, {"error": "The search did not answer. Try again."})
-        except urllib.error.URLError as e:
-            self.send(502, {"error": "Too many are asking that service right now, the next try comes soon." if getattr(e, "code", 0) == 429 else f"The service is not reachable: {getattr(e, 'reason', e)}"})
+            return 429, {"error": str(e), "again": round(e.wait)}
+        except TimeoutError:
+            return 504, {"error": "The search did not answer. Try again."}
+        except (OSError, http.client.HTTPException) as e:  # somebody out there hung up in the middle of it, or is not there at all
+            return 502, {"error": "Too many are asking that service right now, the next try comes soon." if getattr(e, "code", 0) == 429 else f"The service is not reachable: {getattr(e, 'reason', None) or e or type(e).__name__}"}
         except (ValueError, KeyError, TypeError, AttributeError) as e:
-            self.send(400, {"error": f"Not understood: {e}"})
+            return 400, {"error": f"Not understood: {e}"}
 
     do_GET = do_HEAD = do_POST = do_DELETE = answer
 
@@ -984,11 +1017,14 @@ def running():
         return False
 
 
+ALONE = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost, EXCLUDE tile.googleapis.com"  # whom the window without the sandbox can find
+
+
 def show(vr=False):
     """Chrome, or else Edge, in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it.
     vr: for headsets on Virtual Desktop. Its driver does not work inside of the sandbox where Chrome keeps such drivers, so this window has none. It has a profile of its own, without passwords and without other pages, and the
-    rules of our page (CSP) let it talk to nobody but this server and Google's tiles. Still: use it for nothing else."""
-    url, more = f"http://127.0.0.1:{PORT}/{'?vr' if vr else ''}", ["--no-sandbox", f"--user-data-dir={DATA / 'chrome-vr'}", "--no-first-run", "--no-default-browser-check"] if vr else []
+    rules of our page (CSP) let it talk to nobody but this server and Google's tiles. It finds no other computer either: every other name leads nowhere, whatever somebody clicks on or types in."""
+    url, more = f"http://127.0.0.1:{PORT}/{'?vr' if vr else ''}", ["--no-sandbox", f"--user-data-dir={DATA / 'chrome-vr'}", f"--host-resolver-rules={ALONE}", "--no-first-run", "--no-default-browser-check"] if vr else []
     if sys.platform != "win32":
         return webbrowser.open(url)
     import winreg

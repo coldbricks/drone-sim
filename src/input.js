@@ -55,6 +55,7 @@ export class Input {
   constructor(act) {
     this.act = act;
     addEventListener('keydown', (e) => {
+      if (e.metaKey) this.#down.clear(); // a Mac never says when the others are let go while that one is down
       if (e.ctrlKey || e.altKey || e.metaKey || (typing(e) && e.code !== 'Escape')) return;
       if (DRONE[e.code]) { this.#down.add(e.code); e.preventDefault(); } else if (ACTIONS[e.code]) { e.preventDefault(); if (!e.repeat || ACTIONS[e.code] === 'earlier' || ACTIONS[e.code] === 'later') act(ACTIONS[e.code]); }
     });
@@ -74,9 +75,17 @@ export class Input {
 
   #point(e) { this.pointer = { x: e.clientX / innerWidth * 2 - 1, y: 1 - e.clientY / innerHeight * 2 }; }
 
+  #index = -1;
+  /** The gamepad in somebody's hands: whichever was used last. One that only lies on the table does not count. */
+  #held() {
+    const all = [...navigator.getGamepads()].filter((g) => g?.connected && g.mapping === 'standard'), busy = (g) => g.buttons.some((b) => b.pressed || b.value > 0.3) || g.axes.some((v) => Math.abs(v) > 0.3), old = all.find((g) => g.index === this.#index), one = old && busy(old) ? old : all.find(busy) ?? old ?? all[0] ?? null;
+    if (one && one !== old) { this.#index = one.index; this.#was = []; this.#long = {}; this.#ready = false; }
+    return one;
+  }
+
   read(dt) {
     const out = ZERO(), watch = this.watching(), smash = this.smashing() || watch, game = smash && this.game && !this.headset, keys = smash ? GAME : DRONE, more = ZERO(), way = this.flip ? -1 : 1;
-    const pad = this.pad = this.headset ?? [...navigator.getGamepads()].find((g) => g?.connected && g.mapping === 'standard') ?? null;
+    const pad = this.pad = this.headset ?? this.#held();
     if (!pad) this.squeeze = 0;
     const rc = this.rc2.read(), corners = (yaw, throttle, roll, pitch) => throttle < -CORNER && pitch < -CORNER && Math.min(Math.abs(yaw), Math.abs(roll)) > CORNER && yaw * roll < 0; // both inward, or both outward
     let cut = Boolean(rc) && corners(rc.yaw, rc.throttle, rc.roll, rc.pitch);
@@ -107,7 +116,7 @@ export class Input {
         if (x.pressed && long < LONG && long + dt >= LONG) this.act(HELD[i]);
         if (!x.pressed && was && late && long < LONG && what[i]) this.act(what[i]);
       });
-    } else this.#was = [];
+    } else { this.#was = []; this.#long = {}; this.#ready = false; }
 
     // keys are on or off, so they are rolled in and out like a thumb would
     for (const k in this.#soft) {

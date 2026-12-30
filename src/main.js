@@ -57,6 +57,7 @@ const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // me
 const LAMP = Math.cos(23 * RAD), BRIGHT = 1.7; // how wide its light is, and how bright
 const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0, -1, 0); // how fast slewing goes, and how high up one can send it
 
+if (location.search.includes('vr')) for (const a of document.querySelectorAll('a[href^="http"]')) a.replaceWith(...a.childNodes); // this window runs without the browser's sandbox: no other website is ever opened in it, see show() in server.py
 const canvas = $('view'), AGAIN = 'drone_vr', second = sessionStorage.getItem(AGAIN); // set when the headset hangs on the other graphics card of this computer, see putOn()
 const plain = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }; // the scene is drawn into a picture of its own, see finish.js
 const renderer = new WebGLRenderer({ canvas, ...plain, ...(second ? { context: canvas.getContext('webgl2', { ...plain, xrCompatible: true }) } : {}) });
@@ -1542,6 +1543,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     course.colors(css);
     const terrain = new Terrain(renderer, scene, noShadow, VERTEX);
     wreck = new Wreck({ world, light, renderer, terrain, fine: strong, soil: async (row, col) => { const r = await fetch(`/api/ground?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`the ground: ${r.status}`); return new Float32Array(await r.arrayBuffer()); }, ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
+      failed: (why) => say(/WebGPU|too small/.test(why) ? `WRECK DOES NOT RUN HERE: ${why}` : 'THE DEMOLITION STOPPED. Reload the page.', 'warn', 9),
       cost: (bill) => { if (!replay.on) judge(bill); },
       boom: (at, reach, out, wet) => {
         if (!replay.on) crash?.boom(at, reach, out);

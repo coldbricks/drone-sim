@@ -192,7 +192,9 @@ export class Tracon {
   /** Where it is in a moment, if nobody says anything. */
   #later(p, sec) { const g = p.ghost(); for (let i = 0; i < sec; i++) g.step(1, this.air); return g; }
   /** A turn onto the final, for the place where the plane is once it has heard all of it. */
-  #onto(p) { const g = this.#later(p, 7), h = this.#heading(g, this.#cut(g, this.final.at(g.e, g.n))); return { ...h, by: this.#by(g, h.to), miles: Math.max(3, Math.round(this.final.at(p.e, p.n).out / NM)), high: this.low }; }
+  #onto(p) { const g = this.#later(p, 7), h = this.#heading(g, this.#cut(g, this.final.at(g.e, g.n))); return { ...h, by: this.#by(g, h.to), miles: Math.max(3, Math.round(this.#far(p) / NM)), high: this.low }; }
+  /** How far it is to the airport. */
+  #far(p) { const [e, n] = this.to({ lat: this.field.at[1], lon: this.field.at[0] }); return Math.hypot(e - p.e, n - p.n); }
   /** The course that meets the final at 30 degrees, from the side it is on. */
   #cut(p, s) { return this.final.course - 30 * (Math.abs(s.side) > 150 ? Math.sign(s.side) : p.hand); }
   /** Which height somebody gets who says hello: those who go past the airport stay a thousand feet over those who come straight in, and each of them on one side has a height of its own. */
@@ -295,7 +297,7 @@ export class Tracon {
     if (d && !p.asked) { // it is beside the runway: who is before it?
       p.asked = true;
       const lead = this.#sure.filter((q) => q !== p && q.eta < this.t + 200).sort((a, b) => b.eta - a.eta), first = lead[0], x = first ? { after: called(first), number: lead.length + 1, miles: Math.max(1, Math.round(final0(this, first).out / NM)), wake: 'ABCDEF'.includes(first.can.wake) } : {};
-      this.#tell(p, p.pupil > 1 ? 'option' : 'number', x, () => { p.cleared = true; }, { hello: p.pupil ? 'pattern' : null, first: 3 });
+      this.#tell(p, p.pupil > 1 ? 'option' : 'number', { ...x, by: p.hand > 0 ? 'R' : 'L' }, () => { p.cleared = true; }, { hello: p.pupil ? 'pattern' : null, first: 3 });
       return;
     }
     if (!p.cleared || o < (p.can.ref > 38 ? 1.1 : 0.75)) return;

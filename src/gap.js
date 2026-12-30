@@ -59,6 +59,9 @@ export class Gap {
     this.on = true;
   }
 
+  /** Does it reach from y up to `tall` meters over that, wherever it lies? */
+  reaches(y, tall) { return this.on && y - 3 >= this.from.y - 0.5 && y + tall + 7 <= this.from.y + NY * this.cell.y + 0.5; }
+
   /** The same for another place: what is open stays open where it is, as far as it still lies within reach. Nothing happens as long as the place fits: `half` meters around its middle, from below y to above tall. */
   follow(x, y, z, tall, half, frame) {
     if (!this.on) return this.place(x, y, z, tall, frame);

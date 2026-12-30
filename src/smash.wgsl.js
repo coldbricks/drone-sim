@@ -5,7 +5,7 @@
 
 import { AIR } from './fall.js';
 
-export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 24, colors: 13, grid: 1024, cell: 1.5, near: 32 };
+export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 64, colors: 13, grid: 1024, cell: 1.5, near: 32 };
 const S = SIZES;
 
 const HEAD = /* wgsl */`
@@ -19,17 +19,18 @@ struct Now { // the same for all steps of one go
   push: vec4f, // gravity, and an earthquake; how much of a small swing dies in every step
   land: array<vec4f, 2>, // two pictures of the ground: x and z of the corner, size of a cell, 1 if it is there
   blast: array<vec4f, 2>, // where and how far, which way and how fast
-  big: array<vec4u, ${S.big / 4}>, // what is too large for the cells
+  big: array<vec4u, ${S.big / 4}>, // what is too large for the cells, or too heavy for its neighbors. Whatever finds no place here is looked for in the cells like everything else
   rope: vec4f, // which thing hangs, how long; how many colors get a turn of their own; how far to go past the balance
   tune: vec4f, // stiffness to begin with and at most, how much force is remembered, how fast forces learn
   apart: vec4f, // of an overlap: which part of it goes in one step, how stiff, how fast at most, how much may stay
   room: array<vec4u, 4>, // for how many things of each color there is time
   late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that. z: how high the water stands, if w is above 0
+  base: vec4f, // x: how low the cells begin: the land may lie anywhere, from the bottom of a canyon to its rim
 }
 struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
 struct Step { l: vec4f, a: vec4f } // how far it goes in this step; l.w: how many holds it has, a.w: when it has its turn: color + 16 * place in the list of that color
-struct Thing { half: vec3f, ball: f32, inertia: vec3f, mass: f32, home: vec3f, kind: u32, drag: f32, grip: f32, pad0: f32, pad1: f32 }
+struct Thing { half: vec3f, ball: f32, inertia: vec3f, mass: f32, home: vec3f, kind: u32, drag: f32, grip: f32, big: f32, pad: f32 } // big: it is on the list of those
 struct Point { ra: vec3f, gap: f32, rb: vec3f, kn: f32, force: vec3f, kt: f32, slip: vec2f, gave: vec2f } // gave: 1 when a joint gives way in this step, pulled and sideways
 struct Hold { a: u32, b: u32, n: u32, bonded: u32, normal: vec3f, grip: f32, pull: f32, shear: f32, unit: f32, fresh: f32, at: array<Point, 4> }
 struct Memory { la: vec3f, kn: f32, lb: vec3f, kt: f32, force: vec3f, sticks: f32 }
@@ -130,10 +131,10 @@ fn soaked(p: vec3f, tall: f32) -> bool { return now.late.w > 0. && p.y - tall < 
   let fall = clamp(-(m.l.y - m.l.w) / h / 9.81, 0., 1.); // what is held does not fall: starting from there it needs fewer rounds
   go[i] = Step(vec4f(h * m.l.xyz + select(h * h * fall * now.push.xyz, vec3f(0.), i == 1u), 0.), vec4f(h * m.a.xyz, 0.));
   let e = select(abs(a[0]) * t.half.x + abs(a[1]) * t.half.y + abs(a[2]) * t.half.z, vec3f(t.ball), t.ball > 0.) + .02 + h * length(m.a.xyz) * .5 * length(t.half);
-  let far = h * m.l.xyz; boxes[i] = Box(x.p.xyz - e + min(far, vec3f(0.)), select(0., 1., t.ball > 0. || max(t.half.x, max(t.half.y, t.half.z)) > 2.8), x.p.xyz + e + max(far, vec3f(0.)), 0.);
+  let far = h * m.l.xyz; boxes[i] = Box(x.p.xyz - e + min(far, vec3f(0.)), t.big, x.p.xyz + e + max(far, vec3f(0.)), 0.);
 }
 
-fn cellOf(p: vec3f) -> vec3i { return clamp(vec3i(floor((p - vec3f(now.land[0].x, -200., now.land[0].y)) / CELL)), vec3i(0), vec3i(1023)); }
+fn cellOf(p: vec3f) -> vec3i { return clamp(vec3i(floor((p - vec3f(now.land[0].x, now.base.x, now.land[0].y)) / CELL)), vec3i(0), vec3i(1023)); }
 fn packed(c: vec3i) -> u32 { return u32(c.x) | (u32(c.y) << 10u) | (u32(c.z) << 20u); }
 fn bucket(c: u32) -> u32 { var h = c * 0x9E3779B1u; h ^= h >> 15u; h *= 0x85EBCA77u; h ^= h >> 13u; return h % CELLS; }
 
@@ -433,7 +434,8 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   tear(k); count(C_BROKEN);
   if (brittle(H.a)) { shatter(H.a); } if (brittle(H.b)) { shatter(H.b); }
   let p = pose[H.a].p.xyz + H.at[0].ra; let v = length(motion[H.a].l.xyz - motion[H.b].l.xyz);
-  if ((k * 7919u + atomicLoad(&out[C_BROKEN])) % 3u == 0u) { hit(p, H.pull * .02, (things[H.a].kind & 0xffu) | 0x100u, v, H.a); }
+  if (atomicLoad(&out[C_HITS]) < 24u || (k * 7919u + atomicLoad(&out[C_BROKEN])) % 3u == 0u) { // one beam that snaps is always heard, of a whole avalanche every third is enough
+    hit(p, H.pull * .02, (things[H.a].kind & 0xffu) | 0x100u, v, H.a); }
 }
 
 /** Writes down for the next step where things touched and how hard. */

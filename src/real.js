@@ -720,9 +720,9 @@ function rooms(k, p, floor, posts, y, high, c, { roll, box, kind, f, fine }) {
   const seen = new Set(), wall = paint([0xa8a59a, 0x9da39c, 0xa6a296][f % 3], plaster, { firm: 0.7 });
   for (const [x, z] of posts) for (const [dx, dz] of [[1, 0], [0, 1]]) { // from column to column
     if (roll() < (c > 2.6 ? 0.8 : kind === 'office' || kind === 'shop' ? 0.62 : 0.3)) continue;
-    const to = posts.find(([a, b]) => (dx ? Math.abs(b - z) < 0.05 && a > x : Math.abs(a - x) < 0.05 && b > z) && Math.hypot(a - x, b - z) < 12.5);
-    if (!to) continue;
-    const l = Math.hypot(to[0] - x, to[1] - z), n = Math.max(2, Math.round(l / Math.min(4.2, Math.max(1.3, c)))), gap = Math.floor(roll() * n), q = k.turnTo([dx, 0, dz]);
+    const to = posts.find(([a, b]) => (dx ? Math.abs(b - z) < 0.05 && a > x : Math.abs(a - x) < 0.05 && b > z) && Math.hypot(a - x, b - z) < 12.5), l = to ? Math.hypot(to[0] - x, to[1] - z) : 0;
+    if (l < 1.2) continue; // two that stand side by side need no wall between them
+    const n = Math.max(2, Math.round(l / Math.min(4.2, Math.max(1.3, c)))), gap = Math.floor(roll() * n), q = k.turnTo([dx, 0, dz]);
     for (let i = 0; i < n; i++) for (let j = 0, m = fine ? 2 : 1; j < m; j++) if (i !== gap || (j && high > 3.4)) { const u = 0.25 + (l - 0.5) * (i + 0.5) / n; k.one([x + dx * u, y + (j + 0.5) * high / m, z + dz * u], [(l - 0.5) / n, high / m, 0.12], { q, ...wall }); }
   }
   if (!fine) return;

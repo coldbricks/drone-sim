@@ -35,6 +35,15 @@ window.alone = async () => {
     if (Math.abs(is[0] - was[0]) > 0.6) wrong.push(`two balls, ${name}: together they had ${was[0].toFixed(1)} and now have ${is[0].toFixed(1)}`);
     if (is[1] > 1.03 * was[1]) wrong.push(`two balls, ${name}: faster than before, ${(is[1] / was[1]).toFixed(2)} times the energy`);
   }
+  // however many lie around, the next one hits like the first one
+  for (const many of [0, 30, 80]) {
+    S.clear();
+    for (let i = 0; i < many; i++) S.put({ ...ball, p: [-60 + 3 * (i % 12), 0.31, 60 + 3 * Math.floor(i / 12)], v: [0, 0, 0] });
+    const wall = Array.from({ length: 36 }, (_, i) => S.put({ p: [(i % 6) - 2.5, 0.5 + Math.floor(i / 6), 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], s: [0.98, 1, 0.4], mass: 940, made: MADE.concrete, grip: 0.6 })), k = S.put({ ...ball, ball: 0.7, mass: 10886, p: [0, 3, 9], v: [0, 1, -34] });
+    S.steps(60);
+    const [vx, vy, vz] = await S.read('motion', 32 * k, 32), { pose } = await S.report(), moved = wall.filter((i) => Math.abs(pose[8 * i + 2]) > 0.3).length;
+    if (moved < 2 || Math.hypot(vx, vy, vz) > 33) wrong.push(`with ${many} balls lying around the next one flies through a wall: ${moved} stones moved, still ${Math.hypot(vx, vy, vz).toFixed(1)} m/s`);
+  }
   // a hole is dug under one that lies there: it falls in, and one beside it does not notice
   S.clear();
   const [over, beside] = [0, 9].map((x) => S.put({ ...ball, p: [x, 0.31, 0], v: [0, 0, 0] }));

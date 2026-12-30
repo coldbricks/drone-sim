@@ -77,7 +77,8 @@ export class Final {
   /** The clearance, in the order of the book: position, turn, altitude, clearance (FAA Order JO 7110.65, 5-9-4). */
   clear() {
     const { approach: a, call, start, turn } = this;
-    this.say(`${call}, ${Math.round(start.miles)} ${Math.round(start.miles) === 1 ? 'MILE' : 'MILES'} FROM THE RUNWAY, FLY HEADING ${three(Math.round((start.way - turn) / 5) * 5)}, MAINTAIN ${start.feet.toLocaleString('en-US')} UNTIL ESTABLISHED ON THE ${this.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${this.ils ? 'ILS' : 'RNAV'} RUNWAY ${runway(a.name)} APPROACH.`, 'approach');
+    const miles = Math.max(1, Math.round(start.miles + a.long / 2 / MILE)); // to the middle of the airport
+    this.say(`${call}, ${miles} ${miles === 1 ? 'MILE' : 'MILES'} FROM THE AIRPORT, FLY HEADING ${three(Math.round((start.way - turn) / 5) * 5)}, MAINTAIN ${start.feet.toLocaleString('en-US')} UNTIL ESTABLISHED ON THE ${this.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${this.ils ? 'ILS' : 'RNAV'} RUNWAY ${runway(a.name)} APPROACH.`, 'approach');
   }
 
   #once(what, f) { if (this.#said.has(what)) return; this.#said.add(what); f(); }

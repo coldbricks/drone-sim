@@ -98,6 +98,16 @@ test('a place that lies lower, or has taller houses, fits as well, and the holes
   assert.ok(g.cell.y > 1.5 && at(g, 10.5, 6, 0.5) === 255 && at(g, 10.5, 16, 0.5) === 0 && at(g, 10.5, -4, 0.5) === 0);
 });
 
+test('it stays one meter fine as long as what is opened fits, however tall the tower next to it is', () => {
+  const g = whole(), m = new Matrix4();
+  assert.ok(g.reaches(0, 60));
+  g.follow(0, -14, 0, 34, 90, m);
+  assert.ok(g.cell.y === 1 && g.reaches(-14, 34) && g.reaches(-14, 150));
+  assert.ok(!g.reaches(-14, 340) && !g.reaches(-60, 34), 'for the tower itself, and for what lies much lower, it has to change');
+  g.follow(0, -14, 0, 340, 90, m);
+  assert.ok(g.reaches(-14, 340) && g.reaches(-14, 34) && g.cell.y > 1.5);
+});
+
 test('all the holes, put away and back, take no more room than they have', () => {
   const g = whole(), list = g.rounds([{ x: 3.5, z: -7.5, r: 2 }], 0.4).flatMap((c) => [c.i, c.k, 255, -1]);
   assert.equal(g.copy(), null);

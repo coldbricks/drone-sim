@@ -2,7 +2,7 @@
 // is needed for the rest. Knows nothing of the screen.
 import { runway } from './approach.js';
 
-const feet = (n) => Math.round(n).toLocaleString('en-US'), miles = (n) => `${n} ${n === 1 ? 'MILE' : 'MILES'}`, way = (l) => (l === 'L' ? 'LEFT' : 'RIGHT');
+const feet = (n) => Math.round(n).toLocaleString('en-US'), miles = (n) => `${n} ${n === 1 ? 'MILE' : 'MILES'}`, way = (l) => ({ L: 'LEFT', R: 'RIGHT' })[l];
 /** ALBANY TOWER, or only TOWER where nobody has a voice for that name or the list has none. */
 const on = (name, what) => (name ? `{${name} ${what}|${what}}` : what);
 const kind = (a) => (a.ils ? 'ILS' : 'RNAV'), wind = (w) => (!w ? '' : w.calm ? 'WIND CALM, ' : `WIND ${w.from} AT ${w.at}${w.gust ? ` GUSTS ${w.gust}` : ''}, `);
@@ -15,7 +15,7 @@ export const ATC = {
   higher: (c, a, x) => `${c}, CLIMB AND MAINTAIN ${feet(x.high)}.`,
   turn: (c, a, x) => `${c}, TURN ${way(x.by)} HEADING ${x.heading}${x.high ? `, DESCEND AND MAINTAIN ${feet(x.high)}` : ''}.`,
   slow: (c, a, x) => `${c}, REDUCE SPEED TO ${x.speed}.`, // 5-7-2
-  clear: (c, a, x) => `${c}, ${miles(x.miles)} FROM THE RUNWAY, TURN ${way(x.by)} HEADING ${x.heading}, MAINTAIN ${feet(x.high)} UNTIL ESTABLISHED ON THE ${a.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)} APPROACH.`, // 5-9-4
+  clear: (c, a, x) => `${c}, ${miles(x.miles)} FROM THE AIRPORT, TURN ${way(x.by)} HEADING ${x.heading}, MAINTAIN ${feet(x.high)} UNTIL ESTABLISHED ON THE ${a.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)} APPROACH.`, // 5-9-4: from a fix on the final, and where none is known, from the airport
   look: (c, a, x) => `${c}, THE AIRPORT IS AT ${x.clock} O'CLOCK, ${miles(x.miles)}. REPORT IT IN SIGHT.`, // 7-4-3
   visual: (c, a) => `${c}, CLEARED VISUAL APPROACH RUNWAY ${runway(a.runway)}.`,
   follow: (c, a, x) => `${c}, FOLLOW THE ${x.type}, ${miles(x.miles)} AHEAD, CLEARED VISUAL APPROACH RUNWAY ${runway(a.runway)}${x.wake ? '. CAUTION WAKE TURBULENCE' : ''}.`, // 7-4-3, 2-1-20

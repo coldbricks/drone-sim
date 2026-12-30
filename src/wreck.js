@@ -4,6 +4,7 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, DataUtils, DoubleSide, CylinderGeometry, DynamicDrawUsage, Group, HalfFloatType, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, NearestFilter, OrthographicCamera, Quaternion, RGBAFormat, Scene, ShaderMaterial, SphereGeometry, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { Aside, stood } from './aside.js';
 import { Blocks, PAD0, PADS, SITES, chances, slot } from './blocks.js';
+import { Desk } from './desk.js';
 import { Bits, Dust, rested } from './dust.js';
 import { Dyes } from './dyes.js';
 import { Fire } from './fire.js';
@@ -144,8 +145,7 @@ export class Wreck {
   #ball = 0;
   #tag = 0;
   #hung = 0; // the ball on the cable
-  #asked = new Map();
-  #n = 0;
+  desk = new Desk((why) => { console.error('The physics stopped:', why); if (this.on) this.told.failed?.(why); });
   #waiting = 0; // questions on the way
   marks = []; // { p, r, k, full, from }: burnt and dusty ground
   #owed = 0;
@@ -291,12 +291,13 @@ export class Wreck {
     this.worker.onmessage = ({ data }) => this.#news(data);
     this.cook = new Worker('cook-worker.js', { type: 'module' });
     this.cook.onmessage = ({ data }) => this.#news(data);
-    this.worker.onerror = this.cook.onerror = (e) => { this.failed = e.message || 'it did not load'; };
+    this.worker.onerror = this.cook.onerror = (e) => this.desk.fail(e.message);
     const { port1, port2 } = new MessageChannel(); // what is finished goes from one to the other, not through here
     this.worker.postMessage({ do: 'port', port: port1 }, [port1]);
     this.cook.postMessage({ do: 'port', port: port2 }, [port2]);
     this.#cook(this.kind).catch(() => {});
-    this.skins.load().catch((err) => { this.failed = err.message; });
+    const dress = (again) => this.skins.load().catch((err) => { console.warn('surfaces:', err.message); this.skins.loading = null; if (again) setTimeout(dress, 3000); }); // without them everything has plain colors, and breaks all the same
+    dress(true);
   }
 
   /** Earth and gravel, where a real house stood. meadow: the colors of the ground around it. */
@@ -623,7 +624,9 @@ export class Wreck {
     }
   }
 
-  #ask(message, who = this.worker) { return new Promise((ok, no) => { this.#asked.set(++this.#n, { ok, no }); who.postMessage({ ...message, ask: this.#n }); }); }
+  #ask(message, who = this.worker) { return this.desk.ask(who, message); }
+  /** Why nothing breaks anymore, or null. */
+  get failed() { return this.desk.failed; }
 
   /** Is the physics as fast as real time? If not there are fewer pictures per second until it is: what falls too slowly looks worse than 80 pictures instead of 240. */
   #share(dt) {
@@ -645,7 +648,7 @@ export class Wreck {
     if (!PLANS[kind] && !RIDES[kind] && !real) return Promise.resolve(null);
     if (!this.#cooking.has(kind)) {
       if (!real && PLANS[kind]) this.#ask({ do: 'sketch', kind }, this.cook).then((d) => this.#sketched.set(kind, d.look), () => {});
-      this.#cooking.set(kind, (real?.plan ? this.#way(real.plan).then(() => this.#ask({ do: 'cook', kind, real }, this.cook)) : this.#ask({ do: 'cook', kind, real }, this.cook)).then(({ cooked }) => { this.cooked.set(kind, cooked); return cooked; }));
+      this.#cooking.set(kind, (real?.plan ? this.#way(real.plan).then(() => this.#ask({ do: 'cook', kind, real }, this.cook)) : this.#ask({ do: 'cook', kind, real }, this.cook)).then(({ cooked }) => { this.cooked.set(kind, cooked); return cooked; }, (err) => { console.warn(`${kind} cannot be built:`, err.message); setTimeout(() => this.#cooking.delete(kind), 15000); throw err; })); // and is tried again after a while
     }
     if (real) {
       this.#kept = [...this.#kept.filter((k) => k !== kind), kind];
@@ -742,14 +745,12 @@ export class Wreck {
   // ------------------------------------------------ what the worker says
 
   #news(d) {
-    const p = this.#asked.get(d.ask);
-    this.#asked.delete(d.ask);
-    if (d.tick) { this.#waiting--; this.#awake = Boolean(d.awake); }
-    if (d.error) { this.failed = d.error; p?.no(new Error(d.error)); return; }
+    if (d.tick) this.#waiting--;
+    if (!this.desk.hear(d)) return;
+    if (d.tick) this.#awake = Boolean(d.awake);
     if (d.pose) {
       if (d.run === this.#run) { this.#reports.push(d); this.#time.report(d.time, (this.#ticked - (d.at - performance.timeOrigin)) / 1000); if (d.crash > 0) this.told.crash(d.crash); } else this.#spare.push(d.pose);
     }
-    p?.ok(d);
   }
 
   /** One report later: what was new is old now. */
@@ -1849,10 +1850,10 @@ export class Wreck {
 
   /** The hollow space for the holes in Google's picture, around the place the physics knows. When that is somewhere else now it moves along, and what is open stays open. */
   #hollow(y, tall) {
-    const { gap, town } = this, a = this.#arena, key = `${a.x},${a.z}`, { x, z } = gap.from;
-    if (gap.on && this.#hollowed === key) return;
+    const { gap } = this, a = this.#arena, key = `${a.x},${a.z}`, { x, z } = gap.from;
+    if (this.#hollowed === key && gap.reaches(y - 14, tall + 26)) return; // only what really comes down counts: a tower that just stands nearby would make the holes in the small houses around it coarse
     this.#hollowed = key;
-    gap.follow(a.x, y - 14, a.z, Math.max(...town.near(a.x, a.z, HALF).map((n) => town.plan(n.home).tall || 0), tall) + 26, HALF, this.group.matrixWorld);
+    gap.follow(a.x, y - 14, a.z, tall + 26, HALF, this.group.matrixWorld);
     if (gap.from.x === x && gap.from.z === z) return;
     const all = [...this.built, ...this.aside.list.map((r) => r.item)], far = (b) => !gap.holds(b.at[0], b.at[2], Math.min(b.size, 60) + 4);
     for (const b of [...all, ...this.#fronts.values()]) { // they are counted from another corner now
@@ -2736,9 +2737,12 @@ export class Wreck {
 
   /** Has it put up, and shows it. */
   async #raise(item) {
-    const run = this.#run, { built } = await this.#ask({ do: 'build', kind: item.kind, made: this.cooked.get(item.kind)?.made, at: item.at, turn: item.turn, run });
+    const run = this.#run;
+    if (item.raised === run) return ''; // it is on its way already
+    item.raised = run;
+    const { built } = await this.#ask({ do: 'build', kind: item.kind, made: this.cooked.get(item.kind)?.made, at: item.at, turn: item.turn, run });
     if (run !== this.#run || !built) return '';
-    if (built.no) return 'That is all it can hold';
+    if (built.no) { item.raised = undefined; return 'That is all it can hold'; }
     Object.assign(item, { first: built.first, n: built.n, stamp: built.stamp, mass: built.mass, bonds: built.bonds, slot: this.#slot(item) });
     this.#show(item);
     this.#shaded = ''; // it throws a shadow from now on
@@ -2804,7 +2808,7 @@ export class Wreck {
 
   /** Throws the ball where one looks. If one hangs on the cable, it cuts that loose. */
   async throw(ray, drone) {
-    if (this.failed) return;
+    if (this.failed) return this.told.failed?.(this.failed);
     this.#still = false;
     this.#tense = performance.now() + 3000;
     this.thrown++;

@@ -26,6 +26,7 @@ export class World extends Touch {
   fast = 0; // how fast the drone is, m/s: the faster, the coarser what is loaded, or it would come when the drone is gone
   beat = 8; // milliseconds from one picture to the next: how long everything here may take depends on that
   #jobs = new Map();
+  #died = 0;
   #tries = new WeakMap(); // tile -> how often it was asked for in vain
   #job = 0;
   #tick = 0;
@@ -41,12 +42,7 @@ export class World extends Touch {
     const google = new GoogleCloudAuthPlugin({ apiToken: key, useRecommendedSettings: false });
     tiles.registerPlugin(google);
     this.light = light;
-    this.workers = Array.from({ length: Math.max(4, Math.min(10, (navigator.hardwareConcurrency ?? 8) >> 1)) }, () => {
-      const w = new Worker('bvh-worker.js', { type: 'module' });
-      w.busy = 0;
-      w.onmessage = ({ data }) => { w.busy--; const f = this.#jobs.get(data.id); this.#jobs.delete(data.id); data.error ? f.no(new Error(data.error)) : f.ok(data); };
-      return w;
-    });
+    this.workers = Array.from({ length: Math.max(4, Math.min(10, (navigator.hardwareConcurrency ?? 8) >> 1)) }, () => this.#hire());
     let other = null;
     tiles.registerPlugin(new Fetcher(google.auth, (m, give, signal) => this.work(m, give, signal), () => (other ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('draco/').setWorkerLimit(4)))));
     tiles.registerPlugin(this.batch = new OneDraw(renderer, light, (g, up, deep) => {
@@ -101,11 +97,27 @@ export class World extends Touch {
     scene.add(tiles.group, this.geo);
   }
 
+  /** One more helper. If one dies over a piece of the world, whoever waits for that piece gets to know it, and a new one takes its place. */
+  #hire() {
+    const w = new Worker('bvh-worker.js', { type: 'module' }), end = (id) => { const f = this.#jobs.get(id); this.#jobs.delete(id); w.busy--; return f; };
+    w.busy = 0;
+    w.onmessage = ({ data }) => { const f = end(data.id); data.error ? f?.no(new Error(data.error)) : f?.ok(data); };
+    w.onerror = (e) => {
+      e.preventDefault?.();
+      for (const [id, f] of [...this.#jobs]) if (f.w === w) end(id).no(new Error(e.message || 'a helper died'));
+      w.terminate();
+      this.workers = this.workers.filter((x) => x !== w);
+      if (++this.#died < 20) this.workers.push(this.#hire()); // more than that is no accident: it does not even load
+    };
+    return w;
+  }
+
   work(message, transfer = [], signal = null) {
+    if (!this.workers.length) return Promise.reject(new Error('the helpers do not run'));
     const w = this.workers.reduce((a, b) => (b.busy < a.busy ? b : a)), id = ++this.#job;
     w.busy++;
     signal?.addEventListener('abort', () => { if (this.#jobs.has(id)) w.postMessage({ stop: id }); }, { once: true });
-    return new Promise((ok, no) => { this.#jobs.set(id, { ok, no }); w.postMessage({ ...message, id }, transfer); });
+    return new Promise((ok, no) => { this.#jobs.set(id, { ok, no, w }); w.postMessage({ ...message, id }, transfer); });
   }
 
   // ------------------------------------------------ places

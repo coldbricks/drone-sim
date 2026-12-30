@@ -37,6 +37,35 @@ test('flying and smashing have the same sticks as the real one, and the triggers
   }
 });
 
+test('of two controllers the one in the hands counts, not the one on the table', () => {
+  const h = hold(), [mine] = pads, table = { ...mine, id: 'some dongle', index: 0, axes: [0, 0, 0, 0], buttons: mine.buttons.map((b) => ({ ...b })) };
+  mine.index = 1;
+  pads = [table, mine];
+  h.read();
+  h.set({ ly: -1 });
+  assert.equal(h.read().throttle, 1);
+  assert.equal(h.input.pad, mine);
+  h.set({});
+  h.read(0.5);
+  assert.equal(h.input.pad, mine, 'and it stays with that one when it rests');
+  assert.deepEqual(h.press(5), ['faster']);
+  table.buttons[5] = { pressed: true, value: 1 }; // somebody else picks up the other one
+  h.read();
+  assert.deepEqual([h.input.pad, h.did.splice(0)], [table, ['faster']]);
+  pads = [];
+  h.read();
+  assert.equal(h.input.pad, null);
+});
+
+test('on a Mac nothing stays down that was let go together with the command key', () => {
+  const h = hold(), key = (what, more) => heard[what].at(-1)({ code: 'KeyW', target: { closest: () => null }, preventDefault() {}, ...more });
+  pads = [];
+  key('keydown', {});
+  assert.ok(h.read(0.5).throttle > 0.9);
+  key('keydown', { code: 'MetaLeft', metaKey: true });
+  assert.equal(h.read(0.5).throttle, 0);
+});
+
 test('smashing: the shutter button throws, the left shoulder slows down, the D-pad picks what to throw', () => {
   const h = hold({ smash: true });
   assert.deepEqual(h.press(5, 0.4), ['throw']); // once, however long it is down

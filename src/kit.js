@@ -63,7 +63,8 @@ export class Kit {
   joints = []; // where the pieces of a tree hold on to each other, see grow.js
   links = []; // pairs of blocks that hold on to each other over the ones in between: what sticks out far is stiffer like that
 
-  one(p, s, o = {}) { this.list.push({ p, s, m: concrete, ...o }); return this; }
+  /** One piece. What has no thickness is none: the physics would divide by its mass. */
+  one(p, s, o = {}) { if (s[0] > 0 && s[1] > 0 && s[2] > 0) this.list.push({ p, s, m: concrete, ...o }); return this; }
 
   /** A solid block from corner to corner, cut into pieces of about this size. shift: every other layer starts half a piece later. skip(x, y, z) leaves something out. */
   fill([x0, y0, z0], [x1, y1, z1], [cx, cy, cz], { shift = false, skip, ...o } = {}) {

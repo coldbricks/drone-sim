@@ -6,7 +6,7 @@ const each = (n) => [...String(n)].map((d) => DIGITS[d]).join(' ');
 export function spoken(text) {
   return text.replace(/\b(\d{1,2}) O'CLOCK/g, (_, n) => `${HOURS[Number(n)]} O'CLOCK`)
     .replace(/\b(\d{1,3}),(\d{3})\b/g, (_, a, b) => `${each(a)} THOUSAND${b[0] === '0' ? '' : ` ${DIGITS[b[0]]} HUNDRED`}`)
-    .replace(/\b(WIND|HEADING) (\d{3})\b/g, (_, what, n) => `${what} ${each(n)}`) // a direction has three digits, and none of them is a hundred
+    .replace(/\b(WIND|HEADING|SPEED TO|SPEED|SLOWING TO) (\d{3})\b/g, (_, what, n) => `${what} ${each(n)}`) // a direction and a speed have three digits, and none of them is a hundred
     .replace(/\b(\d)00\b/g, (_, a) => `${DIGITS[a]} HUNDRED`)
     .replace(/(\d+)-(\d+)/g, (_, a, b) => `${each(a)}, ${each(b)}`)
     .replace(/\d+/g, each);
@@ -50,7 +50,7 @@ export const SECTIONS = [
   { name: 'NUMBERS', lines: [
     ...DIGITS.map((d) => line(d, d, 'in the middle of a number: the voice stays up')), ...DIGITS.map((d) => ({ ...line(d, d, 'the last one of a number: the voice goes down'), id: `${d.toLowerCase()}-end` }))] },
   { name: 'LANDING', lines: [
-    line('FROM THE RUNWAY'), line('FLY HEADING'), line('MAINTAIN'), line('UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE'), line('CLEARED RNAV RUNWAY', 'CLEARED R-NAV RUNWAY'), line('APPROACH'), line('LEFT'), line('RIGHT'), line('CENTER'),
+    line('FROM THE AIRPORT'), line('FLY HEADING'), line('MAINTAIN'), line('UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE'), line('CLEARED RNAV RUNWAY', 'CLEARED R-NAV RUNWAY'), line('APPROACH'), line('LEFT'), line('RIGHT'), line('CENTER'),
     line('TOWER'), line('ALBANY TOWER'), line('WIND'), line('AT'), line('WIND CALM'), line('WIND VARIABLE AT'), line('RUNWAY'), line('CLEARED TO LAND'), line('GO AROUND')] },
   { name: 'WHEN SOMEBODY FLIES WHERE THEY SHOULD NOT', lines: [
     line('POSSIBLE PILOT DEVIATION'), line('ADVISE YOU CONTACT'), line('THE TOWER'), line('ALBANY APPROACH'), line('YOU ARE IN'), line('RESTRICTED AIRSPACE'), line('SOMEBODY IS ALREADY ON THE WAY')] },

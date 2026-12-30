@@ -20,5 +20,5 @@ export async function readScan(row, col) {
   const r = await fetch('api/scan', { method: 'POST', headers: { 'X-Drone-Sim': '1' }, body: JSON.stringify({ row, col, homes, trees, rings }) });
   if (!r.ok) throw new Error(`Error ${r.status}`);
   tries.delete(key);
-  return Object.keys(homes).length > 0;
+  return Object.keys(homes).length + Object.keys(rings ?? {}).length > 0;
 }

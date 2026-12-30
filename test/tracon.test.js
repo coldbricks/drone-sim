@@ -59,6 +59,17 @@ for (const [id, end, o, least] of [['ALB', '19', { size: 2, rate: 11, pattern: 1
   });
 }
 
+test('students say which way they really fly', () => {
+  for (const [right, hand] of [[false, 'LEFT'], [true, 'RIGHT']]) {
+    const w = tracon('ISP', '24', { size: 1, rate: 3, pattern: 2, right, visual: true, wind: wind(270, 6), dice: dice(4) }), said = [];
+    w.speak = (part) => { said.push(part.show); return null; };
+    for (let i = 0; i < 3000; i++) w.step(1);
+    const calls = said.filter((s) => /DOWNWIND.*TOUCH AND GO/.test(s)), way = said.filter((s) => /CLOSED TRAFFIC/.test(s));
+    assert.ok(calls.length > 3, `${calls.length} calls on the downwind`);
+    for (const s of [...calls, ...way]) assert.ok(s.includes(` ${hand} `) || s.startsWith(`${hand} `), s);
+  }
+});
+
 test('a plane only does what it has heard: nobody turns before the controller has said so', () => {
   const w = tracon('ALB', '19', { size: 2, rate: 10, dice: dice(4) }), told = new Map(), was = new Map();
   w.speak = (part) => { if (!part.p && part.about) told.set(part.about, w.t); return null; };

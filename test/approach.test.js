@@ -89,7 +89,7 @@ test('flown well: cleared, established, minimums, landed', () => {
   const { f, said } = fly((p, f) => ({ way: f.caught ? -p.loc * 9 : 25, speed: p.up < 12 ? 8 : 40, sink: p.gs < -0.4 && !f.down ? 0 : (f.down = true, p.up < 6 ? 0.8 : 40 * Math.tan(3 * Math.PI / 180) * (1 + p.gs * 0.6)) }));
   assert.equal(f.over, 'landed', said.map((s) => s[1]).join(' | '));
   const words = said.map(([, t]) => plain(t));
-  assert.match(words[0], /^COLDBRICKS 1, 2 MILES FROM THE RUNWAY, FLY HEADING 040, MAINTAIN 1?,?\d00 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 1 APPROACH\.$/);
+  assert.match(words[0], /^COLDBRICKS 1, 3 MILES FROM THE AIRPORT, FLY HEADING 040, MAINTAIN 1?,?\d00 UNTIL ESTABLISHED ON THE FINAL APPROACH COURSE, CLEARED RNAV RUNWAY 1 APPROACH\.$/);
   assert.ok(words.includes('COLDBRICKS 1, SOME TOWER, RUNWAY 1, WIND 290 AT 8, CLEARED TO LAND.'), words.join(' | '));
   assert.ok(!words.some((t) => t.includes('CONTACT')), 'nobody knows its frequency');
   assert.deepEqual(words.filter((w) => /MINIMUMS|HUNDRED|THOUSAND$/.test(w)), ['FIVE HUNDRED', 'APPROACHING MINIMUMS', 'MINIMUMS']);

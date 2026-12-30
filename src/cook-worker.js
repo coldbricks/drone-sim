@@ -14,7 +14,9 @@ import { SIZES } from './smash.wgsl.js';
 let stage, there = null, busy = 0, full = 0, made = 0; // there: the way to the physics; busy, full: until when it needs most of the graphics card, or all of it
 const line = new Line(); // one building at a time, and the ones somebody waits for come first
 let hand = false, turn = null, spare = 0; // hand: a headset is on, and there is only time right after one of its pictures, see go()
+let gone = false; // there is no graphics card for this, and never will be
 const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
+begin.catch(() => { gone = true; });
 
 const spans = new Spans(async (row, col) => { const r = await fetch(`/api/spans?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`The bridges: ${r.status}`); return r.json(); });
 
@@ -77,5 +79,5 @@ const jobs = {
 
 self.onmessage = async ({ data }) => {
   const { do: what, ask } = data;
-  try { const out = await jobs[what](data); if (ask) self.postMessage({ ask, ...out }); } catch (err) { self.postMessage({ ask, error: err.message ?? String(err) }); }
+  try { const out = await jobs[what](data); if (ask) self.postMessage({ ask, ...out }); } catch (err) { self.postMessage({ ask, error: err.message ?? String(err), fatal: gone || Boolean(stage?.lost) }); }
 };
