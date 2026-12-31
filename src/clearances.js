@@ -15,7 +15,7 @@ export const ATC = {
   higher: (c, a, x) => `${c}, CLIMB AND MAINTAIN ${feet(x.high)}.`,
   turn: (c, a, x) => `${c}, TURN ${way(x.by)} HEADING ${x.heading}${x.high ? `, DESCEND AND MAINTAIN ${feet(x.high)}` : ''}.`,
   slow: (c, a, x) => `${c}, REDUCE SPEED TO ${x.speed}.`, // 5-7-2
-  clear: (c, a, x) => `${c}, ${miles(x.miles)} FROM THE AIRPORT, TURN ${way(x.by)} HEADING ${x.heading}, MAINTAIN ${feet(x.high)} UNTIL ESTABLISHED ON THE ${a.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)} APPROACH.`, // 5-9-4: from a fix on the final, and where none is known, from the airport
+  clear: (c, a, x) => `${c}, ${miles(x.miles)} FROM THE AIRPORT, TURN ${way(x.by)} HEADING ${x.heading}, MAINTAIN ${feet(x.high)} UNTIL ESTABLISHED ON THE ${a.ils ? 'LOCALIZER' : 'FINAL APPROACH COURSE'}, CLEARED ${kind(a)} RUNWAY ${runway(a.runway)} APPROACH${x.speed ? `. MAINTAIN ${x.speed} UNTIL FIVE MILE FINAL` : ''}.`, // 5-7-1: with the clearance every speed from before is over, unless it is said again. 5-9-4: from a fix on the final, and where none is known, from the airport
   look: (c, a, x) => `${c}, THE AIRPORT IS AT ${x.clock} O'CLOCK, ${miles(x.miles)}. REPORT IT IN SIGHT.`, // 7-4-3
   visual: (c, a) => `${c}, CLEARED VISUAL APPROACH RUNWAY ${runway(a.runway)}.`,
   follow: (c, a, x) => `${c}, FOLLOW THE ${x.type}, ${miles(x.miles)} AHEAD, CLEARED VISUAL APPROACH RUNWAY ${runway(a.runway)}${x.wake ? '. CAUTION WAKE TURBULENCE' : ''}.`, // 7-4-3, 2-1-20
@@ -35,7 +35,7 @@ export const ATC = {
   hold: (c, a, x) => `${c}, HOLD SHORT OF RUNWAY ${runway(a.leave)}${x.traffic ? `. TRAFFIC, ${x.traffic} MILE FINAL` : ''}.`,
   wake: (c) => `${c}, HOLD FOR WAKE TURBULENCE.`,
   exit: (c, a, x) => `${c}, TURN ${way(x.by)} NEXT TAXIWAY, CONTACT GROUND${a.freq.ground ? `, ${/^121\.\d$/.test(a.freq.ground) ? `POINT ${a.freq.ground.slice(4)}` : a.freq.ground}` : ''}.`,
-  around: (c, a, x) => `${c}, GO AROUND${x.drone ? `, DRONE ON THE ${x.drone}` : ''}. ${x.heading ? `TURN ${way(x.by)} HEADING ${x.heading}` : 'FLY RUNWAY HEADING'}, CLIMB AND MAINTAIN ${feet(x.high)}.`, // 3-8-1, and away from whoever has just taken off: 5-8-5
+  around: (c, a, x) => `${c}, GO AROUND${x.drone ? `, DRONE ON THE ${x.drone}` : ''}. ${x.loop ? `ENTER ${way(x.loop)} DOWNWIND RUNWAY ${runway(a.runway)}.` : `${x.heading ? `TURN ${way(x.by)} HEADING ${x.heading}` : 'FLY RUNWAY HEADING'}, CLIMB AND MAINTAIN ${feet(x.high)}.`}`, // 3-8-1, a small one goes back into the pattern (3-10-1), and away from whoever has just taken off: 5-8-5
   uas: (c, a, x) => `${c}, UAS ACTIVITY, ${x.clock} O'CLOCK, ${x.miles < 1 ? 'LESS THAN A MILE' : miles(x.miles)}, QUAD COPTER, ${feet(x.high)}.`, // 2-1-22: that is you
   // departure control: 5-3-7, 5-8-2
   departure: (c) => `${c}, CONTACT DEPARTURE.`,

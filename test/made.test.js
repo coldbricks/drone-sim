@@ -63,6 +63,23 @@ test('far from every airport some pass high up, nobody talks, and somewhere else
   assert.ok(m.tracon !== w && m.tracon.field.id === 'ALB');
 });
 
+test('on to the next airport: everybody there has a name of its own, and no trail from before', () => {
+  const west = 0.65, SYR = { ...ALB, id: 'SYR', at: [ALB.at[0] - west, ALB.at[1]], runways: ALB.runways.map((r) => ({ ...r, ends: r.ends.map(([lon, lat]) => [lon - west, lat]) })) }, both = (r, c) => { const all = [...spaces]; for (const s of spaces) all.push({ ...s, ring: s.ring?.map?.(([lon, lat]) => [lon - west, lat]) }); return all; };
+  for (const seed of [11, 12, 13]) {
+    const traffic = { planes: new Map() }, m = new MadeUp({ sky: { fields: [ALB, SYR], spaces: both(), version: 1 }, dice: dice(seed) });
+    let now = 100;
+    for (let i = 0; i < 3000 && !m.ready; i++) m.tick(1, plaza, around, traffic, now += 1);
+    for (let i = 0; i < 60; i++) m.tick(1, plaza, around, traffic, now += 1);
+    for (const q of traffic.planes.values()) q.trail.push('from before');
+    const first = m.tracon, there = { ...plaza, lon: plaza.lon - west };
+    for (let i = 0; i < 3000 && (m.tracon === first || !m.ready); i++) { m.tick(1, there, around, traffic, now += 1); if (m.tracon !== first && !m.ready) assert.ok(![...traffic.planes.values()].some((q) => q.trail.length), 'an old one is still on the scope'); }
+    m.tick(1, there, around, traffic, now += 1);
+    assert.equal(m.tracon.field.id, 'SYR');
+    assert.ok(traffic.planes.size > 1);
+    for (const p of m.tracon.planes) { const q = traffic.planes.get(p.id); assert.deepEqual([q.call, q.type, q.trail.includes('from before')], [p.one.call, p.type, false]); }
+  }
+});
+
 test('whoever flies an approach has everybody land there, and is one of them', () => {
   const traffic = { planes: new Map() }, m = new MadeUp({ sky: { fields: [ALB], spaces, version: 1 }, dice: dice(11) }), [end] = ends(ALB).filter((e) => e.name === '28'), here = { lat: 42.748, lon: -73.70 };
   let now = 10;

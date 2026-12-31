@@ -4,6 +4,31 @@ export const STEP = 1 / 120;
 const SPARE = 2.8 * STEP; // so much should still be there when the next report comes
 const SOFT = 0.3, SPAN = 0.4; // in how many seconds the store is filled up again, and over how many one looks how fast the physics is
 
+/** How many steps the physics is asked for with every picture, so that its time goes by just as fast as the one that is wanted. Whatever is left of a step counts for the next picture.
+ *  When it all takes too long time runs slower instead of piling up: more than a few steps are never owed. */
+export class Pace {
+  #owed = 0; // steps, with their fractions
+  #had = 0; // how many went out with the last picture
+  #usual = 0; // how many a picture needs, most of the time
+
+  /** dt: how much time goes by down there with this picture, wall: how long the picture took, both in seconds. busy: so many questions have no answer yet. hand: a headset is on. */
+  want({ dt, wall = dt, busy = 0, hand = false }) {
+    const need = dt / STEP, most = hand ? 2 : wall > 2.02 * STEP ? 3 : 2;
+    this.#usual = this.#usual ? this.#usual + (Math.min(need, 1.35 * this.#usual) - this.#usual) / 20 : need; // one that was late says nothing yet
+    this.#owed = Math.min(most + 0.999, this.#owed + need); // up to what one picture gets, and a fraction that must not get lost
+    // In a headset one late picture must not make the next one late: after two steps at once there is only one. Unless there is more time between its pictures anyway, at 72 of them a second it takes two almost every time
+    const twice = this.#had > 1 && !(this.#usual > 1.56 && busy < 2);
+    this.#had = 0;
+    return Math.min(hand && twice ? 1 : most, Math.floor(this.#owed + 1e-6));
+  }
+
+  /** So many of them were really asked for. */
+  took(n) { this.#owed = Math.max(0, this.#owed - n); this.#had = n; }
+
+  /** How many went out with this picture. */
+  get had() { return this.#had; }
+}
+
 export class Steady {
   clock = 0; // what one sees, in seconds of the physics
   newest = 0; // what is known

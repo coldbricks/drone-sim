@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshBVH } from 'three-mesh-bvh';
 import { Around } from './around.js';
 import { Fetcher } from './fetcher.js';
-import { OneDraw, ROOM } from './onedraw.js';
+import { OneDraw, ROOM, fit } from './onedraw.js';
 import { AHEAD, Touch } from './touch.js';
 
 const RAD = Math.PI / 180, GB = 2 ** 30;
@@ -45,6 +45,7 @@ export class World extends Touch {
     this.workers = Array.from({ length: Math.max(4, Math.min(10, (navigator.hardwareConcurrency ?? 8) >> 1)) }, () => this.#hire());
     let other = null;
     tiles.registerPlugin(new Fetcher(google.auth, (m, give, signal) => this.work(m, give, signal), () => (other ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('draco/').setWorkerLimit(4)))));
+    fit(renderer.getContext(), roomy);
     tiles.registerPlugin(this.batch = new OneDraw(renderer, light, (g, up, deep) => {
       const position = Float32Array.from(plain(g.attributes.position)), uv = g.attributes.uv ? Float32Array.from(plain(g.attributes.uv, 2)) : new Float32Array(position.length / 3 * 2), index = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: position.length / 3 }, (_, i) => i);
       return this.work({ job: 'face', position, uv, index, up, deep }, [position.buffer, uv.buffer, index.buffer]);

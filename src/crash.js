@@ -110,7 +110,7 @@ export class Crash {
     const ball = { p: [0, 0, 0], v: [0, 0, 0], r: 0.25 };
     for (let i = 0; i < bits.length; i += 6) {
       for (let k = 0; k < 3; k++) { ball.p[k] = bits[i + k]; ball.v[k] = bits[i + 3 + k]; }
-      for (const t of [0, SOON / 2, SOON]) for (const c of cells.get(Math.floor((ball.p[0] + ball.v[0] * t) / CELL) * 8192 + Math.floor((ball.p[2] + ball.v[2] * t) / CELL)) ?? []) if (!this.#asked.has(c.id) && meets(ball, c) !== null) this.#over(c, now);
+      for (const t of [0, SOON / 2, SOON]) for (const c of cells.get(Math.floor((ball.p[0] + ball.v[0] * t) / CELL) * 8192 + Math.floor((ball.p[2] + ball.v[2] * t) / CELL)) ?? []) if (!((this.#asked.get(c.id) ?? 0) > now) && meets(ball, c) !== null) this.#over(c, now); // the physics may have had no room for it a moment ago
     }
   }
 

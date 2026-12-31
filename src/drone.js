@@ -64,6 +64,8 @@ export class Drone {
   lean = { pitch: 0, roll: 0 };
   home = new Vector3();
   landed = false;
+  rest = 0; // how far the ground was away from it when it sat down: on a slope or in a bush more than its legs
+  lost = 0; // for how many seconds there has been nothing under it anymore
   crashed = null; // { speed, spin }
   auto = null; // null, 'home', 'land'
   braking = 0; // meters to what it is braking for
@@ -113,6 +115,18 @@ export class Drone {
     return 0.42 * v + (v > soft ? v * v / (2 * lift) + soft * tau / 2 : v * tau) + 1.5;
   }
 
+  /** Does it still stand on something? The ground may move a little when a sharper picture of it comes in, and then the drone moves along. When it is far below all of a sudden, and nothing else holds it (env.held), what it stood on is gone. */
+  #sits(dt, env) {
+    this.yawRate = 0;
+    this.lean.pitch = this.lean.roll = 0;
+    this.auto = null;
+    if (env.ground === null) return true; // nobody knows
+    const gap = this.pos.y - env.ground - this.rest, gone = gap > 0.45 && !env.held?.();
+    this.lost = gone ? this.lost + dt : 0;
+    if (Math.abs(gap) <= 0.45 && this.rest < 0.5) this.pos.y -= gap * ease(dt, 0.12);
+    return this.lost < 0.12;
+  }
+
   /** How fast it may go right now. For most that is one number. One with a surge has no such wall: at full stick it keeps pulling, a dive makes it faster, and a climb costs speed. So does a hard turn, but that comes by itself. */
   #top(dt, m, st) {
     if (!m.surge) { this.extra = this.swing = 0; return m.h; }
@@ -144,7 +158,8 @@ export class Drone {
 
     if (this.landed) {
       if (st.throttle > 0.15) { this.landed = false; this.engines = true; this.power = 1; }
-      else { this.yawRate = 0; this.lean.pitch = this.lean.roll = 0; this.auto = null; return; }
+      else if (this.#sits(dt, env)) return;
+      else { this.landed = false; this.power = 0; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); } // the roof it stood on is gone. Its motors need a moment, and without them it falls
     }
     const above = env.ground === null ? Infinity : this.pos.y - env.ground, room = Math.min(above, env.under ?? Infinity);
     forward(this.yaw, _f);
@@ -195,7 +210,7 @@ export class Drone {
       _next.y = env.ground + LEGS;
       this.vel.set(0, 0, 0);
       this.acc.set(0, 0, 0);
-      if (_cmd.y < 0 || !this.engines) { this.landed = true; this.lean.pitch = this.lean.roll = 0; }
+      if (_cmd.y < 0 || !this.engines) { this.landed = true; this.rest = LEGS; this.lost = 0; this.lean.pitch = this.lean.roll = 0; }
       this.pos.copy(_next);
       return;
     }
@@ -211,7 +226,7 @@ export class Drone {
 
     // On a slope or between bushes it cannot get all the way down. Then it sits where it is.
     if (_cmd.y > -0.3 || this.pos.distanceTo(this.spot) > 0.06) { this.spot.copy(this.pos); this.still = 0; }
-    else if ((this.still += dt) > 1) { this.landed = true; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); }
+    else if ((this.still += dt) > 1) { this.landed = true; this.rest = env.ground === null ? LEGS : this.pos.y - env.ground; this.lost = 0; this.vel.set(0, 0, 0); this.acc.set(0, 0, 0); }
   }
 
   /** What pulls it while its engines are off, or not at full power yet. a: what it would do with them. Falls, the way it falls in fleet.js: v: how fast at most, 'dart': nose first,

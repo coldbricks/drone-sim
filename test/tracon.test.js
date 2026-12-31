@@ -101,6 +101,45 @@ test('a drone on the final: everybody is warned, whoever would hit it goes aroun
   assert.ok(w.landed > landed + 2, 'and they land again');
 });
 
+test('a drone right before the runway: small ones that fly by looking out of the window go around as well, and come back', () => {
+  for (const [seed, right] of [[2, false], [3, true]]) {
+    const w = tracon('ISP', '24', { size: 1, rate: 8, pattern: 2, visual: true, right, wind: wind(270, 6), dice: dice(seed) }), said = [];
+    w.step(1700);
+    w.speak = (part) => { said.push(part.show); return null; };
+    const [e, n] = w.final.spot(500), h = w.final.ground + CROSS + 500 * GLIDE;
+    let closest = Infinity;
+    for (let i = 0; i < 2400; i++) { w.step(0.5, { e, n, h, vel: [0, 0, 0] }); for (const p of w.planes) if (!p.down) closest = Math.min(closest, Math.hypot(p.e - e, p.n - n, p.h - h)); }
+    const sent = said.filter((s) => /GO AROUND, DRONE ON THE FINAL\. ENTER (LEFT|RIGHT) DOWNWIND RUNWAY 24\.$/.test(s));
+    assert.ok(closest > 45, `one came as close as ${closest.toFixed(0)} m`);
+    assert.ok(sent.length > 2 && sent.every((s) => s.includes(right ? 'RIGHT' : 'LEFT')), sent.join(' | '));
+    const landed = w.landed;
+    w.step(1500);
+    assert.ok(w.landed > landed + 3, 'when it is gone they land');
+  }
+});
+
+test('with the clearance for the approach an assigned speed is over, unless it is said again: 5-7-1', () => {
+  let kept = 0, over = 0;
+  for (const [seed, sec] of [[13, 1900], [12, 1500]]) {
+    const w = tracon('DFW', '17C', { leave: '17R', size: 3, rate: 24, wind: wind(160, 11), dice: dice(seed) }), had = new Map();
+    let said = '';
+    w.speak = (part) => { if (!part.p) said = part.show; return null; };
+    for (let i = 0; i < sec; i++) {
+      w.step(1);
+      for (const p of w.planes) {
+        if (p.vfr) continue;
+        if (had.has(p) && had.get(p).job !== 'final' && p.job === 'final' && had.get(p).limit) { // it has just heard it
+          const again = /MAINTAIN (\d{3}) UNTIL FIVE MILE FINAL/.exec(said)?.[1];
+          if (p.limit) { kept++; assert.ok(!said.startsWith(p.one.brief) || Number(again) === Math.round(p.limit / KT / 10) * 10, `${said} | ${p.limit / KT}`); } else over++;
+          assert.ok(!p.limit || p.limit < 178 * KT, `${p.one.call} still has to fly ${(p.limit / KT).toFixed(0)} knots, and nobody has said so`);
+        }
+        had.set(p, { job: p.job, limit: p.limit });
+      }
+    }
+  }
+  assert.ok(kept > 0 && over > 1, `${kept} and ${over}`);
+});
+
 test('a drone that is cleared for the approach is one of them: behind the others, before the others, and on the runway in everybody\'s way', () => {
   const said = [], w = tracon('ALB', '19', { size: 2, rate: 13, dice: dice(21) }), out0 = 3 * NM, fast = 38;
   w.step(1500);

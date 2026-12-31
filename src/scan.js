@@ -7,11 +7,11 @@ const get = async (path, as) => { const r = await fetch('api/' + path, { headers
 /** Gives true when the server knows more about that square now. */
 export async function readScan(row, col) {
   const key = `${row}_${col}`;
-  if (performance.now() - (tries.get(key) ?? -Infinity) < 600000) return false; // not again for ten minutes
+  if (performance.now() - (tries.get(key) ?? -Infinity) < 600000) return false; // not again for ten minutes, or for one when one of the two lists of buildings did not answer
   tries.set(key, performance.now());
-  const where = `row=${row}&col=${col}`, [{ buildings }, points, photo] = await Promise.all([get(`square?${where}`, 'json'), get(`scan?${where}`, 'arrayBuffer').catch((err) => { if (err.status === 404) return null; throw err; }), get(`aerial?${where}`, 'blob').catch((err) => (err.status === 404 ? null : get(`aerial?${where}`, 'blob'))).catch(() => null)]); // without a photo the roofs get a usual color
+  const where = `row=${row}&col=${col}`, [{ buildings }, points, photo] = await Promise.all([get(`square?${where}`, 'json').catch((err) => { if (err.status === 404) tries.set(key, performance.now() - 540000); throw err; }), get(`scan?${where}`, 'arrayBuffer').catch((err) => { if (err.status === 404) return null; throw err; }), get(`aerial?${where}`, 'blob').catch((err) => (err.status === 404 ? null : get(`aerial?${where}`, 'blob'))).catch(() => null)]); // without a photo the roofs get a usual color
   let homes = {}, trees = null, rings = {}; // no scan there: the server should know that, too
-  if ((points || photo) && buildings.length) {
+  if (points || (photo && buildings.length)) { // also where no house stands: there are trees
     const w = new Worker('scan-worker.js', { type: 'module' });
     try {
       ({ homes, trees, rings } = await new Promise((ok, no) => { w.onmessage = ({ data }) => (data.error ? no(new Error(data.error)) : ok(data)); w.onerror = (e) => no(new Error(e.message || 'it did not load')); w.postMessage({ row, col, homes: buildings.map(({ id, ring }) => ({ id, ring })), points, photo }, points ? [points] : []); }));
@@ -20,5 +20,5 @@ export async function readScan(row, col) {
   const r = await fetch('api/scan', { method: 'POST', headers: { 'X-Drone-Sim': '1' }, body: JSON.stringify({ row, col, homes, trees, rings }) });
   if (!r.ok) throw new Error(`Error ${r.status}`);
   tries.delete(key);
-  return Object.keys(homes).length + Object.keys(rings ?? {}).length > 0;
+  return Object.keys(homes).length + Object.keys(rings ?? {}).length > 0 || Boolean(trees);
 }

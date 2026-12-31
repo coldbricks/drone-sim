@@ -57,17 +57,21 @@ class Refused(Exception):
 
 def key_file():
     """The file that DRONE_SIM_KEY names, or the one the page writes when a key is pasted into it. Whoever keeps the key somewhere else says where in data/key.path, one line."""
-    named, points = os.environ.get("DRONE_SIM_KEY"), DATA / "key.path"
-    if not named and not (DATA / "key.txt").is_file() and points.is_file():
-        named = points.read_text(encoding="utf-8-sig").strip()
-    return next((p for p in [Path(named) if named else DATA / "key.txt"] if p.is_file()), None)
+    points = DATA / "key.path"
+    elsewhere = points.read_text(encoding="utf-8-sig").strip() if points.is_file() else ""
+    return next((p for p in (named_key(), DATA / "key.txt", Path(elsewhere) if elsewhere else None) if p and p.is_file()), None)
+
+
+def named_key():
+    return Path(named) if (named := os.environ.get("DRONE_SIM_KEY")) else None
 
 
 def read_key():
     raw = file.read_bytes() if (file := key_file()) else b""
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").strip()
     if not text:
-        raise Refused(503, "It needs your own Google key to show the real world.", need="key")
+        named = named_key()
+        raise Refused(503, f"DRONE_SIM_KEY names a file that is not there: {named}. A key pasted here is used until it is." if named and not named.is_file() else "It needs your own Google key to show the real world.", need="key")
     return text
 
 
@@ -109,13 +113,6 @@ def light(a):
     return v if v in ("photo", "now", "night") or NUM(v, 0, 1440) else "night" if a.get("night") else "photo"
 
 
-def photo(p):
-    """What was read off Google's pictures of a place: where the sun stood, the haze, and how far off the colors are."""
-    three = lambda v, lo, hi: isinstance(v, list) and len(v) == 3 and all(NUM(x, lo, hi) for x in v)
-    if isinstance(p, dict) and NUM(p.get("azimuth"), 0, 360) and NUM(p.get("height"), 5, 90) and three(p.get("veil"), 0, .2) and three(p.get("white"), .5, 1.6) and NUM(p.get("expose"), .5, 2):
-        return {k: p[k] for k in ("azimuth", "height", "veil", "white", "expose")}
-
-
 def clean(a):
     """Only what an area is made of, checked. Anything else in the message is dropped."""
     name = re.sub(r"\s+", " ", str(a.get("name", ""))).strip()[:60]
@@ -127,8 +124,6 @@ def clean(a):
     for m in out["models"]:
         if not GLB.fullmatch(str(m.get("file", ""))):
             raise Refused(400, "A model needs the name of its .glb file")
-    if seen := photo(a.get("photo")):
-        out["photo"] = seen
     if NUM(a.get("best"), 0, 86400):
         out["best"] = a["best"]
     return out
@@ -136,6 +131,15 @@ def clean(a):
 
 def areas():
     return load("areas.json", None) or load_first()
+
+
+def forget_photos():
+    """Up to 3.5.3 it was written down where the sun stood in Google's pictures of a place. The page works that out itself every time now, so nothing that was read off them stays here."""
+    known = load("areas.json", None)
+    if known and any("photo" in a for a in known["areas"]):
+        for a in known["areas"]:
+            a.pop("photo", None)
+        save("areas.json", known)
 
 
 def load_first():
@@ -333,6 +337,28 @@ def place(lat, lon, name):
     return {"lat": lat, "lon": lon, "name": name}
 
 
+ASKED, ASKING, PAUSE = {}, threading.Lock(), 1.1  # what the address search has answered since this program was started. It is written down nowhere
+
+
+def search(ask):
+    """OpenStreetMap's free address search. Its rules: at most one question a second, and none of them twice."""
+    key = urllib.parse.urlencode(ask)
+    with ASKING:
+        if key not in ASKED:
+            time.sleep(max(0, search.free - time.monotonic()))
+            try:
+                hits = json.loads(get("https://nominatim.openstreetmap.org/search?" + key)[1])
+            finally:
+                search.free = time.monotonic() + PAUSE
+            while len(ASKED) > 300:
+                ASKED.pop(next(iter(ASKED)))
+            ASKED[key] = hits
+        return ASKED[key]
+
+
+search.free = 0
+
+
 def find(q, near=None):
     """'lat, lon', a Google Maps link, or an address or name (OpenStreetMap's free search, one question per press of Enter)."""
     q = q.strip()
@@ -356,8 +382,9 @@ def find(q, near=None):
             raise Refused(400, "No place in that link")
     ask = {"q": q, "format": "jsonv2", "limit": 1}
     if near:  # places close by come first, others are still found
-        ask["viewbox"] = f"{near[1] - .6},{near[0] + .45},{near[1] + .6},{near[0] - .45}"
-    hits = json.loads(get("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(ask))[1])
+        lat, lon = math.floor(2 * near[0]) / 2, math.floor(2 * near[1]) / 2  # in steps of half a degree: from the next street it is the same question
+        ask["viewbox"] = f"{lon - .5:.1f},{lat + 1:.1f},{lon + 1:.1f},{lat - .5:.1f}"
+    hits = search(ask)
     if not hits:
         raise Refused(404, f"Nothing found for {q!r}. A town behind it helps, or paste a Google Maps link.")
     return place(hits[0]["lat"], hits[0]["lon"], (hits[0].get("name") or hits[0]["display_name"].split(",")[0]).strip() or q)
@@ -542,8 +569,10 @@ def opened(b):
 
 def from_fema(south, west, north, east, patience=25):
     ask = {"where": "1=1", "geometry": f"{west:.2f},{south:.2f},{east:.2f},{north:.2f}", "geometryType": "esriGeometryEnvelope", "inSR": 4326, "outFields": "BUILD_ID,HEIGHT,OCC_CLS,PRIM_OCC", "returnGeometry": "true", "outSR": 4326, "f": "geojson"}
-    out = []
-    for f in json.loads(get(FEMA + "?" + urllib.parse.urlencode(ask), 60_000_000, None, patience)[1]).get("features", []):
+    out, said = [], json.loads(get(FEMA + "?" + urllib.parse.urlencode(ask), 60_000_000, None, patience)[1])
+    if not isinstance(said.get("features"), list) or said.get("exceededTransferLimit") or (said.get("properties") or {}).get("exceededTransferLimit"):  # it says that something is wrong with a perfectly good 200, and that must not become "nothing stands there"
+        raise ValueError("The government's list does not answer")
+    for f in said["features"]:
         p, g = f["properties"], f.get("geometry") or {}
         cls, use = str(p.get("OCC_CLS") or ""), str(p.get("PRIM_OCC") or "")
         kind = {"Education": "school", "Industrial": "works", "Government": "office", "Agriculture": "shed", "Utility and Misc": "works", "Assembly": "church" if "Relig" in use else "office",
@@ -820,6 +849,23 @@ def trees(text, row, col, lat, lon, dy, dx):
     return out
 
 
+def crosses(ring, lon, lat, dx, dy):
+    """Does an outline reach into a box around a spot? Also when all of its corners are outside: a long wall may go right through."""
+    for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1]):
+        t0, t1 = 0., 1.
+        for a, b, mid, far in ((ax, bx, lon, dx), (ay, by, lat, dy)):
+            if a == b:
+                if abs(a - mid) > far:
+                    break
+                continue
+            u, v = sorted(((mid - far - a) / (b - a), (mid + far - a) / (b - a)))
+            t0, t1 = max(t0, u), min(t1, v)
+        else:
+            if t0 <= t1:
+                return True
+    return inside(lon, lat, ring)
+
+
 def buildings(lat, lon, reach=180):
     """What stands within reach (meters) of a spot, from the squares around it. new: squares whose laser scan nobody has read yet."""
     if not (-85 <= lat <= 85 and -180 <= lon <= 180):
@@ -831,9 +877,9 @@ def buildings(lat, lon, reach=180):
         for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1):
             homes, scans, about = square(row, col), load(f"buildings/{row}_{col}.scan.json", None), load(f"buildings/{row}_{col}.json", None)
             if isinstance(about, dict):
-                lots.update((str(x["ring"][0]), x) for x in about.get("lots", []) if any(near(*p) for p in x["ring"]) or inside(lon, lat, x["ring"]))
+                lots.update((str(x["ring"][0]), x) for x in about.get("lots", []) if crosses(x["ring"], lon, lat, dx, dy))
                 things.update((str(x["at"]), x) for x in about.get("things", []) if near(*x["at"]))
-            if (scans or {}).get("version") != SCAN_VERSION and homes:
+            if (scans or {}).get("version") != SCAN_VERSION:
                 new.append([row, col])
             homes = moved(homes, (scans or {}).get("rings"))
             if (scans or {}).get("trees"):
@@ -841,7 +887,7 @@ def buildings(lat, lon, reach=180):
             for b in homes:
                 if scans and b["id"] in scans:
                     b["scan"] = scans[b["id"]]
-                if any(near(*p) for p in b["ring"]) or inside(lon, lat, b["ring"]):
+                if crosses(b["ring"], lon, lat, dx, dy):
                     if (was := out.get(b["id"])) and "parts" in was:  # it stands in two squares, and each knows some of its parts
                         b = {**b, "parts": was["parts"] + [p for p in b.get("parts", []) if p not in was["parts"]], "h": max(was["h"] or 0, b["h"] or 0) or None}
                     if was and "moved" in was and "moved" not in b:  # the square next door knows better where it stands
@@ -1044,6 +1090,7 @@ if __name__ == "__main__":
         if "--open" in sys.argv or "--vr" in sys.argv:
             show("--vr" in sys.argv)
         sys.exit()
+    forget_photos()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Page)
     if "--open" in sys.argv or "--vr" in sys.argv:
         threading.Timer(0.2, show, ["--vr" in sys.argv]).start()

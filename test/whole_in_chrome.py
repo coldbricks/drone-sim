@@ -43,10 +43,10 @@ class Check:
             return False
 
     def row(self, name, r, wrong=()):
-        """One line of the table. r: what T.stop() measured."""
+        """One line of the table. r: what T.stop() measured. cuts: in a replay the camera jumps, and there a picture may take a little longer, nobody can see that."""
         wrong = [w for w in wrong if w]
         if r:
-            wrong += [w for w, no in {"few pictures": r["rate"] < 50, "stood still": r["worst"] > 70, "time ran slowly": r["low"] < .7, "time ran fast": r["high"] > 1.35}.items() if no]
+            wrong += [w for w, no in {"few pictures": r["rate"] < 50, "stood still": r["worst"] > (110 if r.get("cuts") else 70), "time ran slowly": r["low"] < .7, "time ran fast": r["high"] > 1.35}.items() if no]
         self.bad += bool(wrong)
         num = f"{r['rate']:>4.0f} pictures/s, 99 of 100 within {r['p99']:>5.1f} ms, longest {r['worst']:>5.1f} ms" if r else ""
         speed = f", time {r['low']:.2f} to {r['high']:.2f}, {r['down']:>5} down" if r and r["smash"] else ""
@@ -189,7 +189,7 @@ class Check:
             other = {k: (was[k], now[k]) for k in was if was[k] != now[k]}
             wrong = ["nothing fell" if not hit else "", "it does not open" if not up else "", f"it is not as it was: {other}" if other else "", "it shows nothing" if up and most < .5 * was["down"] else "", "it does not end" if up and took > film["long"] + 3 else ""]
             print(f"    {film}, there after {opened:.2f} s")
-            self.row(f"replay of {name}", {**r, "worst": min(r["worst"], 40) if r["worst"] < 110 else r["worst"], "smash": False, "low": 1, "high": 1}, wrong)  # at a cut a picture may take a little longer: nobody can see that
+            self.row(f"replay of {name}", {**r, "smash": False, "low": 1, "high": 1, "cuts": True}, wrong)
         self.js("()=>sim.wreck.clear()")
 
     # ------------------------------------------------ the rest: a crash, the search, all windows

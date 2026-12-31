@@ -65,7 +65,7 @@ test('one approach after another, with the clouds and the lights of each', async
   const scene = Object.assign(new Scene(), { fog: { color: { setRGB() {} }, density: 0 } }), drone = new Drone(), told = [], went = [], light = [];
   const world = { toEarth: (p) => ({ lat: 40 - p.z / 110950, lon: -90 + p.x / EW, h: 70 + p.y }), toWorld: (lat, lon, h, out = new Vector3()) => out.set((lon + 90) * EW, h - 70, -(lat - 40) * 110950), surface: async () => 73 };
   const landing = new Landing({ world, scene, light: { uniforms: U }, air: { horizon: [0, 0, 0] }, skies: { sky: { fields: [field], sea: -30 }, weather: { from: 220, wind: 5 } }, drone, call: 'X', speak() {}, tell: (t) => told.push(t), free() {}, sport() {}, relight: (gray) => light.push(gray),
-    go: async (a) => { went.push(a); drone.place(world.toWorld(a.start.lat, a.start.lon, a.start.h), a.start.heading * RAD); } });
+    go: async (a) => { went.push(a); drone.place(world.toWorld(a.start.lat, a.start.lon, a.start.h), a.start.heading * RAD); return true; } });
   for (let i = 0; i < 2; i++) {
     await landing.start(i ? landing.choices({ lat: 40, lon: -90 })[1] : undefined);
     await new Promise((ok) => setTimeout(ok, 5));
@@ -89,6 +89,21 @@ test('one approach after another, with the clouds and the lights of each', async
   assert.ok(landing.on && !landing.final.over);
   landing.stop();
   assert.ok(!landing.on && !landing.soup.now && !landing.beacons.visible && light.at(-1) === false);
+
+  // another place is picked while an approach is still loading: nobody is cleared for a runway he is not at
+  const heard = () => told.filter((t) => t.includes('CLEARED RNAV RUNWAY')).length, before = heard();
+  for (const [gets, leaves] of [[true, true], [false, false], [undefined, true]]) {
+    let there;
+    landing.go = () => new Promise((ok) => { there = ok; });
+    const flight = landing.start();
+    if (leaves) landing.stop(false); // that is what go() in main.js does first
+    there(gets);
+    await flight;
+    assert.ok(!landing.on && !landing.busy && !landing.soup.now && !landing.beacons.visible && heard() === before, `${gets}, ${leaves}`);
+  }
+  landing.go = async () => true;
+  await landing.start();
+  assert.ok(landing.on && heard() === before + 1, 'and the next one works');
 });
 
 test('the tops of the clouds are hills, the fog follows them, and they stay where they are when the scene moves', () => {

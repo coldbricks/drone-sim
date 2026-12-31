@@ -48,7 +48,7 @@ test('what a ball does to a wall', () => {
   assert.equal(s.farthest.name, 'GLASS'); assert.ok(s.farthest.far > 20);
   assert.ok(s.needle.most > 1.5 && s.needle.most < 4 && Math.abs(s.hit.far - 60) < 1, `${s.needle.most} ${s.hit.far}`);
   s.start({ name: '12 TONS', kg: 10886, v: 34, id: 8 }, 3);
-  assert.deepEqual([s.broken, s.peak, s.fastest], [9, 0, null].map((v, i) => (i ? v : s.broken)));
+  assert.deepEqual([s.broken, s.moved, s.peak, s.fastest], [0, 0, 0, null], 'what the last one broke does not count for this one');
   now = was.slice(); // it lies in the place of the one before, which was far away
   now.set([-100, 40, 0], 40);
   for (let i = 0; i < 5; i++) { s.take({ t: 3 + i * dt, dt, built: [], now, was, base, look, single: new Map([[8, 5]]), hits: [], broken: 9, home: [0, 0, 60] }); was = now; now = now.slice(); now[40] += 34 * dt; }

@@ -25,6 +25,9 @@ export class Blaze {
 
   clear() { this.lit.length = 0; this.burning.clear(); this.black.clear(); this.#heat.clear(); this.#cells.clear(); this.#due = 0; this.#sorted = -9; }
 
+  /** Something else has these places from now on: n of them, from the first one on. */
+  forget(first, n) { for (let i = first; i < first + n; i++) { this.burning.delete(i); this.black.delete(i); this.#heat.delete(i); } }
+
   /** Sets fire to one of the pieces, if it can burn at all. */
   light(i, look, t, big = null) {
     const o = 16 * i, stuff = this.#stuff(look, o);

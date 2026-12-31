@@ -7,7 +7,14 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { HIGH, ROW, Rows, loosen, mark } from './corners.js';
 
 const SIZE = 512, LEVELS = Math.log2(SIZE) + 1, RUSH = 24; // when more tiles than that are needed at once, coarse ones stand in for them
-export const ROOM = 1024; // the most Chrome takes in one texture (measured on the 5090: 1 GB per level)
+export let ROOM = 1024; // for how many photos there is room: the most Chrome takes in one texture (measured on the 5090: 1 GB for the largest level)
+let high = HIGH; // and for how many rows of corners
+
+/** What this graphics card can hold, before there is a tile. roomy: does it have a lot of memory? With less room the city is a little coarser far away, see world.js. */
+export function fit(gl, roomy = true) {
+  ROOM = Math.min(roomy ? 1024 : 512, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS));
+  high = Math.min(roomy ? HIGH : HIGH / 2, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+}
 
 // Most of Google's pictures are 256 wide and get twice as big here. A curve through the pixels instead of straight lines, then a little
 // sharper, but never beyond what the pixels around it have, so no edge gets a halo. Done once per tile.
@@ -51,7 +58,7 @@ export class OneDraw {
   #held = Array(ROOM).fill(null); // per slot: { at, rows, count, packed, earth: its matrix in Google's own frame, ball }
   #free = Array.from({ length: ROOM }, (_, i) => ROOM - 1 - i);
   #shown = new Uint8Array(ROOM);
-  #rows = new Rows(HIGH);
+  #rows = new Rows(high);
   #places = new Float32Array(12 * ROOM);
   #tops = new Float64Array(ROOM); // per slot: how high its highest spot is, in the scene,
   #roofs = new Float64Array(ROOM); // how low the clouds over it reach,
@@ -78,7 +85,7 @@ export class OneDraw {
     const m = this.mesh = new Stack(g, [light.stack, light.stackSoft]);
     m.frustumCulled = m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; // its places are in the scene already
     m._matricesTexture = data(this.#places, 3, ROOM, RGBAFormat, FloatType);
-    m._indirectTexture = data(null, ROW, HIGH, RGBAIntegerFormat, UnsignedIntType);
+    m._indirectTexture = data(null, ROW, high, RGBAIntegerFormat, UnsignedIntType);
     m._indirectTexture.source.dataReady = false; // empty at first
     renderer.initTexture(m._indirectTexture);
     m.onBeforeRender = (r, scene, camera, geometry, material, group) => this.#list(camera, material, group?.materialIndex ?? 0);
@@ -152,11 +159,24 @@ export class OneDraw {
   slots(tile) { return this.#slots.get(tile); }
 
   #stack(like) {
-    const target = this.arrayTarget = new WebGLArrayRenderTarget(SIZE, SIZE, ROOM, { depthBuffer: false });
+    const { gl } = this;
+    while (gl.getError() !== gl.NO_ERROR); // from before
+    for (;;) {
+      const target = this.arrayTarget = this.#layers(like);
+      this.renderer.initRenderTarget(target);
+      if (gl.getError() !== gl.OUT_OF_MEMORY || ROOM <= 128) return void (this.light.map.value = target.texture);
+      console.warn(`no room for ${ROOM} photos on the graphics card`);
+      target.dispose();
+      ROOM /= 2; // this is the first photo, so only the lowest numbers are taken
+      this.#free = this.#free.filter((id) => id < ROOM);
+    }
+  }
+
+  #layers(like) {
+    const target = new WebGLArrayRenderTarget(SIZE, SIZE, ROOM, { depthBuffer: false });
     Object.assign(target.texture, { colorSpace: like.colorSpace, wrapS: like.wrapS, wrapT: like.wrapT, magFilter: like.magFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: false, anisotropy: 16,
       mipmaps: Array.from({ length: LEVELS }, () => ({})) });
-    this.renderer.initRenderTarget(target);
-    this.light.map.value = target.texture;
+    return target;
   }
 
   /** Where a slot stands in the scene. */

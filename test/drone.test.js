@@ -79,6 +79,29 @@ test('it lands softly, stays down, and takes off again', () => {
   assert.ok(!d.landed && d.pos.y > 5);
 });
 
+test('the roof it stands on is blown away: it catches itself with its motors on, falls without them, and stays where something still holds it', () => {
+  for (const hz of [60, 90, 240]) {
+    const sit = () => { const d = start('N', 21), roof = { ...open, ground: 15 }; fly(d, 8, { throttle: -1 }, roof, hz); assert.ok(d.landed && Math.abs(d.pos.y - 15.08) < 0.001); return d; };
+    let d = fly(sit(), 10, {}, { ...open, ground: 0 }, hz);
+    assert.ok(!d.landed && !d.crashed && d.power === 1 && d.pos.y < 14.7 && d.pos.y > 8 && Math.abs(d.vel.y) < 0.05, `${hz} Hz: it hangs in the air at ${d.pos.y}`);
+    d = sit();
+    d.cut(false);
+    fly(d, 1, {}, { ...open, ground: 0 }, hz);
+    assert.ok(!d.landed && d.pos.y < 12.5, `without motors it is at ${d.pos.y} after a second`);
+    d = fly(sit(), 10, {}, { ...open, ground: 0, held: () => true }, hz);
+    assert.ok(d.landed && Math.abs(d.pos.y - 15.08) < 0.001, 'a piece of the building is still under it');
+    let t = 0;
+    d = fly(sit(), 2, {}, () => ({ ...open, ground: (t += 1 / hz) < 0.05 ? 0 : 15 }), hz);
+    assert.ok(d.landed && Math.abs(d.pos.y - 15.08) < 0.001, 'one moment without a picture of the ground does nothing');
+    d = fly(sit(), 2, {}, { ...open, ground: 15.3 }, hz);
+    assert.ok(d.landed && Math.abs(d.pos.y - 15.38) < 0.002, 'a sharper picture of the roof moves it along');
+  }
+  const d = start('N', 30), bush = (x) => ({ ground: 0, under: x.pos.y - 4, near: [], sweep: (a, b) => (b.y < 4 ? { normal: new Vector3(0, 1, 0), safe: new Vector3(b.x, 4, b.z) } : null) }); // it sits in a bush, high over the ground
+  fly(d, 12, { throttle: -1 }, bush);
+  assert.ok(d.landed && d.pos.y > 3.9);
+  assert.ok(fly(d, 3, {}, bush).landed, 'and stays there');
+});
+
 test('return to home comes back, climbs over a building on the way, and lands on the spot', () => {
   const d = start('N', 1);
   fly(d, 25, { pitch: 1 });

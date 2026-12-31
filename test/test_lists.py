@@ -1,5 +1,5 @@
 """The lists of buildings, the laser scans and the photos, without the net: what the public services answer is made up here."""
-import base64, json, math, os, struct, sys, tempfile, unittest, urllib.parse
+import base64, json, math, os, struct, sys, tempfile, time, unittest, urllib.parse
 from pathlib import Path
 
 TMP = tempfile.TemporaryDirectory()
@@ -71,6 +71,56 @@ class Lists(unittest.TestCase):
             server.square(ROW, COL + 3)
         self.answers[first] = house  # and when both are resting they are asked all the same
         self.assertEqual([b["id"] for b in server.square(ROW, COL + 3)], ["w1"])
+
+    def test_what_was_read_off_googles_pictures_is_not_kept(self):
+        plain = {"areas": [{"id": "a", "name": "A"}, {"id": "b", "name": "B", "light": 960}]}
+        server.save("areas.json", {"areas": [{**x, "photo": {"azimuth": 211, "height": 52}} for x in plain["areas"]]})  # an older version wrote it down
+        server.forget_photos()
+        self.assertEqual(server.load("areas.json", None), plain)
+
+    def test_the_address_search_is_asked_politely(self):
+        asked, real, wait = [], server.get, server.PAUSE
+        def get(url, *_, **__):
+            asked.append((time.monotonic(), urllib.parse.parse_qs(urllib.parse.urlparse(url).query)))
+            return 200, json.dumps([{"lat": "42.6484", "lon": "-73.7596", "name": "Corning Tower", "display_name": "Corning Tower, Albany"}]).encode(), "application/json"
+        server.get, server.PAUSE = get, .25
+        server.ASKED.clear()
+        try:
+            first = server.find("corning tower", (42.65, -73.75))
+            self.assertEqual(server.find("corning tower", (42.66, -73.76)), first, "from a few streets away it is the same question")
+            self.assertEqual(len(asked), 1)
+            server.find("the egg", (42.65, -73.75))
+            self.assertGreaterEqual(asked[1][0] - asked[0][0], .24, "one after the other")
+            west, north, east, south = map(float, asked[0][1]["viewbox"][0].split(","))
+            self.assertTrue(west < -74.2 and east > -73.3 and north > 43 and south < 42.2, "half a degree in every direction, or more")
+        finally:
+            server.get, server.PAUSE = real, wait
+            server.ASKED.clear()
+
+    def test_an_error_is_no_empty_neighborhood(self):
+        house = {"elements": [way(1, box(LON, LAT), building="house")]}
+        for wrong in ({"error": {"code": 504, "message": "busy"}}, {"features": [], "exceededTransferLimit": True}, {"features": [], "properties": {"exceededTransferLimit": True}}):  # all of them with a perfectly good 200
+            self.setUp()
+            self.answers = {server.OSM: {"elements": []}, server.FEMA: wrong}
+            self.assertEqual(server.square(ROW, COL), [])
+            self.assertFalse(server.listed(ROW, COL)[1], "that is not all of it, so it is asked for again")
+            self.answers = {server.OSM: house, server.FEMA: {"features": []}}
+            self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1"])
+
+    def test_a_square_without_a_house_has_a_scan_too(self):
+        self.answers = {server.OSM: {"elements": []}, server.FEMA: {"features": []}}
+        self.assertIn([ROW, COL], server.buildings(LAT, LON)["new"], "there are trees in a forest")
+        server.put_scan({"row": ROW, "col": COL, "homes": {}, "trees": None, "rings": {}})
+        self.assertNotIn([ROW, COL], server.buildings(LAT, LON)["new"], "and once is enough")
+
+    def test_a_long_wall_that_goes_right_through(self):
+        dy, dx = 180 / 110_950, 180 / 111_320 / math.cos(math.radians(LAT))
+        at = lambda *ring: [[LON + x * dx, LAT + y * dy] for x, y in ring]
+        for ring, there in ((at((-1.2, .01), (1.2, .01), (1.2, .1), (-1.2, .1)), True), (at((-1.5, -.2), (.2, 1.5), (.3, 1.4), (-1.4, -.3)), True), (at((-2, -2), (2, -2), (2, 2), (-2, 2)), True), (at((-.1, -.1), (.1, -.1), (.1, .1)), True),
+                            (at((1.1, -1), (1.3, -1), (1.3, 1), (1.1, 1)), False), (at((-1.5, .7), (-.7, 1.5), (-1.5, 1.5)), False), (at((-3, 1.2), (3, 1.2), (3, 1.3), (-3, 1.3)), False)):
+            self.assertEqual(server.crosses(ring, LON, LAT, dx, dy), there, ring)
+        self.answers = {server.OSM: {"elements": [way(1, [*at((-1.2, .01), (1.2, .01), (1.2, .1), (-1.2, .1), (-1.2, .01))], building="warehouse")]}, server.FEMA: {"features": []}}
+        self.assertEqual([b["id"] for b in server.buildings(LAT, LON)["buildings"]], ["w1"])
 
     def test_both_lists_become_one(self):
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), way(2, box(LON + .001, LAT), building="yes", building_levels="3", name="Works"), way(3, box(LON, LAT + .001), building="roof")]},

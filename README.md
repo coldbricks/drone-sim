@@ -414,10 +414,11 @@ No game engine. A page in [three.js](https://threejs.org), a small Python server
 - **The world.** Google's tiles are streamed, unpacked in the background, and drawn with one call. Finer tiles fade in over coarser ones, and nothing goes before what
   replaces it is complete. A thousand made-up flights in the tests look for a gap.
 - **The light.** Google's pictures have the sun of the day they were taken baked in. The sim looks at a place from straight above, works out from the shadows where that sun stood,
-  takes its light out, and puts in the light of the time you choose, with sky, haze and real shadows.
+  takes its light out, and puts in the light of the time you choose, with sky, haze and real shadows. Nothing it reads off those pictures is ever written down: close the page, and it is forgotten.
 - **The physics.** Up to 32,000 blocks on the graphics card, in WebGPU, beside the picture. Joints give a little and then tear, glass shatters, wood splinters. It follows
-  [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). Three things are not real: the drone hits like something thousands of times heavier,
-  it carries balls of any weight, and the buildings are weaker than real ones, or they would not fall.
+  [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). Two balls of 36 tons that meet head-on stop each other, and nothing of what they brought gets lost. A blast is pressure on every
+  square meter, so a sheet of drywall is gone long before a pillar moves, and then the air slows it down again, while a brick hardly notices. Three things are not real: the drone hits like something thousands of times
+  heavier, it carries balls of any weight, and the buildings are weaker than real ones, or they would not fall.
 - **The clouds.** For every pixel the graphics card walks along the line of sight through hills of cloud, with long steps outside of them and short ones inside, and asks at each how much sun still gets there. Half a millisecond per picture.
   What lies under them is not drawn at all
 - **The dust and fire.** Air in a box of a million cells. It flows, swirls and rises where it is hot, and the sun shines into it. Embers, burning pieces and the
@@ -481,12 +482,12 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 
 ## Whose work is in here
 
-**World:** Google Photorealistic 3D Tiles, shown live and never stored. **Libraries:** [three.js](https://threejs.org) and [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) (MIT),
+**World:** Google Photorealistic 3D Tiles, shown live and never stored. The Google Maps logo in `web/google-maps.svg` is Google's trademark, and is only there to say whose map it is. **Libraries:** [three.js](https://threejs.org) and [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh) (MIT),
 [3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) by NASA-AMMOS (Apache 2.0, `around.js` follows its rules), Draco by Google and
 [laz-perf](https://github.com/hobuinc/laz-perf) by Hobu (Apache 2.0). **Physics:** own code after C. Giles, E. Diaz and C. Yuksel, *Augmented Vertex Block Descent* (SIGGRAPH 2025).
 **Sky:** after S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020). **Smoke:** after J. Stam, R. Fedkiw and A. Selle. **Sun:** NOAA's formulas.
 
-**Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and FEMA's USA Structures, laser scans by the U.S. Geological Survey (3DEP), aerial
+**Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and [USA Structures](https://gis-fema.hub.arcgis.com/pages/usa-structures) by Oak Ridge National Laboratory and FEMA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), moved to where the laser sees the walls), laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
 **The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL) or [adsb.fi](https://adsb.fi), airspace, runways, charts, the drone grid, and what towers are called on the radio (NASR, December 24, 2026) from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
 Dave Love, helijah, car66254, CityJet Training, Teemu_D and Muhamad Mirza Arrafi: [who made which](web/planes/CREDITS.txt).
@@ -498,7 +499,7 @@ License texts that have to travel along are in [`licenses`](licenses).
 
 ## License
 
-[MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones` and the planes in `web/planes` stay under CC BY 4.0. Google's world is not ours and not in here: you see it through your own key, under
+[MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones` and the planes in `web/planes` stay under CC BY 4.0, and the logo of Google Maps is Google's. Google's world is not ours and not in here: you see it through your own key, under
 [Google's terms](https://cloud.google.com/maps-platform/terms). Clip at the top: for promotional purposes only, map data as credited in the picture.
 
 Not affiliated with DJI, Google, Meta, Microsoft, the FAA or any airline. Mini 4 Pro, Mavic 3 Pro and RC 2 are DJI's, Quest is Meta's, Xbox is Microsoft's. And please do not fly a real drone like this.

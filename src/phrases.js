@@ -7,6 +7,7 @@ export function spoken(text) {
   return text.replace(/\b(\d{1,2}) O'CLOCK/g, (_, n) => `${HOURS[Number(n)]} O'CLOCK`)
     .replace(/\b(\d{1,3}),(\d{3})\b/g, (_, a, b) => `${each(a)} THOUSAND${b[0] === '0' ? '' : ` ${DIGITS[b[0]]} HUNDRED`}`)
     .replace(/\b(WIND|HEADING|SPEED TO|SPEED|SLOWING TO) (\d{3})\b/g, (_, what, n) => `${what} ${each(n)}`) // a direction and a speed have three digits, and none of them is a hundred
+    .replace(/\bMAINTAIN (\d{3})(?= UNTIL FIVE MILE)/g, (_, n) => `MAINTAIN ${each(n)}`)
     .replace(/\b(\d)00\b/g, (_, a) => `${DIGITS[a]} HUNDRED`)
     .replace(/(\d+)-(\d+)/g, (_, a, b) => `${each(a)}, ${each(b)}`)
     .replace(/\d+/g, each);

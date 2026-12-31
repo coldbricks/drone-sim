@@ -14,6 +14,7 @@ export class Areas {
   list = [];
   now = null; // the area being flown; without an id it is not saved yet
   #sure = null;
+  #asked = 0; // counts the searches
 
   /** sim: go(area), start() -> a start spot from where the drone is, course, models, lap, near() -> [lat, lon], look() -> a spot in front */
   constructor(sim) {
@@ -40,14 +41,16 @@ export class Areas {
   async find(q) {
     if (!q.trim()) return null;
     $('found').textContent = 'Searching...';
+    const run = ++this.#asked, trip = this.sim.trip, late = () => run !== this.#asked || trip !== this.sim.trip; // something else was searched, or another place was picked while the answer was on its way
     try {
       const p = await api(`find?q=${encodeURIComponent(q)}&near=${this.sim.near().map((x) => x.toFixed(4))}`);
+      if (late()) return null;
       $('found').textContent = '';
       $('where').value = '';
       $('where').blur();
       await this.sim.go({ name: p.name, spot: { lat: p.lat, lon: p.lon }, rings: [], models: [], layers: [] });
       return null;
-    } catch (err) { return $('found').textContent = err.message; }
+    } catch (err) { return late() ? null : ($('found').textContent = err.message); }
   }
 
   /** Keeps the spot where the drone is right now as a place of its own, whatever else is here, and gives it a name nobody has to type. */
@@ -56,7 +59,7 @@ export class Areas {
     let one = name;
     for (let i = 2; had.has(one); i++) one = `${name}, NO. ${i}`;
     try {
-      const { name: kept } = await api('areas', { method: 'POST', body: { name: one, start, rings: [], models: [], layers: [], light: sim.shown, photo: this.now?.photo } });
+      const { name: kept } = await api('areas', { method: 'POST', body: { name: one, start, rings: [], models: [], layers: [], light: sim.shown } });
       await this.load();
       this.draw();
       say(`${kept} IS SAVED`, 'good', 4);
@@ -66,15 +69,17 @@ export class Areas {
   /** Everything an area is, from what is in the world right now. */
   get whole() {
     const a = this.now;
-    return { id: a.id, name: a.name, start: a.start, rings: this.sim.course.list, models: this.sim.models.plain, layers: this.sim.scopeOn ? ['scope'] : [], light: this.sim.shown, photo: a.photo, best: this.sim.course.best ?? undefined };
+    return { id: a.id, name: a.name, start: a.start, rings: this.sim.course.list, models: this.sim.models.plain, layers: this.sim.scopeOn ? ['scope'] : [], light: this.sim.shown, best: this.sim.course.best ?? undefined };
   }
 
   async keep() {
-    this.now.name = $('name').value.trim() || this.now.name;
+    const area = this.now; // by the time the answer comes one may be somewhere else
+    area.name = $('name').value.trim() || area.name;
     while (this.sim.busy) await new Promise((ok) => { setTimeout(ok, 100); });
+    if (this.now !== area) return;
     try {
       const a = await api('areas', { method: 'POST', body: this.whole });
-      Object.assign(this.now, a);
+      Object.assign(area, a);
       await this.load();
       this.draw();
       say(`${a.name} is saved`, 'good');

@@ -13,6 +13,8 @@ const move = (id, value) => { if (old.get(id + '@') !== value) { old.set(id + '@
 const kind = (id, name) => { if (old.get(id + '#') !== name) { old.set(id + '#', name); $(id).setAttribute('class', name); } };
 
 export const far = (m, u) => (m * u.far[0] >= u.far[2] ? `${(m * u.far[0]).toFixed(2)} ${u.far[1]}` : `${Math.round(m * u.height[0])} ${u.height[1]}`);
+/** How fast it goes up or down, without a sign. v: m/s, name: of the units. Meters per second to a tenth, feet per minute to ten. */
+export const climbs = (v, name) => (name === 'METRIC' ? Math.abs(v).toFixed(1) : (Math.round(Math.abs(v) * 196.85 / 10) * 10).toLocaleString('en-US'));
 export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 export const lap = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -96,8 +98,7 @@ export class Hud {
     move('altGround', `translate(0 ${ground === null ? 900 : Math.min(900, 150 + ground * this.hp).toFixed(1)})`);
     move('altLimit', `translate(0 ${ground === null ? -900 : Math.max(-900, 150 + (ground - limit) * this.hp).toFixed(1)})`);
     kind('altNow', ground !== null && ground > limit ? 'now over' : 'now');
-    const up = d.vel.y * height[0] * (this.name === 'METRIC' ? 1 : 60);
-    put('vs', Math.abs(d.vel.y) < 0.05 ? 'LEVEL' : `${up > 0 ? '▲' : '▼'} ${this.name === 'METRIC' ? Math.abs(up).toFixed(1) : Math.round(Math.abs(up) / 10) * 10}`);
+    put('vs', Math.abs(d.vel.y) < 0.05 ? 'LEVEL' : `${d.vel.y > 0 ? '▲' : '▼'} ${climbs(d.vel.y, this.name).replace(',', '')}`);
 
     const hdg = ((d.yaw * DEG - this.turn) % 360 + 360) % 360, px = (b) => { const o = ((b - this.turn - hdg + 900) % 360) - 180; return Math.max(-248, Math.min(248, o * 5)); };
     move('hdgTape', `translate(${(260 - hdg * 5).toFixed(1)} 0)`);

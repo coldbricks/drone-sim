@@ -2,11 +2,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Euler, Quaternion, Vector3 } from 'three';
-import { BEHIND, GIANT, GROUND, INSIDE, Seat, heading } from '../src/seat.js';
+import { BEHIND, GIANT, GROUND, INSIDE, Seat, grip, heading } from '../src/seat.js';
 
 const RAD = Math.PI / 180, open = { far: 1.5, ground: () => 0, free: (_, __, most) => most }, near = (a, b, how = 1e-6) => assert.ok(a.distanceTo(b) < how, `${a.toArray().map((x) => x.toFixed(4))} is not ${b.toArray().map((x) => x.toFixed(4))}`);
 const fly = (x) => ({ pos: new Vector3(10, 50, -20), vel: new Vector3(), yaw: 0, home: new Vector3(), crashed: null, ...x });
 const turned = (y, x = 0, z = 0) => new Quaternion().setFromEuler(new Euler(x, y, z, 'YXZ'));
+
+test('the grips: whichever is still held counts, whatever the order, and afterward everything is as before', () => {
+  const run = (from, steps) => { let mode = from, kept = null; return steps.map(([slow, fast]) => { ({ mode, kept } = grip(slow, fast, mode, kept)); return mode; }).join(''); }, L = [true, false], R = [false, true], both = [true, true], none = [false, false];
+  assert.equal(run('N', [L, both, L, none]), 'CCCN');
+  assert.equal(run('N', [R, both, R, none]), 'SCSN');
+  assert.equal(run('N', [L, both, R, none]), 'CCSN');
+  assert.equal(run('N', [both, none]), 'CN');
+  assert.equal(run('N', [L, none, R, none]), 'CNSN');
+  assert.equal(run('S', [R, none, L, none]), 'SSCS');
+  assert.equal(run('C', [none, none]), 'CC');
+});
 
 test('which way a head looks, also when it looks up, down or leans', () => {
   for (const a of [0, 40, 130, -170]) for (const x of [0, 50, -60, 88, -89.9]) for (const z of [0, 20]) if (Math.abs(x) < 85 || !z) { const h = heading(turned(a * RAD, x * RAD, z * RAD)); assert.ok(Math.abs(Math.atan2(Math.sin(h - a * RAD), Math.cos(h - a * RAD))) < 0.01, `${a} ${x} ${z}: ${h / RAD}`); }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { ATC, GOSSIP, PILOT } from '../src/clearances.js';
 import { ALL, group, letter, next, pupils } from '../src/roster.js';
 import { aloud, plain } from '../src/phrases.js';
-import { KNOWN } from '../src/wings.js';
+import { KNOWN, behind, type } from '../src/wings.js';
 
 const a = { name: 'ALBANY', tower: 'ALBANY', center: 'BOSTON', runway: '19', leave: '28', ils: true, letter: 'BRAVO', altimeter: '2992', freq: { tower: '119.5', ground: '121.7', center: '132.65' } }, first = (l) => l[0], say = (f, x = {}) => plain(f('SOUTHWEST 38', a, x, first));
 
@@ -46,6 +46,14 @@ test('callsigns in group form for airlines, digit by digit for everybody else', 
   for (const x of ALL) { assert.doesNotMatch(x.say, /\d/, x.call); if (x.type) assert.ok(KNOWN.includes(x.type), x.type); }
   assert.deepEqual([letter('A'), letter('X')], ['ALFA', 'X-RAY']);
   assert.equal(aloud('UAS ACTIVITY, CLEARED ILS RUNWAY 19 APPROACH.'), 'U-A-S ACTIVITY, CLEARED I-L-S RUNWAY ONE NINER APPROACH.');
+});
+
+test('everybody who can come is known, and heavy ones are what the FAA calls them: JO 7360.1', () => {
+  const dice = ((s) => () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; })(1), types = new Set(), HEAVY = { B77L: 'B', B772: 'B', B744: 'B', B748: 'B', B789: 'B', A333: 'B', B763: 'C', A306: 'C', MD11: 'C' }; // written down here once more, on purpose
+  for (const id of ['MEM', 'SDF', 'ATL', 'JFK', 'SFO', 'DFW', 'DTW', 'ANC', 'CVG', 'ALB']) for (const night of [false, true]) for (const size of [1, 2, 3]) for (let i = 0; i < 500; i++) { const x = next({ field: { id }, here: { lat: 35, lon: -90 }, size, night }, new Set(), dice); if (x) types.add(x.type); }
+  assert.ok(types.has('B77L') && types.has('B744') && types.size > 25, [...types].join(' '));
+  for (const t of types) { assert.ok(KNOWN.includes(t), `${t} would fly like a 737`); assert.equal(HEAVY[t] ?? null, 'ABC'.includes(type(t).wake) ? type(t).wake : null, t); }
+  for (const t of ['B77L', 'B772', 'B744']) assert.deepEqual(['B738', 'E170', 'CRJ9'].map((next) => behind(t, next)), [5, 5, 5], `behind a ${t}`);
 });
 
 test('who flies where: those who belong there, at night mostly boxes, and nobody twice', () => {

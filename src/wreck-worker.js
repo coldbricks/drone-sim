@@ -4,6 +4,7 @@ import { STEP, Smash } from './smash.js';
 import { SIZES } from './smash.wgsl.js';
 
 const DEEP = 5; // how far the bottom of a lake or a river lies under the water, in meters
+const HARD = 1.5; // so much faster than its `out` an explosion throws what is right next to it, in the middle between light and heavy. The picture of it is made for `out`
 const GRID = SIZES.grid, CALM = 0.05; // slower than this counts as standing still, in m/s
 let last = null; // where everything was a moment ago, when it is about to fall asleep
 let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null, burns = false, doze = false; // doze: something burns, but nothing moves. The time goes on, and nobody has to work for it
@@ -55,7 +56,7 @@ function blow(i, p) {
   if (!p) return;
   blasts.push({ p, reach: b.reach, out: b.out, gas: b.gas });
   S.smash([i]);
-  for (const [id, j] of single) if (j === i) { single.delete(id); if (j === hung) { hung = -1; S.rope = null; } S.remove([j]); }
+  for (const [id, j] of single) if (j === i) { single.delete(id); if (j === hung) { hung = -1; S.rope = null; } rid((k) => k === j); S.remove([j]); }
   for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * b.reach) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
 }
 
@@ -89,8 +90,10 @@ function settle(pose, n, long) {
 }
 
 const wake = () => { awake = true; doze = false; still = tired = 0; lull = Math.min(lull, CALMED); };
+/** Nothing that was going to happen to these happens anymore: soon somebody else has their places. */
+const rid = (is) => { for (const i of [...bombs.keys()]) if (is(i)) bombs.delete(i); for (const [list, k] of [[fuses, 'j'], [cracks, 'i']]) for (let n = list.length - 1; n >= 0; n--) if (is(list[n][k])) list.splice(n, 1); };
 /** Everything that was thrown or came off the drone. */
-const sweep = (which = () => true) => { const gone = [...single].filter(([id, i]) => which(id, i)); S.remove(gone.map(([, i]) => i)); for (const [id, i] of gone) { single.delete(id); if (i === hung) hung = -1; } };
+const sweep = (which = () => true) => { const gone = [...single].filter(([id, i]) => which(id, i)), places = new Set(gone.map(([, i]) => i)); rid((i) => places.has(i)); S.remove([...places]); for (const [id, i] of gone) { single.delete(id); if (i === hung) hung = -1; } };
 const put = (id, t) => { const i = S.put(t); if (i >= 0) { single.set(id, i); born.set(id, ++stamp); } wake(); return i; };
 
 /** How high the ground is at a spot, or null where nobody knows. */
@@ -131,7 +134,7 @@ const jobs = {
   /** Nobody will ask for these again. */
   lose({ ids }) { for (const id of ids) aside.delete(id); },
   /** One building is cleared away for good. */
-  drop({ first }) { const i = built.findIndex((b) => b.first === first); if (i < 0) return; const [b] = built.splice(i, 1); for (const j of [...bombs.keys()]) if (j >= first && j < first + b.n) bombs.delete(j); S.drop(first); },
+  drop({ first }) { const i = built.findIndex((b) => b.first === first); if (i < 0) return; const [b] = built.splice(i, 1); rid((j) => j >= first && j < first + b.n); S.drop(first); },
   /** Real ones nobody looks at anymore. */
   forget({ kinds }) { for (const k of kinds) if (!built.some((b) => b.kind === k)) packs.delete(k); },
   port({ port }) { cook = port; port.onmessage = ({ data }) => { packs.set(data.kind, data); for (const ok of waiting.get(data.kind) ?? []) ok(data); waiting.delete(data.kind); }; },
@@ -141,8 +144,9 @@ const jobs = {
     let low = Infinity;
     for (let i = 0; i < px.length; i++) if (px[i] > 0 && px[i] < low) low = px[i];
     if (low === Infinity) { S.noGround(which); land[which] = null; return; } // nothing of the ground is there yet
-    for (let j = 0; j < GRID; j++) for (let i = 0, a = (GRID - 1 - j) * GRID, b = j * GRID; i < GRID; i++) { const h = px[a + i]; y[b + i] = (h > 0 ? h : low) - 5000; if (wet?.[a + i] && Math.abs(y[b + i] - sea) < 1) y[b + i] -= DEEP; }
-    if (!which) S.sea = wet ? sea : null;
+    const lake = wet && !which ? new Float32Array(GRID * GRID) : null; // where the bed was really lowered: a dry hole beside a lake stays dry, however deep it is
+    for (let j = 0; j < GRID; j++) for (let i = 0, a = (GRID - 1 - j) * GRID, b = j * GRID; i < GRID; i++) { const h = px[a + i]; y[b + i] = (h > 0 ? h : low) - 5000; if (wet?.[a + i] && Math.abs(y[b + i] - sea) < 1) { y[b + i] -= DEEP; if (lake) lake[b + i] = 1; } }
+    if (!which) { S.sea = wet ? sea : null; if (lake) S.water(lake); }
     for (const p of pads) {
       const c = Math.cos(p.turn), s = Math.sin(p.turn), r = Math.hypot(p.w, p.d) / 2 + cell, i0 = Math.max(0, Math.floor((p.x - r - x + half) / cell)), i1 = Math.min(GRID - 1, Math.ceil((p.x + r - x + half) / cell)), j0 = Math.max(0, Math.floor((p.z - r - z + half) / cell)), j1 = Math.min(GRID - 1, Math.ceil((p.z + r - z + half) / cell));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const u = x - half + (i + 0.5) * cell - p.x, v = z - half + (j + 0.5) * cell - p.z; if (Math.abs(u * c - v * s) < p.w / 2 && Math.abs(u * s + v * c) < p.d / 2) { y[j * GRID + i] = p.top; hard[j * GRID + i] = 1; } }
@@ -208,7 +212,7 @@ const jobs = {
     if (quake) { quake.t += n * STEP; const k = quake.hard * Math.min(1, quake.t * 2, (quake.long - quake.t) * 0.7), w = quake.t; S.push = k > 0 ? [k * (Math.sin(w * 13.1) + 0.7 * Math.sin(w * 21.7)), -9.81 + 0.4 * k * Math.sin(w * 17.3), k * (Math.cos(w * 11.3) + 0.7 * Math.sin(w * 24.1 + 1))] : [0, -9.81, 0]; if (k <= 0) quake = null; still = 0; }
     const steps = n, bang = S.time >= calm ? blasts.shift() : undefined;
     if (bang) { calm = S.time + 0.03; still = -90; } // even if nothing else moves: there is a crater to come, and a flash
-    if (bang) { S.burst(bang.p, bang.reach, [0, 0.3 * bang.out, 0], bang.out); S.steps(1); n--; }
+    if (bang) { S.burst(bang.p, bang.reach, [0, 0.3 * HARD * bang.out, 0], HARD * bang.out); S.steps(1); n--; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
     if (cracks.length) { const now = cracks.filter((c) => c.at <= S.time + n * STEP).map((c) => c.i); if (now.length) { S.smash(now); cracks.splice(0, cracks.length, ...cracks.filter((c) => !now.includes(c.i))); } still = 0; }
     const rests = doze;
@@ -219,10 +223,12 @@ const jobs = {
     pressed += ((now - Math.max(began, done)) / (1000 * steps * STEP) - pressed) * 0.15;
     done = now;
     if (bombs.size) {
-      for (let i = 0; i < r.hits.length; i += 7) if (bombs.has(r.hits[i + 6]) && (r.hits[i + 4] & 0x400 ? bombs.get(r.hits[i + 6]).thrown : r.hits[i + 4] & 0x200 && !bombs.get(r.hits[i + 6]).through)) blow(r.hits[i + 6], [...r.hits.subarray(i, i + 3)]); // on the water a bomb goes off, too. What is in a house does not
+      for (let i = 0; i < r.hits.length; i += 7) if (bombs.has(r.hits[i + 6]) && !(bombs.get(r.hits[i + 6]).at > seen) && (r.hits[i + 4] & 0x400 ? bombs.get(r.hits[i + 6]).thrown : r.hits[i + 4] & 0x200 && !bombs.get(r.hits[i + 6]).through)) blow(r.hits[i + 6], [...r.hits.subarray(i, i + 3)]); // on the water a bomb goes off, too. What is in a house does not
       for (const [i, b] of bombs) { // what was thrown goes off when something stops it. through: a tree or a house does not
         if (b.at > seen) continue;
-        const q = [...r.pose.subarray(8 * i, 8 * i + 3)], u = b.p && q.map((x, k) => (x - b.p[k]) / (steps * STEP));
+        const q = [...r.pose.subarray(8 * i, 8 * i + 3)];
+        if (b.p && !(q[1] > -4000)) { blow(i, q); continue; } // it went to pieces, and so much else happened that this got lost among it
+        const u = b.p && q.map((x, k) => (x - b.p[k]) / (steps * STEP));
         const jolt = b.v && u ? Math.hypot(...u.map((x, k) => x - b.v[k])) : 0;
         if (b.through && jolt > 7) b.last ??= S.time + 0.4; // whatever it got through, it does not stay in there as a dud
         if (jolt > (b.through ? Math.max(7, 0.45 * Math.hypot(...b.v)) : 7) || S.time > b.last) {

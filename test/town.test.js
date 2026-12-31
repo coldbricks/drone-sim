@@ -42,6 +42,13 @@ test('reads the scan of a square nobody has read, then knows the houses better, 
   assert.ok(measured(t.plan(t.homes.get('b'))).wings);
 });
 
+test('a scan that says nothing does not keep the next square waiting', async () => {
+  const read = [], t = new Town(async () => ({ buildings: [house('a', 0, 0)], new: [[1, 1], [2, 2], [3, 3]].filter(([r]) => r !== 2 || !read.includes('2,2')) }), { read: async (...at) => { read.push(`${at}`); if (at[0] === 1) return false; if (at[0] === 3) throw new Error('no such scan'); return true; } });
+  for (let i = 0; i < 12; i++) { await t.look({ lat: LAT, lon: LON }); await rest(); }
+  assert.deepEqual(read, ['1,1', '2,2', '3,3'], 'each of them once, one after the other');
+  assert.equal(t.blind, 'no such scan');
+});
+
 test('moves a house to where its walls stand in the picture', async () => {
   const t = new Town(async () => ({ buildings: [house('a', 0, 0), house('b', 30, 0), house('c', 0, 25)] }));
   await t.look({ lat: LAT, lon: LON });

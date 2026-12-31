@@ -75,6 +75,7 @@ export class Sums {
     this.peak = 0;
     this.#was = this.#broke;
     this.#had = this.#gone;
+    this.broken = this.moved = 0;
     this.fastest = this.farthest = null;
     this.needle.most = 0;
     this.#next = -Infinity;

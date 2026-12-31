@@ -1,4 +1,5 @@
 // What one reads in the headset: a screen on top of the two hands, like the phone on a remote. The numbers that matter in the view. What the buttons do right now, right next to them. And a menu to point at.
+import { Between } from './between.js';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { Board, box, write } from './board.js';
 import { heading } from './seat.js';
@@ -62,6 +63,7 @@ export class Cabin {
   #far = 0;
   #skin = 0;
   #turn = 0;
+  #between = new Between();
 
   constructor(vr) { this.vr = vr; vr.room.add(this.#screen, this.#glass, this.#credit, this.#menu, this.#aim, this.#tag, this.#radar, this.#newton, this.#needles, this.#keys.left, this.#keys.right); }
 
@@ -113,15 +115,14 @@ export class Cabin {
   tick(seat, now, pages, glass) {
     const { vr: { hands: { left, right }, head } } = this, side = _p.set(1, 0, 0).applyQuaternion(head.q).setY(0).normalize().clone();
     // the screen sits on top of the hands, however they are held. With one hand it sits on that one
-    const s = this.#screen, both = left.there && right.there && left.p.distanceTo(right.p) < 0.6;
+    const s = this.#screen, held = this.#between.tick(left, right, side, now.dt);
     let seen = 0;
-    s.visible = (left.there || right.there) && (this.wants.screen || Boolean(this.live)); // without it one could not see at all where the drone looks
+    s.visible = held && (this.wants.screen || Boolean(this.live)); // without it one could not see at all where the drone looks
     if (s.visible) {
-      s.position.copy(both ? left.p : left.there ? left.p : right.p);
-      if (both) s.position.add(right.p).multiplyScalar(0.5);
+      s.position.copy(this.#between.at);
       s.position.y += s.high / 2 + 0.06;
       s.position.addScaledVector(_y.crossVectors(UP, side), 0.06); // a little ahead of the thumbs
-      this.#toward(s, head.p, both ? _y.copy(right.p).sub(left.p) : side);
+      this.#toward(s, head.p, this.#between.along);
       const off = _y.copy(s.position).sub(head.p).angleTo(_z.set(0, 0, -1).applyQuaternion(head.q)); // it is there when one looks at it. Otherwise it would hang in front of the world
       seen = Math.min(1, Math.max(0, (0.52 - off) / 0.12));
       s.fade = seen;

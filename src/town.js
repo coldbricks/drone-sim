@@ -19,6 +19,7 @@ export class Town {
   #frame = 0;
 
   #reading = null;
+  #dull = new Map(); // squares whose scan said nothing new, or did not come, and until when nobody asks for it again
 
   /** ask(lat, lon): the list around a spot. read(row, col): has the laser scan of a square read (scan.js). changed(ids): what is known about these houses is better now. over(lat, lon): the bridges around it, see spans.js. */
   constructor(ask, { read = async () => false, changed = () => {}, over = async () => [] } = {}) { this.ask = ask; this.read = read; this.changed = changed; this.over = over; }
@@ -40,7 +41,8 @@ export class Town {
       this.lots = lots;
       this.lost = null;
       if (better.length) this.changed(better);
-      if (more.length && !this.#reading) this.#reading = this.read(...more[0]).then((known) => { if (known) this.#at = null; }, (err) => { this.blind = err.message; }).finally(() => { this.#reading = null; });
+      const next = more.find((s) => performance.now() > (this.#dull.get(`${s}`) ?? 0));
+      if (next && !this.#reading) this.#reading = this.read(...next).catch((err) => { this.blind = err.message; }).then((known) => { if (!known) this.#dull.set(`${next}`, performance.now() + 600000); if (known || more.length > 1) this.#at = null; }).finally(() => { this.#reading = null; });
     }, (err) => { this.lost = err.message; this.again = performance.now() + 15000; }).finally(() => { this.#asking = null; });
   }
 

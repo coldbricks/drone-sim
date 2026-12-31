@@ -81,5 +81,5 @@ test('something else in its place, or nothing at all, leaves the plan as it is',
   assert.equal(await like(r, () => null), null);
   assert.equal(await like(r, () => 12), null);
   assert.equal(await like(r, (x) => (Math.abs(x) < 12 ? 40 : 0)), null, 'a slab');
-  assert.equal(await like(r, () => 90 * Math.random()), null, 'a wood of towers');
+  assert.equal(await like(r, (x, z) => 90 * Math.abs(Math.sin(12.9898 * x + 78.233 * z) * 43758.5453 % 1)), null, 'a wood of towers');
 });

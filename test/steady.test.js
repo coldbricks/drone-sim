@@ -1,7 +1,7 @@
 // The clock by which one sees things fall: whatever the physics does, it has to run evenly, never backward, and never further than what is known.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { STEP, Steady } from '../src/steady.js';
+import { Pace, STEP, Steady } from '../src/steady.js';
 
 const chance = (seed) => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
@@ -63,4 +63,38 @@ test('when everything lies still the clock gets to the end, and begins anew the 
   assert.equal(s.tick(1 / 120), 0, 'first there has to be something in store');
   s.jump(5);
   assert.deepEqual([s.clock, s.newest], [5, 5]);
+});
+
+/** So many seconds of pictures, each as long as dt says. busy: how many questions are on the way. Gives how many steps went out with each of them. */
+function paced(sec, dt, { hand = false, busy = () => 1, speed = 1 } = {}) {
+  const p = new Pace(), out = [];
+  for (let t = 0, i = 0; t < sec - 1e-9; i++) { const wall = dt(i), n = p.want({ dt: wall * speed, wall, busy: busy(i), hand }); p.took(n); out.push(n); t += wall; }
+  return out;
+}
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+
+test('ten seconds are ten seconds, whatever the screen or the headset shows per second', () => {
+  for (const hz of [60, 72, 75, 80, 90, 120]) { const n = sum(paced(10, () => 1 / hz, { hand: true })); assert.ok(Math.abs(n - 1200) < 4, `${hz} Hz in a headset: ${n} of 1200 steps`); }
+  for (const hz of [40, 45, 50, 60, 72, 75, 90, 120, 144, 165, 240]) { const n = sum(paced(10, () => 1 / hz)); assert.ok(Math.abs(n - 1200) < 4, `${hz} Hz on a screen: ${n} of 1200 steps`); }
+  const r = chance(5), uneven = (hz, by) => () => (1 + by * (r() - 0.5)) / hz;
+  for (const hz of [72, 90]) { const n = sum(paced(10, uneven(hz, 0.4), { hand: true })); assert.ok(Math.abs(n - 1200) < 12, `about ${hz} Hz: ${n}`); }
+  const n = sum(paced(10, () => 1 / 72, { hand: true, speed: 0.14 }));
+  assert.ok(Math.abs(n - 168) < 3, `slow motion: ${n}`);
+});
+
+test('in a headset one late picture does not make the next ones late', () => {
+  for (const hz of [80, 90, 120]) {
+    const n = paced(3, (i) => (i % 40 === 20 ? 5 : 1) / hz, { hand: true });
+    assert.ok(Math.max(...n) < 3 && !n.some((x, i) => x > 1 && n[i + 1] > 1), `${hz} Hz: ${n.slice(18, 34)}`);
+  }
+  const n = paced(3, () => 1 / 72, { hand: true, busy: () => 2 }); // the graphics card does not keep up
+  assert.ok(!n.some((x, i) => x > 1 && n[i + 1] > 1) && Math.max(...n) === 2);
+});
+
+test('when everything takes far too long time runs slower, and nothing piles up', () => {
+  assert.equal(sum(paced(10, () => 1 / 45, { hand: true })), 900);
+  const p = new Pace();
+  for (let i = 0; i < 20; i++) p.want({ dt: 0.1, busy: 3 }); // nobody answers
+  const after = Array.from({ length: 6 }, () => { const n = p.want({ dt: 1 / 240 }); p.took(n); return n; });
+  assert.ok(sum(after) <= 6, `${after}`);
 });

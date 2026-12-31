@@ -5,6 +5,7 @@ const GRAIN = 1 / 64; // finer steps go together, in seconds
 const LEAD = 2.2; // so many seconds before it begins are kept, too: the way there
 const PLACE = 4e-4, TURN = 4e-4; // what moved less stays where it was: meters, and parts of a turn
 const SAMPLE = 24; // numbers per spot of the way: see way()
+const size = (f) => 24 * f.which.length + 4 * f.hits.length + 200; // about how many bytes a frame takes
 const near = (list, t, key) => { let a = 0, b = list.length; while (a < b) { const m = (a + b) >> 1; if (key(list[m]) <= t) a = m + 1; else b = m; } return a - 1; }; // the last one that is not later than t, or -1
 
 export class Tape {
@@ -84,7 +85,7 @@ export class Tape {
     }
     this.frames.push({ time, n, down, awake, hung, bang: bang ?? null, single: single.map((x) => [...x]), hits: Float32Array.from(late ? [...late.hits, ...hits] : hits), which, place, rest });
     this.#late = null;
-    this.bytes += 24 * m + 7 * 4 * hits.length + 200;
+    this.bytes += size(this.frames.at(-1));
     if (!awake) { this.#calm = true; const t = this.takes.at(-1); if (t) t.to = time; }
     while (this.bytes > this.most && this.frames.length > 2) this.#drop();
   }
@@ -94,7 +95,7 @@ export class Tape {
     const f = this.frames.shift();
     this.#put(this.start, f);
     this.gone++;
-    this.bytes -= 24 * f.which.length + 7 * 4 * f.hits.length + 200;
+    this.bytes -= size(f);
     const from = f.time;
     this.takes = this.takes.filter((t) => t.to > from && t.from >= from - 1e-6);
     if (!this.takes.length) this.takes.push({ from, to: Infinity, lead: 0, name: '' });

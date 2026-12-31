@@ -47,7 +47,8 @@ test('it finds where somebody speaks, and nothing in silence', () => {
   const { x, truth } = hum([0.6, 0.9, 0.4, 1.5, 0.3]), found = parts(x, RATE);
   assert.equal(found.length, 5);
   found.forEach(([a, b], i) => { assert.ok(a <= truth[i][0] + 400 && b >= truth[i][1] - 400); near(a / RATE, truth[i][0] / RATE, 0.09); near(b / RATE, truth[i][1] / RATE, 0.12); });
-  assert.deepEqual(parts(new Float32Array(RATE * 3).map(() => (Math.random() - 0.5) * 0.002), RATE), []);
+  const hiss = dice(11);
+  assert.deepEqual(parts(new Float32Array(RATE * 3).map(() => (hiss() - 0.5) * 0.002), RATE), []);
   const s = snip(x, RATE, found[0]);
   assert.ok(Math.abs(s[0]) < 1e-6 && Math.abs(s.at(-1)) < 1e-3, 'no click at the ends');
 });

@@ -186,13 +186,15 @@ export class Tracon {
     else if (kind === 'base') { p.job = 'base'; p.high = Math.min(p.high, this.low * FT); const h = x ?? this.#heading(p, final.course - 90 * sign); p.vector(h.to, sign > 0 ? 'R' : 'L'); if (p.sees) p.own = true; } else if (kind === 'clear' || kind === 'own' || kind === 'sure') {
       const h = x ?? this.#heading(p, this.#cut(p, s));
       if (Math.abs(turn(p.way, final.course)) > 32 || Math.sign(s.side) !== sign || Math.abs(turn(p.way, final.course)) < 12) p.vector(h.to, h.by);
-      Object.assign(p, { job: 'final', join: final, glide: final, high: Math.min(p.high, this.low * FT) });
+      Object.assign(p, { job: 'final', join: final, glide: final, high: Math.min(p.high, this.low * FT), limit: kind === 'clear' && this.#keeps(p) ? p.limit : null }); // with the clearance a speed from before is over, unless it is said again: 5-7-1
     } else if (kind === 'tower') p.with = 'tower';
   }
+  /** The speed it has to keep until five miles before the runway, or null. Whoever flies there so fast anyway needs none. */
+  #keeps(p) { return p.limit && p.limit < 178 * KT ? Math.round(p.limit / KT / 10) * 10 : null; }
   /** Where it is in a moment, if nobody says anything. */
   #later(p, sec) { const g = p.ghost(); for (let i = 0; i < sec; i++) g.step(1, this.air); return g; }
   /** A turn onto the final, for the place where the plane is once it has heard all of it. */
-  #onto(p) { const g = this.#later(p, 7), h = this.#heading(g, this.#cut(g, this.final.at(g.e, g.n))); return { ...h, by: this.#by(g, h.to), miles: Math.max(3, Math.round(this.#far(p) / NM)), high: this.low }; }
+  #onto(p) { const g = this.#later(p, 7), h = this.#heading(g, this.#cut(g, this.final.at(g.e, g.n))); return { ...h, by: this.#by(g, h.to), miles: Math.max(3, Math.round(this.#far(p) / NM)), high: this.low, speed: this.#keeps(p) }; }
   /** How far it is to the airport. */
   #far(p) { const [e, n] = this.to({ lat: this.field.at[1], lon: this.field.at[0] }); return Math.hypot(e - p.e, n - p.n); }
   /** The course that meets the final at 30 degrees, from the side it is on. */
@@ -584,7 +586,7 @@ export class Tracon {
       const x = drone.e - p.e, y = drone.n - p.n, far = Math.hypot(x, y);
       if (far > 5 * NM) continue;
       const a = p.way * RAD, u = drone.vel[0] - p.gs * Math.sin(a), v = drone.vel[1] - p.gs * Math.cos(a), t = near(-(x * u + y * v) / Math.max(1, u * u + v * v), 0, 70), miss = Math.hypot(x + u * t, y + v * t), tall = Math.abs(drone.h + drone.vel[2] * t - p.h - p.up * t);
-      if (p.job === 'final' && !p.vfr && miss < 140 && tall < 55 && t > 4 && t < 24 && this.final.at(p.e, p.n).out > 500) { this.fault = { t: this.t, p }; this.#again(p, runway ? 'RUNWAY' : 'FINAL'); return; }
+      if (p.job === 'final' && miss < 140 && tall < 55 && t > 4 && t < 24 && this.final.at(p.e, p.n).out > 500) { this.fault = { t: this.t, p }; this.#again(p, runway ? 'RUNWAY' : 'FINAL'); return; }
       if (!drone.down && miss < 0.7 * NM && tall < 300 && t < 60 && far > 400 && !p.waits && this.t - (p.warned ?? -1e9) > 150) { p.warned = this.t; this.#tell(p, 'uas', () => ({ clock: clock(turn(p.heading, bearing(drone.e - p.e, drone.n - p.n))), miles: Math.round(Math.hypot(drone.e - p.e, drone.n - p.n) / NM - 0.2) || 0.5, high: Math.max(100, Math.round(drone.h / FT / 100) * 100) }), null, { first: 1 }); }
     }
   }
@@ -645,7 +647,7 @@ export class Tracon {
         this.#work(p, s);
       } else if (p.job === 'touch') {
         if (p.down && !p.takeoff && t - p.t0 > 7) { p.takeoff = final; p.along = null; p.hurry = 200; this.#rolled = { t, wake: p.can.wake, p }; } else if (!p.down) { Object.assign(p, { job: 'vup', high: this.field.high + 305, fast: p.can.ref + 12 * KT }); }
-      } else if (p.job === 'vup') { if (p.pupil) this.#work(p, s);
+      } else if (p.job === 'vup') { if (p.vfr) this.#work(p, s);
       } else if (p.job === 'land') {
         if (!p.path && !p.off && p.ias < 13.5) { p.off = true; this.#off(p); this.#tell(p, 'exit', { by: this.hand > 0 ? 'R' : 'L' }, null, { first: 4 }); }
         if (Math.abs(s.side) > 58 && !p.clear) p.clear = true;
@@ -670,6 +672,11 @@ export class Tracon {
   #again(p, drone = null) {
     this.around++;
     this.talk.forget(p);
+    if (p.vfr) { // a small one climbs straight ahead and flies the pattern once more
+      this.#tell(p, 'around', { drone, loop: p.hand > 0 ? 'R' : 'L' }, null, { first: -2 });
+      Object.assign(p, { job: 'vup', sliding: false, glide: null, join: null, along: null, to: this.final.course, by: null, high: this.field.high + 305, fast: p.can.ref + 12 * KT, cleared: false, asked: false, long0: false, eta: null, future: null, sees: false, limit: null, own: false, sent0: true });
+      return;
+    }
     const high = this.first - 1000 > this.low ? this.first - 1000 : this.first, beside = this.one ? 0 : Math.sign(this.final.at(...this.runway.spot(0)).side); // on which side they take off, if that is another runway
     const off = this.planes.find((q) => q !== p && !q.vfr && /^(go|up|out)$/.test(q.job) && q.h < (high + 2000) * FT && Math.hypot(q.e - p.e, q.n - p.n) < 6 * NM), hand = off ? -(beside || Math.sign(turn(this.runway.course, off.leaves)) || this.hand) : -(beside || this.hand);
     const turns = off ? { ...this.#heading(p, this.final.course + 40 * hand), by: hand > 0 ? 'R' : 'L' } : null; // somebody has just taken off: away from that one, by more than the 30 degrees of 5-8-5

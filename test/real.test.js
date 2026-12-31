@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glueUp } from '../src/glue.js';
 import { MADE, SKIN, hold } from '../src/kit.js';
-import { areaOf, beside, cover, measured, openings, outer, raise, survey, within } from '../src/real.js';
+import { apart, areaOf, beside, cover, measured, openings, outer, raise, survey, within } from '../src/real.js';
 import { over } from '../src/roof.js';
 import { lookDown } from './above.js';
 
@@ -139,4 +139,10 @@ test('cells under an outline: along the walls one finds the same as asking every
   }
   assert.ok(seen > 50000);
   cover([[0, 0], [1, 0], [0, 1]], 1, [0, 0, 1, 1], [5, 5, 4, 9], () => assert.fail('there is no such cell'));
+});
+
+test('how far apart two outlines are does not depend on which one asks', () => {
+  const long = [[-200, 0], [200, 0], [200, 20], [-200, 20]], hut = [[-3, 26], [3, 26], [3, 32], [-3, 32]];
+  assert.equal(apart(long, hut), 6);
+  assert.equal(apart(hut, long), 6);
 });

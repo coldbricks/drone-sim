@@ -115,7 +115,7 @@ export const BLOCKS = /* glsl */`
     for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x > 1) break; s += float((2 - abs(x)) * (2 - abs(y))) * texture(blockDepth, vec3(q.xy + vec2(x, y) * 1.3 / shadeSize, q.z)); } // never breaks: on Windows a loop that could is what makes the lookup work without derivatives
     return s / 16.;
   }
-  float roomy(vec3 p, vec3 n) { // how much of the sky a spot sees past all that
+  float roomy(vec3 p, vec3 n) { // how much of the sky a spot sees past all that. In the map north is up, and z runs to the south
     if (blockPlan.z == 0.) return 1.;
     vec2 at = (p.xz + n.xz * .06 - blockPlan.xy) * blockPlan.z, e = abs(at - .5);
     if (max(e.x, e.y) > .47) return 1.;
@@ -123,11 +123,25 @@ export const BLOCKS = /* glsl */`
     for (int i = 0; i < 12; i++) {
       float r = .25 + .3 * float(i), w; vec2 d = vec2(cos(2.4 * float(i)), sin(2.4 * float(i)));
       w = max(0., dot(n, normalize(vec3(d.x, .55, d.y))));
-      float h = max(0., textureLod(blockTop, at + d * r * blockPlan.z, log2(1. + r * blockPlan.z * ${TOP}. * .7)).r - y);
+      float h = max(0., textureLod(blockTop, vec2(at.x + d.x * r * blockPlan.z, 1. - at.y - d.y * r * blockPlan.z), log2(1. + r * blockPlan.z * ${TOP}. * .7)).r - y);
       shut += w * h * h / (h * h + r * r); all += w;
     }
     return 1. - .88 * shut / all;
   }`;
+
+/** Puts a camera straight above a square, north at the top. */
+export function overhead(cam, mid, half, base) {
+  cam.up.set(0, 0, -1);
+  cam.left = cam.bottom = -half;
+  cam.right = cam.top = half;
+  cam.near = 1;
+  cam.far = 900;
+  cam.position.set(mid.x, base + 400, mid.z);
+  cam.lookAt(mid.x, base, mid.z);
+  cam.updateMatrixWorld();
+  cam.updateProjectionMatrix();
+  return cam;
+}
 
 const FRAGMENT = /* glsl */`
   precision highp sampler2DArray; precision highp sampler2DShadow;
@@ -276,7 +290,6 @@ class BlockShade {
     u.blockTop = { value: this.top.texture };
     this.plan = (u.blockPlan = { value: new Vector4() }).value;
     this.above = new OrthographicCamera();
-    this.above.up.set(0, 0, -1);
     this.caster = caster;
     this.height = new ShaderMaterial({ side: DoubleSide, uniforms: { blockPlan: u.blockPlan }, fragmentShader: 'uniform vec4 blockPlan;varying float y;void main(){gl_FragColor=vec4(max(0.,y-blockPlan.w),0.,0.,1.);}',
       vertexShader: 'varying float y;void main(){vec4 p=vec4(position,1.);\n#ifdef USE_INSTANCING\np=instanceMatrix*p;\n#endif\np=modelMatrix*p;y=p.y;gl_Position=projectionMatrix*viewMatrix*p;}' });
@@ -324,14 +337,7 @@ class BlockShade {
     if (!stage) { this.on.value = this.plan.z = 0; return; }
     const { above, cam, plan, renderer } = this, was = renderer.getRenderTarget(), low = dir.y < 0.02, t = 2 * half / this.size; // low: the sun is down
     plan.set(mid.x - half, mid.z - half, 0.5 / half, base);
-    above.left = above.bottom = -half;
-    above.right = above.top = half;
-    above.near = 1;
-    above.far = 900;
-    above.position.set(mid.x, base + 400, mid.z);
-    above.lookAt(mid.x, base, mid.z);
-    above.updateMatrixWorld();
-    above.updateProjectionMatrix();
+    overhead(above, mid, half, base);
     if (!low) {
       _z.copy(dir);
       _x.set(0, 1, 0).cross(_z);

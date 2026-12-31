@@ -64,7 +64,7 @@ export class Radar {
     const t = { pic: null };
     if (this.#tiles.size > 160) this.#tiles.clear();
     this.#tiles.set(key, t);
-    this.square(kind, z, x, y).then((pic) => { t.pic = pic; this.fresh = (this.fresh ?? 0) + 1; }, () => { setTimeout(() => this.#tiles.delete(key), 20000); });
+    this.square(kind, z, x, y).then((pic) => { t.pic = pic; this.fresh = (this.fresh ?? 0) + 1; }, () => { setTimeout(() => { this.#tiles.delete(key); this.fresh = (this.fresh ?? 0) + 1; }, 20000); }); // and then the whole map is drawn again, that is what asks for it
     return null;
   }
 

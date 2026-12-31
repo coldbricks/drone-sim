@@ -5,13 +5,13 @@
 
 import { AIR } from './fall.js';
 
-export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 64, colors: 13, grid: 1024, cell: 1.5, near: 32 };
+export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 64, colors: 16, grid: 1024, cell: 1.5, near: 32 };
 const S = SIZES;
 
 const HEAD = /* wgsl */`
 const THINGS = ${S.things}u; const BONDS = ${S.bonds}u; const CONTACTS = ${S.contacts}u; const CELLS = ${S.cells}u; const ENTRIES = ${S.entries}u; const PAIRS = ${S.pairs}u; const HASH = ${S.hash}u; const HITS = ${S.hits}u;
-const NONE = 0xffffffffu; const GLASS = 5u; const LAST = ${S.colors - 1}u; const GRID = ${S.grid}; const CELL = ${S.cell};
-const NEAR = ${S.near}u; const FIRST = 2u * (BONDS + CONTACTS); const SIDE = FIRST + THINGS; const TOTAL = SIDE + NEAR * THINGS; const TURNS = TOTAL + 1u; // where in links the first bonds, the holds side by side, the number of contacts, and the things of every color are
+const NONE = 0xffffffffu; const GLASS = 5u; const LAST = ${S.colors - 4}u; const SPILL = ${S.colors - 1}u; const GRID = ${S.grid}; const CELL = ${S.cell};
+const NEAR = ${S.near}u; const FIRST = 2u * (BONDS + CONTACTS); const SIDE = FIRST + THINGS; const TOTAL = SIDE + NEAR * THINGS; const TURNS = TOTAL + 1u; // LAST, and two more after it: the turns of what is large. SPILL: the very last one, for what found no place in its own. Then: where in links the first bonds, the holds side by side, the number of contacts, and the things of every color are
 
 struct Now { // the same for all steps of one go
   h: f32, n: u32, bonds: u32, nbig: u32,
@@ -31,7 +31,7 @@ struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
 struct Step { l: vec4f, a: vec4f } // how far it goes in this step; l.w: how many holds it has, a.w: when it has its turn: color + 16 * place in the list of that color
 struct Thing { half: vec3f, ball: f32, inertia: vec3f, mass: f32, home: vec3f, kind: u32, drag: f32, grip: f32, big: f32, pad: f32 } // big: it is on the list of those
-struct Point { ra: vec3f, gap: f32, rb: vec3f, kn: f32, force: vec3f, kt: f32, slip: vec2f, gave: vec2f } // gave: 1 when a joint gives way in this step, pulled and sideways
+struct Point { ra: vec3f, gap: f32, rb: vec3f, kn: f32, force: vec3f, kt: f32, slip: vec2f, gave: vec2f } // gave: 1 when a joint gives way in this step, pulled and sideways. For what only touches: x is 1 when it is a hit that begins with a force of its own, y is how fast the two came together there
 struct Hold { a: u32, b: u32, n: u32, bonded: u32, normal: vec3f, grip: f32, pull: f32, shear: f32, unit: f32, fresh: f32, at: array<Point, 4> }
 struct Memory { la: vec3f, kn: f32, lb: vec3f, kt: f32, force: vec3f, sticks: f32 }
 struct Glue { normal: vec4f, la: array<vec4f, 4>, lb: array<vec4f, 4> }
@@ -42,7 +42,8 @@ fn turn(q: vec4f, v: vec3f) -> vec3f { let t = 2. * cross(q.xyz, v); return v + 
 fn back(q: vec4f, v: vec3f) -> vec3f { return turn(vec4f(-q.xyz, q.w), v); }
 fn axes(q: vec4f) -> mat3x3f { return mat3x3f(turn(q, vec3f(1., 0., 0.)), turn(q, vec3f(0., 1., 0.)), turn(q, vec3f(0., 0., 1.))); }
 fn many(q: vec4f, p: vec4f) -> vec4f { return vec4f(q.w * p.xyz + p.w * q.xyz + cross(q.xyz, p.xyz), q.w * p.w - dot(q.xyz, p.xyz)); }
-fn side1(n: vec3f) -> vec3f { let s = select(-1., 1., n.z >= 0.); let a = -1. / (s + n.z); return vec3f(1. + s * n.x * n.x * a, s * n.x * n.y * a, -s * n.x); } // two directions along a surface
+/** A direction along a surface, the other one is across it. Forces are remembered in these from step to step, so they must not jump when a wall or a floor trembles: that happens only at a slope of 75 degrees, where hardly anything is. The same as in smash.js. */
+fn side1(n: vec3f) -> vec3f { let v = select(vec3f(0., n.z, -n.y), vec3f(n.z, 0., -n.x), abs(n.y) < .25); return v * inverseSqrt(dot(v, v)); }
 `;
 
 /** Everything except the balance itself. */
@@ -106,8 +107,13 @@ fn wayOut(p: vec3f) -> Out {
   return o;
 }
 
+/** Is there water on the map? A deep hole beside a lake has none. */
+fn wet(x: f32, z: f32) -> bool { let l = now.land[0]; let i = vec2i(floor(vec2f(x - l.x, z - l.y) / max(l.z, 1e-6))); return l.w > 0. && all(i >= vec2i(0)) && all(i < vec2i(GRID)) && textureLoad(land, i, 2, 0).r > .5; }
 /** Is it in a lake or a river? The ground lies far under the water there (wreck-worker.js), so a cellar right beside it stays dry. */
-fn soaked(p: vec3f, tall: f32) -> bool { return now.late.w > 0. && p.y - tall < now.late.z && height(p.x, p.z) < now.late.z - 3.5; }
+fn soaked(p: vec3f, tall: f32) -> bool { return now.late.w > 0. && p.y - tall < now.late.z && height(p.x, p.z) < now.late.z - 3.5 && wet(p.x, p.z); }
+
+/** How much of a thing one sees from a direction, in square meters. a: its axes. */
+fn front(t: Thing, a: mat3x3f, way: vec3f) -> f32 { if (t.ball > 0.) { return 3.14 * t.ball * t.ball; } return 4. * (t.half.y * t.half.z * abs(dot(a[0], way)) + t.half.x * t.half.z * abs(dot(a[1], way)) + t.half.x * t.half.y * abs(dot(a[2], way))); }
 
 // ------------------------------------------------ what is close to what
 
@@ -125,7 +131,10 @@ fn soaked(p: vec3f, tall: f32) -> bool { return now.late.w > 0. && p.y - tall < 
   let quick = max(length(m.l.xyz) + length(m.a.xyz) * length(t.half), 0.);
   if (now.blast[0].w > 0. && i > 1u) { // something burst here: it throws everything around it out of the way
     let d = x.p.xyz - now.blast[0].xyz; let far = length(d); let k = 1. - far / now.blast[0].w;
-    if (k > 0.) { m.l = vec4f(m.l.xyz + k * (now.blast[1].xyz + now.blast[1].w * d / (far + .2)), m.l.w); motion[i] = m; }
+    if (k > 0.) { // pressure is a force for every square meter: a sheet of drywall is gone long before a pillar moves
+      let light = sqrt(150. * front(t, a, d / max(far, 1e-3)) / t.mass); let gets = select(clamp(light, .8, 2.6), clamp(light, .08, 1.), t.ball > 0.);
+      m.l = vec4f(m.l.xyz + k * gets * (now.blast[1].xyz + now.blast[1].w * d / (far + .2)), m.l.w); motion[i] = m;
+    }
   }
   atomicStore(&marks[4u * THINGS + i], bitcast<u32>(max(quick, length(m.l.xyz))));
   let fall = clamp(-(m.l.y - m.l.w) / h / 9.81, 0., 1.); // what is held does not fall: starting from there it needs fewer rounds
@@ -296,8 +305,15 @@ fn touching(a: u32, b: u32, n: vec3f) {
         }
       }
     }
-    hard = max(hard, -dot(n, va.l.xyz + cross(va.a.xyz, p.ra) - vb.l.xyz - cross(vb.a.xyz, p.rb)));
+    p.gave.y = -dot(n, va.l.xyz + cross(va.a.xyz, p.ra) - vb.l.xyz - cross(vb.a.xyz, p.rb)); hard = max(hard, p.gave.y);
     H.at[x] = p;
+  }
+  if (hard > .5 && !soft && max(ta.ball, tb.ball) > .3) { // a ball hits something: it begins with the very force that stops the two, the same for both. From nothing each would find a force of its own, and in the few rounds there are they would not agree. Not for boards: one that lies between eight others would be stopped eight times
+    for (var x = 0u; x < found; x++) {
+      let p = H.at[x]; let over = now.h * p.gave.y - max(p.gap, 0.); if (over <= 0.) { continue; }
+      let sa = back(xa.q, cross(p.ra, n)); let sb = back(xb.q, cross(p.rb, n)); let light = select(1. / ta.mass + dot(sa, sa / ta.inertia), 0., a == 1u) + select(1. / tb.mass + dot(sb, sb / tb.inertia), 0., b < 2u);
+      let need = over / (light * now.h * now.h * f32(found)); if (need > p.force.x) { H.at[x].force.x = need; H.at[x].gave.x = 1.; } // see ready()
+    }
   }
   if (was == NONE && hard > 5. && !soft && now.settle == 0u && H.at[0].gap < hard * now.h) { let e = .5 * unit * now.h * now.h * hard * hard; H.fresh = select(0., 1., crushed(a, e)) + select(0., 2., crushed(b, e)); }
   holds[k] = H;
@@ -388,9 +404,14 @@ fn colorAt(i: u32) -> u32 { return atomicLoad(&marks[THINGS + i]); }
   let i = id.x;
   if (i < 2u || i >= now.n) { return; }
   if (!alive(i)) { atomicStore(&marks[THINGS + i], 99u); return; }
-  if (boxes[i].big > 0.) { atomicStore(&marks[THINGS + i], LAST); return; }
-  let mine = colorAt(i); var taken = 0u; var clash = mine >= LAST;
-  var l = atomicLoad(&marks[i]);
+  let mine = colorAt(i); var taken = 0u; var l = atomicLoad(&marks[i]);
+  if (boxes[i].big > 0.) { // what is large comes after all that it touches, and two of those that touch each other one after the other
+    var twice = mine < LAST || mine >= SPILL;
+    while (l != NONE) { let e = links[l]; if (e.y > 1u && holds[l >> 1u].n > 0u && boxes[e.y].big > 0.) { let c = colorAt(e.y); if (c >= LAST && c < SPILL) { taken |= 1u << (c - LAST); if (c == mine && rank(e.y) > rank(i)) { twice = true; } } } l = e.x; }
+    if (twice) { let free = ~taken & ((1u << (SPILL - LAST)) - 1u); atomicStore(&marks[THINGS + i], LAST + select(firstTrailingBit(free), i % (SPILL - LAST), free == 0u)); }
+    return;
+  }
+  var clash = mine >= LAST;
   while (l != NONE) { let e = links[l]; if (e.y > 1u && holds[l >> 1u].n > 0u) { let c = colorAt(e.y); if (c < LAST) { taken |= 1u << c; if (c == mine && rank(e.y) > rank(i)) { clash = true; } } } l = e.x; }
   if (!clash) { atomicMax(&out[C_COLORS], mine + 1u); return; }
   let free = ~taken & ((1u << LAST) - 1u);
@@ -406,9 +427,17 @@ fn colorAt(i: u32) -> u32 { return atomicLoad(&marks[THINGS + i]); }
   while (l != NONE) { let e = links[l]; if (holds[l >> 1u].n > 0u) { if (c == NEAR) { rest = l; break; } links[SIDE + NEAR * i + c] = vec2u(l, e.y); c++; } l = e.x; }
   links[FIRST + i].y = rest; go[i].l.w = f32(c); go[i].a.w = -1.;
   if (!alive(i)) { return; }
-  var turn = colorAt(i); if (turn >= u32(now.rope.z)) { turn = LAST; } // the last turn is for what is large, and for what found no other place
-  var place = atomicAdd(&out[C_TURNS + turn], 1u); if (turn < LAST && place >= now.room[turn / 4u][turn % 4u]) { turn = LAST; place = atomicAdd(&out[C_TURNS + LAST], 1u); }
-  links[TURNS + turn * THINGS + place].x = i; go[i].a.w = f32(turn + 16u * place);
+  if (boxes[i].big > 0.) { // two that are large and hit each other begin where the hit leaves them: they are so stiff that from anywhere else they would find each other, but not their way anymore
+    let t = things[i]; let q = pose[i].q; var pushed = vec3f(0.); var twisted = vec3f(0.);
+    for (var m = 0u; m < c; m++) {
+      let e = links[SIDE + NEAR * i + m]; let k = e.x >> 1u; if (k < BONDS || e.y < 2u || boxes[e.y].big == 0.) { continue; }
+      for (var x = 0u; x < holds[k].n; x++) { let p = holds[k].at[x]; if (p.gave.x == 0.) { continue; } let first = (e.x & 1u) == 0u; let F = select(-1., 1., first) * p.force.x * holds[k].normal; pushed += F; twisted += cross(select(p.rb, p.ra, first), F); }
+    }
+    go[i].l += vec4f(now.h * now.h / t.mass * pushed, 0.); go[i].a += vec4f(now.h * now.h * turn(q, back(q, twisted) / t.inertia), 0.);
+  }
+  var mine = colorAt(i); if (mine < LAST && mine >= u32(now.rope.z)) { mine = SPILL; }
+  var place = atomicAdd(&out[C_TURNS + mine], 1u); if (mine < SPILL && place >= now.room[mine / 4u][mine % 4u]) { mine = SPILL; place = atomicAdd(&out[C_TURNS + SPILL], 1u); }
+  links[TURNS + mine * THINGS + place].x = i; go[i].a.w = f32(mine + 16u * place);
 }
 
 // ------------------------------------------------ the end of a step
@@ -445,9 +474,11 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   let H = holds[BONDS + c]; let key = H.a * THINGS + H.b;
   if (now.settle == 0u && (brittle(H.a) || brittle(H.b))) { var f = 0.; for (var x = 0u; x < H.n; x++) { f += length(H.at[x].force); } for (var s = 0; s < 2; s++) { let i = select(H.a, H.b, s == 1); if (brittle(i) && f > 25. * 9.81 * things[i].mass + 400.) { shatter(i); } } }
   let gone = u32(H.fresh); if ((gone & 1u) != 0u) { shatter(H.a); } if ((gone & 2u) != 0u) { shatter(H.b); } // crushed, but only after it held against the blow for a step
+  // The force of a blow is over with this step. Whoever begins the next one with it throws light things into the sky, so only what still leans on something counts
+  var stays = 1.; { var sum = 0.; var lost = 0.; let va = motion[H.a]; let vb = motion[H.b]; for (var x = 0u; x < H.n; x++) { let p = H.at[x]; let v = -dot(H.normal, va.l.xyz + cross(va.a.xyz, p.ra) - vb.l.xyz - cross(vb.a.xyz, p.rb)); sum += p.force.x; lost += p.force.x * max(0., p.gave.y - max(v, 0.) - .3); } if (lost > 0.) { stays = clamp(1. - H.unit * now.h * lost / (sum * sum), 0., 1.); } }
   for (var x = 0u; x < 4u; x++) {
     var m: Memory; m.kn = 0.; m.sticks = select(0., 2., H.bonded == 2u);
-    if (x < H.n) { let p = H.at[x]; m.la = back(pose[H.a].q, p.ra); m.lb = p.rb; if (H.b > 0u) { m.lb = back(pose[H.b].q, p.rb); } m.kn = p.kn; m.kt = p.kt; m.force = p.force; m.sticks = select(0., 1., length(p.force.yz) < H.grip * p.force.x * .98); }
+    if (x < H.n) { let p = H.at[x]; m.la = back(pose[H.a].q, p.ra); m.lb = p.rb; if (H.b > 0u) { m.lb = back(pose[H.b].q, p.rb); } m.kn = p.kn; m.kt = p.kt; m.force = stays * p.force; m.sticks = select(0., 1., length(p.force.yz) < H.grip * p.force.x * .98); }
     memory[4u * c + x] = m;
   }
   if (H.b == 1u && H.a > 1u) { return; }
@@ -462,7 +493,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   if (i > 1u && now.settle == 0u) { // nothing leaves a pile-up faster than what drove into it: a small thing that was held between heavy ones would be shot into the sky
     let own = bitcast<f32>(atomicLoad(&marks[4u * THINGS + i])); var most = own;
     for (var c = 0u; c < u32(g.l.w); c++) { let e = links[SIDE + NEAR * i + c]; if (e.y > 0u && holds[e.x >> 1u].n > 0u) { most = max(most, bitcast<f32>(atomicLoad(&marks[4u * THINGS + e.y]))); } }
-    most = max(own, min(most, 70.)) + .4; let s = length(v); if (s > most) { v *= most / s; } let r = length(w) * max(things[i].half.x, max(things[i].half.y, things[i].half.z)); if (r > most) { w *= most / r; }
+    most = max(own, min(most, 70.)) + .4; let s = length(v) + length(w) * length(things[i].half); if (s > most) { v *= most / s; w *= most / s; } // flying and spinning together, counted as in predict(): each on its own, one would feed the other
   }
   motion[i] = Motion(vec4f(v, old), vec4f(w, 0.));
 }
@@ -478,6 +509,9 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
     let slow = exp(-h * (t.drag + ${AIR})); let calm = select(1., .9, now.settle > 0u);
     m.l = vec4f(m.l.xyz * slow * calm, m.l.w); m.a = vec4f(m.a.xyz * exp(-h * (.4 * t.drag + .25)) * calm, 0.);
+    if (g.l.w == 0. && t.ball == 0. && t.drag == 0. && now.settle == 0u) { // whatever flies by itself has the air against it: a pane or a sheet of drywall never gets faster than 10 or 12 m/s, a brick hardly notices
+      let v = length(m.l.xyz); if (v > 1.) { m.l = vec4f(m.l.xyz / (1. + h * v * .66 * front(t, axes(pose[i].q), m.l.xyz / v) / t.mass), m.l.w); }
+    }
     if (g.l.w > 0.) { let falls = select(smoothstep(.5, .9, (m.l.y - m.l.w) / (now.push.y * h)), 0., now.settle > 0u); // two boards that are nailed together touch something, too, and still nothing holds them in the air
       let k = 1. - (1. - falls) * max(now.push.w, .35 * now.late.y) * (1. - smoothstep(.05 + .5 * now.late.y, .6 + 3.4 * now.late.y, length(m.l.xyz) + length(m.a.xyz) * length(t.half))); m.l = vec4f(m.l.xyz * k, m.l.w); m.a *= k * exp(-h * now.late.x); } // what touches something swings itself to rest, like every real building
     motion[i] = m;
@@ -503,10 +537,10 @@ fn press(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, grip: f32, pull: f3
   o.kn = select(0., p.kn, raw > -max(pull, 0.) - p.kn * reach && !soft); o.kt = p.kt * s; o.f = vec3f(f, want * s);
   return o;
 }
-/** How hard to push a part of the overlap away. */
+/** How hard to push a part of the overlap away. What does not touch yet may come all the way: held back here, everything would be braked by a cushion of air right before it hits. */
 fn part(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, bonded: bool, unit: f32) -> Push {
   let k = unit * now.apart.y; let most = now.apart.z * now.h; var o: Push; let gap = p.gap + select(now.apart.w, 0., bonded); // a hair of overlap keeps contacts alive
-  let c = clamp(gap * now.apart.x, -most, most) + dot(n, u); if ((bonded && p.gave.x == 0.) || (!bonded && c < 0.)) { o.kn = k; o.f.x = -k * c; }
+  let c = select(clamp(gap * now.apart.x, -most, most), gap, !bonded && gap > 0.) + dot(n, u); if ((bonded && p.gave.x == 0.) || (!bonded && c < 0.)) { o.kn = k; o.f.x = -k * c; }
   let d = clamp(p.slip * now.apart.x, vec2f(-most), vec2f(most)) + vec2f(dot(t1, u), dot(t2, u)); if ((bonded && p.gave.y == 0.) || (!bonded && p.force.x > 0.)) { o.kt = k * select(.3, 1., bonded); let e = -o.kt * d; o.f.y = e.x; o.f.z = e.y; }
   return o;
 }

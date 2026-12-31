@@ -23,6 +23,7 @@ export class Landing {
   clouds = true; // down to 200 feet
   auto = false;
   busy = false;
+  #run = 0; // counts up whenever one is over
   #news = false;
   #origin = null; // the scene moves its middle along on a long way, and then everything here has another place in it
   #pin = new Vector3(); // where the threshold was in it
@@ -54,11 +55,12 @@ export class Landing {
     if (!end) { this.tell('There is no airport with a real runway around here.', 'warn', 5); return; }
     if (this.busy) return;
     this.stop(false);
+    const run = this.#run;
     this.busy = true;
     try {
       const sea = this.skies.sky.sea ?? 0, a = new Approach(end), start = a.begin(Math.min(130, this.drone.gear.h * 0.8)), spot = { lat: start.lat, lon: start.lon, h: start.msl + sea, heading: start.way, gimbal: -4 };
       const area = { name: `${end.field.id} RUNWAY ${end.name}`, lat: start.lat, lon: start.lon, start: spot, rings: [], models: [], layers: [], landing: true, story: `${end.field.name}. ${start.miles.toFixed(1)} miles out.` };
-      await this.go(area);
+      if (!await this.go(area) || run !== this.#run) return; // the pilot is somewhere else by now, or it is not there
       Object.assign(this, { end, outset: start, sea });
       this.#begin(a);
     } finally { this.busy = false; }
@@ -111,6 +113,7 @@ export class Landing {
   again() { if (this.on) this.#begin(new Approach(this.end, this.final.approach.ground)); }
 
   stop(tell = true) {
+    this.#run++; // one that is still loading does not begin anymore
     if (!this.on && !this.soup.now) return;
     this.final = null;
     this.skies.made?.land();

@@ -54,7 +54,10 @@ export class MadeUp {
   get before() { return this.ready ? this.tracon.before : null; }
 
   /** From now on nobody is made up anymore. */
-  stop(traffic) { this.tracon = null; this.log.length = 0; this.#check = 0; for (const [hex, p] of traffic.planes) if (p.made) traffic.planes.delete(hex); }
+  stop(traffic) { this.tracon = null; this.log.length = 0; this.#check = 0; this.#gone(traffic); }
+
+  /** Those of the last airport are gone. Every controller counts his planes from one, and a new one must not get the name and the trail of an old one. */
+  #gone(traffic) { for (const [hex, p] of traffic.planes) if (p.made) traffic.planes.delete(hex); }
 
   #begin(here, { weather, east, night }) {
     const own = this.#own, at = airport(this.#sky, here, own?.end.field), hour = new Date().getUTCHours(), rules = weather?.rules, ceiling = Math.min(99999, ...(weather?.clouds ?? []).filter(([c, b]) => /BKN|OVC|OVX/.test(c ?? '') && b !== null).map(([, b]) => b)), sees = !(rules === 'IFR' || rules === 'LIFR' || rules === 'MVFR' || ceiling < 3500);
@@ -81,7 +84,7 @@ export class MadeUp {
     if (now > this.#check && this.#sky.version) {
       this.#check = now + 6;
       const w = this.tracon, own = this.#own, at = airport(this.#sky, here, own?.end.field);
-      if (!w || (own && !own.in && (w.field.id !== own.end.field.id || w.end.name !== own.end.name)) || (at ? at.field.id !== w.field.id && Math.hypot(...away(here, w.home)) > 14 * NM : Math.hypot(...away(here, w.home)) > 25 * NM)) this.#begin(here, around);
+      if (!w || (own && !own.in && (w.field.id !== own.end.field.id || w.end.name !== own.end.name)) || (at ? at.field.id !== w.field.id && Math.hypot(...away(here, w.home)) > 14 * NM : Math.hypot(...away(here, w.home)) > 25 * NM)) { this.#begin(here, around); this.#gone(traffic); }
     }
     const w = this.tracon;
     if (!w) return;

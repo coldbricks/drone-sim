@@ -4,6 +4,7 @@ import { BALANCE, LEARN, SIZES, WGSL } from './smash.wgsl.js';
 
 export const STEP = 1 / 120;
 const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG } = SIZES;
+const LAST = COLORS - 4, SPILL = COLORS - 1; // whose turn it is: up to LAST the ordinary ones, then three for what is large, and the very last for what found no place in its own
 const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
@@ -13,6 +14,34 @@ const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPa
 
 /** Is it on the list of what is large? A ball is, whatever its size: it is so heavy that it gets its turn after all that it touches. */
 const large = (t) => Boolean(t.ball) || Math.max(...t.s) > 5.6;
+
+/** Two directions along a surface, the same as in smash.wgsl.js. */
+export function sides([x, y, z]) {
+  const flat = Math.abs(y) < 0.25, l = 1 / Math.hypot(z, flat ? x : y), a = flat ? [z * l, 0, -x * l] : [0, z * l, -y * l];
+  return [a, [y * a[2] - z * a[1], z * a[0] - x * a[2], x * a[1] - y * a[0]]];
+}
+
+/** Whatever is still on its way down when nobody is there anymore to see it lies on the ground from now on. What holds together goes down in one piece, as it is: a car that rolls stays a car. What falls off something that stands is torn off, and that
+ *  and every single board lie down flat. thing, pose, motion, gone: as lift() has them, hold: which two hold on to each other. Moves the poses, and gives which pieces hold nothing anymore. */
+export function laid({ n, m, thing, pose, motion, gone, hold }, floor) {
+  const up = Int32Array.from({ length: n }, (_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, stuck = new Uint8Array(n), fast = (i) => Math.hypot(motion[8 * i], motion[8 * i + 1], motion[8 * i + 2]) >= 1.2;
+  for (let o = 0; o < 76 * m; o += 76) if (hold[o + 2]) { const a = hold[o], b = hold[o + 1]; if (b === NONE) stuck[a] = 1; else if (!gone[a] && !gone[b]) up[root(a)] = root(b); }
+  const many = new Int32Array(n), moves = new Int32Array(n), stands = new Uint8Array(n), low = new Float64Array(n).fill(Infinity), fell = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (!gone[i]) { const r = root(i); many[r]++; if (fast(i)) moves[r]++; if (stuck[i]) stands[r] = 1; }
+  for (let i = 0; i < n; i++) {
+    const r = root(i), o = 8 * i, t = 16 * i;
+    if (gone[i] || !moves[r]) continue;
+    const [hx, hy, hz, ball] = thing.subarray(t, t + 4), [x, y, z, w] = pose.subarray(o + 4, o + 8), A = [[1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)], [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)], [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)]], h = [hx, hy, hz]; // which way its three sides point
+    if (stands[r] ? fast(i) : many[r] === 1) {
+      const k = h.indexOf(Math.min(...h)), s = A[k][1] < 0 ? -1 : 1, [a, b, c] = A[k].map((v) => s * v), l = 1 / Math.hypot(c, 1 + b, a), [p, q, e] = [-c * l, a * l, (1 + b) * l]; // the shortest turn that lays it on its broad side
+      if (!ball) pose.set([e * x + p * w - q * y, e * y - p * z + q * x, e * z + p * y + q * w, e * w - p * x - q * z], o + 4);
+      pose[o + 1] = floor(pose[o], pose[o + 2]) + (ball || h[k]) + 0.02;
+      fell[i] = 1;
+    } else if (2 * moves[r] > many[r]) low[r] = Math.min(low[r], pose[o + 1] - (ball || Math.abs(A[0][1]) * hx + Math.abs(A[1][1]) * hy + Math.abs(A[2][1]) * hz) - floor(pose[o], pose[o + 2]));
+  }
+  for (let i = 0; i < n; i++) { const d = low[root(i)]; if (!gone[i] && d < Infinity && d > 0.03) pose[8 * i + 1] -= d - 0.02; }
+  return fell;
+}
 
 export class Smash {
   n = 2; // things so far, with the ground and the drone
@@ -34,7 +63,7 @@ export class Smash {
   #told = true; // was everything reported that happened? Then the counting begins anew
   tune = { rounds: 12, /* with fewer than 12 a hard hit makes more energy than it brings: a house blows up instead of coming down */ colors: 3, grow: 0.3, fade: 0.98, start: 0.6, top: 60, hold: 1, learn: 0.7, stiff: 4, apart: 0.2, firm: 4, quick: 2, touch: 0.0005, aparts: 1, over: 1.2, calm: 0.03 };
   time = 0;
-  colors = COLORS; // in use
+  colors = LAST; // in use
   contacts = CONTACTS; // how many there were lately
   turns = null; // how many things of each color there were lately
   #staging = [];
@@ -62,7 +91,7 @@ export class Smash {
     this.b = Object.fromEntries(ORDER.map((name) => [name, device.createBuffer({ size: BYTES[name], usage: STORAGE | COPY_SRC | COPY_DST })]));
     this.b.now = device.createBuffer({ size: this.#now.byteLength, usage: UNIFORM | COPY_DST });
     this.b.args = device.createBuffer({ size: 48, usage: INDIRECT | COPY_DST });
-    this.map = device.createTexture({ size: [GRID, GRID, 2], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.map = device.createTexture({ size: [GRID, GRID, 3], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.clear();
   }
 
@@ -94,14 +123,14 @@ export class Smash {
     const q = this.device.queue;
     this.n = 2 + this.singles;
     this.bonds = 0;
-    this.free = Array.from({ length: this.singles }, (_, i) => 1 + this.singles - i);
+    this.free = Array.from({ length: this.singles }, (_, i) => 2 + i);
     this.ranges = [];
     this.big = [1];
     this.rope = this.flies = null; // the drone is told anew, too
     this.girth = 0;
     this.push = [0, -9.81, 0]; // whatever shook
     this.late = 0;
-    this.colors = COLORS;
+    this.colors = LAST;
     this.contacts = CONTACTS;
     this.turns = null;
     this.era++;
@@ -155,16 +184,11 @@ export class Smash {
     if (!range) return null;
     const [, n, k0, m] = range, mark = (k) => this.read('marks', (k * MOST + first) * 4, n * 4, Uint32Array);
     const [thing, pose, motion, color, gone, torn, hold, glue] = await Promise.all([this.read('things', first * 64, n * 64), this.read('pose', first * 32, n * 32), this.read('motion', first * 32, n * 32), mark(1), mark(2), mark(3), m ? this.read('holds', k0 * 304, m * 304, Uint32Array) : new Uint32Array(0), m ? this.read('glue', k0 * 144, m * 144) : new Float32Array(0)]);
-    const fell = new Uint8Array(n);
-    if (floor) for (let i = 0; i < n; i++) {
-      const o = 8 * i, t = 16 * i;
-      if (gone[i] || Math.hypot(motion[o], motion[o + 1], motion[o + 2]) < 1.2) continue;
-      fell[i] = 1;
-      pose[o + 1] = floor(pose[o], pose[o + 2]) + Math.min(thing[t], thing[t + 1], thing[t + 2]) + 0.02;
-    }
+    for (let o = 0; o < 76 * m; o += 76) { hold[o] -= first; hold[o + 1] = hold[o + 1] === 0 ? NONE : hold[o + 1] - first; }
+    const fell = floor ? laid({ n, m, thing, pose, motion, gone, hold }, floor) : new Uint8Array(n);
     motion.fill(0);
     for (let k = 0; k < m; k++) {
-      const o = 76 * k, a = hold[o] -= first, ground = hold[o + 1] === 0, b = hold[o + 1] = ground ? NONE : hold[o + 1] - first;
+      const o = 76 * k, a = hold[o], b = hold[o + 1], ground = b === NONE;
       if (!hold[o + 2] || !(fell[a] || (!ground && fell[b]))) continue;
       hold[o + 2] = 0;
       torn[a]++;
@@ -210,8 +234,8 @@ export class Smash {
         if (turned) { // what its points carry is written along the direction of the bond and across it: that turns along
           const p = 8 * i, q0 = P[p + 4], q1 = P[p + 5], q2 = P[p + 6], q3 = P[p + 7], nx = hf[o + 4], ny = hf[o + 5], nz = hf[o + 6], tx = 2 * (q1 * nz - q2 * ny), ty = 2 * (q2 * nx - q0 * nz), tz = 2 * (q0 * ny - q1 * nx);
           const ax = nx + q3 * tx + q1 * tz - q2 * ty, ay = ny + q3 * ty + q2 * tx - q0 * tz, az = nz + q3 * tz + q0 * ty - q1 * tx, bx = R[0] * ax + R[1] * ay + R[2] * az, by = R[3] * ax + R[4] * ay + R[5] * az, bz = R[6] * ax + R[7] * ay + R[8] * az; // its direction before, and now
-          const g0 = az >= 0 ? 1 : -1, h0 = -1 / (g0 + az), sx = 1 + g0 * ax * ax * h0, sy = g0 * ax * ay * h0, sz = -g0 * ax, ux = ay * sz - az * sy, uy = az * sx - ax * sz, uz = ax * sy - ay * sx; // the same two directions across as in smash.wgsl.js
-          const g1 = bz >= 0 ? 1 : -1, h1 = -1 / (g1 + bz), vx = 1 + g1 * bx * bx * h1, vy = g1 * bx * by * h1, vz = -g1 * bx, wx = by * vz - bz * vy, wy = bz * vx - bx * vz, wz = bx * vy - by * vx;
+          const e0 = ay < 0.25 && ay > -0.25, g0 = 1 / Math.sqrt(az * az + (e0 ? ax * ax : ay * ay)), sx = e0 ? az * g0 : 0, sy = e0 ? 0 : az * g0, sz = (e0 ? -ax : -ay) * g0, ux = ay * sz - az * sy, uy = az * sx - ax * sz, uz = ax * sy - ay * sx; // sides(), written out: there are tens of thousands of them
+          const e1 = by < 0.25 && by > -0.25, g1 = 1 / Math.sqrt(bz * bz + (e1 ? bx * bx : by * by)), vx = e1 ? bz * g1 : 0, vy = e1 ? 0 : bz * g1, vz = (e1 ? -bx : -by) * g1, wx = by * vz - bz * vy, wy = bz * vx - bx * vz, wz = bx * vy - by * vx;
           for (let x = 0, r = o + 20; x < hu[o + 2]; x++, r += 16) {
             const f0 = hf[r], f1 = hf[r + 1], f2 = hf[r + 2], X = ax * f0 + sx * f1 + ux * f2, Y = ay * f0 + sy * f1 + uy * f2, Z = az * f0 + sz * f1 + uz * f2, Q = R[0] * X + R[1] * Y + R[2] * Z, S = R[3] * X + R[4] * Y + R[5] * Z, T = R[6] * X + R[7] * Y + R[8] * Z;
             hf[r] = Q * bx + S * by + T * bz; hf[r + 1] = Q * vx + S * vy + T * vz; hf[r + 2] = Q * wx + S * wy + T * wz;
@@ -228,7 +252,7 @@ export class Smash {
       queue.writeBuffer(b.links, (FIRST + first) * 8, start);
     }
     this.#ends();
-    if (n > 1) { this.colors = COLORS; this.contacts = CONTACTS; this.turns = null; } // it has to look again
+    if (n > 1) { this.colors = LAST; this.contacts = CONTACTS; this.turns = null; } // it has to look again
     return first;
   }
 
@@ -256,7 +280,7 @@ export class Smash {
     this.device.queue.writeBuffer(this.b.links, (FIRST + first) * 8, new Uint32Array(2 * n).fill(NONE));
     this.big = this.big.filter((j) => j < first || j >= first + n);
     this.#ends();
-    this.colors = COLORS;
+    this.colors = LAST;
     this.contacts = CONTACTS;
     this.turns = null;
   }
@@ -264,10 +288,10 @@ export class Smash {
   /** Puts it on the list of what is large, if there is room. Gives what the shader wants to know about that, see Thing. */
   #big(i) { if (this.big.length >= BIG) return 0; this.big.push(i); return 1; }
 
-  /** One single thing, in a place that was left free if there is one. */
+  /** One single thing, in the place that has been free for the longest time: the graphics card still remembers what touched the one that was there last. */
   put(t) {
     if (!this.free.length) return this.add([t]);
-    const i = this.free.pop(), thing = new ArrayBuffer(64), { queue } = this.device;
+    const i = this.free.shift(), thing = new ArrayBuffer(64), { queue } = this.device;
     Smash.#thing(new Float32Array(thing), new Uint32Array(thing), 0, t);
     if (large(t)) new Float32Array(thing)[14] = this.#big(i);
     queue.writeBuffer(this.b.things, i * 64, thing);
@@ -310,6 +334,9 @@ export class Smash {
   /** Only a piece of it, from this cell on. */
   dig(y, i, j, w, h, which = 0) { this.device.queue.writeTexture({ texture: this.map, origin: [i, j, which] }, y, { bytesPerRow: w * 4 }, [w, h]); }
 
+  /** Where there is water: 1 or 0, in the same rows. */
+  water(is) { this.device.queue.writeTexture({ texture: this.map, origin: [0, 0, 2] }, is, { bytesPerRow: GRID * 4 }, [GRID, GRID]); }
+
   noGround(which) { this.#land[which] = [0, 0, 0, 0]; }
 
   /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. */
@@ -332,13 +359,13 @@ export class Smash {
 
   /** How many things of each color get a turn: as many colors as were in use lately and one to spare, and some room. What does not fit goes last, together with what is large. */
   #room() {
-    const { n, turns, braced } = this, used = this.#used();
-    return Array.from({ length: COLORS }, (_, c) => (c >= used && c < COLORS - 1 ? 0 : turns ? Math.min(n, Math.max(Math.ceil(turns[c] * 1.3) + (c < COLORS - 1 ? 128 : 512), braced ? Math.ceil(n / (c < COLORS - 1 ? 7 : 4)) : 0)) : n));
+    const { n, turns, braced } = this, used = this.#used(), large = this.big.length - 1; // without the drone, which moves on its own
+    return Array.from({ length: COLORS }, (_, c) => (c >= LAST && c < SPILL ? (large > (c > LAST ? 1 : 0) ? large : 0) : c >= used && c < SPILL ? 0 : turns ? Math.min(n, Math.max(Math.ceil(turns[c] * 1.3) + (c < SPILL ? 128 : 512), braced ? Math.ceil(n / (c < SPILL ? 7 : 4)) : 0)) : n));
   }
 
   /** As long as little touches, a blow can wake thousands of things from one step to the next, and what the graphics card has to do then was said before that. So there is room for them from the start, or they would sit out just the moment that counts. */
   get braced() { return this.contacts < 1.2 * this.n; }
-  #used() { return Math.min(COLORS - 1, this.braced ? Math.max(10, this.colors + 1) : this.colors + 1); }
+  #used() { return Math.min(LAST, this.braced ? Math.max(10, this.colors + 1) : this.colors + 1); }
 
   #tell(settle, room) {
     const f = new Float32Array(this.#now), u = new Uint32Array(this.#now), { tune, push, rope, big, late, later } = this, to = (what) => tune[what] + (later[what] - tune[what]) * Math.min(1, late);
@@ -365,7 +392,7 @@ export class Smash {
     const { device, b, groups: [group, balance, learning], programs: { run, solve, apart, learn } } = this, all = Math.ceil(this.n / 64), glue = Math.ceil(this.bonds / 64), holds = Math.ceil((this.bonds + Math.min(CONTACTS, Math.max(Math.ceil(this.contacts * 1.3) + 4096, this.braced ? 6 * this.n : 0))) / 16);
     const room = this.#room(), turn = (p, list) => list.forEach((c, i) => { if (room[i]) { p.setPipeline(c); p.dispatchWorkgroups(this.wide ? room[i] : Math.ceil(room[i] / 64)); } }); // one color after the other
     this.#tell(settle, room);
-    this.#gave = { last: room[COLORS - 1], holds: 16 * holds - this.bonds };
+    this.#gave = { last: room[SPILL], holds: 16 * holds - this.bonds };
     this.#blast = null;
     let e = device.createCommandEncoder();
     const pass = (f) => { const p = e.beginComputePass(); p.setBindGroup(0, group); f((name, x) => { p.setPipeline(run[name]); if (x === undefined) return p; p.dispatchWorkgroups(x); return p; }, p); p.end(); };
@@ -421,11 +448,11 @@ export class Smash {
     for (let i = 0; i < k; i++) { const o = HIT0 + 8 * i; for (let j = 0; j < 7; j++) hits[7 * i + j] = j === 4 || j === 6 ? u[o + j] : f[o + j]; }
     const pose = room?.length >= n * 8 ? room : new Float32Array(MOST * 8);
     pose.set(new Float32Array(all, head, n * 8));
-    const r = { n, time: at, pose, entries: u[0], pairs: u[1], contacts: u[2], fast: u[3] / 1e6, down: u[4], moving: u[5], heard: u[6], broken: u[7], drone: u[8] / 1000, clash: u[9], colors: u[10], hits, skipped: Math.max(0, u[32 + COLORS - 1] - gave.last) + Math.max(0, u[2] - gave.holds) }; // skipped: what there was no room for, that should never be
+    const r = { n, time: at, pose, entries: u[0], pairs: u[1], contacts: u[2], fast: u[3] / 1e6, down: u[4], moving: u[5], heard: u[6], broken: u[7], drone: u[8] / 1000, clash: u[9], colors: u[10], hits, skipped: Math.max(0, u[32 + SPILL] - gave.last) + Math.max(0, u[2] - gave.holds) }; // skipped: what there was no room for, that should never be
     if (era === this.era) {
-      this.colors = u[10] || COLORS;
+      this.colors = u[10] || LAST;
       this.contacts = u[2];
-      this.turns = u[32 + COLORS - 1] || u[32] ? [...u.subarray(32, 32 + COLORS)] : null; // after a dry run nobody had a turn yet
+      this.turns = u.subarray(32, 32 + COLORS).some(Boolean) ? [...u.subarray(32, 32 + COLORS)] : null; // after a dry run nobody had a turn yet
     }
     s.unmap();
     this.#staging.push(s);

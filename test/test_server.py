@@ -107,7 +107,17 @@ class Server(unittest.TestCase):
                 (Path(tmp) / "mine.txt").write_text("y" * 39)
                 (server.DATA / "key.path").write_text(f"{Path(tmp) / 'mine.txt'}\n")
                 self.assertEqual(server.session()["key"], "y" * 39)
+                os.environ["DRONE_SIM_KEY"] = str(Path(tmp) / "typo.txt")  # a file that is not there must not be in the way of a pasted key
+                self.assertEqual(server.session()["key"], "y" * 39)
+                (server.DATA / "key.path").unlink()
+                with self.assertRaisesRegex(server.Refused, "names a file that is not there"):
+                    server.session()
+                server.put_key({"key": "z" * 39})
+                self.assertEqual(server.session()["key"], "z" * 39)
+                (Path(tmp) / "typo.txt").write_text("w" * 39)
+                self.assertEqual(server.session()["key"], "w" * 39, "once it is there it counts")
             finally:
+                os.environ.pop("DRONE_SIM_KEY", None)
                 server.DATA = was
                 if named:
                     os.environ["DRONE_SIM_KEY"] = named
@@ -214,10 +224,9 @@ class Server(unittest.TestCase):
     def test_an_area_keeps_its_light(self):
         seen = {"azimuth": 211, "height": 52, "veil": [.0081, .0164, .0414], "white": [.98, 1.02, .87], "expose": 1.39}
         for given, kept in (("photo", "photo"), ("now", "now"), ("night", "night"), (490, 490), (1440, 1440), (0, 0), ("noon", "photo"), (-5, "photo"), (True, "photo"), (None, "photo"), ([1], "photo")):
-            status, a = ask("POST", "/api/areas", {"name": "Light", "start": SPOT, "light": given, "photo": {**seen, "junk": 1}})
-            self.assertEqual((status, a["light"], a["photo"]), (200, kept, seen), given)
-        for bad in (None, 5, {}, {**seen, "azimuth": 900}, {**seen, "veil": [0, 0]}, {**seen, "white": [1, 1, "x"]}, {**seen, "expose": 50}):
-            self.assertNotIn("photo", ask("POST", "/api/areas", {"name": "Light", "start": SPOT, "photo": bad})[1], bad)
+            status, a = ask("POST", "/api/areas", {"name": "Light", "start": SPOT, "light": given, "photo": seen})
+            self.assertEqual((status, a["light"]), (200, kept), given)
+            self.assertNotIn("photo", a, "nothing that was read off Google's pictures is kept")
         for x in ask("GET", "/api/areas")[1]["areas"]:
             if x["name"] == "Light":
                 ask("DELETE", "/api/areas/" + x["id"])

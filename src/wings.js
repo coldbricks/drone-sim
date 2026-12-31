@@ -5,12 +5,13 @@ export const KT = 0.514444, FT = 0.3048, NM = 1852, G = 9.81, RAD = Math.PI / 18
 // knots over the threshold, feet per minute it climbs, how it stirs the air (A to I, FAA Order JO 7110.126), how long it rolls before it flies, in meters, and knots it flies at below 10,000 feet
 const TYPES = {
   B737: [134, 3000, 'F', 1500], B738: [144, 2700, 'F', 1850], B38M: [143, 2800, 'F', 1800], B739: [148, 2500, 'F', 2050], A319: [128, 2800, 'F', 1500], A320: [136, 2600, 'F', 1700], A321: [142, 2400, 'F', 1950], A20N: [134, 2700, 'F', 1650], A21N: [140, 2500, 'F', 1900],
-  BCS1: [124, 2800, 'F', 1400], BCS3: [128, 2700, 'F', 1500], B752: [134, 3400, 'E', 1700], B763: [142, 2500, 'C', 2100], A306: [138, 2500, 'C', 2000], MD11: [158, 2300, 'C', 2600], B772: [140, 2400, 'B', 2400], A333: [138, 2200, 'B', 2300], B789: [145, 2500, 'B', 2300], B748: [155, 2000, 'B', 2700],
+  BCS1: [124, 2800, 'F', 1400], BCS3: [128, 2700, 'F', 1500], B752: [134, 3400, 'E', 1700], B763: [142, 2500, 'C', 2100], A306: [138, 2500, 'C', 2000], MD11: [158, 2300, 'C', 2600], B772: [140, 2400, 'B', 2400], A333: [138, 2200, 'B', 2300], B789: [145, 2500, 'B', 2300], B77L: [143, 2400, 'B', 2800], B744: [150, 2000, 'B', 2900], B748: [155, 2000, 'B', 2700],
   E75L: [127, 2700, 'G', 1500], E170: [125, 2800, 'G', 1450], E190: [130, 2600, 'F', 1650], E145: [128, 2400, 'G', 1650], CRJ2: [140, 2200, 'G', 1650], CRJ7: [137, 2600, 'G', 1550], CRJ9: [141, 2500, 'G', 1700], DH8D: [118, 1800, 'G', 1300, 220],
   C56X: [112, 3000, 'H', 1000], CL35: [120, 3400, 'G', 1300], GLF5: [118, 3600, 'G', 1400], C25B: [108, 2800, 'H', 1000], C130: [122, 1600, 'F', 1100, 210], C17: [130, 2400, 'D', 1400], B350: [106, 2000, 'I', 800, 220], C208: [82, 800, 'I', 480, 150], PC12: [86, 1400, 'I', 600, 200],
   SR22: [80, 1000, 'I', 400, 150], C182: [66, 850, 'I', 330, 130], C172: [64, 650, 'I', 300, 105], P28A: [66, 600, 'I', 330, 110],
   QUAD: [40, 1000, 'I', 1, 100], // the one that is really there: the drone
 };
+/** What a type can do. One that is not in the list flies like a 737, and test/clearances.test.js sees to it that nobody who comes here is one of those. */
 export const type = (t) => { const [ref, climb, wake, roll, usual = 250] = TYPES[t] ?? TYPES.B738; return { ref: ref * KT, climb: climb * FT / 60, wake, roll, usual: usual * KT, small: ref < 100, prop: usual < 250 }; };
 export const KNOWN = Object.keys(TYPES);
 

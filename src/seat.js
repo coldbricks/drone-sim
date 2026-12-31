@@ -12,6 +12,9 @@ export function heading(q) {
   return Math.atan2(-f.x, -f.z);
 }
 
+/** Which gear the two grips of the headset ask for: the left one slow and exact, the right one fast, and with both held it is slow. kept: the gear from before they were pressed, or null. */
+export const grip = (slow, fast, mode, kept) => (slow || fast ? { mode: slow ? 'C' : 'S', kept: kept ?? mode } : { mode: kept ?? mode, kept: null });
+
 export class Seat {
   view = BEHIND;
   big = 1; // so many meters of the scene are one meter in the room
