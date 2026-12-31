@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kindle, load, sap, shell, spread, tank } from '../src/charges.js';
+import { arrived, kindle, load, sap, shell, spread, tank } from '../src/charges.js';
 
 const box = (w, h, d, step) => { const P = []; for (let y = 0.5; y < h; y += step) for (let x = -w / 2; x <= w / 2; x += step) for (let z = -d / 2; z <= d / 2; z += step) P.push(x, y, z, 0, 0, 0, 0, 1); return Float32Array.from(P); };
 
@@ -43,4 +43,34 @@ test('an explosion takes the trees around it along, and a wood does not go on fo
   let now = [{ x: 90, z: 90, away: 0, reach: 6 }], all = 0, most = 0;
   while (now.length) { const next = []; for (const e of now) for (const i of kindle(wood, e.x, e.z, e.reach, e.away, luck)) { wood[i].lit = true; all++; most = Math.max(most, e.away); next.push({ x: wood[i].x, z: wood[i].z, away: e.away + 1, reach: sap(wood[i], luck).reach }); } now = next; }
   assert.ok(all > 7 && all < 80, `${all} trees, ${most} away`);
+});
+
+/** Something that was thrown, step by step: brake(v, t) takes speed from it on top of gravity. Gives after how many seconds it has arrived, or null. */
+const flies = ({ v, y = 100, r = 0.42, through = false, brake = () => [0, 0, 0], low = -1e4, secs = 6 }) => {
+  const b = { r, through, whole: Math.hypot(...v) }, dt = 1 / 120, q = [0, y, 0];
+  let was = [...v];
+  for (let t = dt; t < secs; t += dt) {
+    const a = brake(was, t), u = was.map((x, k) => x + (a[k] - (k === 1 ? 9.81 : 0)) * dt);
+    u.forEach((x, k) => { q[k] += x * dt; });
+    if (arrived(b, { q, u, jolt: Math.hypot(...u.map((x, k) => x - was[k])), dt, low })) return t;
+    was = u;
+  }
+  return null;
+};
+
+test('nothing that was thrown stays there as a dud', () => {
+  assert.equal(flies({ v: [34, 20, 0], y: 3000 }), null, 'in the air it has not arrived, also where it turns around');
+  assert.equal(flies({ v: [0, 9, 0], y: 3000 }), null, 'straight up and down');
+  assert.equal(flies({ v: [120, -100, 0], y: 3000, brake: (v) => v.map((x) => -0.02 * x) }), null, 'the air alone does not stop it');
+  const sand = (v, t) => (t > 1 ? v.map((x, k) => -8 * x + (k === 1 ? 9.81 : 0)) : [0, 0, 0]); // it runs into something soft: no moment of that is a jolt of 7 m/s
+  assert.ok(flies({ v: [40, 0, 0], brake: sand }) < 1.1);
+  assert.ok(flies({ v: [140, -90, 0], brake: sand, through: true }) < 1.3, 'the meteor, too, although it goes through houses');
+  const lies = (v) => [-4 * v[0], 9.81 - 4 * v[1], -4 * v[2]];
+  assert.ok(flies({ v: [0.8, 0, 0], brake: lies }) < 0.5, 'put down softly');
+});
+
+test('a meteor on the ground does not wait, one in a house may go on', () => {
+  const hit = (v, t) => (t > 1 && t < 1.05 ? v.map((x) => -9 * x) : [0, 0, 0]);
+  assert.ok(flies({ v: [0, -100, 0], through: true, r: 2.5, brake: hit, low: -6, secs: 3 }) < 1.1);
+  assert.equal(flies({ v: [0, -100, 0], through: true, r: 2.5, brake: hit, low: -1e4, secs: 3 }), null);
 });

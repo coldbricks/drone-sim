@@ -53,3 +53,12 @@ export function spread(P, first, n, count, luck = Math.random) {
   const wait = 0.35 + 1.1 * luck();
   return picked.map((i, k) => ({ i, in: wait + 0.16 * k + 0.05 * luck() }));
 }
+
+/** Has something that blows up arrived? A soft landing takes its speed little by little, and no single moment of that is a jolt: so they are added up. On the ground a little of that is enough, and what hardly moves anymore has arrived, however gently. b: { r, through, whole: how fast it was thrown } and what this keeps in there, q: where it is,
+ *  u: how fast, jolt: by how much that changed since the last look, dt: how long ago that was, low: how high the ground is there, or null. */
+export function arrived(b, { q, u, jolt, dt, low }) {
+  const falls = 9.81 * dt;
+  b.felt = (b.felt ?? 0) * Math.exp(-dt / 0.3) + Math.max(0, jolt - 2 * falls - 0.3);
+  b.rests = Math.hypot(...u) < 1.5 && jolt < 0.6 * falls + 0.02 ? (b.rests ?? 0) + dt : 0;
+  return b.felt > (b.through ? Math.max(7, 0.45 * b.whole) : 7) || (b.felt > 2.5 && low !== null && q[1] - b.r < low + 0.3) || b.rests > 0.25;
+}

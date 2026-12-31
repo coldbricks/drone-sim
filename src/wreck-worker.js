@@ -1,4 +1,5 @@
 // Runs the smashing (smash.js) away from the picture. Nothing else is done here that takes long, or everything that falls would stand still for a moment: buildings are made in cook-worker.js.
+import { arrived } from './charges.js';
 import { MADE } from './kit.js';
 import { STEP, Smash } from './smash.js';
 import { SIZES } from './smash.wgsl.js';
@@ -35,6 +36,7 @@ function raise(c, [x, y, z], a, group, more = {}) {
   const { pack: p, kind, box } = c, first = S.place(p, { at: [x, y, z], turn: a, group, ...more }), bond = S.last;
   if (first < 0) return null;
   const co = Math.cos(a), si = Math.sin(a), put = (u, v, w) => [x + u * co + w * si, y + v, z - u * si + w * co], b = { kind, first, n: p.n, bond, bonds: p.m, pack: p, group, booms: c.booms, stamp: ++stamp, spot: (i) => put(...p.pose.subarray(8 * i, 8 * i + 3)), glass: c.glass.map((i) => [first + i, put(...p.pose.subarray(8 * i, 8 * i + 3))]) };
+  if (/^(ride:)?mast\./.test(kind)) Object.assign(b, { peak: c.peak, top: b.spot(c.peak), tied: p.wires?.length ?? 0 }); // see gust()
   built.push(b);
   for (const i of c.booms) bombs.set(first + i, { ...TANK });
   if (c.crowns) { // trees, never turned: they notice a drone one by one, not all of the place
@@ -46,6 +48,21 @@ function raise(c, [x, y, z], a, group, more = {}) {
   bounds ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; // so that it notices the drone
   for (let e = 0; e < 8; e++) { const q = put(box[e & 1 ? 3 : 0], box[e & 2 ? 4 : 1], box[e & 4 ? 5 : 2]); for (let k = 0; k < 3; k++) { if (q[k] < bounds[k]) bounds[k] = q[k]; if (q[k] > bounds[k + 3]) bounds[k + 3] = q[k]; } }
   return b;
+}
+
+/** A mast that lost its feet or most of its wires does not balance on the stump for long: the wind takes it, as it would outside. pose: where everything is. */
+function gust(b, pose) {
+  if (!b.top || (b.gusts ?? 0) > 30) return;
+  const o = 8 * (b.first + b.peak), [x, y, z] = pose.subarray(o, o + 3), high = y - (floor(x, z) ?? y);
+  if (!(y > -4000) || high < 9) return;
+  const left = b.tied && S.wires.reduce((n, q) => n + (q && q.first === b.first ? 1 : 0), 0), dx = x - b.top[0], dz = z - b.top[2], far = Math.hypot(dx, dz);
+  if ((b.top[1] - y < 0.5 && !(b.tied && left < 0.5 * b.tied)) || far > 0.1 * high) return; // it still holds, or it is on its way already
+  still = 0; // nobody goes to sleep before it lies there
+  if (S.time < (b.next ?? 0)) return;
+  const a = far > 0.1 ? Math.atan2(dz, dx) : (b.way ??= 6.28 * Math.random());
+  S.burst([x, y, z], 0.4 * high, [1.1 * Math.cos(a), 0, 1.1 * Math.sin(a)], 0, 1e-4);
+  S.steps(1);
+  Object.assign(b, { next: S.time + 0.8, gusts: (b.gusts ?? 0) + 1 });
 }
 
 /** Something blows up, and what else can blow up around it does so, too, a moment later. */
@@ -114,6 +131,7 @@ const jobs = {
   back({ id, run: from, by = null }) {
     const was = aside.get(id);
     if (!was || from !== run) return { built: null };
+    if (by) was.top = null; // it lies somewhere else now
     const { pack: p } = was, spots = Smash.spots(p), u = new Uint32Array(p.thing), f = new Float32Array(p.thing), group = groups = groups % 250 + 1;
     for (let i = 0; i < p.n; i++) u[16 * i + 11] = (u[16 * i + 11] & ~0xff00) | (group << 8);
     const first = S.place(p, by && { ...by, group });
@@ -175,7 +193,7 @@ const jobs = {
     if (b && v) wake();
     return { built: b ? { first: b.first, n: b.n, stamp: b.stamp, time: S.time, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } : { no: 'full' } };
   },
-  ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, at: stamp, thrown: true }); },
+  ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, r, at: stamp, thrown: true, whole: Math.hypot(...v) }); },
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },
   parts({ list }) { for (const t of list) put(t.id, { ...t, mass: Math.max(0.03, t.s[0] * t.s[1] * t.s[2] * 420), made: MADE.plastic, grip: 0.5, part: true }); },
   /** These blow up in a while, wherever they are by then. list: { i: place among the things, in: seconds, reach, out }. */
@@ -232,12 +250,14 @@ const jobs = {
         const q = [...r.pose.subarray(8 * i, 8 * i + 3)];
         if (b.p && !(q[1] > -4000)) { blow(i, q); continue; } // it went to pieces, and so much else happened that this got lost among it
         const u = b.p && q.map((x, k) => (x - b.p[k]) / (steps * STEP));
-        const jolt = b.v && u ? Math.hypot(...u.map((x, k) => x - b.v[k])) : 0;
+        const jolt = b.v && u ? Math.hypot(...u.map((x, k) => x - b.v[k])) : 0, dt = steps * STEP;
+        if (b.thrown && u && !b.lit && arrived(b, { q, u, jolt, dt, low: floor(q[0], q[2]) })) b.last = -1; // nothing that was thrown stays there as a dud
         if (b.through && jolt > 7) b.last ??= S.time + 0.4; // whatever it got through, it does not stay in there as a dud
-        if (jolt > (b.through ? Math.max(7, 0.45 * Math.hypot(...b.v)) : 7) || S.time > b.last) {
+        if (!b.lit && (jolt > (b.through ? Math.max(7, 0.45 * Math.hypot(...b.v)) : 7) || S.time > b.last)) {
           if (!b.fuse) { blow(i, q); continue; }
           fuses.push({ j: i, at: S.time + b.fuse }); // it gets through the wall first
           b.v = null;
+          b.lit = true;
           continue;
         }
         if (b.v && u) b.v = u;
@@ -246,6 +266,7 @@ const jobs = {
       for (const f of fuses.splice(0)) if (f.at <= S.time) { if (bombs.has(f.j)) blow(f.j, [...r.pose.subarray(8 * f.j, 8 * f.j + 3)]); } else fuses.push(f);
       if (fuses.length || blasts.length) still = 0;
     }
+    if (!bang) for (const b of built) if (b.top) gust(b, r.pose);
     if (born.size > 600) for (const id of born.keys()) if (!single.has(id)) born.delete(id);
     broken += r.broken;
     tired += n * STEP;

@@ -223,14 +223,14 @@ window.wired = async (name, slope = 0) => {
   const one = await run(5, first);
   if (one.top[1] < 0.97 * high) wrong.push(`falls without one wire: ${one.top.map((v) => v.toFixed(1))}`);
   first = put();
-  const side = wires.filter((w) => Math.abs(Math.atan2(w.to[0], w.to[2])) < 0.1).map((w) => w.k); // all that go to one anchor
-  S.cut(side);
-  const all = await run(18, first), way = [Math.sin(0.8), Math.cos(0.8)], toward = all.top[0] * way[0] + all.top[2] * way[1];
+  S.cut(wires.flatMap((_, k) => (k % 3 ? [] : [k]))); // all that go to one side
+  const l = Math.hypot(wires[0].to[0], wires[0].to[2]), u = wires[0].to[0] / l, v = wires[0].to[2] / l, way = [u * Math.cos(0.8) + v * Math.sin(0.8), v * Math.cos(0.8) - u * Math.sin(0.8)], all = await run(Math.max(18, 0.16 * high), first), toward = all.top[0] * way[0] + all.top[2] * way[1];
   if (all.top[1] > 0.7 * high || toward > -0.2 * high) wrong.push(`without one side it only leans: ${all.top.map((v) => v.toFixed(1))}`);
-  first = put(); // something heavy hangs on to it
-  S.device.queue.writeBuffer(S.b.motion, (first + wires[0].i) * 32, new Float32Array([-90 * way[0], 0, -90 * way[1], 0, 0, 0, 0, 0]));
+  const short = { ...pack, wires: pack.wires.map((w, k) => (k === 4 ? { ...w, long: 0.96 * w.long } : w)) }; // one was cut too short: it snaps, and the others hold
+  S.clear();
+  first = S.place(short, { at: [4, slope, -3], turn: 0.8, group: 1 });
   const hard = await run(1.5, first);
-  if (!hard.snapped.length || hard.snapped.some(([f, k]) => f !== first || !(k >= 0 && k < wires.length)) || S.wires.filter(Boolean).length !== wires.length - hard.snapped.length) wrong.push(`told ${JSON.stringify(hard.snapped)}, left ${S.wires.filter(Boolean).length} of ${wires.length}`);
+  if (hard.snapped.length !== 1 || hard.snapped[0][0] !== first || hard.snapped[0][1] !== 4 || S.wires.filter(Boolean).length !== wires.length - 1 || hard.top[1] < 0.97 * high) wrong.push(`too short, and told ${JSON.stringify(hard.snapped)}, left ${S.wires.filter(Boolean).length} of ${wires.length}, ${hard.top.map((v) => v.toFixed(1))}`);
   first = put(); // it is laid aside with a wire gone, and comes back like that
   S.cut([1]);
   await run(1, first);
@@ -242,5 +242,5 @@ window.wired = async (name, slope = 0) => {
   const later = await run(2, back), ties = S.wires.filter(Boolean);
   if (none || ties.length !== wires.length - 1 || ties.some((w) => w.k === 1 || w.first !== back) || later.top[1] < 0.97 * high) wrong.push(`comes back with ${ties.map((w) => w.k)}, ${later.top.map((v) => v.toFixed(1))}, ${none} were left over`);
   S.clear();
-  return { name, n, wires: wires.length, wrong, fell: all.top.map(Math.round), snapped: hard.snapped.length };
+  return { name, n, wires: wires.length, wrong, fell: all.top.map(Math.round) };
 };

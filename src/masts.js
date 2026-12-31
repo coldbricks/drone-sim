@@ -18,6 +18,14 @@ export const guess = (type, high) => (type === 'STACK' ? 'stack' : type === 'POL
 /** How wide a slim mast is from corner to corner, and how far out the legs of one stand that holds itself. */
 export const face = (high) => 0.42 + 0.0062 * high;
 export const half = (high, y) => (0.052 * high + 0.35) * (1 - y / high) ** 1.12 + 0.42;
+/** The rings of a smokestack from the bottom to the top. tint: what they are painted with, or black with soot. Nothing: bare concrete. */
+export function courses(high, banded) {
+  const rows = Math.ceil(high / Math.min(5.1, Math.max(2.1, high / 34))), tall = high / rows;
+  return Array.from({ length: rows }, (_, j) => {
+    const y0 = j * tall, y1 = y0 + tall, f = (y0 + y1) / 2 / high, soot = [0x66, 0x4a, 0x33].map((v) => v * 0x010101)[Math.round((f - 1) * rows + 2.5)];
+    return { y0, y1, r0: flue(high, y0), r1: flue(high, y1), tint: banded && f > 0.5 ? (Math.floor((1 - f) * 10) % 2 ? WHITE : ORANGE) : soot };
+  });
+}
 const flue = (high, y) => (1.35 + 0.0225 * high) * (1 - 0.42 * y / high); // half as wide as a smokestack is there
 const thick = (high, y) => (0.3 + 0.0105 * high) * (1 - y / high) + 0.24; // half as wide as a pole is there
 
@@ -120,14 +128,13 @@ const BUILD = {
 
   /** Concrete rings on top of each other, black at the mouth, with a platform for whoever changes the bulbs. */
   stack(k, high, banded) {
-    const n = high > 60 ? 14 : 12, rows = Math.ceil(high / Math.min(5.1, Math.max(2.1, high / 34))), tall = high / rows, t = 0.24 + 0.0016 * high, luck = (i) => { const v = Math.sin(i * 12.9898) * 43758.5453; return v - Math.floor(v); };
-    for (let j = 0; j < rows; j++) {
-      const y0 = j * tall, y1 = y0 + tall, f = (y0 + y1) / 2 / high, band = banded && f > 0.5, dark = 1 - 0.55 * Math.max(0, (f - 0.86) / 0.14) - 0.07 * luck(j), gray = [0x9d, 0x98, 0x8c].map((v) => Math.round(v * dark)), tint = band ? (Math.floor((1 - f) * 10) % 2 ? WHITE : ORANGE) : gray[0] * 65536 + gray[1] * 256 + gray[2];
-      k.round([0, 0], [flue(high, y0), y0], [flue(high, y1), y1], n, t, 1, { m: concrete, skin: band ? SKIN.paint : SKIN.raw, tint });
+    const n = high > 60 ? 14 : 12, t = 0.24 + 0.0016 * high;
+    for (const [j, { y0, y1, r0, r1, tint }] of courses(high, banded).entries()) {
+      k.round([0, 0], [r0, y0], [r1, y1], n, t, 1, { m: concrete, skin: tint === undefined ? SKIN.raw : SKIN.paint, tint });
       if (j % 2) for (let i = k.list.length - n; i < k.list.length; i++) k.list[i].q = spin(yaw(Math.PI / n), k.list[i].q); // every other course is turned by half a piece
       if (j % 2) for (let i = k.list.length - n; i < k.list.length; i++) { const [x, y, z] = k.list[i].p, c = Math.cos(Math.PI / n), s = Math.sin(Math.PI / n); k.list[i].p = [x * c + z * s, y, z * c - x * s]; }
     }
-    for (const y of high > 40 ? [0.52 * high, high - 1.6] : [high - 1.2]) k.round([0, 0], [flue(high, y) + 0.75, y], [flue(high, y) + 0.05, y], n, 0.09, 1, { m: iron, skin: SKIN.paint, tint: 0x3a3d40, firm: 0.15 });
+    for (const y of high > 40 ? [0.52 * high, high - 1.6] : [high - 1.2]) k.round([0, 0], [flue(high, y) + 0.75, y], [flue(high, y) + 0.05, y], n, 0.09, 1, { m: iron, skin: SKIN.paint, tint: 0x3a3d40, firm: 0.5, mass: 60 });
   },
 
   /** A steel tube that gets thinner toward the top. */

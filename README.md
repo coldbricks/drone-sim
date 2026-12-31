@@ -104,7 +104,7 @@ floor above, and stubs of rusty steel stick out of what is left.
 
 **The FAA's towers.** The FAA keeps a list of everything that stands in the way of airplanes: every radio mast, cell tower and smokestack, how high it is, how it is painted and which lights it carries. The sim puts them up. The slim ones, which Google's picture leaves out, and
 the stout ones in place of the lump Google shows. At night their red lights blink all along the horizon, thirty times a minute, for fifteen miles. A slim mast stands on a point, and nothing but wires keeps it up. Cut one, and it sways. Bomb an anchor, a hundred yards away from it, and 370 feet of steel lean over,
-slowly, and come down. Put a bomb at the foot of a smokestack, and it goes like a tree. And watch out for those wires yourself: from the air nobody sees them until it is too late.
+slowly, and come down. Put a bomb at the foot of a 250-foot smokestack, and down it comes. The tallest ones want a meteor. And watch out for those wires yourself: from the air nobody sees them until it is too late.
 
 **Bombs fall from any height**, through the same air as everything else: from 3,800 feet that takes 11 seconds, and four in a row end up in the same crater. Every one of them digs it deeper. Drop as many as you like: each one goes off when it gets there, also ninety in nine
 seconds. And no two in a row sound alike, because what you hear are 22 real explosions, recorded on film for the movies long ago.
@@ -156,6 +156,9 @@ come out of the windows, but black smoke. Every piece that burned is gone, so wh
 
 **The air under the drone.** To stay up, a drone pushes down as much air as it weighs, and the smoke is a real fluid, so it feels that. Hover over a smoldering house and the smoke rolls away along the ground. Come low over a crater and the
 dust gets up: a breath of it under the MINI 4 PRO, a brown-out under the TANK.
+
+**Hot air and blasts.** A house that burns all over sends the air up at 28 miles an hour. Fly into that, and the drone is lifted like a leaf, shakes, and drops where it ends. Over a burning tank farm even full stick down does not get you down. Stay in the flames for more than a few seconds, and the propellers
+melt. And keep your distance when you drop something: a 2,000-pound bomb 80 feet away throws the MINI 4 PRO aside at 19 miles an hour, the TANK at 3, and within 65 feet nothing made of plastic stays in one piece.
 
 **Glass.** A bomb breaks the windows all around, also in buildings that nobody hit: the blow travels at the speed of sound, then it rains shards, floor by floor. $650 each.
 
@@ -244,7 +247,7 @@ fast the blade tips are, how hard the rotors blow, the turn radius, the density 
 vortex ring, the reason why real drones sink so slowly. Fly the MACH 2, and it says how hot its nose gets.
 
 While you wreck something: how much energy that was, in pounds of TNT; how many g the ball took; how many joints broke; what flew fastest and farthest; and a seismograph that draws how the ground shakes under you, with the magnitude. Small
-ones are below zero, that is how the scale works. The formulas are in [`src/newton.js`](src/newton.js), with where they come from.
+ones are below zero, that is how the scale works. The formulas are in [`src/newton.js`](src/newton.js) and, for hot air and blasts, in [`src/gusts.js`](src/gusts.js), with where they come from.
 
 ## In VR
 

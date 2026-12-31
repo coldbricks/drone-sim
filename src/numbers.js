@@ -133,7 +133,7 @@ export class Numbers {
     if (now >= this.#due || !this.#said) { // numbers one can read stand still for a moment
       this.#due = now + 0.25;
       const warm = (t) => (metric ? `${Math.round(t)}°C` : `${Math.round(t * 1.8 + 32)}°F`), kn = (v) => Math.round(v * 1.94384), t = f.tail, e = f.fall.energy / FOOTPOUND, w = f.report, blows = w?.wind ? `${w.from === null ? 'VRB' : String(w.from).padStart(3, '0')}/${String(kn(w.wind)).padStart(2, '0')}` : 'CALM';
-      this.caution = r?.ring && !f.landed && f.power === 1 ? 'VORTEX RING: IT SINKS IN ITS OWN DOWNWASH' : f.fast > f.air.sound ? 'SUPERSONIC' : null;
+      this.caution = f.soft > 0.4 ? 'HOT AIR: IT IS GETTING SOFT' : r?.ring && !f.landed && f.power === 1 ? 'VORTEX RING: IT SINKS IN ITS OWN DOWNWASH' : f.fast > f.air.sound ? 'SUPERSONIC' : null;
       const load = (x) => (metric ? `${three(x / G)} KG/M²` : `${three(x / G / POUND * 0.09290304)} LB/FT²`);
       this.#said = [
         ['THRUST', heavy(Math.hypot(...f.push) / G, metric)], ['WEIGHT', heavy(f.body.kg, metric)],
@@ -141,7 +141,7 @@ export class Numbers {
         ...(r ? [['POWER', r.power > 2000 ? `${three(r.power / 745.7)} HP` : `${three(r.power)} W`], ['ROTORS', `${comma(Math.round(r.rpm / 10) * 10)} RPM`], ['BLADE TIPS', `MACH ${(r.fastest / f.air.sound).toFixed(2)}`], ['DISK LOADING', load(r.load)], ['DOWNWASH', speed(2 * r.down)]]
           : [['PUSH ON THE NOSE', load(f.q)], ['NOSE', warm(f.nose)], ['SHOCK CONE', f.cone ? `${f.cone.toFixed(0)}°` : 'NONE'], ['MACH', f.mach.toFixed(2)], ['SOUND', speed(f.air.sound)]]),
         ['AIRSPEED', speed(f.fast)],
-        [`WIND ${blows}`, Math.abs(t) < 0.5 ? 'NO HELP' : `${t > 0 ? 'TAIL' : 'HEAD'} ${speed(Math.abs(t))}`], ['DENSITY ALT', high(f.air.thin)],
+        f.fire?.up > 0.8 ? ['THE AIR RISES', `${speed(f.fire.up)}, ${warm(f.air.temp - 273.15 + f.fire.hot)}`, look.near] : [`WIND ${blows}`, Math.abs(t) < 0.5 ? 'NO HELP' : `${t > 0 ? 'TAIL' : 'HEAD'} ${speed(Math.abs(t))}`], ['DENSITY ALT', high(f.air.thin)],
         ['TURN', Math.abs(f.turn) < 0.5 ? 'NONE' : `${Math.abs(f.turn).toFixed(1)}°/S ${f.turn > 0 ? 'R' : 'L'}`], ['RADIUS', f.radius && f.radius < 5000 && Math.abs(f.turn) >= 0.5 ? high(f.radius) : 'STRAIGHT'],
       ];
       this.quits = f.landed ? 'ON THE GROUND' : f.deep === null ? 'NO GROUND IN SIGHT' : `${f.fall.t.toFixed(1)} S, HITS AT ${speed(f.fall.v)}, ${metric ? large(f.fall.energy, 'J') : `${three(e)} FT-LB`}`;

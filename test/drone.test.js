@@ -217,3 +217,58 @@ test('the button for more: every drone goes faster than its fastest gear while i
   const d = start('S'); d.hurry = true; fly(d, 1, { pitch: 1 }); d.place(new Vector3(), 0);
   assert.ok(!d.hurry && d.rush === 0, 'a new one starts without it');
 });
+
+// ------------------------------------------------ air that moves
+
+const as = (id, y = 60) => { const d = start('N', y); d.kind = kindOf(id); d.place(new Vector3(0, y, 0), 0); return d; }, windy = (air) => ({ ...open, air: { up: 0, x: 0, z: 0, rough: 0, hot: 0, ...air } });
+
+test('over a fire it is lifted, notices, and holds its height again', () => {
+  const d = as('mini'), from = d.pos.y;
+  let most = 0;
+  fly(d, 4, {}, () => { most = Math.max(most, d.vel.y); return windy({ up: 6 }); });
+  assert.ok(most > 1 && most < 5, `it goes up with ${most} m/s`);
+  assert.ok(Math.abs(d.vel.y) < 0.15, `and still has ${d.vel.y}`);
+  assert.ok(d.pos.y - from > 0.8 && d.pos.y - from < 5, `${d.pos.y - from} m higher`);
+  const top = d.pos.y;
+  fly(d, 0.6, {});
+  assert.ok(d.pos.y < top - 0.3, 'where the fountain ends it drops');
+  fly(d, 4, {});
+  assert.ok(Math.abs(d.vel.y) < 0.02);
+});
+
+test('over a burning tank farm even full stick down does not help, and the heavy one hardly notices a house', () => {
+  const d = as('mini');
+  fly(d, 3, { throttle: -1 }, windy({ up: 22 }));
+  assert.ok(d.vel.y > 1, `${d.vel.y}`);
+  const t = as('tank'), y = t.pos.y;
+  fly(t, 3, {}, windy({ up: 6 }));
+  assert.ok(Math.abs(t.pos.y - y) < 1.6 && Math.abs(t.pos.y - y) < 0.5 * Math.abs(fly(as('mini'), 3, {}, windy({ up: 6 })).pos.y - 60), `${t.pos.y - y}`);
+});
+
+test('a blast shoves it, tips it over, and then it has caught itself', () => {
+  for (const id of ['mini', 'mavic', 'racer', 'tank']) {
+    const d = as(id);
+    fly(d, 1, {});
+    d.kick(new Vector3(6, 1, 0));
+    let tips = 0;
+    fly(d, 0.5, {}, () => { tips = Math.max(tips, Math.abs(d.sway.roll)); return open; });
+    assert.ok(tips > 0.2 && tips < 1.01, `${id}: ${tips}`);
+    assert.ok(d.pos.x > 0.8, `${id}: ${d.pos.x}`);
+    fly(d, 5, {});
+    assert.ok(d.vel.length() < 0.05 && Math.abs(d.lean.roll) < 0.01 && Math.abs(d.sway.roll) < 0.01, `${id}: ${d.vel.length()}, ${d.lean.roll}`);
+  }
+  const still = start();
+  still.landed = true;
+  still.kick(new Vector3(6, 0, 0));
+  assert.equal(still.vel.length(), 0);
+});
+
+test('it gets hot in the flames, and cools down again', () => {
+  const d = as('mavic');
+  let t = 0;
+  while (d.warm < d.feels.melts && t < 60) { fly(d, 0.1, {}, windy({ up: 3, hot: 420 })); t += 0.1; }
+  assert.ok(t > 3 && t < 8, `soft after ${t} s`);
+  fly(d, 60, {});
+  assert.ok(d.warm < 3);
+  assert.ok(fly(as('mavic'), 120, {}, windy({ up: 2, hot: 100 })).warm < d.feels.melts, 'high enough over it nothing happens');
+});

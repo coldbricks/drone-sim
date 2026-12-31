@@ -235,15 +235,19 @@ export class Fire {
   /** The one that burns in the sky right now, or null. */
   get falling() { return this.comets.find((c) => c.visible && c.own.flies.value) ?? null; }
 
-  /** It hit something. */
-  land() { for (const c of this.comets) c.own.flies.value = 0; }
+  /** Something went off there: the one that burned closest to it is down. The others still burn on their way. */
+  land(at) {
+    let best = null, least = 45;
+    for (const c of this.comets) { const far = c.own.flies.value ? c.own.b.value.distanceTo(at) : Infinity; if (far < least) { least = far; best = c; } }
+    if (best) best.own.flies.value = 0;
+  }
 
   get busy() { return this.on; }
 
   tick(clock) {
     this.shared.clock.value = clock;
     if (!this.on) return;
-    for (const c of this.comets) if (c.visible && !c.own.flies.value && clock > c.own.when.value.y + 24) c.visible = false;
+    for (const c of this.comets) { if (c.visible && c.own.flies.value && clock + rested.s > c.own.when.value.y + 1.5) c.own.flies.value = 0; /* nobody has seen it for a while */ if (c.visible && !c.own.flies.value && clock > c.own.when.value.y + 24) c.visible = false; }
     if (this.embers.geometry.instanceCount && clock > this.embers.last + 0.5) this.embers.clear();
     if (this.trails.geometry.instanceCount && clock > this.trails.last) this.trails.clear();
     this.on = Boolean(this.embers.geometry.instanceCount + this.trails.geometry.instanceCount) || this.comets.some((c) => c.visible);

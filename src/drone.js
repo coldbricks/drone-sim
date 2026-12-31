@@ -1,6 +1,7 @@
 // How the drones fly: the Mini 4 Pro, and the faster ones in fleet.js. No screen and no map in here, so it can be tested on its own.
 // World: x east, y up, z south, meters. Heading: radians clockwise from north.
 import { Vector3 } from 'three';
+import { feels, shake } from './gusts.js';
 
 const RAD = Math.PI / 180, G = 9.81;
 
@@ -76,6 +77,11 @@ export class Drone {
   engines = true;
   power = 1; // how much of their push is there: they need a moment to stop and to start
   spin = { pitch: 0, roll: 0, way: 0 }; // how it tumbles while it falls
+  warm = 0; // so many degrees hotter than the air of the day: whoever hangs over a fire gets hot
+  sway = { pitch: 0, roll: 0, vp: 0, vr: 0 }; // how the air tips it right now, and how fast that changes
+  #felt = new Vector3(); // the wind it has noticed, and works against
+  #body = null; // how it takes moving air, see gusts.js
+  #seed = 6.28 * Math.random();
   extra = 0; // how much it is over its speed by now, and what a dive or a climb does to it, in m/s
   swing = 0;
 
@@ -95,7 +101,9 @@ export class Drone {
     this.crashed = this.auto = null;
     this.engines = true;
     this.power = 1;
-    this.extra = this.swing = this.rush = 0;
+    this.extra = this.swing = this.rush = this.warm = 0;
+    this.#felt.set(0, 0, 0);
+    this.sway = { pitch: 0, roll: 0, vp: 0, vr: 0 };
     this.hurry = false;
   }
 
@@ -125,6 +133,32 @@ export class Drone {
     this.lost = gone ? this.lost + dt : 0;
     if (Math.abs(gap) <= 0.45 && this.rest < 0.5) this.pos.y -= gap * ease(dt, 0.12);
     return this.lost < 0.12;
+  }
+
+  /** How it takes moving air. */
+  get feels() { if (this.#body?.of !== this.kind) this.#body = { of: this.kind, ...feels(this.kind.id) }; return this.#body; }
+
+  /** The air around it moves, and takes it along. It notices, and works against that as well as it can: in a strong updraft it sinks as fast as it is able to, and still goes up. air: { up, x, z: in m/s, rough: how much it shakes on top of that, hot: so many degrees }, or null where it stands still. */
+  #ride(dt, air) {
+    const { feels: { takes, holds }, sway } = this, felt = this.#felt, rough = air?.rough ?? 0, n = shake(this.time, this.#seed), k = ease(dt, 0.45), wind = [air?.x ?? 0, air?.up ?? 0, air?.z ?? 0], most = [1.5 * holds, holds, 1.5 * holds];
+    const a = ['x', 'y', 'z'].map((q, i) => { felt[q] += (Math.max(-most[i], Math.min(most[i], wind[i])) - felt[q]) * k; return takes * (wind[i] + rough * n[i] - felt[q]); });
+    this.vel.x += a[0] * dt; this.vel.y += a[1] * dt; this.vel.z += a[2] * dt;
+    const lean = (d, by, fast) => { const to = -0.55 * Math.atan(by / G); sway[fast] += ((to - sway[d]) * 90 - 7 * sway[fast]) * dt; sway[d] = Math.max(-1, Math.min(1, sway[d] + sway[fast] * dt)); }; // against the push, with a swing in it
+    lean('pitch', a[0] * _f.x + a[2] * _f.z + 0.5 * takes * rough * n[1], 'vp');
+    lean('roll', a[0] * _r.x + a[2] * _r.z + 0.5 * takes * rough * n[2], 'vr');
+  }
+  /** Is there anything left of that? */
+  get #shaken() { const { sway: s } = this; return this.#felt.lengthSq() > 0.01 || Math.abs(s.pitch) + Math.abs(s.roll) + 0.1 * (Math.abs(s.vp) + Math.abs(s.vr)) > 0.004; }
+
+  /** A blast shoves it: it tips over for a moment, and catches itself. v: how much faster that makes it, and where to. */
+  kick(v) {
+    if (this.crashed || this.landed) return;
+    this.vel.add(v);
+    forward(this.yaw, _f);
+    rightOf(this.yaw, _r);
+    const { sway } = this, most = (x) => Math.max(-7, Math.min(7, x));
+    sway.vp += most(1.1 * v.dot(_f));
+    sway.vr += most(1.1 * v.dot(_r));
   }
 
   /** How fast it may go right now. For most that is one number. One with a surge has no such wall: at full stick it keeps pulling, a dive makes it faster, and a climb costs speed. So does a hard turn, but that comes by itself. */
@@ -196,6 +230,9 @@ export class Drone {
     _a.clampLength(0, limit).setY(up);
     if (this.power < 1) { this.#drop(dt, _a); this.acc.copy(_a); } else this.acc.lerp(_a, ease(dt, 0.1));
     this.vel.addScaledVector(this.acc, dt);
+    this.warm += ((env.air?.hot ?? 0) - this.warm) * ease(dt, this.feels.warms);
+    const shaken = this.power === 1 && (Boolean(env.air) || this.#shaken);
+    if (shaken) this.#ride(dt, env.air);
     this.yawRate += (yawWish - this.yawRate) * ease(dt, m.yawTau);
     this.yaw = turn(this.yaw + this.yawRate * dt);
     if (this.power < 1) this.#tumble(dt); else {
@@ -203,6 +240,7 @@ export class Drone {
     const push = (d, most) => Math.max(-most, Math.min(most, Math.atan((this.acc.dot(d) * 0.6 + this.vel.dot(d) * (G * Math.tan(tilt)) / this.kind.modes.S.h) / G)));
     this.lean.pitch = this.kind.nose ? push(_f, tilt) - Math.atan2(this.vel.y, Math.max(40, Math.abs(this.vel.dot(_f)))) : push(_f, tilt); // an airplane points up when it climbs
     this.lean.roll = push(_r, roll);
+    if (shaken) { this.lean.pitch += this.sway.pitch; this.lean.roll += this.sway.roll; }
     }
 
     _next.copy(this.pos).addScaledVector(this.vel, dt);

@@ -533,7 +533,8 @@ export class Wreck {
     const A = this.older, P = this.newer, dt = Math.max(1 / 240, this.#t1 - this.#t0);
     for (const [id, i] of this.#single) {
       const { r, arm, boom } = (id > 0 && id !== this.#hung && this.#balls.get(id)) || {}, o = 8 * i;
-      if (!r || arm.flare || boom || P[o + 1] < -4000) continue;
+      if (!r || arm.flare || P[o + 1] < -4000) continue;
+      if (boom) { this.#fliesOn(id, i, dt); continue; } // it is still on its way, and goes off where it comes down
       const flies = Math.hypot(P[o] - A[o], P[o + 1] - A[o + 1], P[o + 2] - A[o + 2]) / dt > 1.5;
       this.#lying.push({ p: [P[o], flies ? this.#floor(P[o], P[o + 2], P[o + 1]) + r : P[o + 1], P[o + 2]], q: [...P.subarray(o + 4, o + 8)], r, arm });
     }
@@ -902,6 +903,8 @@ export class Wreck {
 
   /** How many pieces burn. */
   get burning() { return this.#fires.length; }
+  /** All that burns right now, in the frame of the smashing, see hearths() in gusts.js. */
+  flames() { const P = this.newer, t = this.clock; return this.#fires.filter((f) => P[8 * f.i + 1] > -4000 && P[8 * f.i + 3] < 0.95).map((f) => ({ x: P[8 * f.i] + (f.off?.[0] ?? 0), y: P[8 * f.i + 1] + (f.off?.[1] ?? f.up ?? 0), z: P[8 * f.i + 2] + (f.off?.[2] ?? 0), r: f.r, oil: Boolean(f.oil), k: Math.max(0, Math.min(1, (t - f.from) * 0.4, (f.until - t) * 0.35)) })); }
 
   get newer() { return this.blocks.newer.image.data; }
   get older() { return this.blocks.older.image.data; }
@@ -982,7 +985,7 @@ export class Wreck {
       for (let k = 0; k < 18; k++) dust.send(x + 2 * r(), y + r(), z + 2 * r(), reach * 0.35 * r(), reach * (0.35 + 0.5 * Math.random()), reach * 0.35 * r(), reach * (0.25 + 0.2 * Math.random()), 1.5, at + 0.08, 3 + 3 * Math.random());
       for (let k = 0; k < 28; k++) { const a = 2 * Math.PI * k / 28, s = reach * (1.4 + 0.5 * Math.random()); dust.send(x + Math.cos(a), floor + 0.6, z + Math.sin(a), s * Math.cos(a), 0.6, s * Math.sin(a), reach * 0.2, 0.2, at, 2.4 + 1.5 * Math.random()); }
     }
-    this.fire.land();
+    this.fire.land(_w.set(x, y, z));
     this.fire.on = true;
     this.fire.embers.burst(Math.round(70 * less * reach), [x, y, z], 0.09 * S, [0, 0.12 * out, 0], 1.5 * out, low ? 0.85 : 0.2, 0.035, 2.6, ground, at, 1.25);
     this.fire.embers.burst(Math.round(26 * less * reach), [x, y + 0.1 * S, z], 0.2 * S, [0, 0.3 * out, 0], 0.5 * out, 0.9, 0.05, 6, ground, at, 0.9); // those that sail for a long time
@@ -999,7 +1002,7 @@ export class Wreck {
     if (gas) { bits(46, 0.1, 0.2, MADE.sheet); bits(60, 0.07, 0.35, MADE.plastic); } // a car, and nothing else
     else if (!wet) bits(this.built.some((b) => !b.trees && !b.car && b.n && Math.hypot(b.at[0] - x, b.at[2] - z) < b.size + reach) ? 240 : 40, 0.14, 0.7, MADE.concrete);
     this.loud = 1;
-    this.#says.boom(this.#out(_v.set(x, y, z)).clone(), reach, out, wet);
+    this.#says.boom(this.#out(_v.set(x, y, z)).clone(), reach, out, wet, Boolean(gas));
   }
 
   /** What an explosion leaves behind: burnt ground and burning wood. */
@@ -1247,6 +1250,7 @@ export class Wreck {
     for (const lot of [...this.#lots.values()]) if (lot.level && Math.max(Math.abs(lot.home.x - land.x), Math.abs(lot.home.z - land.z)) < land.half + lot.home.r + 4) { await this.#level(lot); if (run !== this.#run) return false; }
     for (const b of [...this.built, ...this.aside.list.map((r) => r.item)]) if (b.trees) this.#sink(b);
     for (const p of this.#parks) this.#flatten(p);
+    for (const s of this.#stumps.values()) this.#raze(s);
     await this.#pave(land);
     for (const p of this.pits) this.#dug(p, land);
     return run === this.#run;
@@ -1974,17 +1978,28 @@ export class Wreck {
   /** Google's picture of a tower is left out, and ours stands there instead (aerials.js). key: which one, at: its foot in the scene, r: so far around it, tall: in meters, at once: it was like that already. Gives false as long as that cannot be. */
   unveil(key, at, r, tall, atOnce = false) {
     if (this.#stumps.has(key)) return true;
-    if (!this.on || this.failed || this.film || !this.land || !this.anchored) return false;
+    if (!this.on || this.failed || this.film) return false;
+    if (!this.anchored) this.#anchor(at);
     const p = this.#in(at), { gap } = this;
     this.#hollow();
     if (!gap.holds(p.x, p.z, r + 3) || gap.room < 12) return false;
-    const s = { columns: gap.rounds([{ x: p.x, z: p.z, r }], 0.4).flatMap((c) => [c.i, c.k, 255, -1e5]), low: p.y + 0.9, top: p.y + tall + 8, fade: atOnce ? 1 : 0 };
+    const s = { columns: gap.rounds([{ x: p.x, z: p.z, r }], 0.4).flatMap((c) => [c.i, c.k, 255, -1e5]), low: p.y + 0.9, top: p.y + tall + 8, fade: atOnce ? 1 : 0, y: p.y };
     this.#stumps.set(key, s);
+    if (this.#known(p, r + 2)) { this.#raze(s); this.#tellGround(); }
     if (atOnce) { this.#cut(s); gap.flush(); this.light.setHoles(true); this.light.opened(); }
     return true;
   }
   /** Google's is back there. */
-  veil(key) { const s = this.#stumps.get(key); if (!s || this.film) return; this.#stumps.delete(key); this.#shut(s.columns); }
+  veil(key) { const s = this.#stumps.get(key); if (!s || this.film) return; this.#stumps.delete(key); this.#shut(s.columns); this.#arenaSeen = -1; }
+  /** In the picture it is a block as high as the tower. For whatever falls there it is flat ground from now on. */
+  #raze({ columns, y }) {
+    const { land } = this, n = SIZES.grid, cell = 2 * land.half / n;
+    for (let c = 0; c < columns.length; c += 4) for (let b = cell / 2; b < 1; b += cell) for (let a = cell / 2; a < 1; a += cell) {
+      const i = Math.floor((columns[c] + a - land.x + land.half) / cell), j = Math.floor((columns[c + 1] + b - land.z + land.half) / cell), o = (n - 1 - j) * n + i;
+      if (i < 0 || j < 0 || i >= n || j >= n) continue;
+      for (const px of [land.px, land.raw, land.bare]) if (px) px[o] = Math.min(px[o] || Infinity, y + 5000);
+    }
+  }
   #cut(s) { this.gap.column(s.columns, s.low, s.top, Math.round(255 * s.fade)); }
 
   /** It goes grain by grain, and ours have been standing in it all the time. */
@@ -2528,7 +2543,7 @@ export class Wreck {
     if (boom) { // one sees and hears it at once, and what it breaks follows as soon as the physics is there
       this.#air(p, boom.reach ?? 10);
       this.#bang({ p: p.toArray(), ...boom });
-      this.#early = { p: p.toArray(), until: began + 8000 };
+      this.#early.push({ p: p.toArray(), until: began + 8000 });
     }
     if (!await this.#inTurn(async () => {
       let round = this.#since0;
@@ -2538,22 +2553,18 @@ export class Wreck {
       if (all.length) await Promise.race([Promise.all(all), new Promise((ok) => { setTimeout(ok, Math.max(0, 2500 - (performance.now() - began))); })]);
       return !gone();
     })) return;
-    const id = ++this.#ball, speed = Math.min(140, v.length()), from = p.clone().addScaledVector(d, -(r + 1.2));
-    this.#balls.set(id, { r: 0, arm: {} }); // nobody sees it
-    this.#roomy();
-    this.sums.start({ name, kg: mass, v: speed, id }, this.#t1);
-    this.worker.postMessage({ do: 'ball', id, p: from.toArray(), v: d.multiplyScalar(speed).toArray(), r, mass, boom });
-    this.tape.balls.set(id, { r: 0, arm: {} });
-    setTimeout(() => { this.#balls.delete(id); this.worker.postMessage({ do: 'gone', ids: [id] }); }, 1500);
+    this.#ghost(p.toArray(), d.toArray(), Math.min(140, v.length()), { mass, r, boom, name });
   }
 
-  #early = null; // where a drone blew up before the physics said so: { p, until }
+  #early = []; // what blew up before the physics said so: { p, until }
   /** Has everybody seen this explosion already? */
   #seen3({ p }) {
-    const e = this.#early;
-    if (!e || this.film || performance.now() > e.until || Math.hypot(...p.map((x, k) => x - e.p[k])) > 5) return false;
-    this.#early = null;
-    return true;
+    if (this.film || !this.#early.length) return false;
+    const now = performance.now();
+    this.#early = this.#early.filter((e) => now < e.until);
+    const k = this.#early.findIndex((e) => Math.hypot(...p.map((x, j) => x - e.p[j])) < 6);
+    if (k >= 0) this.#early.splice(k, 1);
+    return k >= 0;
   }
 
   /** A blow of air: around a spot of the scene the windows of everything that was built burst. */
@@ -3149,18 +3160,19 @@ export class Wreck {
   /** Whatever is thrown gets its place ready. Does the physics have to go somewhere else for that, it is done alone, and what was thrown before it is on its way by then. moves(): does it have to? Everything else runs side by side, so ten bombs on one street do not wait for each other. Meanwhile nothing else moves the ground. */
   async #inTurn(work, moves = () => true) {
     this.#held++;
+    const beside = async () => { let done; const mine = new Promise((ok) => { done = ok; }); this.#abreast.add(mine); try { return await work(); } finally { done(); this.#abreast.delete(mine); } };
     try {
       for (;;) {
-        const before = this.#turns, alone = moves(), others = alone ? [...this.#abreast] : [];
+        const before = this.#turns;
+        if (!moves()) { await before; if (moves()) continue; return await beside(); } // whoever was alone may have taken the physics along: then this one has to go there as well
         let done;
-        const mine = new Promise((ok) => { done = ok; });
-        if (alone) this.#turns = mine; else this.#abreast.add(mine);
+        this.#turns = new Promise((ok) => { done = ok; });
         try {
           await before;
-          if (!alone && moves()) continue; // whoever was alone has taken the physics along: now this one has to
-          await Promise.all(others);
+          if (!moves()) { done(); return await beside(); } // the one before it went to the same place already, so they go on next to each other
+          await Promise.all([...this.#abreast]);
           return await work();
-        } finally { done(); this.#abreast.delete(mine); }
+        } finally { done(); }
       }
     } finally { this.#held--; }
   }
@@ -3175,16 +3187,22 @@ export class Wreck {
   /** Over the edge of the ground the physics knows, everything would fall through the world, and never hit anything. So whoever flies out there leaves the physics, and flies on by itself as it did when it was thrown, until something is in its way. */
   #strays() {
     if (!this.#arena) return;
-    const A = this.older, B = this.newer, dt = Math.max(1 / 240, this.#t1 - this.#t0);
+    const B = this.newer, dt = Math.max(1 / 240, this.#t1 - this.#t0);
     for (const [id, i] of this.#single) {
       const b = id > 0 && id !== this.#hung && this.#before.has(id) ? this.#balls.get(id) : null, o = 8 * i;
-      if (!b?.r || !(B[o + 1] > -4000) || this.#known({ x: B[o], z: B[o + 2] }, 1)) continue;
-      const shot = new Thrown({ id: ++this.#ball, since: performance.now(), p: [...B.subarray(o, o + 3)], v: [0, 1, 2].map((k) => (B[o + k] - A[o + k]) / dt), r: b.r, arm: b.arm, boom: b.boom, stray: true });
-      this.#balls.delete(id);
-      this.worker.postMessage({ do: 'gone', ids: [id] });
-      shot.ready = true;
-      if (!b.arm.flare && this.#meets(shot)) this.#loose.set(shot.id, shot);
+      if (b?.r && B[o + 1] > -4000 && !this.#known({ x: B[o], z: B[o + 2] }, 1)) this.#fliesOn(id, i, dt);
     }
+  }
+  /** One of them leaves the physics, and flies on by itself. */
+  #fliesOn(id, i, dt) {
+    const A = this.older, B = this.newer, b = this.#balls.get(id), o = 8 * i, sure = this.#before.has(id), shot = new Thrown({ id: ++this.#ball, since: performance.now(), p: [...B.subarray(o, o + 3)], v: [0, 1, 2].map((k) => (sure ? (B[o + k] - A[o + k]) / dt : 0)), r: b.r, arm: b.arm, boom: b.boom, stray: true });
+    this.#balls.delete(id);
+    this.worker.postMessage({ do: 'gone', ids: [id] });
+    shot.ready = true;
+    if (b.arm.flare) return;
+    if (this.#meets(shot)) { this.#loose.set(shot.id, shot); return; }
+    const p = this.#out(_v.fromArray(shot.p)), low = b.boom ? this.world.floorAt(p.x, p.z) : null;
+    if (low !== null && low !== undefined && p.y < low + 2) { shot.hit = 0; this.#arrives(shot); } // it lies in a crater already, under the ground of the picture
   }
   /** Finds out when something that flies by itself meets a wall or the ground in the picture. False if there is nothing. */
   #meets(shot, step = 0.12) {
@@ -3205,6 +3223,26 @@ export class Wreck {
     if (!this.moving || this.calm > 1.5) { this.ram(this.#out(p), this.#out(new Vector3(...shot.way(hit))).sub(this.#out(new Vector3())), { mass: arm.mass, r, boom, name: arm.name, more: false }); return; }
     this.#air(p, boom.reach);
     this.#bang({ p: this.#beyond, ...boom });
+  }
+  /** Something that blows up is there before the physics is. Nobody waits for that: it goes off, and what it hit breaks as soon as the physics has come, see #after(). */
+  #goesOff(shot) {
+    const p = shot.at(shot.hit), now = performance.now(), { boom } = shot;
+    shot.off = { p, v: shot.way(shot.hit), at: now };
+    this.#air(new Vector3(...p), boom.reach);
+    this.#bang({ p, ...boom });
+    this.#early.push({ p, until: now + 2600 });
+  }
+  /** Now the physics is there: what it hit gets the blow. If that took so long that nobody would know why anymore, it blows up once more. */
+  #after({ off: { p, v }, arm: { mass, name, tons }, r, boom }) { const l = Math.hypot(...v) || 1; this.#ghost(p, v.map((x) => x / l), Math.min(140, l), { mass, r, boom, name: name ?? `${tons} TONS` }); }
+  /** A ball nobody sees brings a blow to a spot. d: which way it comes. */
+  #ghost(p, d, speed, { mass, r, boom, name }) {
+    const id = ++this.#ball;
+    this.#balls.set(id, { r: 0, arm: {} });
+    this.#roomy();
+    this.sums.start({ name, kg: mass, v: speed, id }, this.#t1);
+    this.worker.postMessage({ do: 'ball', id, p: p.map((x, k) => x - d[k] * (r + 1.2)), v: d.map((x) => x * speed), r, mass, boom });
+    this.tape.balls.set(id, { r: 0, arm: {} });
+    setTimeout(() => { this.#balls.delete(id); this.worker.postMessage({ do: 'gone', ids: [id] }); }, 1500);
   }
   #beyond = null; // where the last one of them went off: that is how high the ground is there
 
@@ -3302,6 +3340,9 @@ export class Wreck {
   /** The physics takes it over, wherever it is by now. aim: what it goes for. */
   #pass(shot, aim, prey) {
     const { id, r, arm, boom, left } = shot, name = arm.name ?? `${arm.tons} TONS`;
+    if (!this.#loose.has(id)) return; // it lies there already
+    if (boom && !shot.off && left < shot.stop + 2 * AHEAD) this.#goesOff(shot); // too close: the physics would not catch it before it is in the ground
+    if (shot.off) { this.#loose.delete(id); this.#after(shot); return; }
     if (aim && left < Infinity) { const to = prey ? this.#in(prey(Math.max(0.05, left))) : aim; if (to.distanceTo(_v.fromArray(shot.at(shot.hit))) > 0.25) shot.aim(to.toArray()); } // whoever drives went on, and the roof may be lower than it looked
     if (aim) { // a tank burns higher than the bomb that hit it, and the ones next to it may go along
       const h = this.hot && this.#homeAt(aim)?.home, big = h && h.plan?.oil ? oil(h.plan.r, h.plan.H)[0].fire : 0, all = big ? this.#farm(h) : null;
@@ -3356,7 +3397,7 @@ export class Wreck {
   /** Everything that was thrown and is in the air right now: [{ at: where, in the scene, r }]. */
   airborne() {
     const out = [], P = this.newer;
-    for (const s of this.#loose.values()) out.push({ at: this.#out(_v.fromArray(s.at())).clone(), r: s.r });
+    for (const s of this.#loose.values()) if (!s.off) out.push({ at: this.#out(_v.fromArray(s.at())).clone(), r: s.r });
     for (const [id, i] of this.#single) { const r = id > 0 && this.#balls.get(id)?.r; if (r && P[8 * i + 1] > -4000) out.push({ at: this.#out(_v.set(P[8 * i], P[8 * i + 1], P[8 * i + 2])).clone(), r }); }
     return out;
   }
@@ -4074,7 +4115,13 @@ export class Wreck {
     dt = wall * (this.slow ? SLOW : this.pace * (1 - (1 - SLOW) * this.hold));
     this.#survey();
     this.#coming();
-    for (const s of this.#loose.values()) { if (now - s.since > 1000 * (Math.min(s.hit, 60) + 25) && !s.sent) this.#loose.delete(s.id); else s.step(dt); if (s.stray && s.left <= 0) this.#arrives(s); }
+    for (const s of this.#loose.values()) {
+      if (s.off) { if (now - s.off.at > 40000) this.#loose.delete(s.id); continue; } // everybody has seen it. What it broke is still to come
+      if (now - s.since > 1000 * (Math.min(s.hit, 60) + 25) && !s.sent) { this.#loose.delete(s.id); continue; }
+      s.step(dt);
+      if (s.waits) s.stuck ??= now;
+      if (s.stray ? s.left <= 0 : s.waits && now - s.stuck > 5000) this.#arrives(s); else if (s.due) this.#goesOff(s);
+    }
     if (hand?.kind.tough) this.#clearing(hand); else if (hand) { this.#heading(hand); this.#rattle(hand); }
     if (hand) this.#close(hand);
     this.#share(dt);
@@ -4168,6 +4215,7 @@ export class Wreck {
     }
     if (!this.film) for (const s of this.#loose.values()) { // on their way, and the physics does not know them yet
       if (this.#single.has(s.id) || (s.sent && performance.now() - s.sent > 400)) { this.#loose.delete(s.id); continue; }
+      if (s.off) continue;
       const { r, arm } = s, at = _v.fromArray(s.at()), bomb = arm.boom && arm.name !== 'METEOR';
       if (arm.name === 'METEOR') this.fire.fly(s.id, at, this.clock);
       if (n >= BALLS + 2) continue;

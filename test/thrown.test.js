@@ -59,3 +59,18 @@ test('thrown away with nothing to hit it just goes on', () => {
   for (let k = 0; k < 240; k++) shot.step(1 / 120);
   assert.ok(!shot.waits && Math.abs(shot.t - 2) < 1e-9);
 });
+
+test('what blows up never waits for anybody', () => {
+  const to = [30, 0, 0], shot = new Thrown({ p: [0, 20, 0], v: toward([0, 20, 0], to, 1), hit: 1, r: 0.42, boom: { reach: 10 } });
+  let t = 0, last = shot.at();
+  while (!shot.due && t < 5) { assert.ok(!shot.waits); shot.step(1 / 120); t += 1 / 120; const now = shot.at(); assert.ok(shot.due || far(now, last) > 0.1, 'it never slows down'); last = now; }
+  assert.ok(Math.abs(t - 1) < 0.02 && far(last, to) < 1e-6, `there after ${t} s, at ${last}`);
+  shot.step(1);
+  assert.ok(far(shot.at(), to) < 1e-6, 'and not in the ground');
+  shot.off = { p: to };
+  assert.ok(!shot.due, 'once is enough');
+  const ready = new Thrown({ p: [0, 20, 0], v: [30, 0, 0], hit: 0.1, boom: { reach: 10 } });
+  ready.ready = true;
+  ready.step(0.2);
+  assert.ok(!ready.due, 'the physics has it');
+});

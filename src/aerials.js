@@ -20,14 +20,14 @@ export function tower([id, type, lat, lon, tall, base, light, paint, , vague]) {
 /** The same tower built another way: the FAA only says how high it is, and where one can see how wide it is it gets the legs that belong to that. */
 export function rebuilt(t, kind) { const name = named(kind, t.tall, t.spec.banded), spec = mast(name); return Object.assign(t, { name, spec, high: spec.high, guys: guys(spec), lamps: t.lamps.map((l) => ({ ...l, y: l.y * spec.high / t.high })) }); }
 
-/** What of a picture belongs to a tower: hits: [x, y, z] of looks straight down, counted from the foot the list gives, all of them far above the trees. Gives { x, z, r }: where its middle is and how far it reaches, or null when that is a building, or nothing. */
-export function shape(hits, tall) {
+/** What of a picture belongs to a tower: hits: [x, y, z] of looks straight down, counted from the foot the list gives, all of them far above the trees. Gives { x, z, r, n }: where its middle is, how far it reaches and how many looks hit it, or null when that is a building, or nothing. */
+export function shape(hits, tall, gap = 2.3) {
   const high = hits.toSorted((a, b) => b[1] - a[1])[0];
   if (!high || high[1] < 0.5 * tall) return null;
   const upper = hits.filter((h) => h[1] > high[1] - 0.35 * tall), group = [high], left = new Set(upper.filter((h) => h !== high)); // what hangs together with its top: a tree right beside it does not
-  for (let k = 0; k < group.length; k++) for (const h of [...left]) if (Math.hypot(h[0] - group[k][0], h[2] - group[k][2]) < 2.3) { left.delete(h); group.push(h); }
+  for (let k = 0; k < group.length; k++) for (const h of [...left]) if (Math.hypot(h[0] - group[k][0], h[2] - group[k][2]) < gap) { left.delete(h); group.push(h); }
   const x = group.reduce((s, h) => s + h[0], 0) / group.length, z = group.reduce((s, h) => s + h[2], 0) / group.length, r = Math.max(...group.map((h) => Math.hypot(h[0] - x, h[2] - z)));
-  return r > 9 ? null : { x, z, r };
+  return r > 9 ? null : { x, z, r, n: group.length };
 }
 
 /** The two ends of one of its wires, counted from its foot: [x, y, z] each, turned like the tower. g: one of t.guys, k: which. */
@@ -98,7 +98,7 @@ export class Aerials {
   #put(t) {
     this.world.toWorld(t.lat, t.lon, t.base + this.sea, _w);
     this.#into(_w);
-    Object.assign(t, { x: _v.x, z: _v.z, level: _v.y, y: _v.y, ok: false, feet: null, twin: undefined, bare: false, scan: null, ...(this.#off.get(t.key) ?? {}) });
+    Object.assign(t, { x: _v.x, z: _v.z, level: _v.y, y: _v.y, ok: false, feet: null, twin: undefined, bare: false, scan: null, looks: 0, sure: false, ...(this.#off.get(t.key) ?? {}) });
     this.#join(t);
     return t;
   }
@@ -128,12 +128,12 @@ export class Aerials {
     const wideness = Math.max(12, ...t.guys.map((g) => g.out)), kx = 111_320 * Math.cos(t.lat * Math.PI / 180), bare = (x, z) => { const h = under?.at(t.lat - z / 110_950, t.lon + x / kx) ?? null; return h === null ? null : t.level + h - t.base; };
     under?.near(t.lat, t.lon, wideness + 40);
     if (bare(0, 0) === null && under && now < (t.patience ??= now + 5000)) return; // it is on its way
-    const around = [0, 1, 2, 3, 4, 5].map((i) => [9 * Math.cos(i * 1.047), 9 * Math.sin(i * 1.047)]).map(([x, z]) => ({ y: seen(x, z), low: bare(x, z) })).filter(({ y }) => y !== null);
+    const far = Math.max(9, (t.twin?.r ?? 0) + 5), around = [0, 1, 2, 3, 4, 5].map((i) => [far * Math.cos(i * 1.047), far * Math.sin(i * 1.047)]).map(([x, z]) => ({ y: seen(x, z), low: bare(x, z) })).filter(({ y }) => y !== null);
     if (around.length < 3) return;
     const mid = (list) => list.sort((a, b) => a - b)[(list.length - 1) >> 1], foot = bare(0, 0), ys = around.map(({ y }) => y), off = around.filter(({ y, low }) => low !== null && Math.abs(y - low) < 2.5).map(({ y, low }) => y - low);
     if (off.length > 1) { this.#lift.push(mid(off)); if (this.#lift.length > 40) this.#lift.shift(); }
-    const lift = off.length > 1 ? mid(off) : this.#lift.length ? mid([...this.#lift]) : 0, known = wreck.on ? wreck.groundAt(spot(t.x, t.y, t.z)) : null;
-    t.roof = Math.max(...ys) - Math.min(...ys) < 0.9 && Math.min(...ys) - (foot ?? t.level) > 5; // everything around it is level and far too high for the ground: it stands on a building
+    const lift = off.length > 1 ? mid(off) : this.#lift.length ? mid([...this.#lift]) : 0, known = wreck.on && !t.twin ? wreck.groundAt(spot(t.x, t.y, t.z)) : null;
+    t.roof = !(t.spec.kind === 'stack' && (t.twin || world.open)) /* a smokestack goes right through the roof */ && Math.max(...ys) - Math.min(...ys) < 0.9 && Math.min(...ys) - (foot ?? t.level) > 5; // everything around it is level and far too high for the ground: it stands on a building
     t.y = known !== null ? this.#into(_w.copy(spot(t.x, t.y, t.z)).setY(known)).y : foot !== null ? foot + lift : mid([...ys]);
     if (t.guys.length) { const spots = new Map(); t.feet = t.guys.map(({ a, out }) => { const x = out * Math.sin(a + t.turn), z = out * Math.cos(a + t.turn), key = `${a.toFixed(2)},${out.toFixed(1)}`; if (!spots.has(key)) { const low = bare(x, z), e = low === null ? seen(x, z) : low + lift; spots.set(key, e === null ? 0 : Math.max(-0.5 * out, Math.min(0.5 * out, e - t.y))); } return spots.get(key); }); }
     t.ok = true;
@@ -141,8 +141,8 @@ export class Aerials {
   #lift = []; // by how much the picture lies higher than the maps say, lately
 
   /** Google shows the stout ones, as if they were made of wax, and a few yards away from where the FAA has them. So the picture is looked at from above around the spot, a few looks at a time, only while the program runs, and nothing of it is kept. Then ours goes exactly there. */
-  #search(t, looks = 24) {
-    const s = t.scan ??= { n: 0, hits: [] }, { world, group } = this, room = Math.min(28, Math.max(9, t.vague + 4)), cell = room < 12 ? 1 : 1.5, wide1 = Math.ceil(room / cell), all = (2 * wide1 + 1) ** 2, from = Math.max(16, 0.42 * t.tall);
+  #search(t, now, looks) {
+    const s = t.scan ??= { n: 0, hits: [] }, { world, group } = this, room = Math.min(80, Math.max(9, t.vague + 4)), cell = room < 12 ? 1 : room < 40 ? 1.5 : 3, /* some places are only known to 250 feet */ wide1 = Math.ceil(room / cell), all = (2 * wide1 + 1) ** 2, from = Math.max(16, 0.42 * t.tall);
     for (let k = 0; k < looks && s.n < all; k++, s.n++) {
       const x = (s.n % (2 * wide1 + 1) - wide1) * cell, z = (Math.floor(s.n / (2 * wide1 + 1)) - wide1) * cell;
       if (Math.hypot(x, z) > room) { k--; continue; }
@@ -150,14 +150,18 @@ export class Aerials {
       if (h) s.hits.push([x, this.#into(h).y - t.y, z]);
     }
     if (s.n < all) return;
-    t.scan = null;
-    t.sure = t.d < 300; // from far away the picture is rough: whoever is not there yet gets another look from close by
-    const seen = shape(s.hits, t.tall);
-    if (!seen) { t.twin = false; return; }
+    t.scan = this.#seeks = null;
+    t.looks = (t.looks ?? 0) + (t.d < 300 ? 1 : 0); // from far away the picture is rough, and close by the finer one may still be on its way: whoever is not there gets another look, and one more
+    t.sure = t.looks > 2;
+    t.next = now + 2200;
+    const free = s.hits.filter(([x, , z]) => !this.towers.some((o) => o !== t && o.twin && Math.hypot(t.x + x - o.x, t.z + z - o.z) < o.twin.r + 2.5)); // where three stand in a row, every one of ours gets its own
+    const seen = shape(free, t.tall, 1.6 * Math.max(1.4, cell));
+    if (!seen || (seen.n < 3 && !t.sure)) { t.twin = false; return; } // a single hit may be a crane, or a picture that is not all there yet
     this.#twins.set(t.key, { ...seen, kind: t.spec.kind === 'pole' && seen.r > 2.4 && t.tall > 24 ? 'lattice' : t.spec.kind });
     this.#join(t);
     t.ok = false;
   }
+  #seeks = null; // whom it is looking for right now
   #twins = new Map(); // key -> what shape() said, as long as the program runs
   #join(t) { const s = this.#twins.get(t.key); if (!s) return; if (t.spec.kind !== s.kind) rebuilt(t, s.kind); t.x += s.x; t.z += s.z; t.twin = { r: s.r }; }
 
@@ -171,12 +175,12 @@ export class Aerials {
     group.updateWorldMatrix(true, false);
     const eye = this.#into(_w.setFromMatrixPosition(camera.matrixWorld)).clone(), ahead = _w.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(_m).clone(), clock = film ?? this.wreck.clock;
     if (now > this.#looked) { this.#looked = now + 500; for (const t of this.towers) t.d = Math.hypot(t.x - eye.x, t.z - eye.z); this.#near = this.towers.filter((t) => t.d < REACH).sort((a, b) => a.d - b.d); }
+    if (this.#seeks) { if (this.towers.includes(this.#seeks)) this.#search(this.#seeks, now, 12); else this.#seeks = null; }
     if (now > this.#check) { // a few looks at the ground now and then: finer pictures may have come
       this.#check = now + 90;
       const close = this.#near.filter((t) => t.spec && t.d < CLOSE && t.off === undefined), t = close.find((o) => !o.ok && !(o.wait > now)) ?? close[this.#turn++ % Math.max(1, close.length)];
       if (t) { this.#ground(t, now); if (!t.ok) t.wait = now + 700; }
-      const next = !world.open && close.find((o) => o.ok && !o.roof && o.spec.kind !== 'guyed' && (o.twin === undefined ? o.d < 800 : o.twin === false && !o.sure && o.d < 280));
-      if (next) this.#search(next);
+      if (!world.open) this.#seeks ??= close.find((o) => o.ok && (!o.roof || o.vague > 35) && o.spec.kind !== 'guyed' && (o.twin === undefined ? o.d < 450 : o.twin === false && !o.sure && o.d < 280 && now > o.next)) ?? null;
     }
     draw.begin(pixel);
     let made = 0;
@@ -194,8 +198,8 @@ export class Aerials {
     this.stands = draw.seen;
   }
 
-  /** Is it ours that one sees there? Of the slim ones Google shows nothing. A stout one is Google's until it is cut out of the picture. */
-  #ours(t) { return this.world.open || t.spec.kind === 'guyed' || t.twin === false || Boolean(t.bare && this.wreck.on) || t.off !== undefined; }
+  /** Is it ours that one sees there? Of the slim ones Google shows nothing. A stout one is Google's until it is cut out of the picture. And when the list only knows roughly where one is, and the picture does not show it, nobody puts one up: then there are only its lights. */
+  #ours(t) { return this.world.open || t.spec.kind === 'guyed' || (t.twin === false && t.sure && t.vague < 35) || Boolean(t.bare && this.wreck.on) || t.off !== undefined; }
 
   /** Its lights: red at night, and the white flashes of some by day. */
   #shows(t, now, dark, d) {

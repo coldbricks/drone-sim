@@ -60,7 +60,7 @@ def main(only, plain):
         for kind in [k for k in masts if k.startswith("mast.")] if masts else ("mast.guyed.48.g", "mast.guyed.90.b", "mast.guyed.210.b"):
             r = page.evaluate("([k,up])=>wired(k,up)", [kind, 2])
             bad += bool(r["wrong"])
-            print(f"{'ok ' if not r['wrong'] else 'BAD'} {kind:<17} {r['n']:>4} pieces on {r['wires']:>2} wires: stands, without one side its top lies at {r['fell']}, pulled hard {r['snapped']} snap", *r["wrong"], sep="  ")
+            print(f"{'ok ' if not r['wrong'] else 'BAD'} {kind:<17} {r['n']:>4} pieces on {r['wires']:>2} wires: stands, and without one side its top lies at {r['fell']}", *r["wrong"], sep="  ")
         for kind, low in ([(k, 3) for k in only] if masts else [("house", 3), ("tower", 3), ("barn", 2.6)]):
             r = page.evaluate("([k,low])=>later(k,low)", [kind, low])
             wrong = [w for w, ok in {"never comes to rest": r["took"] <= 10, "does not fall": r["falls"][0] > .8 and r["starts"] < .13, "numbers went bad": r["sound"]}.items() if not ok]

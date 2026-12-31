@@ -36,6 +36,7 @@ import { Talk } from './tracon.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
 import { DEEP as TALL_STRIP, strip } from './newscast.js';
+import { TORN, above, blast, hearths, shoved } from './gusts.js';
 import { wash } from './wash.js';
 import { byHand, give } from './slices.js';
 import { PICTURE, WISHES, Wishes } from './wishes.js';
@@ -188,7 +189,7 @@ function drive(mode) { // off, clock: as many cars as there really are at this h
   for (const [id, is] of [['roadOff', 'off'], ['roadClock', 'clock'], ['roadRush', 'rush']]) $(id).setAttribute('aria-pressed', mode === is);
 }
 /** What the drone feels, for that page. */
-const felt = () => { const { h } = world.toEarth(drone.pos), report = skies.weather, high = h - (skies.sky.sea ?? 0), ground = env.ground; return { ...flight(drone, { report, high, over: ground === null ? 0 : Math.max(0, drone.pos.y - ground) }), deep: ground, report, kind: drone.kind, yaw: drone.yaw, pitch: drone.lean.pitch, roll: drone.lean.roll, power: drone.power, landed: drone.landed }; };
+const felt = () => { const { h } = world.toEarth(drone.pos), report = skies.weather, high = h - (skies.sky.sea ?? 0), ground = env.ground; return { ...flight(drone, { report, high, over: ground === null ? 0 : Math.max(0, drone.pos.y - ground) }), deep: ground, report, kind: drone.kind, yaw: drone.yaw, pitch: drone.lean.pitch, roll: drone.lean.roll, power: drone.power, landed: drone.landed, fire: env.air ?? null, soft: drone.warm / drone.feels.melts }; };
 /** The needles, only while one comes in on them. */
 function beams() {
   const c = $('needles'), key = !vr.on && !busy ? landing.key : '';
@@ -279,6 +280,7 @@ const actions = {
     news.clear();
     calls.clear();
     ruined.clear();
+    toppled = false;
     saw = null;
     crash?.clear();
     curb?.clear(); aerials?.clear();
@@ -689,9 +691,11 @@ const aside2 = (what, wait = 1400, rest) => setTimeout(() => { if (!(skies?.set.
 /** What is worth a word and has no place of its own: looked at a few times a second. */
 let blocked = null, burnt = false, still = 0, noticed = 0, saw = null, wrecks = 0;
 const ruined = new Set();
+let toppled = false; // did something tall come down? Then nobody says that the tower still stands
 /** Something fell that does not fall every day: { what, t }. */
 function unusual() {
   for (const b of wreck.built) {
+    if (b.tall > 25 && !b.trees && b.lost > 0.25 * b.n) toppled = true;
     const h = b.home, what = h && (h.b.kind === 'bridge' ? 'bridge' : h.plan?.kind === 'church' ? 'church' : h.plan?.kind === 'tank' ? 'oil' : null);
     if (!what || ruined.has(b.kind) || !(b.lost > 0.3 * b.n)) continue;
     ruined.add(b.kind);
@@ -865,7 +869,7 @@ async function go(a) {
   calls.clear();
   world.hurry(true);
   const at = a.start ?? a.spot;
-  if (again || !wreck.travel(at.lat, at.lon)) { wreck.clear(); crash?.clear(); curb?.clear(); aerials?.clear(); ruined.clear(); }
+  if (again || !wreck.travel(at.lat, at.lon)) { wreck.clear(); crash?.clear(); curb?.clear(); aerials?.clear(); ruined.clear(); toppled = false; }
   let there = false; // did it get there? Not when another place was picked meanwhile, or when Google has no picture of it
   try {
     await world.session.check(); // after a long sleep Google wants to be asked anew
@@ -998,7 +1002,7 @@ function warn() {
   }
   if (w === 'brake') bell('near', 0.13 + 0.085 * Math.max(0, drone.braking - 1.5)); // like the real one: more often the closer it is
   if (w === warned) return above;
-  if (w === 'crash') { say(drone.crashed.high ? `CAME APART AT ${feet(drone.crashed.high)}. ${put} builds a new one.` : `${into || 'CRASHED'} AT ${Math.round(drone.crashed.speed * hud.u.speed[0])} ${hud.u.speed[1]}. ${play === 'rescue' ? `${CRASHED / 60} MINUTES LESS. ` : ''}${put} puts you back.`, 'bad', 0); into = ''; if (play === 'rescue') search.crashed(); input.rumble(700, 1, 0.8); }
+  if (w === 'crash') { say(drone.crashed.high ? `CAME APART AT ${feet(drone.crashed.high)}. ${put} builds a new one.` : `${into.endsWith('.') ? into : `${into || 'CRASHED'} AT ${Math.round(drone.crashed.speed * hud.u.speed[0])} ${hud.u.speed[1]}.`} ${play === 'rescue' ? `${CRASHED / 60} MINUTES LESS. ` : ''}${put} puts you back.`, 'bad', 0); into = ''; if (play === 'rescue') search.crashed(); input.rumble(700, 1, 0.8); }
   if (w === 'high') ears.chime('careful');
   if (w === 'high') say(`OVER ${feet(TOO_HIGH)}. IT IS COMING APART.`, 'warn', 0);
   if (w === 'brake') { say('BRAKING FOR AN OBSTACLE', 'warn', 2); input.rumble(90, 0.15, 0.5, 0.45); }
@@ -1111,6 +1115,8 @@ function onward(t) {
     before.copy(drone.pos);
     env = world.sense(drone);
     env.held = () => wreck.bears(drone.pos, LEGS + 0.35);
+    env.air = slewing ? null : hotAir(t);
+    shoves(t);
     const was = drone.landed;
     if (drone.crashed?.apart) { // its pieces fall on their own now, the drone is where the biggest one is
       drone.crashed.t += dt;
@@ -1130,6 +1136,7 @@ function onward(t) {
       if (slewing) drone.slew(dt, sticks, under(t), SLEW[drone.mode]); else drone.step(dt, landing ? landing.hands(sticks) : sticks, env);
       if (flew && drone.crashed) breakUp(drone.crashed.speed);
       else if (flew && !drone.landed && !slewing && breaks && drone.kind.ceiling) tooHigh(t); else strain = 0;
+      if (flew && !drone.crashed) roasts();
       if (drone.bump > 3 && drone.kind.tough) { ears.hit(Math.min(1, drone.bump / 25), 4, 1); input.rumble(120, Math.min(1, drone.bump / 20), 0.4); jolt = Math.max(jolt, Math.min(0.6, drone.bump / 40)); }
       drone.bump = 0;
       if (drone.kind.tough && wreck.brush(drone, dt) && t - rustled > 90) { rustled = t; ears.hit(0.16 + Math.min(0.3, drone.vel.length() / 90), 2, 1); input.rumble(60, 0.12, 0.35); }
@@ -1213,7 +1220,7 @@ function tell(t, { rush, sticks }) {
     const time = course.time(t), n = course.on ? course.rings.length : 0;
     const text = !n ? '' : `RING ${course.next + 1} OF ${n} · ${far(next.distanceTo(drone.pos), hud.u)}${time === null ? '' : ` · ${lap(time)}`}${course.best ? ` · BEST ${lap(course.best)}` : ''}`;
     if ($('course').textContent !== text) { $('course').textContent = text; $('course').hidden = !text; }
-    const part = wreck.armed && wreck.all && wreck.down ? wreck.down / wreck.all : 0, fell = part ? `${wreck.down} OF ${wreck.all} DOWN${wreck.thrown ? ` WITH ${wreck.thrown} THROW${wreck.thrown > 1 ? 'S' : ''}` : ''}` : '', cost = wreck.armed && wreck.bill.total >= 1 ? dollars(wreck.bill.total) : '';
+    const downs = Math.min(wreck.down, wreck.all), part = wreck.armed && wreck.all && downs ? downs / wreck.all : 0, fell = part ? `${downs} OF ${wreck.all} DOWN${wreck.thrown ? ` WITH ${wreck.thrown} THROW${wreck.thrown > 1 ? 'S' : ''}` : ''}` : '', cost = wreck.armed && wreck.bill.total >= 1 ? dollars(wreck.bill.total) : '';
     if (part > 0.45 && !(razed > 0.45)) aside2('house', 1800);
     razed = part;
     if ($('fell').textContent !== fell || $('cost').textContent !== cost) { $('fell').textContent = fell; $('cost').textContent = cost; $('part').textContent = part ? `${Math.round(part * 100)}%` : ''; $('partBar').style.width = `${(part * 100).toFixed(1)}%`; $('partBar').parentNode.hidden = !part; $('score').hidden = !part && !cost; }
@@ -1304,6 +1311,38 @@ function broadcast() {
   const c = page.getContext('2d');
   c.clearRect(0, 0, wide, high);
   onAir(c, 0, 0, wide, u, air);
+}
+
+/** The air where the drone is: over a fire it is hot, and rushes up. Looked at a few times a second what burns, and at every picture where the drone is. */
+let burns1 = [], smelled = 0, roasted = false;
+function hotAir(t) {
+  if (t > smelled) { smelled = t + 250; burns1 = play === 'wreck' && wreck.on && wreck.burning ? hearths(wreck.flames()) : []; }
+  if (!burns1.length) return null;
+  const [x, y, z] = wreck.into(_v.copy(drone.pos)), a = above(burns1, x, y, z, wreck.wind);
+  return a && { up: a.up, x: 0, z: 0, rough: a.rough * (vr.on ? 0.3 : 1), hot: a.hot }; // whoever sits in the headset does not want to be shaken
+}
+/** Too long in the flames, and it melts. */
+function roasts() {
+  const k = drone.warm / drone.feels.melts;
+  if (k < 0.3) roasted = false; else if (k > 0.45 && !roasted) { roasted = true; say('TOO HOT. The propellers are getting soft.', 'warn', 2.5); input.rumble(260, 0.4, 0.6); }
+  if (k < 1 || !breaks) return;
+  drone.crashed = { vel: drone.vel.clone() };
+  drone.warm = 0;
+  into = 'IT MELTED OVER THE FIRE.';
+  breakUp(4);
+}
+/** Blasts on their way to the drone: as fast as the sound. */
+const waves = [], _blow = new Vector3(), _from = new Vector3();
+function shoves(t) {
+  for (const w of waves.splice(0)) {
+    if (t < w.due) { waves.push(w); continue; }
+    if (drone.crashed || drone.landed || slewing || busy) continue;
+    const far = Math.max(1, w.at.distanceTo(drone.pos)), way = _blow.copy(drone.pos).sub(w.at).divideScalar(far), b = blast(w.reach, far, w.gas);
+    if (far > 8 && world.hit(_from.copy(w.at).addScaledVector(way, 3), way, far - 6)) { b.p *= 0.35; b.q *= 0.2; } // there is a house in between
+    if (b.p > TORN && breaks && !drone.kind.tough) { drone.vel.addScaledVector(way, 20); drone.crashed = { vel: drone.vel.clone() }; into = 'TORN APART BY THE BLAST.'; jolt = 1; input.rumble(500, 1, 1); breakUp(12); continue; }
+    const v = shoved(drone.kind.id, b);
+    if (v > 0.12) { drone.kick(way.multiplyScalar(v)); input.rumble(200, Math.min(1, 0.15 + v / 7), Math.min(1, v / 5)); }
+  }
 }
 
 /** What the propellers push down right now, for the smoke below, see wash.js. */
@@ -1710,8 +1749,8 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     wreck = new Wreck({ world, light, renderer, terrain, fine: strong, soil: async (row, col) => { const r = await fetch(`/api/ground?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`the ground: ${r.status}`); return new Float32Array(await r.arrayBuffer()); }, ask: (lat, lon) => api(`buildings?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}`), told: {
       failed: (why, worked) => say(worked ? 'THE DEMOLITION STOPPED. START OVER (F10) BRINGS IT BACK.' : /WebGPU|too small/.test(why) ? `WRECK DOES NOT RUN HERE: ${why}` : 'THE DEMOLITION STOPPED. Reload the page.', 'warn', 9),
       cost: (bill) => { if (!replay.on) judge(bill); },
-      boom: (at, reach, out, wet) => {
-        if (!replay.on) { crash?.boom(at, reach, out); curb?.boom(at, reach, out); aerials?.boom(at, reach); if (skies) news.bang(world.toEarth(at), performance.now() / 1000, reach); calls.bang(spot911(at), performance.now() / 1000, reach); }
+      boom: (at, reach, out, wet, gas) => {
+        if (!replay.on) { if (!drone.crashed && at.distanceTo(drone.pos) < 30 * reach) waves.push({ at: at.clone(), reach, gas, due: performance.now() + 1000 * at.distanceTo(drone.pos) / 343 / Math.max(0.1, slowly()) }); crash?.boom(at, reach, out); curb?.boom(at, reach, out); aerials?.boom(at, reach); if (skies) news.bang(world.toEarth(at), performance.now() / 1000, reach); calls.bang(spot911(at), performance.now() / 1000, reach); }
         if (reach > 7) aside2('big', 3200);
         const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
         ears.boom(d, slowly(), true, reach, wet);
@@ -1748,6 +1787,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     } });
     search.colors(css);
     radio = new Radio(ears);
+    radio.untrue = (text) => toppled && /TOWER IS STILL STANDING/.test(text);
     radio.loading = true;
     hear();
     addEventListener('visibilitychange', () => { if (!document.hidden) hear(); }); // somebody comes back from reading
@@ -1778,7 +1818,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     roadway = new Roadway({ world, light, terrain, renderer, hour: () => hourIs });
     crash = new Crash({ wreck, roadway, told: { took: (n, kind) => aside2(/truck|tractor|trailer|garbage/.test(kind) ? 'truck' : /bus/.test(kind) ? 'bus' : 'car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
     curb = new Curb({ world, light, wreck, roadway, ask: (row, col) => api(`curb?row=${row}&col=${col}`) });
-    aerials = new Aerials({ world, light, wreck, ask: (row, col) => api(`towers?row=${row}&col=${col}`), told: { fell: (tower, at) => { say(`${feetOf(tower)} OF ${tower.spec.kind === 'stack' ? 'SMOKESTACK' : 'TOWER'}, DOWN`, 'good', 4); aside2('big', 2600); calls.bang(spot911(at), performance.now() / 1000, 14); } } });
+    aerials = new Aerials({ world, light, wreck, ask: (row, col) => api(`towers?row=${row}&col=${col}`), told: { fell: (tower, at) => { toppled = true; say(`${feetOf(tower)} OF ${tower.spec.kind === 'stack' ? 'SMOKESTACK' : 'TOWER'}, DOWN`, 'good', 4); aside2('big', 2600); calls.bang(spot911(at), performance.now() / 1000, 14); } } });
     roadway.told.posts = (d) => curb.posts(d);
     roadway.told.siren = (what, d) => ears.horn(what, d);
     roadway.told.lost = (l) => calls.lost(l);

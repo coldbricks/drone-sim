@@ -100,6 +100,23 @@ test('where the picture shows none ours stands where the list says', async () =>
   assert.equal(slim.a.stands, 1, 'a slim one is there at once');
 });
 
+test('where the list is not sure, ours goes to the one in the picture, or nowhere', async () => {
+  const line = ['1', 'STACK', 41.7, -89.8, 75, 100, 'D', 'N', 1, 76], there = place(line, { lump: { x: 47, z: -31, r: 3.4, high: 74 } });
+  await there.run(70);
+  assert.ok(Math.hypot(there.foot().x - 47, there.foot().z + 31) < 2, `${there.foot().toArray()}`);
+  assert.equal(there.a.stands, 1);
+  const gone = place(line);
+  await gone.run(70);
+  assert.equal(gone.t().twin, false);
+  assert.equal(gone.a.stands, 0);
+});
+
+test('three in a row: every one of ours stands where another one stands', () => {
+  const row = [-12, 0, 12].flatMap((x) => [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].map(([a, b]) => [x + a, 74 + (x === 0 ? 1 : 0), b]));
+  const first = shape(row, 75, 4), rest = row.filter(([x]) => Math.abs(x - first.x) > first.r + 2.5), second = shape(rest, 75, 4);
+  assert.ok(Math.abs(first.x) < 0.1 && Math.abs(Math.abs(second.x) - 12) < 0.1, `${first.x} ${second.x}`);
+});
+
 test('a bomb at an anchor: the physics gets the mast, and then the wires of that side are cut', async () => {
   const p = place(['2', 'TOWER', 42.7, -73.8, 90, 100, 'R', 'P', 1, 6]);
   await p.run(3);
