@@ -8,7 +8,7 @@ const LAST = COLORS - 4, SPILL = COLORS - 1; // whose turn it is: up to LAST the
 const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
-const AT = { big: 28, rope: 28 + BIG, tune: 32 + BIG, room: 40 + BIG, late: 56 + BIG, base: 60 + BIG, all: 64 + BIG }; // where what is in `now`, see Now in smash.wgsl.js
+const AT = { big: 28, rope: 28 + BIG, tune: 32 + BIG, room: 40 + BIG, late: 56 + BIG, base: 60 + BIG, tears: 64 + BIG, all: 68 + BIG }; // where what is in `now`, see Now in smash.wgsl.js
 const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things']);
 const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
 
@@ -340,7 +340,7 @@ export class Smash {
   noGround(which) { this.#land[which] = [0, 0, 0, 0]; }
 
   /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. */
-  burst(p, reach, v, out) { this.#blast = [...p, reach, ...v, out]; }
+  burst(p, reach, v, out, tear = 0.55, over = -1e6) { this.#blast = [...p, reach, ...v, out, tear, over]; }
 
   /** Another stage on the same graphics card, with its own things and ground. */
   twin() { const s = new Smash(this.device); Object.assign(s, { programs: this.programs, kinds: this.kinds, wide: this.wide }); s.#join(); return s; }
@@ -374,7 +374,8 @@ export class Smash {
     f.set(push, 8);
     f[11] = tune.calm;
     f.set([...this.#land[0], ...this.#land[1]], 12);
-    f.set(this.#blast ?? new Array(8).fill(0), 20);
+    f.set(this.#blast?.slice(0, 8) ?? new Array(8).fill(0), 20);
+    f.set(this.#blast?.slice(8) ?? [0, 0], AT.tears);
     u.set(big, AT.big);
     f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], AT.rope);
     u.set(room, AT.room);

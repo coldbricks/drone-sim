@@ -63,7 +63,7 @@ function chunk(...n) {
   for (let a = 0; a < 3; a++) for (const s of [0, n[a]]) for (let i = 0; i < n[(a + 1) % 3]; i++) for (let j = 0; j < n[(a + 2) % 3]; j++) {
     const p = (x, y) => { const c = [0, 0, 0]; c[a] = s; c[(a + 1) % 3] = x; c[(a + 2) % 3] = y; return v(c); }, q = [p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1)];
     if (!s) q.reverse();
-    index.push(...((i + j) % 2 ? [q[0], q[1], q[2], q[0], q[2], q[3]] : [q[1], q[2], q[3], q[1], q[3], q[0]]));
+    index.push(...((i + j) % 2 === (s ? 1 : 0) ? [q[0], q[1], q[2], q[0], q[2], q[3]] : [q[1], q[2], q[3], q[1], q[3], q[0]]));
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(at), 3));
@@ -128,6 +128,11 @@ const PLACE = /* glsl */`
     if ((int(b.paint.y) & 31) == 26 && i < ${PAD0}) { vec3 at = b.rest.xyz + spin(b.restQ, corner * b.size.xyz * .5); soft = (vec3(mist(at * 23.), mist(at * 23. + 31.), mist(at * 23. + 67.)) * .045 - corner * .006) * step(.99, max(abs(corner.x), max(abs(corner.y), abs(corner.z)))); }
     // a hair larger the farther away it is, so nothing shines through between two of them
     b.plain = corner * (b.size.xyz * .5 + (b.hurt > 0. || i >= ${PAD0} ? 0. : min(.02, .0004 * length((modelViewMatrix * vec4(p, 1.)).xyz)))) + cut; b.local = mold(b.plain, b.size.xyz * .5, int(b.paint.x)) + soft;
+    if (b.bent > 0. && ((int(b.paint.x) >> 5) & 3) == 2) { // a plate that was torn off curls up and gets dents
+      vec2 e = corner.xy; vec3 f = b.rest.xyz + spin(b.restQ, vec3(corner.xy, 0.) * b.size.xyz * .5); // the dents go on from plate to plate, so what still hangs together looks like one sheet, and each has some of its own
+      float own = min(b.size.x, b.size.y) * (.55 * mist(vec3(who * .731, 3.3, 7.7)) * (e.x * e.x - .4) + .5 * mist(vec3(who * .619, 21.4, 5.1)) * (e.y * e.y - .4) + .5 * mist(vec3(who * .877, 47.9, 31.6)) * e.x * e.y), fold = own + min(1., .5 * min(b.size.x, b.size.y)) * (1.3 * mist(f * .31) + .5 * mist(f * .8 + 5.) + .16 * mist(f * 2.3 + 7.));
+      b.local += b.bent * vec3(-.2 * abs(own) * e.x, -.2 * abs(own) * e.y, fold);
+    }
     float t = (clock - births[s].x - births[s].y * r.y - .1 * chance(who)) / .17; // while it is put up they come down into their places
     if (t < 1. && i < ${PAD0}) { if (t <= 0.) b.local = vec3(0.); else p.y += 2.2 * (1. - t) * (1. - t); }
     if (hidden || max(a.w, c.w) > .75 || (b.veil > .5 && (int(b.paint.x) & 16) != 0)) b.local = vec3(0.); // gone, or it would stick out of the picture
@@ -138,7 +143,7 @@ const PLACE = /* glsl */`
 
 const PAINT = /* glsl */`
   uniform sampler2D signs; uniform highp sampler3D chances;
-  varying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho;
+  varying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent;
   vec3 spinF(vec4 q, vec3 v) { vec3 t = 2. * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
   float dice2(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float grain(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r; }
@@ -220,7 +225,7 @@ export class Blocks {
     this.boxes = [];
     const lit = this.#lit(light), clear = this.#lit(light, true), open = this.#lit(light, false, true), steel = this.#steel(light), only = (fragmentShader, more, last = 'if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.);') => new ShaderMaterial({ vertexShader: `${PLACE}\nvarying float y;\nvoid main() { Placed it = place(position); vec4 p = vec4(it.at, 1.), e = modelViewMatrix * p; y = (modelMatrix * p).y; gl_Position = projectionMatrix * e; ${last} }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...u, ...more.uniforms } });
     const shade = only('void main() { gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }), high = only('uniform vec4 blockPlan; varying float y; void main() { gl_FragColor = vec4(max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: light.uniforms.blockPlan } });
-    const front = only('void main() { gl_FragColor = vec4(1.); }', { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, 'behind(gl_Position, e.xyz, it.veil);');
+    const front = only('void main() { gl_FragColor = vec4(1.); }', { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, 'behind(gl_Position, e.xyz, it.veil); if (it.bent > 0.) gl_Position = vec4(2., 2., 2., 1.);'); // crumpled sheet metal comes out a hair different in every shader: there each of them has to see for itself what is in front
     const mesh = (g, m, order) => { const x = new Mesh(g, m); x.frustumCulled = x.visible = false; x.renderOrder = order; (g.drawn ??= []).push(x); return x; };
     // what only says how far away everything is comes first, so that nothing hidden has to be painted
     this.meshes = [...['whole', ...this.torn, 'round'].flatMap((k) => (k.startsWith('front') ? [mesh(fine[k], open, -2)] : [mesh(fine[k], front, -3), mesh(fine[k], lit, -2)])), mesh(fine.pads, lit, -1), mesh(fine.bars, steel, -1), mesh(fine.panes, clear, 4)];
@@ -261,8 +266,8 @@ export class Blocks {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.painted);
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho; uniform float paints[${SITES}]; uniform sampler2D hues;`)
-        .replace('#include <beginnormal_vertex>', 'Placed it = place(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vWho = who; vWall = vec4(0.);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent; uniform float paints[${SITES}]; uniform sampler2D hues;`)
+        .replace('#include <beginnormal_vertex>', 'Placed it = place(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vBent = it.bent; vWho = who; vWall = vec4(0.);
           if ((int(it.rest.w) & ${WALL}) != 0) { float hue0 = paints[slot(it.paint.x)]; if (hue0 >= 0.) vWall = texelFetch(hues, ivec2(int(hue0), 0), 0); } // the color it has in Google's picture, see hues.js
           mat3 seen = mat3(viewMatrix) * mat3(modelMatrix); axisX = seen * spin(it.q, vec3(1., 0., 0.)); axisY = seen * spin(it.q, vec3(0., 1., 0.)); axisZ = seen * spin(it.q, vec3(0., 0., 1.));`).replace('#include <project_vertex>', '#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, it.veil);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PAINT}`)
@@ -277,7 +282,7 @@ export class Blocks {
           if (drum) { way = normalize(vec3(normalize(inBlock.xz + 1e-9), half0.x * (codeA - 128.) / 126. / half0.y).xzy); most = vec3(1., 0., 1.); }
           else if (ring) {
             float f = inPlain.x / half0.x * 3.14159265 / codeA, l = (codeB - 128.) / 127. * 1.57079633, c = cos(l), s = sin(l), R0 = half0.x / tan(3.14159265 / codeA); vec3 out0 = spinF(vRestQ, vec3(0., -s, c));
-            if (flatSide && abs(face.z) > .5) way = sign(face.z) * vec3(sin(f) * c, s * c * (1. - cos(f)), s * s + cos(f) * c * c);
+            if (flatSide && abs(face.z) > .5 && vBent <= 0.) way = sign(face.z) * vec3(sin(f) * c, s * c * (1. - cos(f)), s * s + cos(f) * c * c);
             around = vec2((atan(out0.x, out0.z) + f) * R0, c > .3 ? (vRest.y + spinF(vRestQ, inBlock).y) / c : inPlain.y * s - R0);
           }
           int made0 = int(vSize.w + .5), side = drum ? 4 : most.x > .5 ? (face.x > 0. ? 0 : 1) : most.y > .5 ? (face.y > 0. ? 2 : 3) : (face.z > 0. ? 4 : 5), bits = int(vRest.w), outer = (bits >> 6) & 7;
@@ -321,7 +326,7 @@ export class Blocks {
           else if (made0 == 7) { k = P_PLASTER; much = 1.; tint = vec3(.60, .585, .55) * (.86 + .2 * mid); deep = 3.; }
           else { k = P_PLASTER; much = 1.; if (tint.r + tint.g + tint.b <= 0.) tint = vec3(.4); }
           if (made0 == 5) worn = Skin(vec3(.010, .016, .019), .045, 0., 1., 1., vec3(0., 0., 1.));
-          else { worn = photo(k, uv, dx, dy, eyeT, sunT, deep); if (much > 0.) worn.color = dye(worn.color, k, tint, much); worn.rough = clamp(worn.rough * glossy, .12, 1.); worn.color *= k == P_BRICK ? vec3(.66, .72, .76) : vec3(.80); }
+          else { worn = photo(k, uv, dx, dy, eyeT, sunT, deep); if (much > 0.) worn.color = dye(worn.color, k, tint, much);  worn.rough = clamp(worn.rough * glossy, .12, 1.); if (k == P_METAL && much >= 1.) { float far0 = .92 * smoothstep(.005, .025, px); worn.color = mix(worn.color, tint, far0); worn.rough = mix(worn.rough, .5, far0); worn.shut = mix(worn.shut, 1., far0); worn.lit = mix(worn.lit, 1., far0); worn.lean = mix(worn.lean, vec3(0., 0., 1.), far0); } worn.color *= k == P_BRICK ? vec3(.66, .72, .76) : vec3(.80); } // from far away the same sheet over and over is a grid
           if (whole && made0 != 5) { // years of weather: large soft stains, streaks that run down
             worn.color *= (.84 + .30 * wide0) * (1. - .16 * smoothstep(.55, .85, old) * step(abs(N.y), .5));
             float j = min(rim.x, min(rim.y, rim.z));

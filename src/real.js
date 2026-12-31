@@ -4,6 +4,7 @@
 import { aisles, minster } from './church.js';
 import { doors, dug, lies, spot } from './doors.js';
 import { LANDMARKS, egg, facesOut, landmark } from './landmarks.js';
+import { circle, tank, vat } from './tanks.js';
 import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
 import { Kit, MADE, SKIN, kit } from './kit.js';
 import { joined, level, over, paints, roofs, spots, strips } from './roof.js';
@@ -176,6 +177,8 @@ const STOREY = { house: 2.75, flats: 3.05, office: 3.9, school: 4, shop: 4.6, ch
 /** A building in its own measure. ring: its outline in the frame of the smashing, [x, z] in meters. Gives where it stands, how it is turned, and what the parts of it need to be built. */
 export function survey(b, ring, pieces = []) { // pieces: the parts of a tall house, { ring, from, to }, when it is not the same all the way up, or the wings around a courtyard, all as high as the house (to: null)
   if (LANDMARKS[b.id]) return landmark(b, ring);
+  const disc = !pieces.length && (b.farm > 1 || !b.kind || b.kind === 'works' || b.kind === 'shed') && !(b.floors > 1) ? circle(ring) : null;
+  if (disc && disc.r > 2.2 && disc.r < 60) { const top = b.scan?.h ? level(spots(b.scan), 0.85) : 0; return vat(b, disc, top > 1.6 ? top : b.h ? Math.max(2.4, b.h - (b.from || 0)) : null, chance(b.id)); }
   const yard = pieces.length > 0 && pieces.every((q) => q.to === null);
   let p = tidy(ring);
   if (p.length < 3 || Math.abs(areaOf(p)) < 9) return null;
@@ -368,6 +371,7 @@ export function raise(r, part = 0) {
   if (r.kind === 'house' || r.kind === 'shed') return painted(fit(kit((k) => home(k, r))()), r);
   if (r.kind === 'egg') return kit((k) => egg(k, r, { tiles }))(); // every piece of it fits already
   if (r.kind === 'bridge') return kit((k) => span(k, r))();
+  if (r.kind === 'tank') { const list = kit((k) => tank(k, r))(), lids = list.filter((b) => b.lid); for (const b of lids) b.skin = SKIN.bitumen; painted(list, r); for (const b of lids) b.skin = SKIN.paint; return list; } // the photo knows what color it is from above
   let last = null;
   for (const c of [1.15, 1.5, 2, 2.7, 3.6, 4.6, 5.35]) {
     if (r.size * r.floors / (r.parts.length * c * c) > BUDGET * 0.7 && c < 5) continue;
