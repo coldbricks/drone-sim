@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EDGE, Pit, blown, fallen, profile } from '../src/pits.js';
+import { EDGE, Pit, SLAB, blown, fallen, paved, profile } from '../src/pits.js';
 
 const luck = (n = 7) => () => { n = (n * 16807) % 2147483647; return n / 2147483647; };
 const flat = () => 50, slope = (x, z) => 50 + 0.2 * x - 0.1 * z;
@@ -97,4 +97,16 @@ test('a piece of the grid says the same as every single spot, and it is worked o
   assert.equal(p.map(-32, -32, 0.25, 256), m);
   p.position.needsUpdate = true;
   assert.notEqual(p.map(-32, -32, 0.25, 256), m, 'its shape is another one now');
+});
+
+test('a road holds a lot back: the hole is smaller, slabs stand around it, and its edge is asphalt', () => {
+  const size = paved(blown(10)), p = new Pit({ x: 3, z: -8, ...size, ground: slope, hard: true, luck: luck() }), { position, kind, yard } = p.geometry.attributes, soft = new Pit({ x: 3, z: -8, ...size, ground: slope, luck: luck() });
+  assert.ok(size.r > 3 && size.r < 4 && size.deep > 1 && size.deep < 1.6 && paved(null) === null && paved({ r: 0.6, deep: 0.2 }) === null);
+  assert.ok([...position.array, ...yard.array].every(Number.isFinite) && p.geometry.index.array.every((i) => i < position.count));
+  assert.ok([...kind.array].filter((k) => Math.abs(k - SLAB) < 1e-6).length > 36 * 15 && ![...soft.geometry.attributes.kind.array].some((k) => k > 0.2));
+  const from = 1 + p.n * p.m; // nothing hangs in the air, and nothing is thrown over the next street
+  for (let i = from; i < position.count; i++) { const [x, y, z] = [0, 1, 2].map((k) => position.array[3 * i + k]), g = p.at(x, z) ?? slope(x, z); assert.ok(y > g - 1.2 && y < g + 1.7 && Math.hypot(x - 3, z + 8) < 4.2 * size.r, `corner ${i}: ${(y - g).toFixed(2)} m over the ground`); }
+  let out = 0;
+  for (let i = from; i < position.count; i += 3) { const v = [0, 1, 2].map((k) => [0, 1, 2].map((c) => position.array[3 * (i + k) + c])), [a, b] = [1, 2].map((k) => v[k].map((c, j) => c - v[0][j])), n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; if (n[1] > 0) out++; } // as many of their sides look up as down
+  assert.ok(Math.abs(out / ((position.count - from) / 3) - 0.5) < 0.12);
 });

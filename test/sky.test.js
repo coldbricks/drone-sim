@@ -85,3 +85,10 @@ test('names, ways, and it asks once per square', async () => {
   assert.equal(n0, 2);
   assert.equal(s.sea, -31);
 });
+
+test('a bomb on a runway hits concrete, one beside it hits grass', () => {
+  const s = sky(), east = 1 / (111320 * Math.cos(40 * Math.PI / 180)); // one meter to the east, in degrees
+  s.fields = [{ id: 'XYZ', at: [-90, 40], runways: [{ ends: [[-90, 40], [-90, 40.02]], wide: 45 }, { ends: [[-90.01, 40.01], [-89.99, 40.01]], wide: 0 }] }, { id: 'P1', at: [-91, 40], runways: [] }];
+  assert.ok(s.tarmac(40.01, -90) && s.tarmac(40.005, -90 + 20 * east) && s.tarmac(40.01, -89.995), 'in the middle of it');
+  assert.ok(!s.tarmac(40.005, -90 + 40 * east) && !s.tarmac(39.999, -90) && !s.tarmac(40.021, -90), 'beside it, and beyond its ends');
+});

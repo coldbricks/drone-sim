@@ -14,7 +14,7 @@ import { MOST as TREES, REACH, RIM, bed, between2, deck, floor, footprints, hedg
 import { approach, lies, ramped, steps } from './doors.js';
 import { Hues } from './hues.js';
 import { Street } from './street.js';
-import { EARTH, HEAVY, LEAF, MADE, OIL, SKIN, WALL, WATER } from './kit.js';
+import { EARTH, HEAVY, LEAF, MADE, OIL, SKIN, TAR, WALL, WATER } from './kit.js';
 import { PLANS, RIDES } from './plans.js';
 import { PHOTO, Skins } from './skins.js';
 import { Smoke } from './smoke.js';
@@ -37,9 +37,9 @@ import { Sums } from './sums.js';
 import { Bill } from './bill.js';
 import { Thrown } from './thrown.js';
 import { Blaze } from './blaze.js';
-import { EDGE, Pit, blown, fallen } from './pits.js';
+import { EDGE, Pit, blown, fallen, paved } from './pits.js';
 import { Tape } from './tape.js';
-import { above, foot, gain, outward, patch, photo, surfaces } from './yard.js';
+import { above, foot, gain, level, outward, patch, photo, surfaces } from './yard.js';
 
 export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
@@ -338,11 +338,12 @@ export class Wreck {
             for (int l = 0; l < 9 && left > .03; l++) { vec4 t = textureLod(meadow, uv, float(l)); float a = left * smoothstep(.02, .7, t.a); if (a > 0.) sum += vec4(t.rgb / max(t.a, 1e-4), 1.) * a; left -= a; }
             return left < .5 ? vec4(sum.rgb / max(sum.a, 1e-4), 1.) : vec4(0.);
           }`)
-        .replace('#include <color_fragment>', `bool wall0 = abs(up0.y) < .5; vec3 along0 = wall0 ? normalize(cross(vec3(0., 1., 0.), up0)) : vec3(1., 0., 0.); vec2 on0 = wall0 ? vec2(dot(spot, along0), spot.y) : spot.xz * .7; bool pit0 = what > .1 && what < .2; int k0 = what > .6 ? P_OLDBRICK : what > .35 ? P_CONCRETE : wall0 && !pit0 ? P_ROCK : P_RUBBLE;
+        .replace('#include <color_fragment>', `bool wall0 = abs(up0.y) < .5; vec3 along0 = wall0 ? normalize(cross(vec3(0., 1., 0.), up0)) : vec3(1., 0., 0.); vec2 on0 = wall0 ? vec2(dot(spot, along0), spot.y) : spot.xz * .7; bool pit0 = what > .1 && what < .2; bool slab0 = what > .2 && what < .3; int k0 = what > .6 ? P_OLDBRICK : what > .35 ? P_CONCRETE : slab0 ? P_BROKEN : wall0 && !pit0 ? P_ROCK : P_RUBBLE;
           Skin s0 = photo(k0, on0, dFdx(on0), dFdy(on0), vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); diffuseColor.rgb = k0 == P_RUBBLE ? dye(s0.color, P_RUBBLE, pit0 ? yard0 : vec3(.155, .125, .092), pit0 ? .93 : .85) : k0 == P_ROCK ? dye(s0.color, P_ROCK, vec3(.17, .15, .125), .7) : k0 == P_CONCRETE && yard0.x > 0. ? dye(s0.color, P_CONCRETE, yard0, .85) : s0.color * .8; ownShut = s0.shut; vec2 lean0 = s0.lean.xy;
           vec2 at1 = spot.xz, dx1 = dFdx(at1), dy1 = dFdy(at1); vec3 yard1 = yard0; vec2 cover1 = cover0;
-          if (pit0 && cover0.x > .01) { float lump0 = s0.color.g / MEAN[P_RUBBLE].g; vec2 c0 = floor(spot.xz * 9.); float luck0 = fract(sin(dot(c0, vec2(12.99, 78.23))) * 43758.5); if (cover0.x > .18 + .42 * clamp(lump0 - .35, 0., 1.3) + .3 * luck0) discard; } // what was thrown out lies there in crumbs
-          if (pit0) cover1.x = 0.;
+          if (slab0) { vec3 tar0 = yard0; if (meadowBox.w > .5) { vec4 l1 = lawn(at1); if (l1.a > 0.) tar0 = l1.rgb; } diffuseColor.rgb = dye(s0.color, P_BROKEN, wall0 ? yard0 * .6 : tar0, .9); lean0 *= .5; } // its color is the one it has in the picture, and where it broke it is black
+          if ((pit0 || slab0) && cover0.x > .01) { float lump0 = s0.color.g / MEAN[P_RUBBLE].g; vec2 c0 = floor(spot.xz * 9.); float luck0 = fract(sin(dot(c0, vec2(12.99, 78.23))) * 43758.5); if (cover0.x > .18 + .42 * clamp(lump0 - .35, 0., 1.3) + .3 * luck0) discard; } // what was thrown out lies there in crumbs
+          if (pit0 || slab0) cover1.x = 0.;
           if (meadowBox.w > .5 && what < .1) { vec4 l0 = lawn(at1); if (l0.a > 0.) { yard1 = l0.rgb; cover1.y = smoothstep(1.02, 1.2, l0.g / max(max(l0.r, l0.b), 1e-4)); } }
           if (cover1.x > .004) { // around the house it is what the picture shows there
             Skin g0 = photo(P_GRASS, at1, dx1, dy1, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.), h0 = photo(P_BROKEN, at1, dx1, dy1, vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); // asphalt: little stones, no seams
@@ -1169,6 +1170,9 @@ export class Wreck {
   /** Is there a road? */
   #road(x, z) { const l = this.land, n = SIZES.grid, i = Math.floor((x - l.x + l.half) / (2 * l.half) * n), j = Math.floor((z - l.z + l.half) / (2 * l.half) * n); return Boolean(l.road) && i >= 0 && j >= 0 && i < n && j < n && l.road[(n - 1 - j) * n + i] > 0; }
 
+  /** Is there asphalt or concrete on the ground: a road, a parking lot, a runway? tarmac(p): the same for the runways, in the scene. */
+  #hard(x, z) { return Boolean(this.land && this.#road(x, z)) || this.town.parks(x, z) || Boolean(this.tarmac?.(this.#out(_v.set(x, 0, z)))); }
+
   /** Does something hit a road there, and not what lies on it? */
   #paved3(x, z, y) { const l = this.land, n = SIZES.grid; if (!l?.road) return false; const i = Math.floor((x - l.x + l.half) / (2 * l.half) * n), j = Math.floor((z - l.z + l.half) / (2 * l.half) * n), o = (n - 1 - j) * n + i; return i >= 0 && j >= 0 && i < n && j < n && l.road[o] > 0 && y < l.px[o] - 5000 + 1.2; }
 
@@ -1222,7 +1226,8 @@ export class Wreck {
 
   /** The earth flies out: a hole in Google's ground, and ours in it. x, z: where, in the frame. size: { r, deep }, see pits.js. kick: what stands there is torn loose, a blast has done that already. True if there is one now. */
   #crater(x, z, size, kick = false) {
-    const { land, gap, soil } = this;
+    const { land, gap, soil } = this, hard = this.#hard(x, z);
+    if (hard) size = paved(size);
     if (!size || !land || this.film || !this.#known({ x, z }, 2.1 * size.r + 5)) return false;
     if (this.#spans(x, z)) return false;
     if (this.#wet(x, z)) { if (kick) this.#splash(x, this.#landAt(x, z), z, size.r); return false; }
@@ -1238,7 +1243,7 @@ export class Wreck {
       if (g > most || g < least) g = h !== null && h > least && h < most ? h : y;
       return w !== null && w > g && w < g + 0.45 && far > r ? w : g; // Google's is a little uneven
     };
-    const pit = new Pit({ x, z, r, deep, ground });
+    const pit = new Pit({ x, z, r, deep, ground, hard });
     pit.from = this.#t1;
     pit.low = pit.at(x, z) - 4;
     pit.top = y + 3.5 + 0.2 * r;
@@ -1325,14 +1330,14 @@ export class Wreck {
 
   /** The earth that flies out of it: every lump lands where the ground is then. */
   #earthy(p) {
-    const { x, z, r, deep } = p, g = 9.81, at = this.#t1, y = p.at(x, z) + deep, list = [], many = Math.round(Math.min(520, 60 * r ** 1.25)), hard = 1.5 * Math.sqrt(2 * g * deep), any = (a, b) => a + (b - a) * Math.random();
+    const { x, z, r, deep, hard: tar } = p, g = 9.81, at = this.#t1, y = p.at(x, z) + deep, list = [], many = Math.round(Math.min(520, 60 * r ** 1.25)), hard = 1.5 * Math.sqrt(2 * g * deep), any = (a, b) => a + (b - a) * Math.random();
     for (let k = 0; k < many; k++) {
       const a = 2 * Math.PI * Math.random(), s = 0.85 * r * Math.sqrt(Math.random()), out = hard * any(0.25, 0.8), up = hard * any(0.6, 1.5) * (1.15 - 0.5 * s / r), from = [x + s * Math.cos(a), y + 0.1, z + s * Math.sin(a)], v = [out * Math.cos(a), up, out * Math.sin(a)];
       const t = 2 * up / g, u = from[0] + v[0] * t, w = from[2] + v[2] * t;
-      list.push({ p: from, v, big: (0.05 + 0.03 * r) * (0.35 + 1.4 * Math.random() ** 2), flat: 0.7, made: EARTH, floor: p.at(u, w) ?? this.#floor(u, w, y) });
+      list.push({ p: from, v, big: (0.05 + 0.03 * r) * (0.35 + 1.4 * Math.random() ** 2) * (tar && k % 5 < 3 ? 1.8 : 1), flat: 0.7, made: tar && k % 5 < 3 ? TAR : EARTH, floor: p.at(u, w) ?? this.#floor(u, w, y) });
     }
     this.bits.send(list, at);
-    for (let k = 0, n = Math.round(10 + 5 * r); k < n; k++) { const a = 2 * Math.PI * (k + Math.random()) / n, s = r * any(0.15, 0.9), out = hard * any(0.15, 0.45); this.#puff(x + s * Math.cos(a), y + 0.3, z + s * Math.sin(a), (0.35 + 0.16 * r) * any(0.7, 1.3), { dust: 0.2, tone: 0.42, swell: 2, v: [out * Math.cos(a), hard * any(0.35, 1.1), out * Math.sin(a)] }, 0.8); }
+    for (let k = 0, n = Math.round(10 + 5 * r); k < n; k++) { const a = 2 * Math.PI * (k + Math.random()) / n, s = r * any(0.15, 0.9), out = hard * any(0.15, 0.45); this.#puff(x + s * Math.cos(a), y + 0.3, z + s * Math.sin(a), (0.35 + 0.16 * r) * any(0.7, 1.3), { dust: 0.2, tone: tar ? 0.12 : 0.42, swell: 2, v: [out * Math.cos(a), hard * any(0.35, 1.1), out * Math.sin(a)] }, 0.8); }
   }
 
   /** The same for a spot of the place the physics knows, without asking the maps: { y: how high the water stands } or null. */
@@ -1927,9 +1932,9 @@ export class Wreck {
 
   /** What color Google's trees and Google's ground have there: the graphics card looks at them from above, and ours get the same (goods.js, #soil). */
   #colored() {
-    const { x, z, half, bare } = this.land, { crowns, crownBox } = this.blocks.goods.crowns, { meadow, meadowBox } = this.meadow, was = this.#seen2, at = [x, this.#arena.y, z], frame = this.group.matrixWorld;
+    const { x, z, half } = this.land, { crowns, crownBox } = this.blocks.goods.crowns, { meadow, meadowBox } = this.meadow, was = this.#seen2, at = [x, this.#arena.y, z], frame = this.group.matrixWorld;
     if (was?.land === this.land) return;
-    const targets = [this.terrain.colors(frame, at, half, 512, this.light), this.terrain.colors(frame, at, half, this.fine ? 2048 : 1024, this.light, bare)];
+    const targets = [this.terrain.colors(frame, at, half, 512, this.light), this.terrain.colors(frame, at, half, this.fine ? 2048 : 1024, this.light, level(this.land, SIZES.grid))];
     [crowns.value, meadow.value] = targets.map((t) => t.texture);
     for (const box of [crownBox, meadowBox]) box.value.set(x - half, z - half, 0.5 / half, 1);
     this.#seen2 = { land: this.land, targets };

@@ -6,6 +6,18 @@ const ROOM = 0.0004, R = 6378137, RAD = Math.PI / 180, NORTH = 110950;
 const yOf = (lat) => R * Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2)), between = (v, a, b) => Math.max(a, Math.min(b, v)), linear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const middle = (list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)];
 
+/** Where the ground shows its own color, half as fine as the land: the bare ground as far as anybody knows it, and beyond that whatever is as flat as a street or a lawn and no house. raw, bare: heights + 5000 from south to north, n in a row, 0 where nobody knows; house: half as fine, from north to south. */
+export function level({ raw, bare, house }, n) {
+  const m = n / 2, out = new Float32Array(m * m), far = 6; // cells: a meter and a half
+  for (let j = 0, k = 0; j < m; j++) for (let i = 0; i < m; i++, k++) {
+    const o = 2 * (j * n + i), h = bare?.[o] > 0 ? bare[o] : 0, r = raw[o];
+    if (h || !(r > 0) || house?.[(m - 1 - j) * m + i]) { out[k] = h; continue; }
+    const a = raw[2 * i + far < n ? o + far : o - far], b = raw[2 * j + far < n ? o + far * n : o - far * n];
+    if (Math.abs(a - r) < 0.45 && Math.abs(b - r) < 0.45) out[k] = r;
+  }
+  return out;
+}
+
 /** How high the bare ground is over the foot of a house, for spots in meters from its first corner, x to the east and z to the south. g: { x, z, s, nx, nz, v }, see bare() in scan-worker.js. Null without a scan. seen(x, z): did the laser really get down to the ground there? Then what is over it are leaves, not a roof. */
 export function ground(g) {
   if (!g) return null;

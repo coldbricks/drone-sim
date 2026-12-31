@@ -119,4 +119,5 @@ test('parking lots come in pieces that cover all of them, once each and the clos
   const few = t.yards(100, 0, 10);
   assert.ok(few.length >= 1 && few.length < all.length && few.every((l, i) => !i || l.far >= few[i - 1].far));
   assert.equal(t.yards(-300, 0, 20).length, 0);
+  assert.ok(t.parks(30, 10) && t.parks(175, 65) && t.parks(920, 15) && !t.parks(80, 10) && !t.parks(-300, 0)); // is there asphalt under this spot?
 });

@@ -175,6 +175,15 @@ export class Town {
   }
   #spans = null;
 
+  /** Is a spot of the frame on a parking lot? */
+  parks(x, z) {
+    for (const { ring } of this.lots) {
+      const [a, b] = this.place(ring[0][1], ring[0][0]);
+      if (Math.hypot(a - x, b - z) < 500 && within(ring.map(([lon, lat]) => this.place(lat, lon)), x, z)) return true;
+    }
+    return false;
+  }
+
   /** Pieces of parking lots within reach of a spot, in the frame, the closest first: { id, ring and aisles of the whole lot, mid: the middle of the piece, box: its corners, mine(x, z): does a spot belong to it }. */
   yards(x, z, reach) {
     const out = [], had = new Set();

@@ -1639,6 +1639,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     roadway = new Roadway({ world, light, terrain, renderer, hour: () => hourIs });
     crash = new Crash({ wreck, roadway, told: { took: (n, kind) => aside2(/truck|tractor|trailer/.test(kind) ? 'truck' : /bus/.test(kind) ? 'bus' : 'car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
     wreck.paved = (at, half, n, into) => roadway.paved(at, half, n, into);
+    wreck.tarmac = (p) => { const e = world.toEarth(p); return Boolean(e && skies?.sky?.tarmac(e.lat, e.lon)); };
     wreck.prey = (from) => crash.prey(from);
     wreck.crowd = (at, reach) => crash.crowd(at, reach);
     wreck.valet = roadway;

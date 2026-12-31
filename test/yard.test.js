@@ -1,7 +1,7 @@
 // The ground around a house: what the laser saw of it, and what the aerial photo shows there.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { foot, gain, ground, outward, patch, surfaces } from '../src/yard.js';
+import { foot, gain, ground, level, outward, patch, surfaces } from '../src/yard.js';
 
 const text = (v) => btoa(String.fromCharCode(...v)), near = (a, b, d = 1e-3) => assert.ok(Math.abs(a - b) < d, `${a} instead of ${b}`);
 
@@ -48,4 +48,20 @@ test('the colors get the balance the roofs have', () => {
   assert.deepEqual(gain(null, look), [1, 1, 1]);
   assert.ok(patch((x) => (x > 0 ? [200, 200, 200] : [20, 20, 20]), 0, 0).rough > 0.5);
   near(patch(look, 0, 0).rough, 0);
+});
+
+test('the ground shows its color where it is known or flat, but no roof, no tree and no car does', () => {
+  const n = 64, m = n / 2, raw = new Float32Array(n * n).fill(5050), bare = new Float32Array(n * n), house = new Uint8Array(m * m), at = (i, j) => (n - 1 - j) * n + i, box = (a, b, c, d, put) => { for (let j = b; j < d; j++) for (let i = a; i < c; i++) put(i, j); };
+  box(8, 8, 20, 20, (i, j) => { raw[at(i, j)] = 5057; house[(j >> 1) * m + (i >> 1)] = 1; }); // a house with a flat roof: i to the east, j to the south
+  box(30, 8, 42, 20, (i, j) => { raw[at(i, j)] = 5050 + 3 + 2 * Math.sin(1.9 * i) * Math.cos(2.3 * j); }); // a tree
+  box(30, 40, 38, 48, (i, j) => { raw[at(i, j)] = 5051.5; bare[at(i, j)] = 5050; }); // a car on a driveway the laser knows
+  raw[at(60, 60)] = 0;
+  const out = level({ raw, bare, house }, n), see = (i, j) => out[Math.floor((n - 1 - j) / 2) * m + (i >> 1)];
+  assert.equal(out.length, m * m);
+  assert.ok(see(14, 14) === 0 && see(50, 30) === 5050 && see(4, 50) === 5050, 'the roof is none, the lawn is');
+  assert.equal(see(34, 44), 5050); // the ground under the car, not the car
+  let tree = 0;
+  box(31, 9, 41, 19, (i, j) => { if (see(i, j)) tree++; });
+  assert.ok(tree < 25, `${tree} of 100 spots of the tree`);
+  assert.equal(level({ raw, bare: null, house: null }, n).length, m * m); // nobody knows anything there
 });

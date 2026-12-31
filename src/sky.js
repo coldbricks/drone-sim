@@ -68,6 +68,14 @@ export class Sky {
     return best;
   }
 
+  /** Is a spot on a runway? */
+  tarmac(lat, lon) {
+    return this.fields.some((f) => f.runways.some(({ ends: [a, b], wide }) => {
+      const [x, y] = away({ lat, lon }, { lat: a[1], lon: a[0] }), [u, v] = away({ lat, lon }, { lat: b[1], lon: b[0] }), dx = u - x, dy = v - y, t = Math.max(0, Math.min(1, -(x * dx + y * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(x + t * dx, y + t * dy) < (wide || 30) / 2 + 2;
+    }));
+  }
+
   /** The closest airport with a runway, and how far it is in meters. */
   field(lat, lon) {
     let best = null, near = Infinity;
