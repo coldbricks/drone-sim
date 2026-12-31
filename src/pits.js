@@ -2,7 +2,7 @@
 // has a hole there and this is the ground in it. The physics, the drone and the cars know how deep it is (wreck.js).
 import { BufferAttribute, BufferGeometry } from 'three';
 
-export const SOIL = 0.15, SLAB = 0.25, EDGE = 1.15; // what the material of the ground calls earth and asphalt (wreck.js, #soil), and so far beyond the rim Google's picture may have its hole: that ends in steps of a meter
+export const WET = 0.05, SOIL = 0.15, LOT = 0.25, SLAB = 0.32, EDGE = 1.15; // what the material of the ground (wreck.js, #soil) calls water, earth, the asphalt under a parked car and a broken piece of it: no two may be the same. And so far beyond the rim Google's picture may have its hole: that ends in steps of a meter
 const BOX = [[0, 2, 1, 1, 2, 3], [4, 5, 6, 5, 7, 6], [0, 1, 4, 1, 5, 4], [2, 6, 3, 3, 6, 7], [0, 4, 2, 2, 4, 6], [1, 3, 5, 3, 7, 5]].flat(); // which of its eight corners the sides of a box have
 const RIM = 0.2, TAU = 2 * Math.PI, TOP = [0.075, 0.052, 0.034], UNDER = [0.2, 0.142, 0.09], TAR = [0.082, 0.08, 0.077], GRAVEL = [0.25, 0.23, 0.2], THICK = 0.16; // how high the rim is, as a part of the depth; the soil, and what is below it; asphalt, what it lies on, and how thick it is
 

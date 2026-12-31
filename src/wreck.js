@@ -37,7 +37,7 @@ import { Sums } from './sums.js';
 import { Bill } from './bill.js';
 import { Thrown } from './thrown.js';
 import { Blaze } from './blaze.js';
-import { EDGE, Pit, blown, fallen, paved } from './pits.js';
+import { EDGE, LOT, Pit, blown, fallen, paved } from './pits.js';
 import { Tape } from './tape.js';
 import { above, foot, gain, level, outward, patch, photo, surfaces } from './yard.js';
 
@@ -338,7 +338,7 @@ export class Wreck {
             for (int l = 0; l < 9 && left > .03; l++) { vec4 t = textureLod(meadow, uv, float(l)); float a = left * smoothstep(.02, .7, t.a); if (a > 0.) sum += vec4(t.rgb / max(t.a, 1e-4), 1.) * a; left -= a; }
             return left < .5 ? vec4(sum.rgb / max(sum.a, 1e-4), 1.) : vec4(0.);
           }`)
-        .replace('#include <color_fragment>', `bool wall0 = abs(up0.y) < .5; vec3 along0 = wall0 ? normalize(cross(vec3(0., 1., 0.), up0)) : vec3(1., 0., 0.); vec2 on0 = wall0 ? vec2(dot(spot, along0), spot.y) : spot.xz * .7; bool pit0 = what > .1 && what < .2; bool slab0 = what > .2 && what < .3; int k0 = what > .6 ? P_OLDBRICK : what > .35 ? P_CONCRETE : slab0 ? P_BROKEN : wall0 && !pit0 ? P_ROCK : P_RUBBLE;
+        .replace('#include <color_fragment>', `bool wall0 = abs(up0.y) < .5; vec3 along0 = wall0 ? normalize(cross(vec3(0., 1., 0.), up0)) : vec3(1., 0., 0.); vec2 on0 = wall0 ? vec2(dot(spot, along0), spot.y) : spot.xz * .7; bool pit0 = what > .1 && what < .2; bool slab0 = what > .3 && what < .34; int k0 = what > .6 ? P_OLDBRICK : what > .35 ? P_CONCRETE : slab0 ? P_BROKEN : wall0 && !pit0 ? P_ROCK : P_RUBBLE;
           Skin s0 = photo(k0, on0, dFdx(on0), dFdy(on0), vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); diffuseColor.rgb = k0 == P_RUBBLE ? dye(s0.color, P_RUBBLE, pit0 ? yard0 : vec3(.155, .125, .092), pit0 ? .93 : .85) : k0 == P_ROCK ? dye(s0.color, P_ROCK, vec3(.17, .15, .125), .7) : k0 == P_CONCRETE && yard0.x > 0. ? dye(s0.color, P_CONCRETE, yard0, .85) : s0.color * .8; ownShut = s0.shut; vec2 lean0 = s0.lean.xy;
           vec2 at1 = spot.xz, dx1 = dFdx(at1), dy1 = dFdy(at1); vec3 yard1 = yard0; vec2 cover1 = cover0;
           if (slab0) { vec3 tar0 = yard0; if (meadowBox.w > .5) { vec4 l1 = lawn(at1); if (l1.a > 0.) tar0 = l1.rgb; } diffuseColor.rgb = dye(s0.color, P_BROKEN, wall0 ? yard0 * .6 : tar0, .9); lean0 *= .5; } // its color is the one it has in the picture, and where it broke it is black
@@ -1784,7 +1784,7 @@ export class Wreck {
       const m = net.spots.length, g = new BufferGeometry(), own = new Set(cells.map(([x, z]) => `${Math.round(x - gap.from.x)},${Math.round(z - gap.from.z)}`)), item = { id: lot.id, x: lot.mid[0], z: lot.mid[1], r: 42, y: low, top: high + 3.1, spots: cars.map((c) => c.at), columns, cells, lows, floor, fade: 0, cars: [] };
       const tar = new Float32Array(3 * m);
       for (let i = 0; i < m; i++) tar.set(plain(net.position[3 * i], net.position[3 * i + 2]), 3 * i);
-      for (const [name, a, size] of [['position', net.position, 3], ['kind', new Float32Array(m).fill(0.25), 1], ['yard', tar, 3], ['cover', Float32Array.from({ length: 2 * m }, (_, i) => (i % 2 ? 0 : 1)), 2]]) g.setAttribute(name, new BufferAttribute(a, size));
+      for (const [name, a, size] of [['position', net.position, 3], ['kind', new Float32Array(m).fill(LOT), 1], ['yard', tar, 3], ['cover', Float32Array.from({ length: 2 * m }, (_, i) => (i % 2 ? 0 : 1)), 2]]) g.setAttribute(name, new BufferAttribute(a, size));
       g.setIndex(net.index);
       g.computeVertexNormals();
       item.mesh = new Mesh(g, this.soil);

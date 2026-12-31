@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { EDGE, Pit, SLAB, blown, fallen, paved, profile } from '../src/pits.js';
+import { readFileSync } from 'node:fs';
+import { EDGE, LOT, Pit, SLAB, SOIL, WET, blown, fallen, paved, profile } from '../src/pits.js';
 
 const luck = (n = 7) => () => { n = (n * 16807) % 2147483647; return n / 2147483647; };
 const flat = () => 50, slope = (x, z) => 50 + 0.2 * x - 0.1 * z;
@@ -109,4 +110,10 @@ test('a road holds a lot back: the hole is smaller, slabs stand around it, and i
   let out = 0;
   for (let i = from; i < position.count; i += 3) { const v = [0, 1, 2].map((k) => [0, 1, 2].map((c) => position.array[3 * (i + k) + c])), [a, b] = [1, 2].map((k) => v[k].map((c, j) => c - v[0][j])), n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; if (n[1] > 0) out++; } // as many of their sides look up as down
   assert.ok(Math.abs(out / ((position.count - from) / 3) - 0.5) < 0.12);
+});
+
+test('every kind of ground has a number of its own, and the material tells them apart', () => {
+  const code = readFileSync(new URL('../src/wreck.js', import.meta.url), 'utf8'), is = (name) => { const [, a, b] = code.match(new RegExp(`${name} = what > (\\.\\d+) && what < (\\.\\d+)`)); return (v) => v > Number(a) && v < Number(b); }, pit = is('bool pit0'), slab = is('bool slab0'), all = [0, WET, SOIL, LOT, SLAB];
+  assert.deepEqual(all.filter(pit), [SOIL]); // once the ground under parked cars had the number of the slabs, and there was a black hole under every one of them
+  assert.deepEqual(all.filter(slab), [SLAB]);
 });
