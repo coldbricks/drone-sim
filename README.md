@@ -57,6 +57,10 @@ Everything in this picture is public: aerial photos of the U.S. Geological Surve
 The sim makes a map of it while you fly. A city you have never been to stands there after 20 to 30 seconds, the next time after six. No key, no account, no limit, and nothing that stops at the end of the month. Up close it is plainer than Google's world: the walls are made up, bridges are flat,
 and what a building looks like in real life nobody has told it. But all of it breaks.
 
+<img src="docs/suburb.jpg" width="100%" alt="A suburban street on a summer day. One house is a burning heap of studs, siding and pink insulation, its neighbors, trees, mailboxes and trash cans still stand">
+
+<sub>A street near Albany, nine seconds after one bomb. Map data © OpenStreetMap contributors, aerial photos NYS ITS GIS, USDA NAIP and USGS, buildings FEMA.</sub>
+
 <img src="docs/blackout.avif" width="100%" alt="A neighborhood at night. The street lamps and windows of one block flicker and go dark, the skyline behind it stays lit">
 
 **The lights go out.** At night people are at home. Not everybody, and fewer after midnight. Blow up a transformer, and the block flickers and goes dark, windows and street lamps, while the skyline behind it stays lit. A house that was hit hard has no power anymore, either.
