@@ -6,6 +6,7 @@ await build({ ...common, entryPoints: ['src/main.js'], outfile: 'web/app.js' });
 await build({ ...common, entryPoints: ['src/bvh-worker.js'], outfile: 'web/bvh-worker.js' });
 await build({ ...common, entryPoints: ['src/wreck-worker.js'], outfile: 'web/wreck-worker.js' });
 await build({ ...common, entryPoints: ['src/cook-worker.js'], outfile: 'web/cook-worker.js' });
+await build({ ...common, entryPoints: ['src/open-worker.js'], outfile: 'web/open-worker.js' });
 await build({ ...common, entryPoints: ['src/scan-worker.js'], outfile: 'web/scan-worker.js' });
 await build({ ...common, entryPoints: ['src/roads-worker.js'], outfile: 'web/roads-worker.js' });
 await build({ ...common, entryPoints: ['src/voice-page.js'], outfile: 'web/voice-page.js' }); // voice.html

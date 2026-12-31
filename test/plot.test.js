@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { LAST, frame, ground, latOf, lonOf, packed, tileOf, town } from '../src/plot.js';
+import { Sheet, humps, shell, tree } from '../src/shells.js';
+
+const style = { long: 32, gap: 3, at: (row, m, v) => [m / 32, v] }, how = { put: (u, v) => [u, v], y: 0, low: 1, style, roof: (x, z) => [0.5 + x / 200, 0.5 + z / 200], plain: [0, 0] };
+/** Every triangle of a sheet: its middle, which way it faces, and what its corners say about that. */
+const faces = ({ p, n, ix }) => { const out = []; for (let i = 0; i < ix.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => p.slice(3 * ix[i + k], 3 * ix[i + k] + 3)), u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]), m = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...m); out.push({ at: a.map((v, k) => (v + b[k] + c[k]) / 3), way: m.map((v) => v / l), area: l / 2, says: n.slice(4 * ix[i], 4 * ix[i] + 3).map((v) => v / 127) }); } return out; };
+const wings = (list) => ({ kind: 'house', base: 0.3, H: 2.7, floors: 2, stacks: [], wings: list });
+
+test('everything on a house looks outward, and the roof upward', () => {
+  for (const kind of ['gable', 'hip', 'lean', 'flat']) for (const way of kind === 'lean' ? [0, 1, 2, 3] : [0, 1]) for (const few of [false, true]) {
+    const walls = new Sheet(), roofs = new Sheet();
+    shell({ walls, roofs }, wings([{ box: [-6, -4, 6, 4], floors: 2, kind, way, rise: kind === 'flat' ? 0 : 2 }]), { ...how, few });
+    for (const f of faces(walls)) assert.ok(f.at[0] * f.way[0] + f.at[2] * f.way[2] > 0.1 && Math.abs(f.way[1]) < 1e-6, `a wall of a ${kind} roof ${way} looks inward`);
+    for (const f of faces(roofs)) assert.ok(f.way[1] > 0.3, `a ${kind} roof ${way} looks down`);
+    for (const f of [...faces(walls), ...faces(roofs)]) assert.ok(f.way.every((v, k) => Math.abs(v - f.says[k]) < 0.02));
+    const area = faces(walls).reduce((s, f) => s + f.area, 0), gables = { gable: way ? 2 * 4 * 0.5 * 2 * 2 : 2 * 4 * 0.5 * 2 * 1, hip: 0, flat: 0, lean: 0 }[kind];
+    if (kind !== 'lean') assert.ok(Math.abs(area - (2 * 12 + 2 * 8) * (1 + 0.3 + 5.4) - (kind === 'gable' ? (way ? 12 : 8) * 2 : 0)) < 0.5, `${kind} ${way}: ${area}, ${gables}`);
+    assert.ok(Math.max(...roofs.p.filter((_, i) => i % 3 === 1)) > (kind === 'flat' ? 5.7 : 7.6));
+  }
+});
+
+test('a tall one with a crooked outline is closed all around, and its roof covers all of it', () => {
+  const poly = [[-20, -10], [-20, 10], [5, 10], [5, 25], [20, 25], [20, -10]], walls = new Sheet(), roofs = new Sheet();
+  for (const p of [poly, poly.toReversed()]) {
+    walls.p.length = walls.ix.length = walls.n.length = walls.t.length = roofs.p.length = roofs.ix.length = roofs.n.length = roofs.t.length = 0;
+    shell({ walls, roofs }, { kind: 'office', poly: p, base: 0.25, H: 3.9, floors: 8, rise: 0 }, how);
+    const f = faces(walls), sum = f.reduce((s, q) => s.map((v, k) => v + q.way[k] * q.area), [0, 0, 0]);
+    assert.ok(sum.every((v) => Math.abs(v) < 1e-3), 'it is not closed');
+    assert.ok(Math.abs(f.reduce((s, q) => s + (q.at[0] * q.way[0] + q.at[2] * q.way[2]) * q.area, 0) / 2 / (1 + 0.25 + 31.2 + 0.5) - 1025) < 1, 'its walls look inward');
+    const top = faces(roofs);
+    assert.ok(top.every((q) => q.way[1] > 0.99));
+    assert.ok(Math.abs(top.reduce((s, q) => s + q.area, 0) - 1025) < 0.01);
+  }
+  assert.ok(walls.t.every((v) => v >= 0 && v <= 1.0001), 'a wall reaches out of its picture');
+});
+
+test('what stands on a flat roof becomes a few boxes', () => {
+  const poly = [[-20, -10], [-20, 10], [20, 10], [20, -10]], seen = [];
+  for (let x = -19.5; x < 20; x++) for (let z = -9.5; z < 10; z++) seen.push([x, z, x > 0 && x < 8 && z > -4 && z < 4 ? 16 : 12]);
+  const list = humps(poly, seen, 1, 12);
+  assert.equal(list.length, 1);
+  const [x0, z0, x1, z1, h] = list[0];
+  assert.ok(Math.abs(x0) < 1.6 && Math.abs(x1 - 8) < 1.6 && Math.abs(z0 + 4) < 1.6 && Math.abs(z1 - 4) < 1.6 && Math.abs(h - 16) < 0.01);
+});
+
+test('a tree is round, stands on its spot and looks outward', () => {
+  let n = 0;
+  const s = new Sheet();
+  tree(s, 10, 5, -3, { h: 12, r: 3, low: 3, roll: () => (n = (n * 0.7 + 0.311) % 1), leaf: (u, v) => [u, v], bark: [0, 0] });
+  const f = faces(s);
+  const crown = f.filter((q) => q.at[1] > 9.5);
+  assert.ok(crown.length > 60 && crown.filter((q) => (q.at[0] - 10) * q.way[0] + (q.at[1] - 11.5) * q.way[1] + (q.at[2] + 3) * q.way[2] > 0).length > 0.8 * crown.length);
+  assert.ok(Math.max(...s.p.filter((_, i) => i % 3 === 1)) < 18.5 && s.t.every((v) => v >= 0 && v <= 1));
+});
+
+test('the ground lies where it is on Earth, and the piece next to it begins where it ends', () => {
+  const z = LAST, [x, y] = tileOf(42.7352, -73.7489, z), high = (lat, lon) => 60 + 3000 * (lat - 42.7352) + 2000 * (lon + 73.7489), a = ground({ z, x, y, high }), b = ground({ z, x: x + 1, y, high });
+  const world = (g, k) => { const m = g.at.matrix, [u, v, w] = g.sheet.p.slice(3 * k, 3 * k + 3); return [0, 1, 2].map((r) => m[r] * u + m[4 + r] * v + m[8 + r] * w + m[12 + r]); };
+  for (let j = 0; j <= 32; j += 8) assert.ok(Math.hypot(...world(a, j * 33 + 32).map((v, k) => v - world(b, j * 33)[k])) < 0.001);
+  assert.ok(faces(a.sheet).slice(0, 2048).every((f) => f.way[1] > 0.9));
+  const e = frame(latOf(y + 0.5, z), lonOf(x + 0.5, z), 0);
+  assert.ok(Math.abs(Math.hypot(...e.matrix.slice(12, 15)) - 6368500) < 3000);
+  assert.ok(Math.abs(a.floor(0, 0)) < 0.05);
+  const p = packed(a.sheet);
+  assert.ok(p.position.length === a.sheet.p.length && p.packed.count === p.index.length && p.ball[3] < 120);
+});
+
+test('a house stands on the piece its middle is in, once', () => {
+  const z = LAST, [x, y] = tileOf(42.7352, -73.7489, z), lat = latOf(y + 0.5, z), lon = lonOf(x + 0.98, z), home = { id: 'w1', ring: [[lon, lat], [lon + 0.0002, lat], [lon + 0.0002, lat - 0.0001], [lon, lat - 0.0001]] }, r = { turn: 0, at: [8.2, 5.5], poly: [[-8, -5], [-8, 5], [8, 5], [8, -5]], kind: 'office', H: 3, floors: 2, base: 0.25, rise: 0, tall: 7 };
+  const many = [x, x + 1].map((i) => { const land = ground({ z, x: i, y, high: () => 50 }), walls = new Sheet(); town({ z, x: i, y }, land, [home], { plan: () => r, style: () => style, walls, plain: [0, 0] }); return walls.ix.length; });
+  assert.deepEqual(many.map((n) => n > 0), [false, true]);
+});

@@ -1,0 +1,6 @@
+What one hears, as far as it is not worked out by tools/noises.py (all the others in here: our own, MIT like the program).
+
+blast-1.mp3 to blast-22.mp3   from "Red Library: Explosions", the optical sound effects library of the University of Southern California's School of Cinematic Arts, saved and
+                              put online by Craig Smith under CC0 1.0 (public domain)   https://archive.org/details/Red_Library_Explosions
+
+What was changed (tools/film_booms.py): single explosions cut out of the long recordings, less hiss, more of the lows and highs the film had swallowed, all of them about equally loud. Thank you!

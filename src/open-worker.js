@@ -1,0 +1,132 @@
+// Makes the pieces of the map without Google, away from the picture: gets what is needed for one from our own server, keeps the photos and lists it needs again and again, and
+// gives back the same as bvh-worker.js does for one of Google's tiles.
+import { measured, survey } from './real.js';
+import { spots } from './roof.js';
+import { Facades, leaves } from './facade.js';
+import { LAST, ROOM, SHARP, SIZE, ground, latOf, lonOf, packed, tileOf, town, tree } from './plot.js';
+import { NEAR, loose, treeOf } from './search-tree.js';
+import { Sheet } from './shells.js';
+
+const RAD = Math.PI / 180, MARGIN = 0.0004, GREEN = [[86, 104, 48], [70, 92, 44], [104, 116, 56], [48, 70, 46]]; // MARGIN: how much more than its square an aerial photo shows, in degrees, see aerial() in server.py
+const dice = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+
+/** Remembers the last few answers. What failed is asked for again after a while. */
+function keep(many, get) {
+  const all = new Map();
+  return (...key) => {
+    const id = key.join(), old = all.get(id);
+    if (old) { all.delete(id); all.set(id, old); return old; }
+    const p = get(...key);
+    all.set(id, p);
+    p.catch(() => setTimeout(() => { if (all.get(id) === p) all.delete(id); }, 15000));
+    if (all.size > many) { const [first] = all.keys(), gone = all.get(first); all.delete(first); gone.then((v) => { if (v?.close) setTimeout(() => v.close(), 20000); }, () => {}); } // somebody may still be drawing with it
+    return p;
+  };
+}
+const ask = async (what) => { const r = await fetch(`api/${what}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`${r.status} for ${what}`); return r; };
+const picture = async (what) => createImageBitmap(await (await ask(what)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+
+const sharp = keep(6, (row, col) => picture(`aerial?row=${row}&col=${col}`)), soft = keep(60, (z, x, y) => picture(`open/photo?z=${z}&x=${x}&y=${y}`));
+const soil = keep(40, async (row, col) => new Float32Array(await (await ask(`ground?row=${row}&col=${col}`)).arrayBuffer()));
+const rough = keep(40, async (z, x, y) => { // heights as colors: 256 times red, and green, and a 256th of blue, less 32,768
+  const b = await picture(`open/high?z=${z}&x=${x}&y=${y}`), c = new OffscreenCanvas(256, 256), g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(b, 0, 0); b.close();
+  const { data } = g.getImageData(0, 0, 256, 256), out = new Float32Array(65536);
+  for (let i = 0; i < 65536; i++) out[i] = data[4 * i] * 256 + data[4 * i + 1] + data[4 * i + 2] / 256 - 32768;
+  return out;
+});
+const seas = keep(9, async (row, col) => (await (await ask(`open/sea?lat=${row + 0.5}&lon=${col + 0.5}`)).json()).sea);
+const lists = keep(12, async (row, col) => { const l = await (await ask(`open/homes?row=${row}&col=${col}`)).json(); return { homes: l.buildings, trees: l.trees }; });
+const skyline = keep(30, async (squares) => (await ask(`open/skyline?squares=${squares}`)).json());
+
+const plans = new Map(); // what a building looks like: that takes a few milliseconds, and it is on several pieces
+function plan(b) {
+  const id = `${b.id}${b.scan ? '' : '-'}`;
+  if (plans.has(id)) return plans.get(id);
+  const [lon, lat] = b.ring[0], flat = (ring) => ring.map(([a, c]) => [(a - lon) * 111320 * Math.cos(lat * RAD), -(c - lat) * 110950]);
+  let r = null;
+  try { const s = survey(b, flat(b.ring), b.parts?.map((q) => ({ ...q, ring: flat(q.ring) }))); r = s && measured(s); } catch (err) { console.warn('no plan for', b.id, err.message); }
+  if (r && b.scan?.h && !r.wings && !r.holy && !r.layers) { const c = Math.cos(-r.turn), s = Math.sin(-r.turn); r.seen2 = spots(b.scan).map(([x, z, h]) => { const u = x - r.at[0], v = z - r.at[1]; return [u * c + v * s, v * c - u * s, h]; }); }
+  if (plans.size > 9000) plans.clear();
+  plans.set(id, r);
+  return r;
+}
+
+/** Between four neighbors in a square of numbers. */
+const between = (a, n, u, v) => { const x = Math.max(0, Math.min(n - 1.001, u)), y = Math.max(0, Math.min(n - 1.001, v)), i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, k = j * n + i; return (a[k] * (1 - f) + a[k + 1] * f) * (1 - g) + (a[k + n] * (1 - f) + a[k + n + 1] * f) * g; };
+/** The squares of a hundredth of a degree a box lies in. */
+const squares = ([w, s, e, n]) => { const out = []; for (let row = Math.floor(s * 100); row <= Math.floor(n * 100 - 1e-9); row++) for (let col = Math.floor(w * 100); col <= Math.floor(e * 100 - 1e-9); col++) out.push([row, col]); return out; };
+
+async function heights(z, x, y, box) {
+  const row = Math.floor((box[1] + box[3]) / 2), col = Math.floor((box[0] + box[2]) / 2), four = await seas(row, col), sea = (lat, lon) => { const f = lon - col, g = lat - row; return (four[0] * (1 - f) + four[1] * f) * (1 - g) + (four[2] * (1 - f) + four[3] * f) * g; };
+  if (z >= SHARP) {
+    const all = await Promise.all(squares(box).map(async ([r, c]) => [`${r}_${c}`, await soil(r, c).catch(() => null)])), known = new Map(all.filter(([, a]) => a?.some((v) => v)));
+    if (known.size === all.length) return (lat, lon) => { const r = Math.floor(lat * 100 + 1e-9), c = Math.floor(lon * 100 + 1e-9), a = known.get(`${r}_${c}`) ?? known.values().next().value; return between(a, 256, (lon * 100 - c) * 256 - 0.5, (r + 1 - lat * 100) * 256 - 0.5) + sea(lat, lon); };
+  }
+  const k = Math.max(0, z - 15), tile = await rough(z - k, x >> k, y >> k), n = 2 ** (z - k); // no finer than that
+  return (lat, lon) => between(tile, 256, ((lon + 180) / 360 * n - (x >> k)) * 256 - 0.5, ((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n - (y >> k)) * 256 - 0.5) + sea(lat, lon);
+}
+
+/** The photo of a piece, into the canvas: `part` pixels of it and a little more all around. */
+async function photo(g, z, x, y, box, part) {
+  const e = ROOM.edge, all = part + 2 * e, coarse = async () => { const up = Math.max(0, z - 16), b = await soft(z - up, x >> up, y >> up), s = b.width / 2 ** up; g.drawImage(b, (x & (2 ** up - 1)) * s, (y & (2 ** up - 1)) * s, s, s, 0, 0, all, all); return 1; }; // a part of a coarser one
+  Object.assign(g, { imageSmoothingEnabled: true, imageSmoothingQuality: 'high' });
+  if (z >= SHARP) {
+    const merc = (lat) => Math.asinh(Math.tan(lat * RAD)), [w, s, ea, n] = box, pw = (ea - w) / part, pn = (merc(n) - merc(s)) / part, X0 = w - e * pw, Y0 = merc(n) + e * pn;
+    const got = await Promise.all(squares(box).map(async ([row, col]) => ({ row, col, b: await sharp(row, col).catch(() => null) })));
+    if (got.some((q) => q.b)) {
+      if (got.some((q) => !q.b)) await coarse().catch(() => {}); // under what is missing
+      for (const { row, col, b } of got) if (b) { // where the photo of that square lies in ours
+        const a = (col / 100 - MARGIN - X0) / pw, c = (Y0 - merc(row / 100 + 0.01 + MARGIN)) / pn, wide = (0.01 + 2 * MARGIN) / pw, high = (merc(row / 100 + 0.01 + MARGIN) - merc(row / 100 - MARGIN)) / pn, x0 = Math.max(0, a), y0 = Math.max(0, c), x1 = Math.min(all, a + wide), y1 = Math.min(all, c + high);
+        if (x1 > x0 && y1 > y0) g.drawImage(b, (x0 - a) / wide * b.width, (y0 - c) / high * b.height, (x1 - x0) / wide * b.width, (y1 - y0) / high * b.height, x0, y0, x1 - x0, y1 - y0);
+      }
+      return got.length;
+    }
+  }
+  if (z >= SHARP) return coarse();
+  const four = await Promise.all( // four finer ones where there are any
+    [0, 1, 2, 3].map((i) => soft(z + 1, 2 * x + (i & 1), 2 * y + (i >> 1)).catch(() => null)));
+  if (!four.some(Boolean)) { const b = await soft(z, x, y); g.drawImage(b, 0, 0, all, all); return 1; }
+  four.forEach((b, i) => { if (b) g.drawImage(b, e + (i & 1) * part / 2 - (i & 1 ? 0 : e), e + (i >> 1) * part / 2 - (i >> 1 ? 0 : e), part / 2 + e, part / 2 + e); });
+  return 4;
+}
+
+async function piece({ z, x, y, turn, deep }) {
+  const box = [lonOf(x, z), latOf(y + 1, z), lonOf(x + 1, z), latOf(y, z)], near = z >= SHARP, some = z >= 14, part = some ? ROOM.ground : SIZE - 2 * ROOM.edge, canvas = new OffscreenCanvas(SIZE, SIZE), g = canvas.getContext('2d'), roll = dice(x * 73856093 ^ y * 19349663);
+  const about = near ? Promise.all(squares(box).map(([r, c]) => lists(r, c).catch(() => null))).then((l) => { const homes = new Map(l.flatMap((q) => q?.homes ?? []).map((b) => [b.id, b])); return { homes: [...homes.values()], trees: l.flatMap((q) => q?.trees ?? []) }; }) : some ? skyline(squares(box).map((q) => q.join('_')).join()).then((homes) => ({ homes, trees: [] }), () => null) : null;
+  const [high, known] = await Promise.all([heights(z, x, y, box), about, photo(g, z, x, y, box, part)]), land = ground({ z, x, y, high, part }), parts = [], { side, leaf } = ROOM;
+  let top = land.top, walls = null, paint = null;
+  if (some) {
+    GREEN.forEach((c, i) => leaves(g, i * leaf, side, leaf, c, roll));
+    g.fillStyle = '#5c5145'; g.fillRect(4 * leaf, side, 16, leaf); g.fillStyle = '#8d8c87'; g.fillRect(4 * leaf + 16, side, 24, leaf);
+  }
+  const spot = (px, py) => [px / SIZE, py / SIZE], bark = spot(4 * leaf + 8, side + 28), plain = spot(4 * leaf + 28, side + 28);
+  if (known?.homes.length) {
+    let style;
+    if (z === LAST) {
+      paint = new OffscreenCanvas(SIZE, SIZE);
+      const f = new Facades(paint.getContext('2d'), [0, 0, SIZE, SIZE], { rows: 8, long: 32, size: SIZE, roll });
+      walls = new Sheet();
+      style = (r) => f.style(r);
+    } else { const f = new Facades(g, [side, 0, SIZE - side, side], { rows: 9, long: 24, size: SIZE, floors: 2, roll }); style = (r) => f.style(r); }
+    top = town({ z, x, y }, land, known.homes, { plan, style, walls, plain });
+  }
+  if (known?.trees.length) for (const [lon, lat, h, r, low, fir] of known.trees) {
+    const [i, j] = tileOf(lat, lon, z);
+    if (i !== x || j !== y || (z < LAST && h < (z < 17 ? 9 : 5)) || (z < 17 && roll() < 0.35)) continue;
+    const [a, , b] = land.at.local(lat, lon, land.low), y0 = land.floor(a, b), c = fir ? 3 : Math.floor(roll() * 3), foot = Math.min(low ?? 0.3 * h, 0.6 * h);
+    tree(land.sheet, a, y0, b, { h, r: Math.max(1.2, r) * (z < 17 ? 1.25 : 1), low: foot, fir: Boolean(fir), roll, bark, few: z < LAST, leaf: (u, v) => spot((c + 0.02 + 0.96 * u) * leaf, side + (0.02 + 0.96 * v) * leaf) });
+    top = Math.max(top, land.low + h);
+  }
+  const m = land.at.matrix, t = (o) => [0, 1, 2].map((k) => turn[4 * k] * m[o] + turn[4 * k + 1] * m[o + 1] + turn[4 * k + 2] * m[o + 2]), matrix = [0, 4, 8, 12].flatMap((o) => [...t(o), o === 12 ? 1 : 0]); // the library turns everything over once more, so it is turned back first
+  for (const [sheet, c] of [[land.sheet, canvas], ...(walls?.ix.length ? [[walls, paint]] : [])]) {
+    const p = packed(sheet);
+    parts.push({ matrix, ...p, photo: c.transferToImageBitmap(), tree: deep < NEAR ? treeOf(p.position, p.index) : undefined });
+  }
+  return { copyright: near || some ? 'New York State ITS; USDA; USGS; OpenStreetMap contributors; FEMA' : 'USGS; Terrain Tiles on AWS', parts, low: land.low, top, give: parts.flatMap((p) => [p.position.buffer, p.index.buffer, p.packed.corners.buffer, p.photo, ...loose(p.tree)]) };
+}
+
+self.onmessage = async ({ data: { id, ...what } }) => {
+  if (what.stop) return;
+  try { const { give, ...out } = await piece(what); self.postMessage({ id, ...out }, [...new Set(give.filter(Boolean))]); } catch (err) { self.postMessage({ id, error: String(err?.message ?? err) }); }
+};

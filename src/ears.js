@@ -4,7 +4,8 @@ import { LEAF, MADE } from './kit.js';
 import { KNOBS, Mixer } from './mixer.js';
 
 const VOICES = 26, SOUND = 343, ALL = 0.55; // at once, meters per second, and how loud all of it is
-const OURS = ['blast', 'debris', 'collapse', 'beam', 'window', 'fire', 'meteor', 'splash', 'flyby']; // web/noises, worked out by tools/noises.py
+const LARGE = Array.from({ length: 11 }, (_, k) => `blast-${k + 1}`), SMALL = Array.from({ length: 11 }, (_, k) => `blast-${k + 12}`); // real explosions from old film sound: long ones that roll on, and short dry ones, see tools/film_booms.py
+export const OURS = ['blast', 'debris', 'collapse', 'beam', 'window', 'fire', 'meteor', 'splash', 'flyby', ...LARGE, ...SMALL]; // web/noises, the first nine worked out by tools/noises.py
 // noise: band in Hz, how narrow, how long it rings in seconds, how loud. tone: from, to in Hz, how long, how loud.
 const KIND = {
   [MADE.brick]: { noise: [950, 0.7, 0.16, 0.9], tone: [120, 60, 0.12, 0.5] },
@@ -34,12 +35,19 @@ export const CHIMES = {
   near: [[G4, 0, 0.5]], // an obstacle, more often the closer it is
 };
 
+/** Which one comes next: none of those that were just heard, so forty explosions in a row never sound like one that is played forty times. all: their names, heard: what was played, the newest last. */
+export function another(all, heard, luck = Math.random) {
+  const not = heard.slice(Math.max(0, heard.length - Math.floor(0.6 * all.length))), free = all.filter((k) => !not.includes(k));
+  return free[Math.min(free.length - 1, Math.floor(luck() * free.length))];
+}
+
 export class Ears {
   on = localStorage.getItem('drone_sound') !== 'off';
   #ends = []; // when each voice is done
   #tapes = {}; // real sounds, see files()
   #names = [];
   #rung = {}; // when each of them was last played
+  #blasts = []; // the last explosions: { name, at }
   #last = 0;
   #kept = null; // what plays for the ears while the sound of a clip is made
   at = null; // the second of the clip that is made right now
@@ -87,9 +95,9 @@ export class Ears {
 
   /** From here on nothing is heard, it goes into the sound of a clip. Say `at` for every picture. seconds: how long it can get at most. */
   record(seconds, rate) {
-    const { ctx, out, all, bus, noise, bells, roaring, motors, rush, burning, around, was, burnt, on } = this;
-    this.#kept = { ctx, out, all, bus, noise, bells, roaring, motors, rush, burning, around, was, burnt, on };
-    this.motors = this.rush = this.burning = this.around = this.was = this.burnt = undefined;
+    const { ctx, out, all, bus, noise, bells, roaring, motors, rush, blades, burning, around, was, burnt, on } = this;
+    this.#kept = { ctx, out, all, bus, noise, bells, roaring, motors, rush, blades, burning, around, was, burnt, on };
+    this.motors = this.rush = this.blades = this.burning = this.around = this.was = this.burnt = undefined;
     this.#ends = [];
     this.#rung = {};
     this.#last = 0;
@@ -302,6 +310,30 @@ export class Ears {
     to(m.air.gain, work ? hum.air * (hum.jet ? work * work : full * full) * 2 * near : 0, 0.09);
   }
 
+  /** A helicopter close by: four blades slap the air twenty-three times a second, and it whistles a bit. far: meters, or null when there is none, toward: how fast it comes closer, in m/s. */
+  rotor(far, toward = 0) {
+    const c = this.ctx;
+    if (!this.#plays || (far === null && !this.blades)) return;
+    if (!this.blades) {
+      const BEAT = 23.3, many = 24, n = Math.round(c.sampleRate * many / BEAT), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0), s = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain();
+      for (let i = 0, soft = 0, dull = 0; i < n; i++) {
+        const u = (i * many / n) % 1, t = u / BEAT, w = Math.random() * 2 - 1, k = Math.floor(i * many / n) % 4, hard = [1, 0.9, 0.97, 0.86][k]; // no two blades are quite alike
+        soft += (w - soft) * 0.22; dull += (w - dull) * 0.05;
+        d[i] = hard * (1.15 * Math.exp(-t * 95) * Math.sin(2 * Math.PI * 68 * t + 0.5) + 0.75 * Math.exp(-(((u - 0.1) / 0.11) ** 2)) * soft) + 0.55 * dull * (0.35 + 0.65 * Math.exp(-u * 3.2)) + 0.012 * Math.sin(2 * Math.PI * Math.round(1010 * n / c.sampleRate) * i / n);
+      }
+      Object.assign(s, { buffer: b, loop: true });
+      low.type = 'lowpass';
+      g.gain.value = 0;
+      s.connect(low).connect(g).connect(this.bus.world);
+      s.start();
+      this.blades = { s, low, g };
+    }
+    const m = this.blades, now = this.#now, near = far === null ? 0 : Math.min(1, 60 / (far + 35));
+    m.g.gain.setTargetAtTime(this.on && far !== null ? 0.85 * near : 0, now, 0.15);
+    m.low.frequency.setTargetAtTime(220 + 5200 * near * near, now, 0.15); // far away only the slap is left
+    m.s.playbackRate.setTargetAtTime(SOUND / (SOUND - Math.max(-90, Math.min(90, toward))), now, 0.2);
+  }
+
   /** The rush of air around a drone that falls, 0 to 1. */
   wind(full) {
     const c = this.ctx;
@@ -344,11 +376,20 @@ export class Ears {
   /** Something heavy falls into a lake, or goes off in it. r: how wide the hole in the water is, in meters. */
   splash(far, slow = 1, r = 5) { this.#tape('splash', { loud: Math.min(1.5, 1.2 * (r / 5) ** 0.7), far, slow, rest: 0.25, pitch: Math.max(0.8, Math.min(1.5, (5 / r) ** 0.25)) }); }
 
+  /** One of the recorded explosions that was not heard for a while: a long one for something large, a short dry one for a car. When a lot goes up at the same moment, each is a bit quieter. */
+  #blast(reach, o) {
+    const now = this.#now, some = (reach > 7.5 ? ['blast', ...LARGE] : SMALL).filter((n) => this.#tapes[n]), had = this.#blasts = this.#blasts.filter((b) => b.at <= now).slice(-40), close = had.filter((b) => b.at > now - 0.9).length;
+    if (close > 5 || (had.length && now - had.at(-1).at < 0.05)) return true; // nobody could tell them apart anymore
+    const name = some.length ? another(some, had.map((b) => b.name)) : 'blast', is = this.#tape(name, { ...o, loud: o.loud / Math.sqrt(1 + 0.6 * close) });
+    if (is) had.push({ name, at: now });
+    return is;
+  }
+
   /** An explosion. wet: in water, which keeps most of it to itself. */
   boom(far, slow = 1, real = true, reach = 10, wet = false) {
     const c = this.ctx;
     if (!this.on || !this.#plays) return;
-    const t = this.#now + far / SOUND, size = Math.max(0.3, Math.min(1.25, (reach / 10) ** 0.8)), loud = size * Math.min(1, 60 / (far + 25)), long = 2.4 * Math.sqrt(size) / (0.4 + 0.6 * slow), tape = real && this.#tape('blast', { loud: (wet ? 0.7 : 1.6) * size, far, slow, rest: 0.4, pitch: Math.max(0.85, Math.min(1.35, (10 / reach) ** 0.25)) }); // a small one is quieter and higher
+    const t = this.#now + far / SOUND, size = Math.max(0.3, Math.min(1.25, (reach / 10) ** 0.8)), loud = size * Math.min(1, 60 / (far + 25)), long = 2.4 * Math.sqrt(size) / (0.4 + 0.6 * slow), tape = real && this.#blast(reach, { loud: (wet ? 0.7 : 1.6) * size, far, slow, rest: 0.4, pitch: Math.max(0.85, Math.min(1.35, (10 / reach) ** 0.25)) }); // a small one is quieter and higher
     if (tape && !wet) this.#tape('debris', { loud: 0.6, far, slow, rest: 6, after: 1.1 / (0.3 + 0.7 * slow) }); // what flew up comes down again
     const n = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(), o = c.createOscillator(), og = c.createGain();
     n.buffer = this.noise;

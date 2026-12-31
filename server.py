@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import openmap
 import overpass
 import roads
 import sky
@@ -83,6 +84,11 @@ def put_key(d):
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "key.txt").write_text(key, encoding="utf-8")
     return {"ok": True}
+
+
+def about():
+    """What the page wants to know when it flies over the map without Google. This does not count as a map load."""
+    return {"used": load("usage.json", {}).get(time.strftime("%Y-%m"), 0), "cap": CAP, "scope": ROOTS["/scope/"].is_dir(), "sounds": sorted(f.stem for f in (ROOTS["/"] / "sounds").glob("*.mp3"))}
 
 
 def session():
@@ -870,7 +876,11 @@ def buildings(lat, lon, reach=180):
     """What stands within reach (meters) of a spot, from the squares around it. new: squares whose laser scan nobody has read yet."""
     if not (-85 <= lat <= 85 and -180 <= lon <= 180):
         raise Refused(400, "Those coordinates are not on Earth")
-    dy, dx = reach / 110_950, reach / 111_320 / math.cos(math.radians(lat))
+    return among(lat, lon, reach / 110_950, reach / 111_320 / math.cos(math.radians(lat)))
+
+
+def among(lat, lon, dy, dx):
+    """The same within so many degrees to the north and south, and to the east and west."""
     out, new, wood, lots, things = {}, [], [], {}, {}
     near = lambda x, y: abs(x - lon) < dx and abs(y - lat) < dy
     for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
@@ -901,6 +911,29 @@ def buildings(lat, lon, reach=180):
         if rank and any(r < rank and s > 0.3 * size and inside(x, y, o["ring"]) for r, s, o in known):
             del out[b["id"]]
     return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "later": bool(LATER), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
+
+
+_skylines = {}
+
+
+def skyline(row, col):
+    """What one sees of a square from far away: its large and its high buildings, as far as somebody has been there already. Only outlines and heights, so it is quick."""
+    file, scans = DATA / f"buildings/{row}_{col}.json", DATA / f"buildings/{row}_{col}.scan.json"
+    if not file.exists():
+        return []
+    age = (file.stat().st_mtime, scans.stat().st_mtime if scans.exists() else 0)
+    if _skylines.get((row, col), (None,))[0] != age:
+        about, seen, out = load(f"buildings/{row}_{col}.json", None) or {}, load(f"buildings/{row}_{col}.scan.json", None) or {}, []
+        for b in moved(about.get("homes", []), seen.get("rings")):
+            s, h = seen.get(b["id"]), b.get("h")
+            if s and s.get("h"):
+                known = sorted(v for v in base64.b64decode(s["h"]) if v < 255)
+                if known:
+                    h = max(known[int(0.85 * len(known))] * s["u"], 2.4) if not (b.get("floors") or 0) > 5 else h
+            if (h or 0) > 9 or area_of(b["ring"]) > 700:
+                out.append({**{k: b[k] for k in ("id", "ring", "kind", "made", "floors", "from", "parts") if b.get(k)}, "h": h})
+        _skylines[row, col] = (age, out)
+    return _skylines[row, col][1]
 
 
 def page_file(path):
@@ -1045,6 +1078,17 @@ class Page(BaseHTTPRequestHandler):
                 return ({"buildings": square(int(ask["row"]), int(ask["col"]))},)
             case "GET", "/api/scan":
                 return scan(int(ask["row"]), int(ask["col"])), "application/octet-stream"
+            case "GET", "/api/about":
+                return (about(),)
+            case "GET", "/api/open/homes":
+                row, col = int(ask["row"]), int(ask["col"])
+                return (among(row / 100 + 0.005, col / 100 + 0.005, 0.00499, 0.00499),)
+            case "GET", "/api/open/skyline":
+                return ([b for s in ask["squares"].split(",")[:80] for b in skyline(*map(int, s.split("_")))],)
+            case "GET", "/api/open/sea":
+                return (openmap.sea(float(ask["lat"]), float(ask["lon"]), get, load, save),)
+            case "GET", ("/api/open/photo" | "/api/open/high"):
+                return *openmap.square(path.rsplit("/", 1)[1], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "open"), "max-age=864000"
             case "GET", "/api/aerial":
                 return aerial(int(ask["row"]), int(ask["col"])), "image/jpeg"
             case "POST", "/api/scan":

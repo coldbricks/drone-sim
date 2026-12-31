@@ -29,6 +29,7 @@ import { Vr } from './vr.js';
 import { World } from './world.js';
 import { RUN } from './strike.js';
 import { ARMS, KINDS, Wreck, nameOf } from './wreck.js';
+import { News } from './news.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
 import { byHand, give } from './slices.js';
@@ -57,6 +58,8 @@ const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // me
 const LAMP = Math.cos(23 * RAD), BRIGHT = 1.7; // how wide its light is, and how bright
 const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0, -1, 0); // how fast slewing goes, and how high up one can send it
 
+const OPEN = new URLSearchParams(location.search).has('open'); // the map without Google, see open.js
+document.body.classList.toggle('openmap', OPEN);
 if (location.search.includes('vr')) for (const a of document.querySelectorAll('a[href^="http"]')) a.replaceWith(...a.childNodes); // this window runs without the browser's sandbox: no other website is ever opened in it, see show() in server.py
 const canvas = $('view'), AGAIN = 'drone_vr', second = sessionStorage.getItem(AGAIN); // set when the headset hangs on the other graphics card of this computer, see putOn()
 const plain = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }; // the scene is drawn into a picture of its own, see finish.js
@@ -257,6 +260,7 @@ const actions = {
     if (slewing) slew(false);
     if (landing?.on) landing.stop?.();
     wreck.clear();
+    news.clear();
     crash?.clear();
     flung.clear();
     blown = false;
@@ -676,6 +680,28 @@ function notice(dt, idle) {
   noticed = 0;
 }
 
+/** The helicopter of the news, see news.js: once per picture. Gives it the way skies.js wants to have it, or null. */
+const news = new News({ told: (what) => reported(what) }), _heli = new Vector3(), _tail = new Vector3();
+let smoked = 0;
+const reported = () => {};
+function newsroom(dt, now) {
+  if (play !== 'wreck' || !skies.set.planes) { news.home(); ears.rotor(null); return null; }
+  if (replay?.on) { ears.rotor(null); return null; }
+  const eye = world.toEarth(drone.pos), p = news.tick(dt, now, { drone: drone.crashed ? null : eye, floor: (lat, lon) => { world.toWorld(lat, lon, eye.h, _heli); const y = world.floorAt(_heli.x, _heli.z); return y === null ? null : world.toEarth(_heli.setY(y)).h; } });
+  if (!p) { ears.rotor(null); return null; }
+  world.toWorld(p.at.lat, p.at.lon, p.at.h, _heli);
+  const far = _heli.distanceTo(camera.position), way = p.at.way * RAD;
+  ears.rotor(p.turns ? far : null, far < newsroom.far ? (newsroom.far - far) / Math.max(dt, 0.004) : -(far - newsroom.far) / Math.max(dt, 0.004));
+  newsroom.far = far;
+  if (news.job === 'fall') {
+    if (now > smoked) { smoked = now + 0.07; _tail.set(-Math.sin(way), 0.1, Math.cos(way)).multiplyScalar(4.5).add(_heli); const [x, y, z] = wreck.into(_tail); wreck.dust.send(x, y, z, Math.random() - 0.5, 0.8, Math.random() - 0.5, 1.6 + Math.random(), 1.5, wreck.clock, 4.5); }
+  } else if (!p.down) {
+    if (wreck.airborne().some((b) => b.at.distanceTo(_heli) < b.r + 5.2)) { news.hit(); ears.hit(1, 4, far); ears.hit(0.8, 3, far); } else if (!drone.crashed && drone.pos.distanceTo(_heli) < 4.6 + drone.kind.r) { news.hit(); ears.hit(1, 4, 3); if (!drone.kind.tough) breakUp(12); }
+  }
+  return p;
+}
+newsroom.far = 0;
+
 /** It comes apart: in a hard crash, or too high. From here on the pieces fall on their own, and one watches from outside. */
 function breakUp(speed, high = false) {
   const { ram, far } = drone.kind, hit = drone.crashed?.vel; // how it hit, before it bounced off
@@ -759,6 +785,7 @@ async function go(a) {
   document.title = `${a.name} - Drone Sim`;
   curtain(a.name, '', a.story);
   skies?.fresh();
+  news.home();
   world.hurry(true);
   wreck.clear();
   const at = a.start ?? a.spot;
@@ -1077,7 +1104,8 @@ function onward(t) {
   if (skies && !busy) look2(dt, watched);
   notice(dt, !drone.landed && !drone.crashed && !drone.auto && drone.vel.length() < 0.6 && !slewing && !replay?.on && play !== 'rescue' && document.hasFocus());
   const raid = skies && !busy && wreck?.raider();
-  if (skies) skies.extra = raid ? [{ hex: '1a', type: 'C130', call: '', army: true, free: true, down: false, speed: RUN.speed, at: { ...world.toEarth(raid.at), way: (Math.atan2(raid.way.x, -raid.way.z) * 180 / Math.PI + 360) % 360, bank: 0, climb: raid.climb } }] : [];
+  const paper = skies && !busy && wreck ? newsroom(dt, t / 1000) : null;
+  if (skies) skies.extra = [...(paper ? [paper] : []), ...(raid ? [{ hex: '1a', type: 'C130', call: '', army: true, free: true, down: false, speed: RUN.speed, at: { ...world.toEarth(raid.at), way: (Math.atan2(raid.way.x, -raid.way.z) * 180 / Math.PI + 360) % 360, bank: 0, climb: raid.climb } }] : [])];
   if (skies && !busy) skies.tick(dt, { drone, earth: world.toEarth(drone.pos), agl: env.ground === null ? null : drone.pos.y - env.ground, flying: !drone.landed && !drone.crashed && !slewing && !watched, camera, size, high: vr.on ? { angle: 0.021 } : 15 * size.y / innerHeight, clear: play === 'wreck', plain: play === 'rescue' || Boolean(landing?.blind), dot: wreck.dot, night: Math.min(1, Math.max(0, (2 - sunNow.height) / 8)) });
   if (roadway && !busy) {
     const view = { pos: drone.pos, camera, pixel: wreck.dot, wide: vr.on ? 0.3 : Math.cos(Math.atan(Math.tan(camera.fov * RAD / 2) * Math.hypot(1, camera.aspect))), dark: air.night ?? 0, sea: skies.sky.sea ?? 0, calm: !wreck.hovers };
@@ -1241,10 +1269,10 @@ async function clip([width, height] = [1920, 1080]) {
         see(now);
         ears.roar(wreck.loud, 0.6 * camera.position.distanceTo(wreck.spot(replay.facts.spot, _v)), slowly());
         c.drawImage(canvas, 0, 0, width, height);
-        const lines = [credits(clock), `${wreck.town.homes.size ? `${OURS} · ` : ''}For promotional purposes only`], high = Math.round(height / 60), logo = $('credit').querySelector('img'), wide = 5.6 * high; // Google wants its logo there, a good fifth taller than the letters
+        const lines = OPEN ? [credits(clock)] : [credits(clock), `${wreck.town.homes.size ? `${OURS} · ` : ''}For promotional purposes only`], high = Math.round(height / 60), logo = OPEN ? null : $('credit').querySelector('img'), wide = logo ? 5.6 * high : -0.6 * high; // Google wants its logo there, a good fifth taller than the letters
         c.font = `600 ${high}px system-ui, sans-serif`;
         c.textBaseline = 'middle';
-        lines.forEach((text, k) => { const y = height - (lines.length - k) * high * 1.45, x = 0.7 * high + (k ? 0 : wide + 0.6 * high); c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, y, x + c.measureText(text).width + 0.7 * high, high * 1.45); c.fillStyle = '#fff'; c.fillText(text, x, y + high * 0.74); if (!k) c.drawImage(logo, 0.7 * high, y + 0.12 * high, wide, wide * 22 / 105); });
+        lines.forEach((text, k) => { const y = height - (lines.length - k) * high * 1.45, x = 0.7 * high + (k ? 0 : wide + 0.6 * high); c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, y, x + c.measureText(text).width + 0.7 * high, high * 1.45); c.fillStyle = '#fff'; c.fillText(text, x, y + high * 0.74); if (!k && logo) c.drawImage(logo, 0.7 * high, y + 0.12 * high, wide, wide * 22 / 105); });
         if (i % 4 === 0) await pause();
         return page;
       }, sound: () => { sounds = false; return ears.recorded(); } });
@@ -1514,7 +1542,7 @@ function show(dt, how) {
   sideways += ((calm && seat.view <= INSIDE && !drone.crashed ? Math.min(1, Math.max(0, Math.abs(drone.yawRate) - 0.25) / 0.9) * 0.9 : 0) - sideways) * (1 - Math.exp(-dt / 0.15));
   const now = {
     dt, name: flying(), mode: `${play === 'wreck' ? `${armed()} · ` : ''}${drone.gear.name}`, speed: [text('spdNow'), text('spdUnit')], height: [text('altNow'), text('altUnit')], up: text('vs'), home: text('home'), time: text('time'), say: { text: $('say').hidden ? '' : text('say'), level: $('say').className },
-    tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: ['Google Maps', ...named.slice(0, 1).map(() => named.join('; ')), text('ours')].filter(Boolean).join(' · '), google: `Google Maps · ${named.join('; ')}`, score: replay?.on ? `REPLAY ${text('reelTime')}` : wreck.on && !$('score').hidden ? [text('cost'), text('part') && `${text('part')} DOWN`].filter(Boolean).join(' · ') : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
+    tip: $('tip').hidden ? '' : [...$('tip').childNodes].map((x) => x.textContent).join(' '), credit: [...(OPEN ? [] : ['Google Maps']), ...named.slice(0, 1).map(() => named.join('; ')), text('ours')].filter(Boolean).join(' · '), google: `${OPEN ? '' : 'Google Maps · '}${named.join('; ')}`, score: replay?.on ? `REPLAY ${text('reelTime')}` : wreck.on && !$('score').hidden ? [text('cost'), text('part') && `${text('part')} DOWN`].filter(Boolean).join(' · ') : '', load: busy ? `${area?.name ?? ''} ${part}%` : '', keys: labels(),
   };
   if (onFoot() && !drone.crashed && !busy) { // where is it?
     const way = _v.copy(drone.pos).sub(camera.position), l = way.length(), room = new Vector3().copy(way.divideScalar(l)).applyQuaternion(_turned.copy(seat.around).invert()), off = Math.atan2(room.x, -room.z) + heading(vr.head.q), a = Math.round(Math.atan2(Math.sin(off), Math.cos(off)) / RAD);
@@ -1556,13 +1584,13 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
 (async () => {
   curtain('DRONE SIM');
   try {
-    const s = await api('session', { method: 'POST' });
+    const s = OPEN ? await api('about') : await api('session', { method: 'POST' });
     fetch('towers.json').then((r) => r.json()).then((t) => Object.assign(RADIO, t)).catch((err) => console.warn('what the towers are called', err));
-    $('gpu').textContent = `${/RTX \d+|Intel|AMD|SwiftShader/i.exec(card)?.[0] ?? 'GPU'} · MAP LOAD ${s.used} OF ${s.cap} FREE ONES THIS MONTH`;
+    $('gpu').textContent = `${/RTX \d+|Intel|AMD|SwiftShader/i.exec(card)?.[0] ?? 'GPU'} · ${OPEN ? 'OPEN MAP, NO GOOGLE' : `MAP LOAD ${s.used} OF ${s.cap} FREE ONES THIS MONTH`}`;
     sim.gpu = card;
     ears.files(s.sounds ?? []);
     $('scope').parentElement.hidden = !s.scope;
-    world = new World({ key: s.key, scene, renderer, light, roomy: strong, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
+    world = new World({ key: s.key, open: OPEN, scene, renderer, light, roomy: strong, renew: async () => { try { await api('session', { method: 'POST' }); return true; } catch (err) { say(err.message, 'warn', 0); return false; } } });
     course = new Course(world, ({ ring, of, t, done, record }) => {
       input.rumble(done ? 260 : 70, done ? 0.7 : 0.25, 0.6);
       ears.chime(done && of > 1 ? 'good' : 'ring');
@@ -1574,7 +1602,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
       failed: (why, worked) => say(worked ? 'THE DEMOLITION STOPPED. START OVER (F10) BRINGS IT BACK.' : /WebGPU|too small/.test(why) ? `WRECK DOES NOT RUN HERE: ${why}` : 'THE DEMOLITION STOPPED. Reload the page.', 'warn', 9),
       cost: (bill) => { if (!replay.on) judge(bill); },
       boom: (at, reach, out, wet) => {
-        if (!replay.on) crash?.boom(at, reach, out);
+        if (!replay.on) { crash?.boom(at, reach, out); if (skies) news.bang(world.toEarth(at), performance.now() / 1000, reach); }
         if (reach > 7) aside2('big', 3200);
         const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
         ears.boom(d, slowly(), true, reach, wet);
@@ -1677,4 +1705,4 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     if (err.need === 'key') askKey(err.message); else curtain('DRONE SIM', err.message);
   }
 })();
-window.sim = Object.assign(sim, { scene, camera, renderer, actions, areas, ears, ARMS, KINDS, rescue, search0: () => search, lens, pace, timer, finish, heat, flakes });
+window.sim = Object.assign(sim, { news, scene, camera, renderer, actions, areas, ears, ARMS, KINDS, rescue, search0: () => search, lens, pace, timer, finish, heat, flakes });

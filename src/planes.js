@@ -1,8 +1,7 @@
 // The real planes in the air around here (traffic.js), as one sees them: models that other people made and gave away (web/planes/CREDITS.txt), as long as the real ones, in the colors of their airline as far as they are known, with
 // their lights, their gear down when they are low, and a white trail when they are high up in the cold. tools/planes.mjs makes them.
-import { BufferAttribute, BufferGeometry, CircleGeometry, Color, CustomBlending, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, OneFactor, PlaneGeometry, Points, Quaternion, ShaderMaterial, SphereGeometry, TextureLoader, Vector3, ZeroFactor } from 'three';
+import { BufferAttribute, BufferGeometry, CircleGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, OneFactor, PlaneGeometry, Points, Quaternion, ShaderMaterial, TextureLoader, Vector3, ZeroFactor } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { AIR_PARS } from './air.js';
 import { shape, tail } from './traffic.js';
 
@@ -10,9 +9,10 @@ const MOST = 48, FAR = 70; // so many of one kind at once; below so many pixels 
 const RAD = Math.PI / 180, COLD = 8800; // meters: from there on it is cold enough for a trail, nearly always
 /** Where the tail begins, in lengths of the plane: [how far back, how high], and who really flies it the way it is painted. */
 const KINDS = {
-  a320: { fin: [0.24, 0.004] }, b737: { fin: [0.22, -0.026], own: { swa: /^SWA/ } }, crj9: { fin: [0.27, 0.026] }, e145: { fin: [0.22, 0.024] }, e170: { fin: [0.22, -0.006], own: { ual: /^(UAL|ASH)/ } }, c130: { fin: [0.18, -0.02], prop: true }, c17: { fin: [9, 9] }, c172: { fin: [9, 9], prop: true }, heli: { fin: [9, 9] },
+  a320: { fin: [0.24, 0.004] }, b767: { fin: [0.25, -0.014] }, b777: { fin: [0.3, -0.004] }, a380: { fin: [0.24, -0.032] }, cl60: { fin: [0.165, 0.042] }, b737: { fin: [0.22, -0.026], own: { swa: /^SWA/ } }, crj9: { fin: [0.27, 0.026] }, e145: { fin: [0.22, 0.024] }, e170: { fin: [0.22, -0.006], own: { ual: /^(UAL|ASH)/ } }, c130: { fin: [0.18, -0.02], prop: true }, c17: { fin: [9, 9] }, c172: { fin: [9, 9], prop: true }, heli: { fin: [0.32, -0.01], own: { sky: /^SKY1$/ } },
 };
-const GRAY = new Color(0x767f86), WHITE = new Color(0xffffff);
+const GRAY = new Color(0x767f86), OLIVE = new Color(0x4b4f3b), WHITE = new Color(0xffffff);
+const OWN = [0x1d3f72, 0x8c1a1f, 0x2b3036, 0xb8bcc0, 0xb08a1e, 0x14573a, 0x3d6d9e, 0xa8481a]; // tails of those that belong to nobody one knows
 const _m = new Matrix4(), _n = new Matrix4(), _t = new Matrix4(), _c = new Color(), _p = new Vector3(), _q = new Quaternion(), _s = new Vector3(), _v = new Vector3();
 
 /** What a plane of a type looks like: { model: which of ours, paint: whose colors it has, or null }. */
@@ -24,16 +24,6 @@ export function painted(p) {
 export const nose = ({ climb = 0, speed = 0, down = false }) => (down ? 0 : climb + 2.4 + 4.5 * Math.min(1, Math.max(0, (95 - speed) / 40)) * (speed > 45 ? 1 : 0.2));
 /** Is its gear out? low: how high it is over the closest airport, in meters, or null. */
 export const wheels = ({ down, speed }, low) => down || (low !== null && low < 560 && speed < 105);
-
-/** A helicopter out of simple shapes, one unit long, nose at -z. */
-function heli() {
-  const paint = (g, hex) => { const c = _c.set(hex), n = g.attributes.position.count, a = new Float32Array(3 * n); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], 3 * i); g.setAttribute('color', new BufferAttribute(a, 3)); return g.index ? g.toNonIndexed() : g; }, at = (g, x, y, z, a = 0) => g.rotateX(a).translate(x, y, z), body = 0xd7dade, dark = 0x15181d, metal = 0x6d747b;
-  const parts = [paint(at(new SphereGeometry(1, 20, 14).scale(0.075, 0.075, 0.17), 0, 0, -0.17), body), paint(at(new SphereGeometry(1, 18, 12).scale(0.07, 0.066, 0.1), 0, 0.008, -0.262), dark), paint(at(new SphereGeometry(1, 14, 10).scale(0.042, 0.034, 0.12), 0, 0.075, -0.12), body), paint(at(new CylinderGeometry(0.012, 0.034, 0.42, 12), 0, 0.03, 0.19, Math.PI / 2), body),
-    paint(new PlaneGeometry(0.1, 0.17).rotateY(Math.PI / 2).translate(0, 0.075, 0.41), 0xa8231d), paint(new PlaneGeometry(0.17, 0.04).rotateX(-Math.PI / 2).translate(0, 0.035, 0.33), body), paint(at(new CylinderGeometry(0.007, 0.007, 0.06, 8), 0, 0.125, -0.13), metal), ...[-1, 1].flatMap((s) => [paint(at(new CylinderGeometry(0.005, 0.005, 0.34, 6), s * 0.075, -0.115, -0.17, Math.PI / 2), metal), ...[-0.25, -0.1].map((z) => paint(new CylinderGeometry(0.004, 0.004, 0.07, 5).rotateZ(s * 0.5).translate(s * 0.058, -0.085, z), metal))])];
-  const g = mergeGeometries(parts.map((x) => { x.deleteAttribute('uv'); return x; }));
-  const blades = mergeGeometries([0, 1, 2, 3].map((i) => new PlaneGeometry(0.03, 0.44).translate(0, 0.24, 0).rotateZ(i * Math.PI / 2).rotateX(-Math.PI / 2).translate(0, 0.152, -0.13)));
-  return { body: g, blades, props: [[0, 0.153, -0.13, 0.46, 'up'], [0.012, 0.085, 0.44, 0.075, 'side']], ground: -0.12, left: [-0.075, 0, -0.17], right: [0.075, 0, -0.17], tail: [0, 0.16, 0.42], top: [0, 0.11, -0.12], belly: -0.075 };
-}
 
 const POINTS = { vertexShader: 'attribute vec4 tint; attribute float wide; uniform vec2 dot0; varying vec4 ink; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * p; float far = max(1., -p.z), one = far * dot0.x, big = max(wide, one * dot0.y); ink = vec4(tint.rgb * tint.a, 1.) * min(1., .3 + 2600. / far); gl_PointSize = 2. * big / one; if (tint.a <= .001) gl_Position = vec4(2., 2., 2., 1.); }',
   fragmentShader: 'varying vec4 ink; void main() { vec2 p = gl_PointCoord * 2. - 1.; float r = dot(p, p); if (r > 1.) discard; gl_FragColor = vec4(ink.rgb * (exp(-r * 5.) + .8 * smoothstep(.3, .1, r)), 0.); }' };
@@ -74,7 +64,7 @@ export class Planes {
 
   /** The surface of one kind: lit like everything else, with air in front of it. plain: a white one, whose tail gets the colors of its airline. */
   #skin(map, { fin }, plain) {
-    const m = new MeshStandardMaterial({ map, roughness: 0.38, metalness: 0, vertexColors: !map, side: map ? 0 : DoubleSide }), { light } = this;
+    const m = new MeshStandardMaterial({ map, roughness: 0.38, metalness: 0 }), { light } = this;
     m.userData.warm = { value: 4 };
     light.dress(m);
     const dressed = m.onBeforeCompile;
@@ -87,14 +77,14 @@ export class Planes {
         .replace('#include <map_fragment>', `#include <map_fragment>${plain ? '\n{ float back0 = fin.x + max(0., .06 - (vPart.y - fin.y)) * .9; diffuseColor.rgb *= vPart.z > back0 && vPart.y > fin.y && abs(vPart.x) < .02 ? vTail : vCoat; }' : ''}`)
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (heatOn < .5) gl_FragColor.rgb = airBetween(gl_FragColor.rgb, inWorld - cameraPosition);');
     };
-    m.customProgramCacheKey = () => `plane ${Boolean(map)} ${plain}`;
+    m.customProgramCacheKey = () => `plane ${plain}`;
     return m;
   }
 
   /** The shapes of one model, once. */
   #model(name) {
     let m = this.#models.get(name);
-    if (!m) this.#models.set(name, m = name === 'heli' ? Promise.resolve(heli()) : new GLTFLoader().loadAsync(`planes/${name}.glb`).then((g) => { const out = { ...g.userData }; g.scene.traverse((o) => { if (o.isMesh) out[o.name] = o.geometry; }); return out; }));
+    if (!m) this.#models.set(name, m = new GLTFLoader().loadAsync(`planes/${name}.glb`).then((g) => { const out = { ...g.userData }; g.scene.traverse((o) => { if (o.isMesh) out[o.name] = o.geometry; }); return out; }));
     return m;
   }
 
@@ -104,13 +94,13 @@ export class Planes {
     let k = this.#kinds.get(key);
     if (k) return k;
     this.#kinds.set(key, k = { ready: false, n: { body: 0, gear: 0, blades: 0, far: 0, discs: 0 } });
-    const pic = model === 'heli' ? null : new TextureLoader().loadAsync(`planes/${model}${paint ? `_${paint}` : ''}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: 'srgb', minFilter: LinearMipmapLinearFilter }));
+    const pic = new TextureLoader().loadAsync(`planes/${model}${paint ? `_${paint}` : ''}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: 'srgb', minFilter: LinearMipmapLinearFilter }));
     k.loading = Promise.all([this.#model(model), pic]).then(([know, map]) => {
-      const skin = this.#skin(map, KINDS[model], Boolean(map) && !paint && !['c172', 'c17'].includes(model)), coat = new InstancedBufferAttribute(new Float32Array(3 * MOST), 3), tailed = new InstancedBufferAttribute(new Float32Array(3 * MOST), 3);
+      const skin = this.#skin(map, KINDS[model], !paint && !['c172', 'c17'].includes(model)), coat = new InstancedBufferAttribute(new Float32Array(3 * MOST), 3), tailed = new InstancedBufferAttribute(new Float32Array(3 * MOST), 3);
       k.parts = {};
       for (const part of ['body', 'gear', 'blades', 'far']) {
         if (!know[part]) continue;
-        const g = know[part].clone(), c = coat.clone(), t = tailed.clone(), mesh = new InstancedMesh(g, part === 'blades' && !map ? new MeshStandardMaterial({ color: 0x15181d, side: DoubleSide }) : skin, MOST);
+        const g = know[part].clone(), c = coat.clone(), t = tailed.clone(), mesh = new InstancedMesh(g, skin, MOST);
         g.setAttribute('coat', c); g.setAttribute('tailed', t);
         mesh.instanceMatrix.setUsage(DynamicDrawUsage);
         Object.assign(mesh, { frustumCulled: false, count: 0 });
@@ -156,21 +146,23 @@ export class Planes {
     for (const p of list) {
       const { at } = p, is = at && painted(p);
       if (!is) { p.spot = null; continue; }
-      const ground = floor(p), h = p.down || at.h === null ? ground : Math.max(at.h, ground ?? -Infinity), k = this.#kind(is.model, is.paint), { know } = k;
+      const ground = floor(p) ?? (p.free && p.down ? at.h : null), h = p.down || at.h === null ? ground : Math.max(at.h, ground ?? -Infinity), k = this.#kind(is.model, is.paint), { know } = k;
       if (h === null) { p.spot = null; continue; }
-      const long = is.long, stands = know ? -know.ground * long : 1.5, y = p.down ? h + stands : ground !== null ? Math.max(h, ground + stands) : h, out = low(p), gear = wheels(p, out);
+      const long = is.long, stands = know ? -know.ground * long : 1.5, y = p.down ? h + stands : ground !== null ? Math.max(h, ground + stands) : h, out = low(p), gear = p.gear || wheels(p, out), lies = is.model === 'heli' ? { climb: 0.35 * at.climb - 2.4 - 5 * Math.min(1, p.speed / 60), speed: 0, down: p.down } : { climb: at.climb, speed: p.speed, down: p.down }; // a helicopter flies with its nose down
       _m.multiplyMatrices(world.geo.matrixWorld, world.frame(at.lat, at.lon, y, at.way, _n));
       (p.spot ??= new Vector3()).setFromMatrixPosition(_m);
       p.far = p.spot.distanceTo(camera.position);
       p.long = long;
-      _m.multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(1, 0, 0), nose({ climb: at.climb, speed: p.speed, down: p.down }) * RAD))).multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(0, 0, 1), -at.bank * RAD))).scale(_s.set(long, long, long));
+      _m.multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(1, 0, 0), nose(lies) * RAD))).multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(0, 0, 1), -at.bank * RAD))).scale(_s.set(long, long, long));
       if (!k.ready) continue;
-      const near = long / (p.far * dot) > FAR, coat = p.army || is.model === 'c130' && !p.call?.match(/^[A-Z]{3}\d/) ? GRAY : WHITE, back = _c.set(tail(p.call, p.army ? 0x767f86 : undefined)); // the ski planes from Schenectady are gray with an orange tail
+      const near = long / (p.far * dot) > FAR, green = is.model === 'heli' && (p.army || /^(H60|UH60|S70|H47|H53|H64)$/.test(p.type)), coat = green ? OLIVE : p.army || is.model === 'c130' && !p.call?.match(/^[A-Z]{3}\d/) ? GRAY : WHITE, back = green ? OLIVE : _c.set(tail(p.call, p.army ? 0x767f86 : is.model === 'heli' || is.model === 'cl60' ? OWN[(parseInt(p.hex, 16) || 0) % OWN.length] : undefined)); // the ski planes from Schenectady are gray with an orange tail
       this.#put(k, near || !k.parts.far ? 'body' : 'far', _m, coat, back);
       if (near && gear) this.#put(k, 'gear', _m, WHITE, WHITE);
-      const turns = !p.down || p.speed > 1;
+      const turns = p.turns ?? (!p.down || p.speed > 1);
       if (near && !turns) this.#put(k, 'blades', _m, WHITE, WHITE);
-      if (near && turns) for (const [x, y1, z, r, how] of know.props ?? []) { _t.makeTranslation(x, y1, z); if (how === 'up') _t.multiply(_n.makeRotationX(-Math.PI / 2)); else if (how === 'side') _t.multiply(_n.makeRotationY(Math.PI / 2)); this.#put(k, 'discs', _t.premultiply(_m).scale(_s.set(r, r, r))); }
+      if (near && turns) for (const [x, y1, z, r, how, lean = 0] of know.props ?? []) {
+        if (how === 'up') this.#put(k, 'blades', _t.makeTranslation(x, y1, z).multiply(_n.makeRotationAxis(_v.set(0, Math.cos(lean), -Math.sin(lean)), 36 * clock % (2 * Math.PI))).multiply(_n.makeTranslation(-x, -y1, -z)).premultiply(_m), WHITE, WHITE); // a rotor one can see
+        _t.makeTranslation(x, y1, z); if (how === 'up') _t.multiply(_n.makeRotationX(-Math.PI / 2 - lean)).multiply(_n.makeRotationZ(36 * clock % (2 * Math.PI))); else if (how === 'side') _t.multiply(_n.makeRotationY(Math.PI / 2)); this.#put(k, 'discs', _t.premultiply(_m).scale(_s.set(r, r, r))); }
       if (is.model !== 'heli' && at.h > COLD && white < MOST && !p.down) { // the trail: as long as it flew in half a minute, more or less, and a few hundred feet behind its engines
         const luck = (parseInt(p.hex, 16) || 1) % 17 / 17, l = p.speed * (14 + 46 * luck);
         _t.makeTranslation(_p.set(0, 0, 0.9).applyMatrix4(_m));

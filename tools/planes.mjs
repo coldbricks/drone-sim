@@ -7,26 +7,79 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import { box, colorAt, ff, load, look, pictures, twins } from './mesh.js';
 
 const legs = (n, x, y, z) => n === 'legs';
+/** A leg with two wheels under each wing and one under the nose, as long as a 737 needs them. */
+const TWINS = (wheel, leg) => {
+  const low = -0.1605;
+  for (const s of [-1, 1]) { for (const d of [-0.011, 0.011]) wheel(s * 0.0724 + d, low + 0.0143, -0.004, 0.0143, 0.0106); leg(s * 0.0724, low + 0.0143, -0.108, -0.004, 0.0035); wheel(s * 0.005, low + 0.0088, -0.4, 0.0088, 0.0052); }
+  leg(0, low + 0.0088, -0.125, -0.4, 0.0028);
+};
 // file: where it is in the folder. nose: where it points in there. fine: at most so many triangles. gear, blades, off: which triangles are landing gear, propellers, and what does not belong into the sky. n: name of the surface, x, y, z: the
 // middle, with the plane one unit long, its nose at z = -0.5 and up as y. wheels: a 737 in the air has none, so it gets some for the ground. shut: from there to its nose the left side is the right one, mirrored. glass: windows, as outlines from
-// the side, [z, y] each.
+// the side, [z, y] each. only: names of its parts, where other things stand around it. even: its fin is what is in the middle. dark: glass one could see through. warp: where every spot of it goes, or null, with clean cuts at some z. more: other paints, name -> color at a spot.
 const PANES = [[[-0.3692, 0.0026], [-0.3823, 0.0026], [-0.3966, -0.0117], [-0.3962, -0.0123], [-0.3715, -0.0154], [-0.3692, -0.0142]], [[-0.3849, 0.0037], [-0.3962, 0.0051], [-0.4146, -0.008], [-0.4005, -0.0115], [-0.3977, -0.0103]],
   ...Array.from({ length: 17 }, (_, i) => { const z = -0.2792 + 0.0265 * i; return [[z, -0.0145], [z + 0.0008, -0.0154], [z + 0.0067, -0.0154], [z + 0.0075, -0.0145], [z + 0.0075, -0.0066], [z + 0.0067, -0.0057], [z + 0.0008, -0.0057], [z, -0.0066]]; })];
 /** Paint without an airline, for all the others that fly this type: white, with windows, doors and lines as they are. fin: from which height on it is the tail. more: what this one needs besides, 'pane', 'white' or nothing. */
 const plain = (fin, more = () => null) => (c, [x, y, z]) => {
   const hi = Math.max(...c), sat = (hi - Math.min(...c)) / Math.max(hi, 1), is = z > 0.2 && y > fin && Math.abs(x) < 0.02 ? 'white' : more(x, y, z, hi, sat, c);
   if (is === 'pane') return [30, 34, 42];
+  if (is === 'tire') return [27, 27, 29];
+  if (is === 'metal') return [150, 153, 157];
+  if (is === 'line') return [176, 180, 184];
   if (is === 'white' || (hi > 46 && sat > 0.2)) return [228, 230, 232];
   return hi > 120 ? c.map((v) => 0.4 * v + 0.6 * 230) : c;
 };
+/** Letters out of strokes, one high and WIDE wide, leaning a bit. ink(text, u, v): how far inside the line it is there, in heights of a letter: more than 0 is ink. */
+const LETTER = { S: [[1, 1, 0, 1], [0, 1, 0, 0.52], [0, 0.52, 1, 0.52], [1, 0.52, 1, 0], [1, 0, 0, 0]], K: [[0, 0, 0, 1], [1, 1, 0.08, 0.46], [0.36, 0.62, 1, 0]], Y: [[0, 1, 0.5, 0.5], [1, 1, 0.5, 0.5], [0.5, 0.5, 0.5, 0]], O: [[0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, 0], [1, 0, 0, 0]], N: [[0, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 1]], E: [[0, 0, 0, 1], [0, 1, 1, 1], [0, 0.52, 0.8, 0.52], [0, 0, 1, 0]], 1: [[0.5, 0, 0.5, 1], [0.5, 1, 0.12, 0.72]] }, SLIM = 0.62, STEP = 0.96;
+const ink = (text, u, v, thick = 0.1) => { let best = -9; [...text].forEach((k, i) => { for (const [a, b, c, d] of LETTER[k] ?? []) { const x0 = i * STEP + a * SLIM + 0.16 * b, x1 = i * STEP + c * SLIM + 0.16 * d, dx = x1 - x0, dy = d - b, t = Math.max(0, Math.min(1, ((u - x0) * dx + (v - b) * dy) / (dx * dx + dy * dy))); best = Math.max(best, thick - Math.hypot(u - x0 - t * dx, v - b - t * dy)); } }); return best; };
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, k)));
+/** The body of the Dauphin without its navy colors: how light it is there, 1 as painted, less in a gap, or null where it is something else: glass, a wheel, the rotor, the hole of an engine. */
+const bare = (c, [x, y, z]) => {
+  const hi = Math.max(...c), lo = Math.min(...c), X = Math.abs(x), wheel = y < -0.111 && ((Math.abs(z + 0.292) < 0.02 && X < 0.025) || (Math.abs(z + 0.015) < 0.022 && X > 0.045)), hub = z > -0.13 && z < -0.03 && y > 0.088, blade = X < 0.035 && z < 0.36 && Math.abs(y - 0.0985 - 0.0872 * (z + 0.082)) < 0.009;
+  if (wheel || hub || blade || (X > 0.13 && y > 0.05)) return null;
+  if (y < -0.095 && ((z > -0.31 && z < -0.21 && X < 0.018) || (z > -0.035 && z < 0.075 && X > 0.03))) return 0.9; // where the wheels go
+  if (z > 0.06 && z < 0.27 && y > -0.066 && y < -0.026 && X > 0.004) return 1; // here was the name of a navy
+  if (hi < 46) return null;
+  if (hi > 150 || (hi - lo) / hi > 0.4) return 1;
+  return Math.max(0.55, Math.min(1.04, (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) / 89)) ** 0.8;
+};
+/** The helicopter of the news: white, blue below, with a stripe in between, and its name on the boom. */
+const news = (c, at) => {
+  const k = bare(c, at); if (k === null) return c;
+  const [x, y, z] = at, white = [203, 206, 209], blue = [22, 58, 124], flame = [240, 116, 30], line = -0.079 + 0.052 * (z + 0.35), dot = 900, tail = z - 0.332 - 0.42 * (y + 0.02); // dot: about so many of them are one long
+  let q = mix(white, flame, (line + 0.008 - y) * dot); q = mix(q, blue, (line - y) * dot); q = mix(q, flame, (tail + 0.011) * dot); q = mix(q, blue, tail * dot);
+  if (Math.abs(x) > 0.004 && z > 0.05 && z < 0.29) q = mix(q, blue, ink('SKY ONE', (x > 0 ? 0.264 - z : z - 0.082) / 0.0275, (y + 0.0435) / 0.0275) * 0.0275 * dot + 0.5);
+  if (Math.abs(x) > 0.03) { const u = (x > 0 ? 0.008 - z : z - 0.008), v = y + 0.044; q = mix(q, blue, (0.031 - Math.hypot(u, v)) * dot + 0.5); q = mix(q, white, ink('1', u / 0.032 + 0.36, v / 0.032 + 0.5, 0.13) * 0.032 * dot + 0.5); }
+  return q.map((v) => v * k);
+};
+/** A CRJ back to what it was made of, the Challenger, a business jet: the same fuselage, only longer in front of the wing and behind it. */
+const slot = (z, a, b, by) => (z > b ? by : z > a ? by * (z - a) / (b - a) : 0);
 const PLANES = {
-  b737: { file: 'boeing-737-max-8-southwest/source/untitled.glb', nose: '+z', fine: 4800, gear: legs, wheels: true, own: 'swa', plain: plain(-0.022, (x, y, z, hi, sat) => (Math.abs(x) > 0.03 && Math.abs(x) < 0.05 && y > -0.0732 && y < -0.0628 && z < 0.36 ? (hi < 178 && sat < 0.36 ? 'pane' : 'white') : null)) },
+  b737: { file: 'boeing-737-max-8-southwest/source/untitled.glb', nose: '+z', fine: 4800, gear: legs, wheels: TWINS, own: 'swa', plain: plain(-0.022, (x, y, z, hi, sat) => (Math.abs(x) > 0.03 && Math.abs(x) < 0.05 && y > -0.0732 && y < -0.0628 && z < 0.36 ? (hi < 178 && sat < 0.36 ? 'pane' : 'white') : null)) },
   a320: { file: 'white-airbus-a320-200/source/a320.glb', nose: '+z', fine: 2400, gear: (n, x, y) => y < -0.1175 && Math.abs(x) < 0.125 },
   e145: { file: 'embraer-erj-145/source/erj145.obj', nose: '-x', fine: 7000, gear: (n, x, y, z) => y < -0.0695 && Math.abs(x) < 0.1 && (z < -0.38 || Math.abs(z - 0.055) < 0.04), off: (n, x, y, z) => z < -0.27 && Math.hypot(x, y + 0.0219) > 0.0455 && !(Math.abs(x) < 0.012 && y < 0), shut: -0.307, glass: PANES, plain: plain(0.026) }, // its door is open, with stairs, and its windows are white
   e170: { file: 'united_airlines_erj_170.glb', nose: '+z', fine: 8000, gear: (n, x, y, z) => y < -0.1195 && Math.abs(x) < 0.104 && (Math.abs(z) < 0.035 || z < -0.335), own: 'ual', plain: plain(-0.004, (x, y, z) => (z > -0.295 && z < 0.055 && y > -0.0385 && y < -0.0165 ? 'white' : null)) },
   crj9: { file: 'airplane_crj-900_cityjet.glb', nose: '+z', fine: 6000, gear: (n, x, y) => y < -0.0668 && Math.abs(x) < 0.095, plain: plain(0.028, (x, y, z, hi, sat, c) => (z > 0.3 && y > 0 && Math.abs(x) < 0.012 ? 'white' : z > -0.466 && z < -0.406 && y > -0.0125 && y < 0.0062 && (sat > 0.1 || hi < 150) ? 'pane' : Math.abs(x) < 0.015 ? null : y > 0.0004 && y < 0.0145 && z > -0.355 && z < -0.24 ? 'white' : y > -0.0165 && y < 0.0004 && z > -0.36 && z < 0.26 && c[2] >= c[0] && sat > 0.12 ? 'pane' : null)) },
   c172: { file: 'cessna_172_skyhawk.glb', nose: '+z', fine: 6500, blades: (n, x, y) => n === 'Propelli' && Math.hypot(x, y + 0.0115) > 0.012 },
   c130: { file: 'lockheed_c-130_hercules.glb', nose: '+z', fine: 7500, gear: (n, x, y) => /wheel|plane_body/.test(n) && y < -0.15 && Math.abs(x) < 0.09, blades: (n, x, y, z) => n === 'plane_body' && z < -0.196 && z > -0.21 && Math.abs(x) > 0.12, plain: plain(-0.02, (x, y, z, hi) => (z > -0.4 && hi > 34 ? 'white' : null)) },
+  b767: { file: 'boeing_757_quantas_free_interior.glb', only: /^Compone375$/, nose: '+z', fine: 7500, slim: 0.05, shut: 1, gear: (n, x, y, z) => (Math.abs(x) > 0.04 && Math.abs(x) < 0.1 && y < -0.093 && Math.abs(z) < 0.04) || (Math.abs(x) < 0.014 && y < -0.1015 && z < -0.4), // the file says 757, but it is a 767-300. One half of it is without a flaw: that becomes both
+    plain: plain(-0.02, (x, y, z, hi) => { const door = Math.abs(x) > 0.024 && y > -0.0755 && y < -0.0335 && [0.273, -0.3915].map((at) => Math.abs(z - at)).find((d) => d < 0.0105); if (door !== undefined && door !== false) return door > 0.0093 || y > -0.0347 || y < -0.0743 ? 'line' : 'white'; return y < -0.1195 && Math.abs(x) < 0.1 ? (hi > 120 ? 'tire' : 'metal') : hi < 130 && ((Math.abs(x) > 0.03 && y > -0.064 && y < -0.036) || (z < -0.44 && y > -0.054)) ? 'pane' : (y < -0.085 && Math.abs(x) < 0.046 && Math.abs(z) < 0.036) || (y < -0.085 && Math.abs(x) < 0.013 && z < -0.4 && y > -0.112) || hi > 120 ? 'white' : null; }) },
+  b777: { file: 'boeing_777-300er_model.glb', nose: '-x', fine: 9000, slim: 0.05, even: true, gear: (n, x, y, z) => (Math.abs(x) > 0.047 && Math.abs(x) < 0.0955 && y < -0.0725 && z > -0.045 && z < 0.03) || (Math.abs(x) < 0.017 && y < -0.0862 && Math.abs(z + 0.42) < 0.022), plain: plain(-0.002) },
+  a380: { file: 'airbus_a380-800_model_without_landing_gear.glb', nose: '+z', fine: 8500, slim: 0.056, even: true, gear: legs, plain: plain(-0.03), wheels: (wheel, leg) => { // two legs with four wheels under the wings, two with six under the belly
+    const low = -0.1765, r = 0.0097, w = 0.0072;
+    for (const s of [-1, 1]) for (const [x, z, axles, top] of [[0.0857, -0.0386, [-0.0117, 0.0117], -0.118], [0.0362, 0.0065, [-0.0234, 0, 0.0234], -0.135]]) { for (const d of axles) for (const e of [-0.0093, 0.0093]) wheel(s * x + e, low + r, z + d, r, w); leg(s * x, low + r, top, z, 0.0034); }
+    for (const e of [-0.0062, 0.0062]) wheel(e, low + 0.0087, -0.4326, 0.0087, 0.006);
+    leg(0, low + 0.0087, -0.13, -0.4326, 0.003);
+  } },
+  cl60: { file: 'airplane_crj-900_cityjet.glb', nose: '+z', fine: 6000, slim: 0.068, gear: (n, x, y) => y < -0.109 && Math.abs(x) < 0.15,
+    plain: (c, [x, y, z]) => { const w = 0.613 * z + 0.0775, X = Math.abs(x); if (X > 0.064 && X < 0.22 && y > -0.1 && y < -0.045 && z > -0.16 && z < 0.16) return [229, 231, 233]; return PLANES.crj9.plain(c, [0.613 * x, 0.613 * y, w >= 0.084 ? w + 0.116 : w > 0.064 ? w + 0.076 : w > -0.069 ? 0.045 + (w - 0.045) / 0.76 : w > -0.079 ? w - 0.036 : w - 0.271]); }, // the paint of the long one, from where each spot was
+    warp: ([x, y, z], m) => { // m: the middle of the triangle. Its wings get smaller around the wheels
+      const X = Math.abs(m[0]), wing = X > 0.039 && m[1] < 0 && m[2] > -0.12 && m[2] < 0.15, legs = m[1] < -0.0668 && X < 0.095 && m[2] > 0;
+      if (legs) return [x * 0.95, y, z];
+      if (wing) return [Math.sign(x) * (Math.min(Math.abs(x), 0.039) + Math.max(0, Math.abs(x) - 0.039) * 0.88), y, 0.045 + (z - 0.045) * 0.76];
+      if ((m[2] > -0.35 && m[2] < -0.115) || (m[2] > 0.07 && m[2] < 0.14) || (m[2] > 0.16 && m[2] < 0.2)) return null;
+      return [m[1] > 0.055 && m[2] > 0.35 ? x * 0.82 : x, y, 0.045 + (z - 0.045) + slot(-z, -0.045, 0.105, 0.036) + slot(-z, 0.115, 0.35, 0.235) - slot(z, 0.045, 0.07, 0.006) - slot(z, 0.07, 0.14, 0.07) - slot(z, 0.16, 0.2, 0.04)];
+    }, cuts: [-0.35, -0.115, 0.07, 0.14, 0.16, 0.2] },
+  heli: { file: 'airbus-helicopter_s365_dauphin.glb', nose: '-x', fine: 9000, slim: 0.08, dark: /^transparent/, gear: (n, x, y) => /texture/.test(n) && y < -0.113, blades: (n) => /mainrotor/.test(n), spin: [[0, 0.0985, -0.082, 0.418, 'up', 0.0872]], plain: (c, at) => { const k = bare(c, at); return k === null ? c : [232, 234, 236].map((v) => v * k); }, more: { sky: news } },
   c17: { file: 'boeing_c-17b_globemaster_iii.glb', nose: '+x', fine: 8000, gear: (n, x, y) => n === 'polygon.0' || (y < -0.1515 && Math.abs(x) < 0.1) },
 };
 const TURN = { '+z': (x, y, z) => [-x, y, -z], '-z': (x, y, z) => [x, y, z], '-x': (x, y, z) => [-z, y, x], '+x': (x, y, z) => [z, y, -x] };
@@ -87,6 +140,16 @@ function shut(g, z) {
   for (let t = 0; t < b.m.length; t++) for (let i = 0; i < 3; i++) { const o = 9 * t + 3 + i; [b.p[o], b.p[o + 3]] = [b.p[o + 3], b.p[o]]; if (i < 2) { const q = 6 * t + 2 + i; [b.uv[q], b.uv[q + 2]] = [b.uv[q + 2], b.uv[q]]; } } // the other way around, or its skin would look inward
   return { ...a, p: Float64Array.from([...a.p, ...b.p]), uv: Float64Array.from([...a.uv, ...b.uv]), m: Uint16Array.from([...a.m, ...b.m]) };
 }
+/** Every corner goes to where warp(corner, middle of its triangle) says. What it gives null for is gone. */
+function bend(g, warp, cuts) {
+  for (const z of cuts) g = cut(g, z);
+  const keep = [], out = Float64Array.from(g.p);
+  for (let t = 0; t < g.m.length; t++) {
+    const o = 9 * t, m = [0, 1, 2].map((i) => (g.p[o + i] + g.p[o + 3 + i] + g.p[o + 6 + i]) / 3), to = [0, 1, 2].map((c) => warp([...g.p.subarray(o + 3 * c, o + 3 * c + 3)], m));
+    if (to.every(Boolean)) { keep.push(t); out.set(to.flat(), o); }
+  }
+  return twins(some({ ...g, p: out }, keep));
+}
 const within = (l, x, y) => { let is = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if ((l[i][1] > y) !== (l[j][1] > y) && x < (l[j][0] - l[i][0]) * (y - l[i][1]) / (l[j][1] - l[i][1]) + l[i][0]) is = !is; return is; };
 
 /** So many triangles at most, as close to the shape as that goes. */
@@ -99,11 +162,12 @@ function thin(w, most, off = 0.02) {
 const VIEWS = [['left', [-1, 0, 0], [0, 1, 0], 1], ['right', [1, 0, 0], [0, 1, 0], 1], ['top', [0, 1, 0], [0, 0, -1], 0.62], ['bottom', [0, -1, 0], [0, 0, -1], 0.5], ['front', [0, 0, -1], [0, 1, 0], 0.62], ['back', [0, 0, 1], [0, 1, 0], 0.5]].map(([name, eye, up, much]) => ({ name, eye, up, right: cross(up, eye), much }));
 const WIDE = 2048, EDGE = 10, CHIP = 8, CHIPS = 3; // the picture of the paint, room around every side of it, and three rows for plain colors
 
-/** The paint from six sides in one picture. glass: see above. as: what becomes of a color at a spot. */
-function photo(g, glass = [], as = null) {
+/** The paint from six sides in one picture. glass: see above. as: what becomes of a color at a spot. slim: its fuselage is not wider than that to each side. Then no wing stands in front of its windows, and what is farther out is there once more, smaller. */
+function photo(g, glass = [], as = null, slim = 0) {
+  const sides = slim ? [...VIEWS.map((v) => (v.name === 'left' || v.name === 'right' ? { ...v, slim } : v)), ...VIEWS.slice(0, 2).map((v) => ({ ...v, much: 0.42 }))] : VIEWS;
   const { lo, hi } = box(g.p), out = (v, w) => [0, 1, 2].reduce((s, i) => s + Math.abs(v[i]) * (w[i] ?? 0), 0), size = hi.map((v, i) => v - lo[i]), mid = lo.map((v, i) => (v + hi[i]) / 2);
   const place = (k) => { // shelves: the high ones first
-    const list = VIEWS.map((v) => ({ v, k: k * v.much, w: Math.ceil(out(v.right, size) * k * v.much) + 2 * EDGE, h: Math.ceil(out(v.up, size) * k * v.much) + 2 * EDGE })).sort((a, b) => b.h - a.h);
+    const list = sides.map((v) => ({ v, k: k * v.much, w: Math.ceil(out(v.right, size) * k * v.much) + 2 * EDGE, h: Math.ceil(out(v.up, size) * k * v.much) + 2 * EDGE })).sort((a, b) => b.h - a.h);
     let x = 0, y = 0, high = 0;
     for (const q of list) { if (x + q.w > WIDE) { x = 0; y += high; high = 0; } if (q.w > WIDE) return null; Object.assign(q, { x, y }); x += q.w; high = Math.max(high, q.h); }
     return y + high <= WIDE - CHIPS * CHIP ? list : null;
@@ -112,7 +176,7 @@ function photo(g, glass = [], as = null) {
   while (!(list = place(k))) k *= 0.985;
   const rgb = Buffer.alloc(3 * WIDE * WIDE), full = new Uint8Array(WIDE * WIDE);
   for (const q of list) {
-    const { v } = q, s = look(g, v.right, v.up, v.eye, 0, true, { wide: 2 * q.w, high: 2 * q.h, k: 2 * q.k, at: [dot(mid, v.right), dot(mid, v.up)], flat: true });
+    const { v } = q, s = look(v.slim ? some(g, [...g.m.keys()].filter((t) => Math.abs(g.p[9 * t] + g.p[9 * t + 3] + g.p[9 * t + 6]) < 3 * slim)) : g, v.right, v.up, v.eye, 0, true, { wide: 2 * q.w, high: 2 * q.h, k: 2 * q.k, at: [dot(mid, v.right), dot(mid, v.up)], flat: true });
     q.near = new Float32Array(q.w * q.h).fill(-Infinity);
     for (let y = 0; y < q.h; y++) for (let x = 0; x < q.w; x++) {
       let n = 0; const c = [0, 0, 0];
@@ -142,7 +206,7 @@ function nearest(g, p) {
 }
 
 /** Every triangle gets its paint from the side it is seen best from, and smooth light where the skin is smooth. */
-function dress(w, shot, g, off = 0.0035, as = (c) => c) {
+function dress(w, shot, g, off = 0.0035, as = (c) => c, others = []) {
   const n = w.index.length / 3, P = (i) => w.at.subarray(3 * i, 3 * i + 3), face = Array.from({ length: n }, (_, t) => { const [a, b, c] = [0, 1, 2].map((k) => P(w.index[3 * t + k])); return cross(sub(b, a), sub(c, a)); }), flat = face.map(unit), around = new Map();
   for (let i = 0; i < w.index.length; i++) { const l = around.get(w.index[i]); if (l) l.push(Math.floor(i / 3)); else around.set(w.index[i], [Math.floor(i / 3)]); }
   const known = new Map(), position = [], normal = [], uv = [], index = [];
@@ -158,10 +222,10 @@ function dress(w, shot, g, off = 0.0035, as = (c) => c) {
     }
     let chip = null;
     if (!best) { // hidden from all six sides: one plain color
-      const col = as(nearest(g, spots[0]).slice(0, 3), spots[0]).map((x) => Math.round(x / 10) * 10), key = col.join();
+      const raw = nearest(g, spots[0]).slice(0, 3), tone = (how) => how(raw, spots[0]).map((x) => Math.min(255, Math.round(x / 10) * 10)), col = tone(as), cols = others.map((o) => tone(o.how)), key = [col, ...cols].join();
       shot.lost++;
       chip = shot.chips.get(key);
-      if (chip === undefined) { shot.chips.set(key, chip = Math.min(shot.chips.size, CHIPS * WIDE / CHIP - 1)); const x0 = chip % (WIDE / CHIP) * CHIP, y0 = WIDE - CHIPS * CHIP + Math.floor(chip / (WIDE / CHIP)) * CHIP; for (let y = 0; y < CHIP; y++) for (let x = 0; x < CHIP; x++) for (let i = 0; i < 3; i++) shot.rgb[3 * ((y0 + y) * WIDE + x0 + x) + i] = Math.min(255, col[i]); }
+      if (chip === undefined) { shot.chips.set(key, chip = Math.min(shot.chips.size, CHIPS * WIDE / CHIP - 1)); const x0 = chip % (WIDE / CHIP) * CHIP, y0 = WIDE - CHIPS * CHIP + Math.floor(chip / (WIDE / CHIP)) * CHIP; for (let y = 0; y < CHIP; y++) for (let x = 0; x < CHIP; x++) for (let i = 0; i < 3; i++) { const o = 3 * ((y0 + y) * WIDE + x0 + x) + i; shot.rgb[o] = col[i]; others.forEach((p, q) => { p.rgb[o] = cols[q][i]; }); } }
     }
     for (let k = 0; k < 3; k++) {
       const i = w.index[3 * t + k], p = c[k], near = around.get(i).reduce((s, o) => (dot(flat[o], flat[t]) > 0.72 ? s.map((x, j) => x + face[o][j]) : s), [0, 0, 0]), m = unit(near), at = best ? [best.x + (dot(p, best.v.right) - dot(shot.mid, best.v.right)) * best.k + best.w / 2, best.y + best.h / 2 - (dot(p, best.v.up) - dot(shot.mid, best.v.up)) * best.k].map((x) => x / WIDE) : [(chip % (WIDE / CHIP) + 0.5) * CHIP / WIDE, 1 - ((CHIPS - Math.floor(chip / (WIDE / CHIP))) * CHIP - CHIP / 2) / WIDE];
@@ -174,14 +238,12 @@ function dress(w, shot, g, off = 0.0035, as = (c) => c) {
   return { position, normal, uv, index };
 }
 
-/** Wheels for one that has none: a leg with two of them under each wing and one under the nose. */
-function wheels(g) {
+/** Wheels for one that has none. make(wheel, leg) says where they are. */
+function wheels(g, make) {
   const p = [], tire = g.materials.push({ name: 'legs', color: [0.1, 0.1, 0.11, 1], image: null }) - 1, metal = g.materials.push({ name: 'legs', color: [0.66, 0.67, 0.69, 1], image: null }) - 1, m = [], quad = (a, b, c, d, k) => { p.push(...a, ...b, ...c, ...a, ...c, ...d); m.push(k, k); }, N = 14;
   const wheel = (x, y, z, r, w) => { for (let i = 0; i < N; i++) { const at = (j, s, q = r) => [x + s * w / 2, y + q * Math.sin(j * 2 * Math.PI / N), z + q * Math.cos(j * 2 * Math.PI / N)]; quad(at(i, -1), at(i + 1, -1), at(i + 1, 1), at(i, 1), tire); for (const s of [-1, 1]) { quad(at(i, s, r * 0.55), at(i + 1, s, r * 0.55), at(i + 1, s), at(i, s), tire); quad([x + s * w * 0.42, y, z], [x + s * w * 0.42, y, z], at(i + 1, s, r * 0.55), at(i, s, r * 0.55), metal); } } };
   const leg = (x, y0, y1, z, r) => { for (let i = 0; i < 6; i++) { const at = (j, y) => [x + r * Math.cos(j * Math.PI / 3), y, z + r * Math.sin(j * Math.PI / 3)]; quad(at(i, y0), at(i + 1, y0), at(i + 1, y1), at(i, y1), metal); } };
-  const low = -0.1605;
-  for (const s of [-1, 1]) { for (const d of [-0.011, 0.011]) wheel(s * 0.0724 + d, low + 0.0143, -0.004, 0.0143, 0.0106); leg(s * 0.0724, low + 0.0143, -0.108, -0.004, 0.0035); wheel(s * 0.005, low + 0.0088, -0.4, 0.0088, 0.0052); }
-  leg(0, low + 0.0088, -0.125, -0.4, 0.0028);
+  make(wheel, leg);
   const n = g.m.length;
   return { ...g, p: Float64Array.from([...g.p, ...p]), uv: Float64Array.from([...g.uv, ...new Array(6 * m.length).fill(0)]), m: Uint16Array.from([...g.m, ...m]), twin: Uint8Array.from([...g.twin, ...m.map(() => 0)]) };
 }
@@ -208,26 +270,30 @@ function pack(file, parts, extras) {
 
 const round = (v) => +v.toFixed(4), farthest = (at, way) => { let best = -Infinity, p = null; for (let i = 0; i < at.length; i += 3) { const d = at[i] * way[0] + at[i + 1] * way[1] + at[i + 2] * way[2]; if (d > best) { best = d; p = [at[i], at[i + 1], at[i + 2]].map(round); } } return p; };
 for (const name of only.length ? only : Object.keys(PLANES)) {
-  const { file, nose, fine, gear = () => false, blades = () => false, off = () => false, wheels: bare, shut: door, glass, plain: as, own } = PLANES[name], turn = TURN[nose];
-  let g = twins(pictures(load(join(folder, file)), 4096));
+  const { file, only: some1, nose, fine, gear = () => false, blades = () => false, off = () => false, wheels: rolls, shut: door, even, dark, warp, cuts = [], glass, slim, plain: as, own, more = {}, spin: rotor } = PLANES[name], turn = TURN[nose];
+  let g = twins(pictures(load(join(folder, file), some1), 4096));
+  if (dark) for (const m of g.materials) if (dark.test(m.name)) Object.assign(m, { pic: null, color: [0.05, 0.06, 0.08, 1] });
   for (let i = 0; i < g.p.length; i += 3) g.p.set(turn(g.p[i], g.p[i + 1], g.p[i + 2]), i);
-  const { lo, hi } = box(g.p), k = 1 / (hi[2] - lo[2]), mid = lo.map((v, i) => (v + hi[i]) / 2);
-  for (let i = 0; i < g.p.length; i++) g.p[i] = (g.p[i] - mid[i % 3]) * k;
-  if (bare) g = wheels(g);
+  const unit1 = () => { const { lo, hi } = box(g.p), k = 1 / (hi[2] - lo[2]), mid = lo.map((v, i) => (v + hi[i]) / 2); for (let i = 0; i < g.p.length; i++) g.p[i] = (g.p[i] - mid[i % 3]) * k; };
+  unit1();
+  if (even) { let top = -9, x = 0, n = 0; for (let i = 1; i < g.p.length; i += 3) top = Math.max(top, g.p[i]); for (let i = 1; i < g.p.length; i += 3) if (g.p[i] > top - 0.01) { x += g.p[i - 1]; n++; } for (let i = 0; i < g.p.length; i += 3) g.p[i] -= x / n; }
+  if (warp) { g = bend(g, warp, cuts); unit1(); }
+  if (rolls) g = wheels(g, rolls);
   if (door) g = shut(g, door);
   const middle = (g, t) => [0, 1, 2].map((i) => (g.p[9 * t + i] + g.p[9 * t + 3 + i] + g.p[9 * t + 6 + i]) / 3), kind = (g, t) => { const at = [g.materials[g.m[t]].name, ...middle(g, t)]; return off(...at) ? 'off' : blades(...at) ? 'blades' : gear(...at) ? 'gear' : 'body'; };
   g = some(g, [...g.m.keys()].filter((t) => kind(g, t) !== 'off'));
-  const skin = outside(g), of = [...skin.m.keys()].map((t) => kind(skin, t)), only1 = (what) => some(skin, [...of.keys()].filter((t) => of[t] === what)), shot = photo(skin, glass, as);
+  const skin = outside(g), of = [...skin.m.keys()].map((t) => kind(skin, t)), only1 = (what) => some(skin, [...of.keys()].filter((t) => of[t] === what)), shot = photo(skin, glass, as, slim), others = Object.entries(more).map(([paint, how]) => ({ paint, how, rgb: photo(skin, glass, how, slim).rgb }));
   const body = weld(only1('body')), legs1 = weld(only1('gear')), props = weld(only1('blades')), low = { body: thin(body, fine), gear: thin(legs1, 900), blades: thin(props, 500), far: thin(thin(body, fine), 420, 0.05) };
-  const parts = Object.fromEntries(Object.entries(low).map(([what, w]) => [what, dress(w, shot, skin, what === 'far' ? 0.03 : undefined, as)]));
+  const parts = Object.fromEntries(Object.entries(low).map(([what, w]) => [what, dress(w, shot, skin, what === 'far' ? 0.03 : undefined, as, others)]));
   // where its propellers turn: [x, y, z, how long a blade is]
   const spin = []; for (const c of new Set(props.index.length ? [0, 1, 2, 3].map((q) => (name === 'c172' ? 0 : q)) : [])) { const X = name === 'c172' ? 0 : [-0.342, -0.171, 0.171, 0.342][c], own = [...Array(props.at.length / 3).keys()].map((i) => props.at.subarray(3 * i, 3 * i + 3)).filter((p) => name === 'c172' || Math.abs(p[0] - X) < 0.08), b = box(own.flatMap((p) => [...p])), r = Math.max(b.hi[1] - b.lo[1], b.hi[0] - b.lo[0]) / 2; if (own.length) spin.push([(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2, r].map(round)); }
-  const all = box([...body.at, ...legs1.at]), wide = box(body.at), extras = { ground: round(all.lo[1]), left: farthest(body.at, [-1, 0, 0]), right: farthest(body.at, [1, 0, 0]), tail: farthest(body.at, [0, 0, 1]), top: farthest(body.at, [0, 1, 0]), belly: round(wide.lo[1]), props: spin };
+  const all = box([...body.at, ...legs1.at]), wide = box(body.at), extras = { ground: round(all.lo[1]), left: farthest(body.at, [-1, 0, 0]), right: farthest(body.at, [1, 0, 0]), tail: farthest(body.at, [0, 0, 1]), top: farthest(body.at, [0, 1, 0]), belly: round(wide.lo[1]), props: rotor ?? spin };
   const bytes = pack(`web/planes/${name}.glb`, parts, extras);
   const save = (file, rgb) => ff(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${WIDE}x${WIDE}`, '-i', '-', '-c:v', 'libaom-av1', '-still-picture', '1', '-crf', '26', '-cpu-used', '5', '-pix_fmt', 'yuv444p', `web/planes/${file}.avif`], rgb);
   save(name, shot.rgb);
+  for (const { paint, rgb } of others) save(`${name}_${paint}`, rgb);
   if (own) { // and once more as it really is painted. The plain colors stay where they are
-    const real = photo(skin, glass), from = (WIDE - CHIPS * CHIP) * WIDE * 3;
+    const real = photo(skin, glass, null, slim), from = (WIDE - CHIPS * CHIP) * WIDE * 3;
     shot.rgb.copy(real.rgb, from, from);
     save(`${name}_${own}`, real.rgb);
   }

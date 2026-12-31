@@ -3011,16 +3011,17 @@ export class Wreck {
     this.#anchor(drone.pos);
     const from = { pos: drone.pos.clone() }, look = { eye: ray.eye.clone(), dir: ray.dir.clone() }, aim = this.#aim(look.eye, look.dir) ?? (arm.row ? this.#in(this.#ahead(look.dir, drone) ?? drone.pos).clone() : null), prey = !arm.row && aim ? this.prey?.(look) : null;
     const shot = arm.row ? null : this.#release(look, from, arm, boom, aim, prey), end = shot && !aim ? this.#ends(shot) : aim; // nothing there one could aim at: it falls until there is ground, however high up that was
+    const moves = () => Boolean(arm.row || prey || !end || !this.#arena || this.#far2(end, arm, boom));
     if (shot && end && !prey) {
       this.#soon(this.#targets(end, arm)); // while it flies
       if (shot.left > 2 * LAST) { // a long way down: its place gets ready in time, and meanwhile everybody else may throw
         await this.#until(shot, 6);
-        await this.#inTurn(() => this.#hurl(look, from, arm, boom, end, prey, shot, true));
+        await this.#inTurn(() => this.#hurl(look, from, arm, boom, end, prey, shot, true), moves);
         await this.#until(shot, LAST);
       }
       if (!this.#loose.has(shot.id)) return; // everything was cleared away in the meantime
     }
-    return this.#inTurn(() => this.#hurl(look, from, arm, boom, end, prey, shot));
+    return this.#inTurn(() => this.#hurl(look, from, arm, boom, end, prey, shot), moves);
   }
 
   /** Until so many seconds are left before it hits. */
@@ -3051,14 +3052,25 @@ export class Wreck {
     return spot;
   }
 
-  #turns = Promise.resolve();
-  /** One after the other: whatever is thrown gets its place ready, and what was thrown before it is on its way by then. Meanwhile nothing else moves the ground. */
-  async #inTurn(work) {
-    const before = this.#turns;
-    let done;
-    this.#turns = new Promise((ok) => { done = ok; });
+  #turns = Promise.resolve(); // those that have to be alone, one after the other
+  #abreast = new Set(); // those that are at it right now next to each other
+  /** Whatever is thrown gets its place ready. Does the physics have to go somewhere else for that, it is done alone, and what was thrown before it is on its way by then. moves(): does it have to? Everything else runs side by side, so ten bombs on one street do not wait for each other. Meanwhile nothing else moves the ground. */
+  async #inTurn(work, moves = () => true) {
     this.#held++;
-    try { await before; return await work(); } finally { done(); this.#held--; }
+    try {
+      for (;;) {
+        const before = this.#turns, alone = moves(), others = alone ? [...this.#abreast] : [];
+        let done;
+        const mine = new Promise((ok) => { done = ok; });
+        if (alone) this.#turns = mine; else this.#abreast.add(mine);
+        try {
+          await before;
+          if (!alone && moves()) continue; // whoever was alone has taken the physics along: now this one has to
+          await Promise.all(others);
+          return await work();
+        } finally { done(); this.#abreast.delete(mine); }
+      }
+    } finally { this.#held--; }
   }
 
   /** Is something in the air that was thrown? one: only this one counts. */
@@ -3074,12 +3086,15 @@ export class Wreck {
   /** So far from the edge of what the physics knows something has to hit: a crater needs the ground around it. */
   #margin(boom) { return Math.max(16, 2.4 * (boom?.reach ?? 0) + 8); }
 
+  /** Does the physics have to go somewhere else before that can hit there? */
+  #far2(aim, arm, boom) { return !this.#known(aim, arm.row ? 52 : this.#margin(boom)) || this.aside.near(aim.x, aim.z, arm.row ? 44 : boom ? boom.reach : 3).some(({ item: b }) => !this.#known({ x: b.at[0], z: b.at[2] }, Math.min(b.size, 60) + 4)); }
+
   /** What has to be ready where it hits. shot: it is in the air already, see thrown.js, or null for a plane that brings the bombs. early: there is a lot of time until then, so nobody waits for anything here. */
   async #hurl(ray, drone, arm, boom, aim, prey, shot, early = false) {
-    const reach0 = arm.row ? 44 : boom ? boom.reach : 3, left = () => (shot && shot.left < Infinity ? Math.max(0, 1000 * (shot.left - shot.stop)) : 0), most = (ms) => new Promise((ok) => { setTimeout(ok, ms); }); // it is in the air already, and until it arrives there is time for all the rest
+    const left = () => (shot && shot.left < Infinity ? Math.max(0, 1000 * (shot.left - shot.stop)) : 0), most = (ms) => new Promise((ok) => { setTimeout(ok, ms); }); // it is in the air already, and until it arrives there is time for all the rest
     let round = this.#since0;
     const gone = () => { if (round === this.#since0 && this.on) return false; if (shot) this.#loose.delete(shot.id); return true; };
-    if (aim && !prey && (!this.#known(aim, arm.row ? 52 : this.#margin(boom)) || this.aside.near(aim.x, aim.z, reach0).some(({ item: b }) => !this.#known({ x: b.at[0], z: b.at[2] }, Math.min(b.size, 60) + 4)))) { // the physics goes where it will hit, and what lies around there goes back into it
+    if (aim && !prey && this.#far2(aim, arm, boom)) { // the physics goes where it will hit, and what lies around there goes back into it
       if (early && [...this.#loose.values()].some((s) => s !== shot && s.left < shot.left)) return; // others come down before it, somewhere else
       await this.#landed();
       if (gone()) return;
@@ -3208,6 +3223,14 @@ export class Wreck {
     this.sums.start({ name: arm.name, kg: arm.mass * all.length, v: Math.hypot(RUN.speed, RUN.push + 9.81 * (all[0].hit - all[0].at)), id: this.#ball - all.length + 1 }, this.#t1);
     this.raid = { flight: [[aim.x, aim.z], y, a], from: now };
     this.told.strike?.(this.raider());
+  }
+
+  /** Everything that was thrown and is in the air right now: [{ at: where, in the scene, r }]. */
+  airborne() {
+    const out = [], P = this.newer;
+    for (const s of this.#loose.values()) out.push({ at: this.#out(_v.fromArray(s.at())).clone(), r: s.r });
+    for (const [id, i] of this.#single) { const r = id > 0 && this.#balls.get(id)?.r; if (r && P[8 * i + 1] > -4000) out.push({ at: this.#out(_v.set(P[8 * i], P[8 * i + 1], P[8 * i + 2])).clone(), r }); }
+    return out;
   }
 
   /** Where that plane is by now, in the scene, and which way it goes: { at, way, climb, gone: seconds since it was called, left: until it is right overhead }. Null when there is none. */

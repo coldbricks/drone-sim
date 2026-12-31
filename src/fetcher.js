@@ -30,10 +30,11 @@ export class Fetcher {
     if (u.host === new URL(auth.authURL).host) { u.searchParams.set('key', auth.apiToken); if (auth.sessionToken) u.searchParams.set('session', auth.sessionToken); }
     const got = await this.work({ job: 'tile', url: u.href, turn: tile.engineData.transform.clone().multiply(tiles._upRotationMatrix).elements, deep: 0.5 * tile.geometricError }, [], signal);
     if (!got.parts) return got.buffer; // the usual loader has to read this one
-    const token = MAGIC.slice().buffer;
-    token.got = got;
-    return token;
+    return this.token(got);
   }
+
+  /** What stands for a finished tile until the library asks to have it read. */
+  token(got) { const t = MAGIC.slice().buffer; t.got = got; return t; }
 
   // what the library calls on a loader
   setWithCredentials() { return this; }

@@ -143,7 +143,7 @@ window.aside = async (kind) => {
   const first = S.place(pack, { at: [12, 0, -9], turn: 0.6, group: 3 }), ball = S.put({ p: [12 + 14, Math.max(1.5, high), -9 + 14], // at the height of most of its weight
     ball: 1, mass: 32660, made: MADE.steel, grip: 0.5, v: [-26, 2, -26] });
   let r, broke = 0;
-  for (let k = 0; k < 60; k++) { S.late = Math.max(0, Math.min(1, (k / 6 - 4) / 3)); S.steps(20); r = await S.report(); broke += r.broken; if (k > 12 && r.fast < 0.5) break; } // late: like in the wreck-worker, or a wheel would swing on and on
+  for (let k = 0; k < 60; k++) { S.late = Math.max(0, Math.min(1, (k / 6 - 4) / 3)); S.steps(20); r = await S.report(); broke += r.broken; if (k > 12 && r.fast < 0.2) break; } // late: like in the wreck-worker, or a wheel would swing on and on. A chimney that is still tipping over goes on tipping when it is back
   const still = r.fast;
   S.remove([ball]);
   const was = r.pose.slice(8 * first, 8 * (first + n)), { down } = r, out = await S.lift(first, pack), holds = (p) => { const h = new Uint32Array(p.hold); let c = 0; for (let k = 0; k < p.m; k++) if (h[76 * k + 2]) c++; return c; };

@@ -6,23 +6,23 @@ const KINDS = { 5120: [1, 'readInt8', 127], 5121: [1, 'readUInt8', 255], 5122: [
 export const ff = (args, input) => { const f = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-threads', '2', ...args], { input, windowsHide: true, maxBuffer: 1e9 }); if (f.status) throw new Error(String(f.stderr).slice(0, 400)); return f.stdout; };
 const mul = (a, b) => { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; };
 const matrix = ({ matrix: m, translation: t = [0, 0, 0], rotation: [x, y, z, w] = [0, 0, 0, 1], scale: s = [1, 1, 1] }) => m ?? [(1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0, 2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0, 2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0, ...t, 1];
-/** { p: Float64Array 9 per triangle, uv: 6 per triangle, m: material of each, materials: [{ color, image: Buffer or null, name }] } */
-export function load(file) { return /\.obj$/i.test(file) ? obj(file) : glb(file); }
-function glb(file) {
+/** { p: Float64Array 9 per triangle, uv: 6 per triangle, m: material of each, materials: [{ color, image: Buffer or null, name }] }. only: names of parts, of a glb where other things stand around it. */
+export function load(file, only = null) { return /\.obj$/i.test(file) ? obj(file) : glb(file, only); }
+function glb(file, only) {
   const b = readFileSync(file), long = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + long)), bin = b.subarray(28 + long), P = [], U = [], M = [];
   const read = (i) => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], [size, get, full] = KINDS[a.componentType], n = SIZES[a.type], step = v.byteStride ?? n * size, from = (v.byteOffset ?? 0) + (a.byteOffset ?? 0), all = new Float64Array(a.count * n); for (let k = 0; k < a.count; k++) for (let c = 0; c < n; c++) all[k * n + c] = bin[get](from + k * step + c * size) / (a.normalized ? full : 1); return all; };
   const image = (t) => { const s = t && j.textures[t.index].source; if (s === undefined || s === null) return null; const v = j.bufferViews[j.images[s].bufferView]; return bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength); };
   const materials = (j.materials ?? [{}]).map((m) => { const r = m.pbrMetallicRoughness ?? {}, s = m.extensions?.KHR_materials_pbrSpecularGlossiness; return { name: m.name ?? '', color: r.baseColorFactor ?? s?.diffuseFactor ?? [1, 1, 1, 1], image: image(r.baseColorTexture ?? s?.diffuseTexture), clear: m.alphaMode === 'BLEND' }; });
-  const walk = (i, up) => {
-    const n = j.nodes[i], w = mul(up, matrix(n));
-    if (n.mesh !== undefined) for (const q of j.meshes[n.mesh].primitives) {
+  const walk = (i, up, on) => {
+    const n = j.nodes[i], w = mul(up, matrix(n)), is = on || only.test(n.name ?? '');
+    if (is && n.mesh !== undefined) for (const q of j.meshes[n.mesh].primitives) {
       if ((q.mode ?? 4) !== 4) continue;
       const p = read(q.attributes.POSITION), uv = q.attributes.TEXCOORD_0 === undefined ? null : read(q.attributes.TEXCOORD_0), at = q.indices === undefined ? Float64Array.from({ length: p.length / 3 }, (_, k) => k) : read(q.indices);
       for (let k = 0; k + 2 < at.length; k += 3) { for (let c = 0; c < 3; c++) { const o = at[k + c], x = p[3 * o], y = p[3 * o + 1], z = p[3 * o + 2]; P.push(w[0] * x + w[4] * y + w[8] * z + w[12], w[1] * x + w[5] * y + w[9] * z + w[13], w[2] * x + w[6] * y + w[10] * z + w[14]); U.push(uv ? uv[2 * o] : 0, uv ? uv[2 * o + 1] : 0); } M.push(q.material ?? 0); }
     }
-    for (const c of n.children ?? []) walk(c, w);
+    for (const c of n.children ?? []) walk(c, w, is);
   };
-  for (const i of j.scenes[j.scene ?? 0].nodes) walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  for (const i of j.scenes[j.scene ?? 0].nodes) walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], !only);
   return { p: Float64Array.from(P), uv: Float64Array.from(U), m: Uint16Array.from(M), materials };
 }
 function obj(file) {

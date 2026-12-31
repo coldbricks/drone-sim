@@ -10,6 +10,7 @@ web/app.js
 web/bvh-worker.js
 web/wreck-worker.js
 web/cook-worker.js
+web/open-worker.js
 web/scan-worker.js
 web/roads-worker.js
 web/voice-page.js

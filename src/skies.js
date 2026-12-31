@@ -142,7 +142,8 @@ export class Skies {
     if (space) this.walls.set(sky, earth);
     this.walls.tick(space && !plain, dt);
     letters.begin(high, size, camera);
-    if (on && set.tags !== 'off' && !plain) this.#tags(clear ? list.toSorted((a, b) => a.far - b.far).slice(0, 4) : list, camera, sea, now); // over something that falls down only the closest ones say who they are
+    const named = [...list, ...this.extra.filter((p) => p.call)];
+    if (on && set.tags !== 'off' && !plain) this.#tags(clear ? named.sort((a, b) => a.far - b.far).slice(0, 4) : named, camera, sea, now); // over something that falls down only the closest ones say who they are
     if (space && !plain) this.#names(earth, camera, sea, now);
     if (set.grid && !plain) this.#squares(earth, camera, now); else this.walls.grid([], 120);
     letters.end();

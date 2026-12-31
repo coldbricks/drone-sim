@@ -9,6 +9,7 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { Around } from './around.js';
 import { Fetcher } from './fetcher.js';
 import { OneDraw, ROOM, fit } from './onedraw.js';
+import { OpenMap } from './open.js';
 import { AHEAD, Touch } from './touch.js';
 
 const RAD = Math.PI / 180, GB = 2 ** 30;
@@ -36,15 +37,16 @@ export class World extends Touch {
   #soon = new PerspectiveCamera();
   #changed = true;
 
-  constructor({ key, scene, renderer, renew, light, roomy = true }) { // roomy: is there much memory on the graphics card?
+  constructor({ key, scene, renderer, renew, light, roomy = true, open = false }) { // roomy: is there much memory on the graphics card? open: the map without Google, see open.js
     super();
     const tiles = this.tiles = new TilesRenderer();
-    const google = new GoogleCloudAuthPlugin({ apiToken: key, useRecommendedSettings: false });
-    tiles.registerPlugin(google);
+    const google = open ? null : new GoogleCloudAuthPlugin({ apiToken: key, useRecommendedSettings: false });
+    if (google) tiles.registerPlugin(google);
     this.light = light;
     this.workers = Array.from({ length: Math.max(4, Math.min(10, (navigator.hardwareConcurrency ?? 8) >> 1)) }, () => this.#hire());
     let other = null;
-    tiles.registerPlugin(new Fetcher(google.auth, (m, give, signal) => this.work(m, give, signal), () => (other ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('draco/').setWorkerLimit(4)))));
+    const usual = () => (other ??= new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath('draco/').setWorkerLimit(4)));
+    tiles.registerPlugin(open ? this.open = new OpenMap(usual) : new Fetcher(google.auth, (m, give, signal) => this.work(m, give, signal), usual));
     fit(renderer.getContext(), roomy);
     tiles.registerPlugin(this.batch = new OneDraw(renderer, light, (g, up, deep) => {
       const position = Float32Array.from(plain(g.attributes.position)), uv = g.attributes.uv ? Float32Array.from(plain(g.attributes.uv, 2)) : new Float32Array(position.length / 3 * 2), index = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: position.length / 3 }, (_, i) => i);
@@ -91,7 +93,7 @@ export class World extends Touch {
     tiles.addEventListener('needs-update', () => { this.#changed = true; });
     // One Google session lasts three hours. A new one is asked for only then: the library's own way would ask again on every
     // failed tile, and each of those counts as a load.
-    this.session = new Session({ renew, refresh: () => google.auth.refreshToken(), failed: (err) => { this.error = err; } });
+    this.session = google ? new Session({ renew, refresh: () => google.auth.refreshToken(), failed: (err) => { this.error = err; } }) : { check: async () => false };
     setInterval(() => this.session.check(), 60000);
     globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) this.session.check(); });
     this.geo.matrixAutoUpdate = false;
@@ -126,6 +128,7 @@ export class World extends Touch {
   /** Puts a spot on Earth in the middle of the scene. Returns the matrix that moves old positions along. */
   setOrigin(lat, lon, h) {
     const { group, ellipsoid } = this.tiles, old = new Matrix4().copy(group.matrixWorld);
+    this.open?.look(lat, lon);
     ellipsoid.getObjectFrame(lat * RAD, lon * RAD, h, 0, 0, 0, group.matrix, CAMERA_FRAME);
     group.matrix.invert().decompose(group.position, group.quaternion, group.scale);
     group.updateMatrixWorld(true);
