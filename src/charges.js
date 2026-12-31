@@ -27,8 +27,11 @@ export function oil(r, tall, luck = Math.random) {
   return [{ reach: 4 * r + tall, fire, out: 0, lift: 25 + 0.2 * r, over: tall - 0.3, up: 0.8 * tall, tear: 0, gas: true, in: at }, { reach: 0.95 * r + 1.5, fire: 0.7 * fire, out: 26, lift: 0, tear: 0.1, gas: true, up: 0.2 * tall, in: at + 0.12 }, ...Array.from({ length: clamp(Math.round(r / 5), 1, 4) }, (_, k) => spit(k))];
 }
 
+/** How far the fire of a tank jumps, from wall to wall. r: how wide it is from the middle. In Buncefield, in 2005, more than twenty went up. */
+export const jump = (r) => 1.4 * r + 12;
+
 /** How likely it is that its fire takes the next tank along, and how many seconds later. gap: how far their walls are apart, r: how wide the first one is, away: how many went before it. */
-export function next(gap, r, away = 0, luck = Math.random) { const p = clamp(1.35 - gap / (1.1 * r + 9), 0, 1) * 0.94 ** away; return luck() < p ? 0.9 + 2.4 * luck() + 0.05 * Math.max(0, gap) : null; }
+export function next(gap, r, away = 0, luck = Math.random) { const p = clamp(1.35 - gap / jump(r), 0, 1) * 0.94 ** away; return luck() < p ? 0.9 + 2.4 * luck() + 0.05 * Math.max(0, gap) : null; }
 
 /** Where they are: spots as far from each other as they can be, from the bottom to the top, a sixth of a second after each other. P: eight numbers for each piece, where it is now, first and n: its pieces, count: so many.
  *  Gives [{ i: a piece that is still there, in: seconds }]. */

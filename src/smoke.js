@@ -64,13 +64,13 @@ const PASSES = {
   // the dust goes where the air goes
   carry: /* glsl */`uniform sampler2D wind, dust; uniform float dt; void main() { vec3 c = here(), v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; gl_FragColor = at(dust, c - dt * v / cell); }`,
   // there and back again: what that got wrong is put right, so clouds keep their edges
-  sharpen: /* glsl */`uniform sampler2D wind, dust, moved; uniform float dt;
+  sharpen: /* glsl */`uniform sampler2D wind, dust, moved; uniform float dt, cool;
     void main() {
       vec3 c = here(); if (solid(c)) { gl_FragColor = solid(c + Y) ? vec4(0.) : one(moved, c + Y); return; } // the ground shines through as dusty as the air right over it
       vec3 v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; vec3 b = c - dt * v / cell; vec4 d = one(moved, c) + .5 * (one(dust, c) - at(moved, c + dt * v / cell)), lo = vec4(1e9), hi = vec4(-1e9); vec3 k = floor(b - .5) + .5;
       for (int i = 0; i < 8; i++) { vec4 s = one(dust, k + vec3(i & 1, (i >> 1) & 1, i >> 2)); lo = min(lo, s); hi = max(hi, s); }
-      d = clamp(d, lo, hi); vec3 e = min(c, N - c) / vec3(5., 4., 5.); if (c.y < N.y * .5) e.y = 1.; float edge = clamp(min(e.x, min(e.y, e.z)), 0., 1.); // it thins out toward the sides of the box
-      d.xw *= exp(-(.11 + .24 * smoothstep(.12, .0, d.x)) * dt); d.y *= exp(-(.07 + .14 * smoothstep(.10, .0, d.y)) * dt); d.z = max(0., d.z * exp(-1.15 * dt) - .55 * dt * d.z * d.z - .03 * dt); gl_FragColor = max(d, 0.) * mix(.90, 1., edge);
+      d = clamp(d, lo, hi); vec3 e = min(c, N - c) / vec3(5., 4., 5.); if (c.y < N.y * .5) e.y = 1.; float edge = clamp(min(e.x, min(e.y, e.z)), 0., 1.), high = clamp((c.y / N.y - .55) / .45, 0., 1.); // it thins out toward the sides of the box, and long before it gets to the lid
+      d.xw *= exp(-(.11 + .24 * smoothstep(.12, .0, d.x)) * dt); d.y *= exp(-(.07 + .14 * smoothstep(.10, .0, d.y)) * dt); d.z = max(0., d.z * exp(-1.15 * cool * dt) - .55 * cool * dt * d.z * d.z - .03 * dt); gl_FragColor = max(d, 0.) * mix(.90, 1., edge) * (1. - .025 * high * high);
     }`,
   // how much sun and how much sky gets to every cell
   shine: /* glsl */`precision highp sampler2DShadow; uniform sampler2D dust; uniform float dense; uniform vec3 sunWay; uniform mat4 toWorld, sunBox[4]; uniform sampler2DShadow sunDepth; ${OPEN} ${BLOCKS}
@@ -126,6 +126,7 @@ export class Smoke {
   live = 0; // until when (in seconds of the smashing) there may be something in the air
   on = false;
   wild = 0; // right after a blast the air whirls more, 0 to 1
+  fuel = 0; // how much of what burns is gas or oil, 0 to 1. A lot of it has not burned out yet when it is already high up: over a tank the flames are fifty meters high, over a sofa two
   #owed = 0;
   #pushed = 0; // how much room the small puffs of this step took, and how much dust they brought: thousands at once would blow up a balloon
   #dusted = 0;
@@ -146,7 +147,7 @@ export class Smoke {
     this.heights.needsUpdate = true;
     this.matrix = new Matrix4();
     const lit = light.uniforms, u = this.u = { cell: { value: new Vector3(1, 1, 1) }, corner: { value: new Vector3() }, floorMap: { value: this.heights }, wind: { value: null }, dust: { value: null }, older: { value: null }, moved: { value: null }, spin: { value: null }, push: { value: null }, more: { value: null }, shine: { value: this.shine.texture },
-      dt: { value: STEP }, wild: { value: 0 }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
+      dt: { value: STEP }, wild: { value: 0 }, cool: { value: 1 }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
     for (const k of ['sunBox', 'sunDepth', 'shadeSize', 'shadeEye', 'ndc', 'heatOn', 'warmth', 'blockBox', 'blockDepth', 'blockOn', 'blockTop', 'blockPlan', 'sunLight', 'skyLight', 'expose', 'lift', 'flash', 'flashLight']) u[k] = lit[k];
     const quad = (code) => new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `${CELLS}\n${code}`, depthTest: false, depthWrite: false, blending: NoBlending }));
     this.passes = Object.fromEntries(Object.entries(PASSES).map(([k, code]) => [k, quad(code)]));
@@ -190,6 +191,7 @@ export class Smoke {
     renderer.setRenderTarget(was);
     this.#n = this.#pushed = this.#dusted = 0;
     this.live = this.#owed = 0;
+    this.fuel = 0;
     this.on = false;
   }
 
@@ -219,6 +221,9 @@ export class Smoke {
     this.heights.needsUpdate = true;
   }
 
+  /** The wind, in meters per second to the east and to the south. Down between the houses there is less of it than on the mast of the airport, and never none at all. */
+  blows([u, w]) { const l = Math.hypot(u, w), k = 0.55 * Math.min(l, 11) / (l || 1); this.u.breeze.value.set(l > 1.5 ? k * u : 1, 0, l > 1.5 ? k * w : 0.5); }
+
   /** Is a spot inside the box? */
   holds(x, y, z) { const b = this.box; return Boolean(b) && Math.abs(x - b.x) < b.half * 0.94 && Math.abs(z - b.z) < b.half * 0.94 && y < b.y + b.high * 0.96 && y > b.y - 3; }
 
@@ -244,6 +249,7 @@ export class Smoke {
   #step() {
     const { renderer, u, wind, dust, push } = this, auto = renderer.autoClear;
     u.wild.value = this.wild;
+    u.cool.value = 1 - 0.64 * Math.min(1, this.fuel);
     renderer.autoClear = false;
     if (this.#n) {
       const g = this.balls.geometry;

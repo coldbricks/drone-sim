@@ -57,7 +57,7 @@ test('a big one goes up harder, and takes along what stands close', () => {
   const [big, small] = [oil(20, 14), oil(4, 8)];
   assert.ok(big[0].reach > 1.4 * small[0].reach && big[0].fire > 1.4 * small[0].fire && big.length === 6 && small.length === 3 && big.every((c) => c.gas) && big[0].lift > 20);
   const share = (gap, away) => { let n = 0; for (let k = 0; k < 400; k++) if (next(gap, 18, away, () => (k + 0.5) / 400) !== null) n++; return n / 400; };
-  assert.ok(share(6, 0) === 1 && share(24, 0) > 0.4 && share(24, 0) < 0.7 && share(60, 0) === 0 && share(6, 9) < 0.8);
+  assert.ok(share(6, 0) === 1 && share(24, 0) > 0.6 && share(24, 0) < 0.8 && share(60, 0) === 0 && share(6, 9) < 0.8);
 });
 
 test('a hole in the shell leaks where it is, and only below the surface', () => {

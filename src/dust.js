@@ -22,22 +22,22 @@ export class Dust extends Points {
     super(g, new ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { ...light.uniforms, clock: { value: 0 }, tall: { value: 1000 } },
       vertexShader: /* glsl */`
-        precision highp sampler2DShadow; attribute vec3 drift; attribute vec4 birth; uniform float clock, tall; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; varying float age, tone, sunny, near; varying vec2 seed;
+        precision highp sampler2DShadow; attribute vec3 drift; attribute vec4 birth; uniform float clock, tall; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; varying float age, tone, sunny, near, thick; varying vec2 seed;
         ${OPEN}
         void main() {
-          float t = clock - birth.x; age = t / birth.y; tone = birth.w; seed = position.xz * 3.7 + birth.x;
-          vec4 w = modelMatrix * vec4(position + drift * (1. - exp(-1.6 * t)) / 1.6 + vec3(.25 * t, .22 * t, .1 * t), 1.), p = viewMatrix * w;
+          float t = clock - birth.x, far = step(2.5, birth.w), slow = mix(1.6, .06, far); age = t / birth.y; tone = mix(birth.w, 1.5, far); thick = mix(.40, .85, far); seed = position.xz * 3.7 + birth.x; // far: a cloud of the plume over a big fire, that goes on and on
+          vec4 w = modelMatrix * vec4(position + drift * (1. - exp(-slow * t)) / slow + vec3(.25 * t, .22 * t, .1 * t), 1.), p = viewMatrix * w;
           sunny = open(sunDepth, sunBox, w.xyz, vec3(0.), 0., 1.5); near = smoothstep(.4, 5., -p.z);
           gl_Position = age < 0. || age > 1. ? vec4(2., 2., 2., 1.) : projectionMatrix * p;
           gl_PointSize = min(700., birth.z * (.45 + 1.8 * sqrt(max(age, 0.))) * tall * projectionMatrix[1][1] / max(.1, -p.z));
         }`,
       fragmentShader: /* glsl */`
-        varying float age, tone, sunny, near; varying vec2 seed; uniform vec3 sunLight, skyLight[9]; uniform vec4 warmth; uniform float expose, lift, heatOn; ${DEVELOP}
+        varying float age, tone, sunny, near, thick; varying vec2 seed; uniform vec3 sunLight, skyLight[9]; uniform vec4 warmth; uniform float expose, lift, heatOn; ${DEVELOP}
         float dice(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
         float cloud(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(dice(i), dice(i + vec2(1., 0.)), f.x), mix(dice(i + vec2(0., 1.)), dice(i + vec2(1.)), f.x), f.y); }
         void main() {
           vec2 q = gl_PointCoord * 2. - 1.; float d = length(q); if (d > 1.) discard;
-          float n = .6 * cloud(q * 2.2 + seed) + .4 * cloud(q * 5.1 - seed), a = smoothstep(1., .15, d + .55 * (n - .5)) * .40 * pow(1. - age, 1.4) * smoothstep(0., .05, age) * near;
+          float n = .6 * cloud(q * 2.2 + seed) + .4 * cloud(q * 5.1 - seed), a = smoothstep(1., .15, d + .55 * (n - .5)) * thick * pow(1. - age, 1.4) * smoothstep(0., .05, age) * near;
           if (a < .004) discard;
           if (heatOn > .5) { float hot = tone > 1.6 ? clamp(1.3 - 2.6 * age - .55 * d + .5 * (n - .5), 0., 1.) : 0.; gl_FragColor = vec4(warmth.x + .8 + 420. * hot * hot, 0., 0., a * mix(.3, 1.4, hot)); return; } // heat goes through dust
           vec3 sky = mix(skyLight[0], vec3(dot(skyLight[0], vec3(.2126, .7152, .0722))), .88) * lift;
@@ -51,7 +51,7 @@ export class Dust extends Points {
     this.renderOrder = 5;
   }
 
-  /** One cloud that starts with this speed. tone: 0 concrete, 1 brick, 1.5 soot, 2 fire. long: how many seconds it lasts. */
+  /** One cloud that starts with this speed. tone: 0 concrete, 1 brick, 1.5 soot, 2 fire, 3 soot that does not stop. long: how many seconds it lasts. */
   send(x, y, z, vx, vy, vz, big, tone, clock, long) {
     const i = this.next = (this.next + 1) % PUFFS, { position, drift, birth } = this.geometry.attributes;
     position.setXYZ(i, x, y, z);
