@@ -1,5 +1,6 @@
 // What it costs. Every piece of a building has a price: what it takes to have it back new, with the work, in the United States of 2026. Wires, pipes, paint, permits and the contractor hide in there, too: together the pieces of a house cost what such a house costs.
 import { GOODS, MADE, PIECES } from './kit.js';
+import { PROPS } from './props.js';
 
 /** In dollars: for a cubic meter of it, and for a square meter of its largest side. In the order of MADE. */
 const RATE = [[700, 150], [520, 32], [1500, 30], [4200, 48], [800, 36], [0, 520], [1300, 130], [250, 26], [1900, 70]];
@@ -35,10 +36,11 @@ export class Bill {
   total = 0; // dollars
   homes = new Map(); // number of a building -> { all, down: pieces, panes, burst, cost, worth }
   cars = 0; // how many of them are scrap
+  props = new Map(); // what of the things along the street is broken: name -> how many
   far = {}; // how far the best things flew, in meters: toilet, bath, ...
   #items = new Map();
 
-  clear() { this.total = this.cars = 0; this.far = {}; this.homes = new Map(); this.#items.clear(); }
+  clear() { this.total = this.cars = 0; this.props = new Map(); this.far = {}; this.homes = new Map(); this.#items.clear(); }
 
   /** A few times a second. built: see wreck.js, now and base: where every piece is and stood (8 numbers each), look: 16 numbers each. */
   take({ built, now, base, look }) {
@@ -50,7 +52,7 @@ export class Bill {
       for (let k = 0; k < b.n; k++) {
         if (lost[k]) continue;
         const o = 8 * (b.first + k), y = now[o + 1];
-        if (b.car) { // one that only drives on is still whole
+        if (b.car && !b.prop) { // one that only drives on is still whole
           const m = 8 * b.first, far = Math.hypot(now[o] - now[m], y - now[m + 1], now[o + 2] - now[m + 2]) - Math.hypot(base[o] - base[m], base[o + 1] - base[m + 1], base[o + 2] - base[m + 2]);
           if (Math.abs(far) < 0.14 && now[o + 3] < 0.75) continue;
         } else if (!(y < -4000) && now[o + 3] <= 0.75 && Math.abs(now[o] - base[o]) + Math.abs(now[o + 2] - base[o + 2]) < 0.5 && Math.abs(y - base[o + 1]) < 0.5) continue;
@@ -63,7 +65,7 @@ export class Bill {
         const part = Math.min(1, 1.7 * it.down / b.n), was = it.spent;
         it.spent = Math.max(was, part * it.worth);
         more = it.spent - was;
-        if (part > 0.6 && !it.scrap) { it.scrap = true; this.cars++; }
+        if (part > (b.prop ? 0.4 : 0.6) && !it.scrap) { it.scrap = true; if (b.prop) this.props.set(b.name, (this.props.get(b.name) ?? 0) + 1); else this.cars++; }
       }
       for (const [k, what] of it.stars) { const o = 8 * (b.first + k), away = Math.hypot(now[o] - base[o], now[o + 2] - base[o + 2]); if (away > (this.far[what] ?? 0.5) && now[o + 1] > -4000) this.far[what] = away; }
       this.total += more;
@@ -82,7 +84,7 @@ export class Bill {
       if (look[16 * (b.first + k) + 3] === MADE.glass && style < PIECES) { pane[k] = 1; panes++; }
     }
     if (WORTH[b.kind]) { const s = WORTH[b.kind] / cost.reduce((sum, v) => sum + v, 0); for (let k = 0; k < b.n; k++) cost[k] *= s; }
-    const it = { first: b.first, stars, cost, pane, panes, burst: 0, down: 0, lost: new Uint8Array(b.n), worth: b.car ? PRICE[b.name] ?? 32000 : cost.reduce((s, v) => s + v, 0), spent: 0 };
+    const it = { first: b.first, stars, cost, pane, panes, burst: 0, down: 0, lost: new Uint8Array(b.n), worth: b.prop ? PROPS[b.name].price : b.car ? PRICE[b.name] ?? 32000 : cost.reduce((s, v) => s + v, 0), spent: 0 };
     this.#items.set(b, it);
     return it;
   }

@@ -233,9 +233,11 @@ class Lists(unittest.TestCase):
         self.assertEqual(len(self.asked), 1)
 
     def test_only_whole_squares_that_were_asked_for_are_fetched(self):
-        for f in (server.scan, server.aerial):
+        with self.assertRaises(server.Refused):
+            server.scan(ROW, COL)  # nobody has looked at it yet
+        for row, col in ((4885, 235), (99999, COL), (ROW, 99999)):  # Paris, and places that do not exist
             with self.assertRaises(server.Refused):
-                f(ROW, COL)
+                server.aerial(row, col)
         self.assertEqual(self.asked, [])
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house")]}, server.FEMA: {"features": []}, server.NYS: b"\xff\xd8" + bytes(70_000)}
         server.square(ROW, COL)

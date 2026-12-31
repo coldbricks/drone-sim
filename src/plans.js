@@ -3,6 +3,7 @@
 import { MADE, SKIN, about, kit, spin, windows } from './kit.js';
 import { yaw } from './glue.js';
 import { dice, house } from './house.js';
+import { PROPS } from './props.js';
 import { VEHICLES, build } from './vehicles.js';
 
 const { brick, concrete, wood, steel, glass, stone, plaster, sheet, plastic } = MADE;
@@ -361,5 +362,10 @@ export const PLANS = {
   },
 };
 
-/** What drives around out there. Nobody builds these, but they have to be ready for the moment something hits one of them (crash.js). */
-export const RIDES = Object.fromEntries(['car', ...Object.keys(VEHICLES)].map((name) => { let s = 7; const roll = () => (s = (s * 16807) % 2147483647) / 2147483647; return [`ride:${name}`, { name, blocks: kit((k) => build(k, name, undefined, roll)) }]; }));
+/** What drives around out there. */
+export const DRIVEN = ['car', ...Object.keys(VEHICLES)];
+/** Nobody builds these, but they have to be ready for the moment something hits one of them: what drives around (crash.js), and what stands along the streets (curb.js). */
+export const RIDES = Object.fromEntries([
+  ...DRIVEN.map((name) => { let s = 7; const roll = () => (s = (s * 16807) % 2147483647) / 2147483647; return [`ride:${name}`, { name, wheels: true, blocks: kit((k) => build(k, name, undefined, roll)) }]; }),
+  ...Object.entries(PROPS).map(([name, p]) => [`ride:${name}`, { name, blocks: kit((k) => p.build(k)) }]),
+]);

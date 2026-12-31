@@ -241,6 +241,34 @@ export class Ears {
     if (Math.abs(v - (this.burnt ?? 0)) > 0.01 || (!v && this.burnt)) { this.burnt = v; this.burning.gain.setTargetAtTime(v, this.#now, 0.3); }
   }
 
+  /** Water that shoots out of the ground: a deep rush, and up close a hiss. loud: 0 to 1, far: meters to the closest. */
+  water(loud, far) {
+    const c = this.ctx, v = this.on ? 0.5 * loud : 0;
+    if (!this.#plays || (!this.jet && !v)) return;
+    if (!this.jet) {
+      const all = c.createGain(), air = c.createBiquadFilter();
+      all.gain.value = 0;
+      air.type = 'lowpass';
+      for (const [rate, type, hz, much] of [[1, 'bandpass', 430, 0.9], [0.83, 'bandpass', 900, 0.5], [0.71, 'highpass', 1900, 0.32]]) { // each at its own pace, or one would hear the noise repeat itself
+        const n = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        Object.assign(n, { buffer: this.noise, loop: true }).playbackRate.value = rate;
+        f.type = type;
+        f.frequency.value = hz;
+        f.Q.value = 0.5;
+        g.gain.value = much;
+        n.connect(f).connect(g).connect(air);
+        n.start();
+      }
+      air.connect(all).connect(this.bus.crash);
+      this.jet = { all, air, v: 0, far: 0 };
+    }
+    const j = this.jet;
+    if (Math.abs(v - j.v) < 0.01 && Math.abs(far - j.far) < 0.05 * j.far + 1 && (v || !j.v)) return;
+    Object.assign(j, { v, far });
+    j.all.gain.setTargetAtTime(v, this.#now, 0.2);
+    j.air.frequency.setTargetAtTime(11000 / (1 + far / 30), this.#now, 0.2); // the air swallows the hiss first
+  }
+
   /** One of the calm tones. */
   chime(name) {
     const c = this.ctx;

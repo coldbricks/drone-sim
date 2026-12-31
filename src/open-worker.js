@@ -11,6 +11,12 @@ import { KINDS } from './canopy.js';
 const RAD = Math.PI / 180, MARGIN = 0.0004, GREEN = [[118, 138, 66], [98, 124, 60], [140, 150, 78], [66, 92, 60]], TALLEST = 40; // TALLEST: what is higher than that was no tree, but a piece of a tower that the laser took for one. MARGIN: how much more than its square an aerial photo shows, in degrees, see aerial() in server.py
 const dice = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 
+/** Who is drawing right now. A picture that is thrown out may still be in somebody's hands, so it is closed when everyone who had begun by then is done. */
+const drawing = new Set(), out = [];
+let begun = 0;
+function closeOld() { const first = Math.min(...drawing); while (out.length && out[0][0] < first) out.shift()[1].close(); }
+async function drawn(work) { const n = ++begun; drawing.add(n); try { return await work(); } finally { drawing.delete(n); closeOld(); } }
+
 /** Remembers the last few answers. What failed is asked for again after a while. */
 function keep(many, get) {
   const all = new Map();
@@ -20,7 +26,7 @@ function keep(many, get) {
     const p = get(...key);
     all.set(id, p);
     p.catch(() => setTimeout(() => { if (all.get(id) === p) all.delete(id); }, 15000));
-    if (all.size > many) { const [first] = all.keys(), gone = all.get(first); all.delete(first); gone.then((v) => { if (v?.close) setTimeout(() => v.close(), 20000); }, () => {}); } // somebody may still be drawing with it
+    if (all.size > many) { const [first] = all.keys(), gone = all.get(first); all.delete(first); gone.then((v) => { if (v?.close) { out.push([begun, v]); closeOld(); } }, () => {}); }
     return p;
   };
 }
@@ -28,7 +34,6 @@ const ask = async (what) => { const r = await fetch(`api/${what}`, { headers: { 
 const picture = async (what) => createImageBitmap(await (await ask(what)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 
 const sharp = keep(6, (row, col) => picture(`aerial?row=${row}&col=${col}`)), soft = keep(60, (z, x, y) => picture(`open/photo?z=${z}&x=${x}&y=${y}`));
-const soil = keep(40, async (row, col) => new Float32Array(await (await ask(`ground?row=${row}&col=${col}`)).arrayBuffer()));
 const rough = keep(40, async (z, x, y) => { // heights as colors: 256 times red, and green, and a 256th of blue, less 32,768
   const b = await picture(`open/high?z=${z}&x=${x}&y=${y}`), c = new OffscreenCanvas(256, 256), g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(b, 0, 0); b.close();
@@ -60,16 +65,13 @@ const squares = ([w, s, e, n]) => { const out = []; for (let row = Math.floor(s 
 
 async function heights(z, x, y, box) {
   const row = Math.floor((box[1] + box[3]) / 2), col = Math.floor((box[0] + box[2]) / 2), four = await seas(row, col), sea = (lat, lon) => { const f = lon - col, g = lat - row; return (four[0] * (1 - f) + four[1] * f) * (1 - g) + (four[2] * (1 - f) + four[3] * f) * g; };
-  if (z >= SHARP) {
-    const all = await Promise.all(squares(box).map(async ([r, c]) => [`${r}_${c}`, await soil(r, c).catch(() => null)])), known = new Map(all.filter(([, a]) => a?.some((v) => v)));
-    if (known.size === all.length) return (lat, lon) => { const r = Math.floor(lat * 100 + 1e-9), c = Math.floor(lon * 100 + 1e-9), a = known.get(`${r}_${c}`) ?? known.values().next().value; return between(a, 256, (lon * 100 - c) * 256 - 0.5, (r + 1 - lat * 100) * 256 - 0.5) + sea(lat, lon); };
-  }
   const k = Math.max(0, z - 15), tile = await rough(z - k, x >> k, y >> k), n = 2 ** (z - k); // no finer than that
   return (lat, lon) => between(tile, 256, ((lon + 180) / 360 * n - (x >> k)) * 256 - 0.5, ((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n - (y >> k)) * 256 - 0.5) + sea(lat, lon);
 }
 
 /** The photo of a piece, into the canvas: `part` pixels of it and a little more all around. */
-async function photo(g, z, x, y, box, part) {
+const photo = (...what) => drawn(() => paint(...what));
+async function paint(g, z, x, y, box, part) {
   const e = ROOM.edge, all = part + 2 * e, coarse = async () => { const up = Math.max(0, z - 16), b = await soft(z - up, x >> up, y >> up), s = b.width / 2 ** up; g.drawImage(b, (x & (2 ** up - 1)) * s, (y & (2 ** up - 1)) * s, s, s, 0, 0, all, all); return 1; }; // a part of a coarser one
   Object.assign(g, { imageSmoothingEnabled: true, imageSmoothingQuality: 'high' });
   if (z >= SHARP) {

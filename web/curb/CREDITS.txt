@@ -1,0 +1,11 @@
+What stands along the streets, as it is drawn: near, less and far.
+
+hydrant, bollard, mailbox, bin, cart, dumpster, meter, bench, bench2, lamp, globes, bar, clock, planter, powerbox, crossing, shelter:
+made from "Street Objects Pack 1 [Revamped]" by Paul Cheeseburger (https://sketchfab.com/vasyapupkincr)
+https://sketchfab.com/3d-models/street-objects-pack-1-revamped-1248aea0eab44c03984fea591c8eccf4
+License: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+Changed: taken apart, thinned out, turned to face the street, pictures made smaller, logos of real companies painted over,
+other posters and timetables.
+
+stop, yield, busstop, signal, signal2, cobra, pole, pole2, pole3, flagpole, letterbox, hoop, billboard:
+made by Coldbricks with tools/street.mjs. Same license as the rest of Drone Sim (MIT).

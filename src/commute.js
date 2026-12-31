@@ -1,5 +1,6 @@
 // What the traffic worker does with the messages of the page. No worker in here, so the tests can talk to it, too.
 import { Count, Drivers, NUMBERS, corridor, grade } from './drivers.js';
+import { posts, shown } from './posts.js';
 import { STEP as SAMPLE, drape, local, net } from './roads.js';
 
 export const STEP = 50; // squares per degree, as in roads.py
@@ -38,6 +39,7 @@ export class Commute {
   net = null;
   drivers = null;
   picture = null; // what one sees from above
+  made = 0; // which net it is: the lights are counted anew in every one of them
   off = 0; // how much higher Google's picture lies than the ground of the maps
   told = null; // hands over what comes by itself: the roads arrive one square after the other
   #squares = new Map(); // "row,col" -> { roads, ground, at: when it was needed last }
@@ -106,6 +108,7 @@ export class Commute {
     this.drivers.eye = mid;
     this.#had = { mid, half, keys: new Set(keys) };
     if (this.#watch) this.watch(this.#watch.asked);
+    this.told?.({ posts: posts(fresh), lat, lon, made: ++this.made });
     this.told?.({ roads: { lat, lon, squares: keys.length, of: this.#want.length, edges: fresh.edges.length, lights: fresh.lights.length, long: fresh.long, cars: this.drivers.cars.length, counted: fresh.edges.some((q) => q.busy.counted) } });
   }
 
@@ -130,7 +133,7 @@ export class Commute {
     d.poses(out);
     const paint = [], from = this.#born, { lat, lon } = this.net;
     for (let i = d.cars.length; i--;) { const c = d.cars[i]; if (c.born <= from) break; paint.push(c.id, c.paint); if (c.tow >= 0) paint.push(c.tow, c.paintTow); this.#born = Math.max(this.#born, c.born); }
-    const crashed = d.crashed.splice(0).map((c) => c.id), reply = { at, out, paint, crashed, cars: d.cars.length, lat, lon };
+    const crashed = d.crashed.splice(0).map((c) => c.id), reply = { at, out, paint, crashed, cars: d.cars.length, lat, lon, lights: shown(this.net), made: this.made };
     if (this.#watch) this.#look(dt, reply);
     return { reply, move: [out.buffer] };
   }

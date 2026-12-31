@@ -125,6 +125,9 @@ aim at it, from public sources:
   their turn
 - **Oil tanks and silos.** Round ones, from the same maps, with a shell of steel plates, rafters, a roof that is only stitched to the rim, and stairs that wind up outside. With EXPLOSIVE off a ball punches a hole, and the oil shoots
   out in a black arc until it stands as low as the hole. A flare in the puddle does the rest
+- **What stands along the streets.** Fire hydrants, bus stops, benches, mailboxes, street lamps: where they are comes from OpenStreetMap. Traffic lights and stop signs stand where the sim's own drivers obey them, and show what they
+  go by. What nobody has drawn on a map but every American street has is made up by rule: power poles on one side with their wires, lamps, mailboxes, trash cans on Thursdays. All of it breaks. A hydrant leaves a fountain, a pole takes its wires
+  down, and without its transformer the block goes dark: the lamps, and the traffic lights, too. Bomb a road, and with some luck you hit the water main
 - **The street around it.** Up close Google's houses look like photos that melted. So while you aim at one, the ones next to it get ready, up to 24 of them, and nothing changes yet. When the blow rolls
   through the street, one after the other becomes ours in its dust: sharp walls, roofs and windows, in the color the walls have in Google's picture. The garage is where the aerial photo shows the end of the driveway, the front door looks to the street, and where the ground is lower there
   are steps. On a slope the cellar sits half in the ground, like it does out there. Behind the windows is nothing but darkness, until something hits the house: then all of it is there
@@ -144,8 +147,8 @@ yourself. SAVE CLIP makes a video of it: 1080p, 60 pictures a second, with sound
 **Fire.** A flare through the window, and the sofa burns. The sofa sets fire to whatever stands next to it, that to the ceiling, and the wind of the weather report pushes. The more of it burns, the less air is left: then it is not flames anymore that
 come out of the windows, but black smoke. Every piece that burned is gone, so what it carried comes down. A real house takes half an hour for that, this one a few minutes.
 
-**The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4, or in the headset's menu) is for those who need a reason. There are ten: bring a house down with a single ball, break every window and leave
-the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway. Two of them only count with EXPLOSIVE off.
+**The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4, or in the headset's menu) is for those who need a reason. There are thirteen: bring a house down with a single ball, break every window and leave
+the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway, hit five mailboxes, take the power from a street. Three of them only count with EXPLOSIVE off.
 
 What was built before 1935 is of cut stone or old brick inside, too, and what stands around a courtyard keeps its courtyard. A church gets its nave, aisles, transept and bell towers from the laser points, down to the pitch of the spire, and inside there are
 columns, beams under the roof and pews. And a few buildings nobody can guess from an outline have a plan of their own: The Egg in Albany breaks as
@@ -481,6 +484,8 @@ smaller shadow maps.
 | Watching it again | `tape.js` what happened, `shots.js` the director: which camera when, and how fast, `stars.js` finds the most ridiculous thing that flew, `replay.js` shows it, `clip.js` and `mp4.js` make a video of it |
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `footprint.js` draws outlines from the laser points, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 | The street | `street.js` the houses around the one that breaks, `front.js` what one sees of them from outside, `hues.js` the color of their walls, `doors.js` driveways, garages, front doors and steps |
+| Along the street | `curb.py` what stands where, `curb.js` holds it together, `props.js` what each thing is made of, `posts.js` signs and traffic lights, `stands.js` draws them, `glow.js` the light of lamps and headlights, `gush.js` and `spray.js` water and sparks. `tools/street.mjs` makes the models |
+| A map without Google | Still being built, at <http://127.0.0.1:8107/?open>, for the United States: `openmap.py` gets public photos and heights, `open.js` and `open-worker.js` make a map of them, `plot.js` the ground, `shells.js` and `facade.js` the buildings |
 | Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
 
 Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, camera range and sensor ranges of the MINI 4 PRO. How hard they accelerate and turn is set by feel, DJI does not publish it.
@@ -502,12 +507,13 @@ Dave Love, helijah, car66254, CityJet Training, Teemu_D, Muhamad Mirza Arrafi, H
 **Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). The shingles and the pink insulation are worked out by `tools/own_skins.py`. **The RC 2's language and the recording:**
 [dji-rc2-linux-joystick](https://github.com/rusty407/dji-rc2-linux-joystick) by rusty407 (MIT). **MAVIC 3 PRO:** made from the scan
 [DJI Mavic 3 Pro](https://sketchfab.com/3d-models/dji-mavic-3-pro-e043f4394e6b4428ad9e69988e5f51ad) by [johnnokomis](https://sketchfab.com/johnnokomis)
-([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Traffic:** roads © OpenStreetMap contributors (ODbL), counts from the Federal Highway Administration's HPMS, ground from the U.S. Geological Survey (3DEP). **Furniture, cars and trucks:** our own, made with [Tripo](https://www.tripo3d.ai). **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
+([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into parts, with new motors, propellers and lenses. **QUADJET:** our own COLDBRICKS 5 PRO. **Traffic:** roads © OpenStreetMap contributors (ODbL), counts from the Federal Highway Administration's HPMS, ground from the U.S. Geological Survey (3DEP). **Furniture, cars and trucks:** our own, made with [Tripo](https://www.tripo3d.ai). **Along the streets:** hydrant, lamps, benches, bus shelter, mailbox and the like are made from
+[Street Objects Pack 1 [Revamped]](https://sketchfab.com/3d-models/street-objects-pack-1-revamped-1248aea0eab44c03984fea591c8eccf4) by Paul Cheeseburger ([CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)), thinned out, cut into pieces, with other signs and no logos of real companies. Poles, signs and traffic lights are our own. **Controllers in VR:** models from [webxr-input-profiles](https://github.com/immersive-web/webxr-input-profiles) (MIT). **FAA style lettering:** Flightdeck Oceanic, made from Terminus (OFL 1.1).
 License texts that have to travel along are in [`licenses`](licenses).
 
 ## License
 
-[MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones` and the planes in `web/planes` stay under CC BY 4.0, and the logo of Google Maps is Google's. Google's world is not ours and not in here: you see it through your own key, under
+[MIT](LICENSE) for everything of ours. The MAVIC 3 PRO in `web/drones`, the planes in `web/planes` and [some of the things](web/curb/CREDITS.txt) along the streets stay under CC BY 4.0, and the logo of Google Maps is Google's. Google's world is not ours and not in here: you see it through your own key, under
 [Google's terms](https://cloud.google.com/maps-platform/terms). Clip at the top: for promotional purposes only, map data as credited in the picture.
 
 Not affiliated with DJI, Google, Meta, Microsoft, the FAA or any airline. Mini 4 Pro, Mavic 3 Pro and RC 2 are DJI's, Quest is Meta's, Xbox is Microsoft's. And please do not fly a real drone like this.

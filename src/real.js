@@ -23,6 +23,8 @@ export const areaOf = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.len
 export const within = (p, x, z) => { let hit = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[i], [c, d] = p[j]; if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) hit = !hit; } return hit; };
 /** How far a spot is from the line of an outline. */
 export const beside = (p, x, z) => { let best = Infinity; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], [c, d] = p[i], l = (c - a) ** 2 + (d - b) ** 2, t = l ? Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / l)) : 0, u = x - a - t * (c - a), v = z - b - t * (d - b); best = Math.min(best, u * u + v * v); } return Math.sqrt(best); };
+/** The spot on an outline that is closest to another spot. */
+export const onto = (p, x, z) => { let best = Infinity, at = [x, z]; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], [c, d] = p[i], l = (c - a) ** 2 + (d - b) ** 2, t = l ? Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / l)) : 0, u = a + t * (c - a), v = b + t * (d - b), far = Math.hypot(x - u, z - v); if (far < best) { best = far; at = [u, v]; } } return at; };
 /** How far apart two outlines are, if neither lies in the other: where they are closest one of them always has a corner. */
 export const apart = (p, q) => Math.min(...p.map(([x, z]) => beside(q, x, z)), ...q.map(([x, z]) => beside(p, x, z)));
 /** Which cells of a grid an outline covers: f(i, k, x, z, far) for each whose middle lies inside of it (far is 0) or less than rim outside, row by row. at: [x, z] the middle of cell (0, 0) and how far apart they are, box: only cells i0 to i1 and k0 to k1.

@@ -8,7 +8,8 @@ export const MADE = { brick: 0, concrete: 1, wood: 2, steel: 3, plastic: 4, glas
 export const WALL = 32768; // added to which sides of a piece are bare: it wears the color of the walls of its house, see hues.js
 export const LEAF = 9; // the crown of a tree, see grow.js, and what flies off it, see dust.js
 export const EARTH = 10, WATER = 11, OIL = 12, TAR = 13; // what flies out of a crater, out of a lake, out of a tank with a hole in it, and out of a crater in a road, see dust.js
-export const GOODS = ['sofa', 'bed', 'chair', 'shelf', 'fridge', 'bath', 'toilet', 'tv', 'dresser', 'desk', 'counter', 'table', 'car', 'suv', 'pickup', 'boxtruck', 'tractor', 'schoolbus', 'trailer']; // what there is a real model of in web/goods, see goods.js
+export const GOODS = ['sofa', 'bed', 'chair', 'shelf', 'fridge', 'bath', 'toilet', 'tv', 'dresser', 'desk', 'counter', 'table', 'car', 'suv', 'pickup', 'boxtruck', 'tractor', 'schoolbus', 'trailer',
+  'hydrant', 'bollard', 'mailbox', 'bin', 'cart', 'dumpster', 'meter', 'bench', 'bench2', 'lamp', 'globes', 'bar', 'clock', 'planter', 'powerbox', 'crossing', 'shelter', 'stop', 'yield', 'busstop', 'signal', 'signal2', 'cobra', 'pole', 'pole2', 'pole3', 'flagpole', 'letterbox', 'hoop', 'billboard']; // what there is a real model of in web/goods, see goods.js
 /** Says of these blocks that they are drawn as a model, and which piece of it each one is. dye: what color the gray parts of a piece get. */
 export const modeled = (blocks, what) => { const n = GOODS.indexOf(what); if (n >= 0) blocks.forEach((b, i) => Object.assign(b, { style: PIECES * (n + 1) + i, dye: b.dye ?? 0 })); };
 export const PIECES = 32; // so many at most. The styles below that are for windows

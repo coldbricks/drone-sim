@@ -3,6 +3,7 @@
 import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, ShaderMaterial, TextureLoader, Vector4 } from 'three';
 import { HIGH, LESS, SEEN, TREES, WIDE } from './grow.js';
 import { GOODS, PIECES, SKIN } from './kit.js';
+import { PROPS, pictureOf } from './props.js';
 import { shape } from './scans.js';
 import { VEHICLES } from './vehicles.js';
 
@@ -116,8 +117,9 @@ export class Goods {
     return m;
   }
 
+  #pictures = new Map(); // what several of them share is loaded once
   async #make(what) {
-    const get = (k, color) => new TextureLoader().loadAsync(`goods/${what}_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
+    const get = (k, color) => { const name = `goods/${pictureOf(what)}_${k}.avif`; if (!this.#pictures.has(name)) this.#pictures.set(name, load(name, color)); return this.#pictures.get(name); }, load = (name, color) => new TextureLoader().loadAsync(name).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
     const [parts, c, n, m] = await Promise.all([shape(`goods/${what}.glb`), get('c', true), get('n'), get('m')]), [from] = parts.values();
     return this.#model({ what, from, c, n, m });
   }
@@ -132,7 +134,7 @@ export class Goods {
     who.setUsage(DynamicDrawUsage);
     g.setAttribute('who', who);
     g.instanceCount = 0;
-    const seen = new Mesh(g, this.#lit(c, n, m, from.userData.gray ?? 0.33, what === 'car' || VEHICLES[what] ? 0 : 1)), dark = new Mesh(g, this.#only('void main() { gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }));
+    const seen = new Mesh(g, this.#lit(c, n, m, from.userData.gray ?? 0.33, what === 'car' || VEHICLES[what] || PROPS[what] ? 0 : 1)), dark = new Mesh(g, this.#only('void main() { gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }));
     dark.userData = { shade: dark.material, high: this.#only('uniform vec4 blockPlan; varying float y; void main() { gl_FragColor = vec4(max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: this.light.uniforms.blockPlan } }) };
     for (const x of [seen, dark]) x.frustumCulled = x.visible = false;
     seen.renderOrder = -2;

@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const KINDS = { 5120: [1, 'readInt8', 127], 5121: [1, 'readUInt8', 255], 5122: [2, 'readInt16LE', 32767], 5123: [2, 'readUInt16LE', 65535], 5125: [4, 'readUInt32LE', 1], 5126: [4, 'readFloatLE', 1] }, SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-const run = (args, input) => { const f = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', ...args], { input, windowsHide: true, maxBuffer: 1e9 }); if (f.status) throw new Error(String(f.stderr)); return f.stdout; };
+export const run = (args, input) => { const f = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', ...args], { input, windowsHide: true, maxBuffer: 1e9 }); if (f.status) throw new Error(String(f.stderr)); return f.stdout; };
 const step = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** turn: so many quarter turns to the left until its front looks toward +z. painted: is it something with paint on it, like a car, so that only that takes a dye?
@@ -45,8 +45,41 @@ export async function open(file, turn = 0, painted = false) {
   return { position: spun(read(A.POSITION).map((v, i) => v * scale[i % 3] + translation[i % 3])), normal: spun(read(A.NORMAL)), uv: read(A.TEXCOORD_0), index: read(indices), gray, pictures };
 }
 
+const mul = (a, b) => { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; return o; };
+const matrix = ({ matrix: m, translation: t = [0, 0, 0], rotation: [x, y, z, w] = [0, 0, 0, 1], scale: s = [1, 1, 1] }) => m ?? [(1 - 2 * (y * y + z * z)) * s[0], 2 * (x * y + z * w) * s[0], 2 * (x * z - y * w) * s[0], 0, 2 * (x * y - z * w) * s[1], (1 - 2 * (x * x + z * z)) * s[1], 2 * (y * z + x * w) * s[1], 0, 2 * (x * z + y * w) * s[2], 2 * (y * z - x * w) * s[2], (1 - 2 * (x * x + y * y)) * s[2], 0, ...t, 1];
+/** Some meshes out of a glb that holds many, as they stand in its scene. What has several pictures gets them side by side in one, `cells` by `cells` of them. Nothing in there is packed.
+ *  Gives the same as open(); pictures(size, change): change(dots, size, which picture) may paint something else on each of them. */
+export function parts(file, meshes) {
+  const b = readFileSync(file), long = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + long)), bin = b.subarray(28 + long), found = new Map(), position = [], normal = [], uv = [], index = [];
+  const view = (i) => { const v = j.bufferViews[i]; return bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength); };
+  const read = (i) => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], d = view(a.bufferView), [size, get, full] = KINDS[a.componentType], n = SIZES[a.type], wide = v.byteStride ?? n * size, all = new Float64Array(a.count * n); for (let k = 0; k < a.count; k++) for (let c = 0; c < n; c++) all[k * n + c] = d[get]((a.byteOffset ?? 0) + k * wide + c * size) / (a.normalized ? full : 1); return all; };
+  const walk = (i, up) => { const n = j.nodes[i], w = mul(up, matrix(n)); if (n.mesh !== undefined && meshes.includes(n.mesh)) found.set(n.mesh, w); for (const c of n.children ?? []) walk(c, w); };
+  for (const i of j.scenes[j.scene ?? 0].nodes) walk(i, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const all = meshes.flatMap((m) => { if (!found.has(m)) throw new Error(`${file} has no mesh ${m}`); return j.meshes[m].primitives.map((p) => ({ p, w: found.get(m) })); }), looks = [...new Set(all.map(({ p }) => p.material))], cells = Math.ceil(Math.sqrt(looks.length));
+  for (const { p: { attributes: A, indices, material }, w } of all) {
+    const from = position.length / 3, P = read(A.POSITION), N = read(A.NORMAL), T = read(A.TEXCOORD_0), k = looks.indexOf(material), cx = k % cells, cy = Math.floor(k / cells), in1 = (v) => 0.001 + 0.998 * Math.max(0, Math.min(1, v));
+    for (let i = 0; i < P.length; i += 3) {
+      const [x, y, z] = P.subarray(i, i + 3), [a, c, d] = N.subarray(i, i + 3), n = [0, 1, 2].map((q) => w[q] * a + w[4 + q] * c + w[8 + q] * d), l = Math.hypot(...n) || 1;
+      position.push(...[0, 1, 2].map((q) => w[q] * x + w[4 + q] * y + w[8 + q] * z + w[12 + q]));
+      normal.push(...n.map((v) => v / l));
+      uv.push((cx + in1(T[i / 3 * 2])) / cells, (cy + in1(T[i / 3 * 2 + 1])) / cells);
+    }
+    for (const i of read(indices)) index.push(from + i);
+  }
+  const pictures = (size, change = (dots) => dots) => {
+    const W = size * cells, out = { color: Buffer.alloc(3 * W * W, 90), lean: Buffer.alloc(3 * W * W, Buffer.from([128, 128, 255])), rough: Buffer.alloc(3 * W * W) };
+    looks.forEach((i, k) => {
+      const m = j.materials[i], r = m.pbrMetallicRoughness ?? {}, dots = (t, flat) => (t ? run(['-i', '-', '-vf', `scale=${size}:${size}:flags=lanczos`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], view(j.images[j.textures[t.index].source].bufferView)) : Buffer.alloc(3 * size * size, Buffer.from(flat.map((v) => Math.round(255 * v)))));
+      const got = { color: change(dots(r.baseColorTexture, (r.baseColorFactor ?? [0.5, 0.5, 0.5]).slice(0, 3)), size, k), lean: dots(m.normalTexture, [0.5, 0.5, 1]), rough: dots(null, [0, 0.75 * (r.roughnessFactor ?? 1), Math.min(0.2, r.metallicFactor ?? 1)]) }; // there is paint on everything out there, no bare metal
+      for (const [q, d] of Object.entries(got)) for (let y = 0; y < size; y++) d.copy(out[q], 3 * ((Math.floor(k / cells) * size + y) * W + (k % cells) * size), 3 * y * size, 3 * (y + 1) * size);
+    });
+    return out;
+  };
+  return { position, normal, uv, index, cells, pictures };
+}
+
 /** Writes the three pictures as name_c, name_n and name_m. */
-export function show(name, { color, lean, rough }, size) { for (const [k, d, crf] of [['c', color, 24], ['n', lean, 20], ['m', rough, 24]]) run(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${size}x${size}`, '-i', '-', '-c:v', 'libaom-av1', '-still-picture', '1', '-crf', `${crf}`, '-cpu-used', '4', '-pix_fmt', 'yuv444p', `${name}_${k}.avif`], d); }
+export function show(name, { color, lean, rough }, size) { for (const [k, d, crf] of [['c', color, 24], ['n', lean, 20], ['m', rough, 24]]) if (d) run(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${size}x${size}`, '-i', '-', '-c:v', 'libaom-av1', '-still-picture', '1', '-crf', `${crf}`, '-cpu-used', '4', '-pix_fmt', 'yuv444p', `${name}_${k}.avif`], d); }
 
 const NAMES = { position: 'POSITION', normal: 'NORMAL', uv: 'TEXCOORD_0', color: 'COLOR_0' };
 /** Writes shapes into one file. shapes: { name: { position, normal, uv, index, anything else: one number per corner } }, extras: what else belongs to it. Returns its size in KB. */

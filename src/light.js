@@ -7,6 +7,7 @@ import { CORNER } from './corners.js';
 import { DEVELOP } from './develop.js';
 import { GAP } from './gap.js';
 import { WARM, heatUniforms } from './heat.js';
+import { GLOW, Glow } from './glow.js';
 import { SNOW, snowUniforms } from './snow.js';
 
 const WHITE = [0.94, 1.03, 0.95]; // Google's cameras see a little too much red and blue there
@@ -72,7 +73,9 @@ export const OPEN = /* glsl */`
       if (w > 0.) { got += left * w * tap(m, box[i], i, p, n, slope, around); left *= 1. - w; }
     }
     return got + left;
-  }`;
+  }
+  /** The same for something flat on the ground that is not quite where the ground is: the lower the sun, the farther up one has to ask, or the ground throws shadows on itself. */
+  float openAbove(sampler2DShadow m, mat4 box[4], vec3 p, vec3 n, vec3 sun) { float t = max(dot(n, sun), .1); return open(m, box, p + n * .06, n, min(3., sqrt(max(0., 1. - t * t)) / t), 0.); }`;
 
 /** The light of a fire or an explosion: where it is and how big, and how bright. */
 export const FLASH = /* glsl */`
@@ -82,20 +85,22 @@ export const FLASH = /* glsl */`
 /** What an explosion or a house that came down leaves behind: a burnt spot, blackest in the middle and drawn outward in rays, a gray one full of dust, or white foam on a lake. */
 const MARKS = 8;
 export const STAINS = /* glsl */`
-  uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; uniform vec4 lake; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down), how many there are, and how hot the burnt ones still are
-  vec3 stains(vec3 p, vec3 n) { // how black it is, how dusty, and how much foam there is
-    vec3 all = vec3(0.);
+  uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; uniform vec4 lake; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down, wet from 1 on up), how many there are, and how hot the burnt ones still are
+  vec3 stains(vec3 p, vec3 n) { // how black it is, how dusty, and how much foam there is, or, below 0, how wet it is
+    vec3 all = vec3(0.); float wet0 = 0.;
     for (int i = 0; i < ${MARKS}; i++) {
       if (float(i) >= marked) break;
       vec3 d = p - marks[i].xyz; float l = length(d), r = l / marks[i].w, a = soots[i]; if (r > 1. || a == 0.) continue;
       d /= l + .01; float flat0 = smoothstep(.45, .8, n.y), fine = snowGrain(p * .9) * .6 + snowGrain(p * 2.7) * .4;
+      if (a > 1.) { wet0 = max(wet0, (a - 1.) * smoothstep(1., .72, r + .34 * (fine - .5)) * flat0); continue; }
       if (a > 0.) all.x = max(all.x, a * smoothstep(1., .3, r * (.52 + .85 * snowGrain(d * 6.5 + float(i) * 9.)) + .5 * (fine - .5)) * mix(.3 + .5 * max(0., dot(n, -d)), 1., flat0));
       else if (a > -1.) all.y = max(all.y, -a * smoothstep(1., .3, r + .7 * (fine - .5)) * mix(.3, 1., flat0) * (.65 + .5 * snowGrain(p * 6.1)));
       else all.z = max(all.z, (-1. - a) * smoothstep(.12, .62, 1. - r + 1.1 * (fine - .5) + .5 * (snowGrain(p * 5.3) - .5))); // more and more holes toward its rim
     }
+    if (all.z == 0.) all.z = -wet0;
     return min(all, vec3(1.));
   }
-  vec3 stained(vec3 c, vec3 s, float unit) { return mix(mix(mix(c, vec3(.33, .31, .28) * unit, .80 * s.y), vec3(.016, .014, .013) * unit, .95 * s.x), vec3(.70, .74, .76) * unit, .94 * s.z); }`; // unit: what white is in the numbers of that material
+  vec3 stained(vec3 c, vec3 s, float unit) { c *= 1. - .52 * max(0., -s.z); return mix(mix(mix(c, vec3(.33, .31, .28) * unit, .80 * s.y), vec3(.016, .014, .013) * unit, .95 * s.x), vec3(.70, .74, .76) * unit, .94 * max(0., s.z)); }`; // unit: what white is in the numbers of that material
 
 /** The drone's own lamp, a round cone of light: where it is, which way it shines, how bright, and the cosines of where it ends and where it is full. */
 export const LAMP = /* glsl */`
@@ -168,6 +173,7 @@ const FRAGMENT = /* glsl */`
   ${BLOCKS}
   ${FLASH}
   ${LAMP}
+  ${GLOW}
   ${GAP}
   ${WARM}
   ${SNOW}
@@ -255,7 +261,7 @@ const FRAGMENT = /* glsl */`
     }
     if (marked > .5) c = stained(c, dirty0, .3183);
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
-    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n); // a camera set for daylight, with the light that bounces between houses
+    now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n) + glowing(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose * mix(vec3(1.), vec3(.95, .93, 1.2), calm);
     c = airBetween(c, way);
     float grain = 0.;
@@ -431,6 +437,8 @@ export class Light {
     this.renderer = renderer;
     this.air = air;
     const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 }, lake: { value: new Vector4(0, 0, 0, 1e9) } };
+    this.glow = new Glow(renderer); // of lamps and headlights
+    Object.assign(u, this.glow.uniforms);
     this.sun = new Shade(renderer, 'sun', u, size);
     this.photo = new Shade(renderer, 'photo', u, size);
     this.caster = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, vertexShader: VERTEX, fragmentShader: CASTER, uniforms: {}, polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2 });
@@ -479,7 +487,7 @@ export class Light {
   /** Where the water stands, or null: a frame, and how high it is there. */
   lake(frame, y = 0) { const { value } = this.uniforms.lake; if (!frame) value.set(0, 0, 0, 1e9); else { const e = frame.elements; value.set(e[4], e[5], e[6], e[4] * (e[4] * y + e[12]) + e[5] * (e[5] * y + e[13]) + e[6] * (e[6] * y + e[14])); } }
 
-  /** Burnt and dusty spots, and foam. list: [{ at: a Vector3 in the scene, r, k: how strong, burnt above 0, dusty below, foam from -1 to -2 }], warm: by how many degrees the burnt ones are warmer than what is around them. */
+  /** Burnt and dusty spots, and foam. list: [{ at: a Vector3 in the scene, r, k: how strong, burnt above 0, dusty below, foam from -1 to -2, wet from 1 to 2 }], warm: by how many degrees the burnt ones are warmer than what is around them. */
   mark(list, warm = 0) {
     const { marks, soots, marked, cooling } = this.uniforms, n = Math.min(MARKS, list.length);
     for (let i = 0; i < n; i++) { const { at, r, k } = list[i]; marks.value[i].set(at.x, at.y, at.z, r); soots.value[i] = k; }
@@ -491,16 +499,16 @@ export class Light {
   dress(material) {
     if (material.userData.dressed || !material.isMeshStandardMaterial) return;
     material.userData.dressed = true;
-    const { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, heatOn, warmth, outside, airSun, snow, marks, soots, marked, cooling } = this.uniforms, own = material.userData.warm ??= { value: 0 };
+    const { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, soots, marked, cooling } = this.uniforms, own = material.userData.warm ??= { value: 0 };
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, heatOn, warmth, outside, airSun, snow, marks, soots, marked, cooling, own });
+      Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, soots, marked, cooling, own });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0., ownBlood = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${SH}\n${WARM}\n${SNOW}\n${STAINS}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0., ownBlood = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${GLOW}\n${SH}\n${WARM}\n${SNOW}\n${STAINS}`)
         .replace('#include <lights_physical_fragment>', 'vec3 dirty1 = vec3(0.); if (marked > .5) { dirty1 = stains(inWorld, inverseTransformDirection(normal, viewMatrix)) * vec3(mix(.4, 1., smoothstep(3., .8, inWorld.y - marks[0].y)), 1., 0.); diffuseColor.rgb = stained(diffuseColor.rgb, dirty1, 1.); }\n#include <lights_physical_fragment>')
         .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nownSun = open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit; directLight.color *= ownSun; ownSun *= max(0., dot(outward, airSun));'))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
           { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing) * ownShut;
-            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + (flashed(inWorld, facing) + lit0(inWorld, facing)) * expose * ownShut;
+            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + (flashed(inWorld, facing) + lit0(inWorld, facing) + glowing(inWorld, facing)) * expose * ownShut;
             radiance = mix(radiance, vec3(dot(radiance, luma)), .7 * material.roughness) * free; }`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
           if (heatOn > .5) { vec3 facing1 = inverseTransformDirection(normal, viewMatrix); gl_FragColor = vec4(hidden(warm(ownSun, clamp(1. - dot(diffuseColor.rgb, vec3(.3333)) / .8, 0., 1.), .35, facing1.y, 1.) + own + dirty1.x * cooling + ownWarm * outside.x * .75 + ownBlood * (outside.x + 14.), length(vViewPosition)), 0., 0., gl_FragColor.a); }`);

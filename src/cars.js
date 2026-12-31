@@ -3,7 +3,8 @@
 import { CustomBlending, DataTexture, DoubleSide, DstColorFactor, DynamicDrawUsage, FloatType, Group, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, NearestFilter, OneFactor, RGBAFormat, ShaderMaterial, SrcColorFactor, TextureLoader, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { AIR_PARS, SH } from './air.js';
 import { CARS, NUMBERS } from './drivers.js';
-import { OPEN } from './light.js';
+import { INTO, ONTO, RIM } from './glow.js';
+import { BLOCKS, OPEN } from './light.js';
 import { shape } from './scans.js';
 
 export const MOST = 4096; // so many bodies at most; a semi has two
@@ -116,9 +117,9 @@ export class Cars {
 
   /** What lies flat on the road or is only light: shadows, the light of the headlights, and the lamps themselves. */
   #flat() {
-    const { light, u } = this, { sunBox, sunDepth, shadeSize, shadeEye, skyLight, sunLight, airSun, airLoss, airMurk, lift, heatOn } = light.uniforms, names = CARS.map(({ name }) => BUILT[name]);
+    const { light, u } = this, { sunBox, sunDepth, shadeSize, shadeEye, skyLight, sunLight, airSun, airLoss, airMurk, lift, heatOn, blockBox, blockDepth, blockOn, blockTop, blockPlan } = light.uniforms, names = CARS.map(({ name }) => BUILT[name]);
     const low = names.map(({ low: [w, a, b, c, d] }) => [new Vector3(w, (b - a) / 2, (d - c) / 2), new Vector3(0, (a + b) / 2, (c + d) / 2)]), high = names.map(({ high: [w, a, b, c, d] }) => [new Vector3(w, (b - a) / 2, (d - c) / 2), new Vector3(0, (a + b) / 2, (c + d) / 2)]);
-    const N = CARS.length, boxes = { lowSize: { value: low.map(([s]) => s) }, lowMid: { value: low.map(([, m]) => m) }, highSize: { value: high.map(([s]) => s) }, highMid: { value: high.map(([, m]) => m) } }, about = { sunBox, sunDepth, shadeSize, shadeEye, skyLight, sunLight, airSun, airLoss, airMurk, lift, heatOn, ...u };
+    const N = CARS.length, boxes = { lowSize: { value: low.map(([s]) => s) }, lowMid: { value: low.map(([, m]) => m) }, highSize: { value: high.map(([s]) => s) }, highMid: { value: high.map(([, m]) => m) } }, about = { sunBox, sunDepth, shadeSize, shadeEye, skyLight, sunLight, airSun, airLoss, airMurk, lift, heatOn, blockBox, blockDepth, blockOn, blockTop, blockPlan, ...u };
     const add = (g, m, room, order) => { const l = this.#list(g, room), mesh = new Mesh(g, m); Object.assign(mesh, { frustumCulled: false, renderOrder: order }); this.group.add(mesh); l.mesh = mesh; return l; };
     // the shadow: everything on the road is multiplied by how much less light gets there. Two boxes do for the shape of a car
     this.shades = add(CORNERS(1), new ShaderMaterial({ uniforms: { ...about, ...boxes }, transparent: true, depthWrite: false, side: DoubleSide, blending: CustomBlending, blendSrc: ZeroFactor, blendDst: SrcColorFactor,
@@ -126,19 +127,24 @@ export class Cars {
         void main() { Car c = car(who.x); vKind = c.kind; vSun = vec3(dot(airSun, c.left), dot(airSun, c.up), dot(airSun, c.ahead)); vUp = c.up; vec3 a = lowMid[vKind], s = lowSize[vKind], b = highMid[vKind], t = highSize[vKind];
           vec2 lo = min(a.xz - s.xz, b.xz - t.xz), hi = max(a.xz + s.xz, b.xz + t.xz), off = vSun.y > .02 ? -vSun.xz / vSun.y * (b.y + t.y) : vec2(0.); float l = length(off); if (l > 16.) off *= 16. / l;
           vec2 p = mix(min(lo, lo + off) - .8, max(hi, hi + off) + .8, position.xy * .5 + .5); vAt = vec3(p.x, 0., p.y); vec3 q = c.at + c.left * p.x + c.ahead * p.y; vec4 w = modelMatrix * vec4(q, 1.); vWorld = w.xyz; gl_Position = projectionMatrix * pulled(viewMatrix * w, .45); }`,
-      fragmentShader: `precision highp sampler2DShadow; uniform sampler2DShadow sunDepth; uniform mat4 sunBox[4]; uniform vec3 skyLight[9], sunLight, airSun, airLoss; uniform float lift, heatOn, airMurk; uniform vec3 lowSize[${N}], lowMid[${N}], highSize[${N}], highMid[${N}]; varying vec3 vAt, vWorld; flat varying int vKind; flat varying vec3 vSun, vUp; ${OPEN} ${SH}
+      fragmentShader: `precision highp sampler2DShadow; uniform sampler2DShadow sunDepth; uniform mat4 sunBox[4]; uniform vec3 skyLight[9], sunLight, airSun, airLoss; uniform float lift, heatOn, airMurk; uniform vec3 lowSize[${N}], lowMid[${N}], highSize[${N}], highMid[${N}]; varying vec3 vAt, vWorld; flat varying int vKind; flat varying vec3 vSun, vUp; ${OPEN} ${BLOCKS} ${SH}
         float shade(vec3 o, vec3 d, vec3 s) { vec3 m = 1. / (d + 1e-5), n = m * o, k = abs(m) * s, a = -n - k, b = -n + k; float in0 = max(max(a.x, a.y), a.z), out0 = min(min(b.x, b.y), b.z); return smoothstep(0., .22 + .05 * max(0., in0), out0 - max(in0, 0.)); }
         float under(vec2 p, vec3 s, vec3 m) { vec2 d = abs(p - m.xz) - s.xz; float r = length(max(d, 0.)) + min(max(d.x, d.y), 0.); return 1. - smoothstep(-.45, .62, r); }
         void main() { if (heatOn > .5) discard; vec3 s1 = lowSize[vKind], m1 = lowMid[vKind], s2 = highSize[vKind], m2 = highMid[vKind];
           float dark1 = vSun.y > .02 && sunLight.g > 0. ? max(shade(vAt - m1, vSun, s1), shade(vAt - m2, vSun, s2)) : 0., near1 = max(under(vAt.xz, s1, m1), .8 * under(vAt.xz, s2, m2)) * .82;
-          if (max(dark1, near1) < .004) discard; vec3 all = fromSky(skyLight, vUp), sky1 = mix(all, vec3(dot(all, vec3(.2126, .7152, .0722))), .88) * lift, sun1 = sunLight * max(0., dot(vUp, airSun)); if (sun1.g > 0.) sun1 *= open(sunDepth, sunBox, vWorld, vUp, .6, 0.);
+          if (max(dark1, near1) < .004) discard; vec3 all = fromSky(skyLight, vUp), sky1 = mix(all, vec3(dot(all, vec3(.2126, .7152, .0722))), .88) * lift, sun1 = sunLight * max(0., dot(vUp, airSun)); if (sun1.g > 0.) sun1 *= openAbove(sunDepth, sunBox, vWorld + vUp * .25, vUp, airSun) * blocks(vWorld + vUp * .15, vUp, .5);
           vec3 left1 = (sun1 * (1. - dark1) + sky1 * (1. - near1)) / max(sun1 + sky1, vec3(1e-4)); float far = distance(vWorld, cameraPosition); gl_FragColor = vec4(mix(vec3(1.), left1, exp(-(airLoss.g + airMurk) * far)), 1.); }` }), 1024, -2);
     // what the headlights shine on: the road gets that much brighter, so one still sees what is on it
-    this.beams = add(STRIP(7), new ShaderMaterial({ uniforms: about, transparent: true, depthWrite: false, side: DoubleSide, blending: CustomBlending, blendSrc: DstColorFactor, blendDst: OneFactor,
-      vertexShader: `${PLACE} varying vec2 vAt; varying float vFar; void main() { Car c = car(who.x); int i = int(who.x + .5) * 4 + 3; vec2 h = mix(carAt(carsA, i).xy, carAt(carsB, i).xy, carsMix) / vec2(16., 42.), p = vec2(position.x * 7.5, mix(2., 46., position.y * .5 + .5)); vAt = p;
-          float bend = (h.y - h.x) / 26.; vec3 flat1 = normalize(vec3(c.ahead.x, 0., c.ahead.z)); vec4 mv = modelViewMatrix * vec4(c.at + c.left * p.x + flat1 * p.y + vec3(0., (h.x - 16. * bend + bend * p.y) * p.y, 0.), 1.); vFar = length(mv.xyz); gl_Position = projectionMatrix * pulled(mv, .45 + .012 * p.y); }`,
-      fragmentShader: `uniform vec3 skyLight[9], airLoss; uniform float dark, heatOn, airMurk, lift; varying vec2 vAt; varying float vFar; ${SH} float cone(vec2 p) { float d = max(p.y - 1.2, .1), a = p.x / d; return exp(-a * a * 16.) * smoothstep(1.2, 7., p.y) / (1. + d * d * .009) * smoothstep(46., 26., p.y); }
-        void main() { if (heatOn > .5 || dark <= 0.) discard; float e = cone(vAt - vec2(.62, 0.)) + cone(vAt + vec2(.62, 0.)), was = dot(max(fromSky(skyLight, vec3(0., 1., 0.)), vec3(0.)), vec3(.2126, .7152, .0722)) * lift; gl_FragColor = vec4(vec3(1., .95, .84) * min(60., 3.4 * dark * e / max(was, .003)) * exp(-(airLoss.g + airMurk) * vFar), 1.); }` }), 1024, -2);
+    // Close by that goes through the map of light in glow.js, so it falls on walls and other cars, too. Farther away it is painted onto the road
+    const SHINE = `uniform vec3 skyLight[9]; uniform float dark, heatOn, lift; varying vec2 vAt; ${SH} float cone(vec2 p) { float d = max(p.y - 1.2, .1), a = p.x / d; return exp(-a * a * 16.) * smoothstep(1.2, 7., p.y) / (1. + d * d * .009) * smoothstep(46., 26., p.y); }
+      float was() { return dot(max(fromSky(skyLight, vec3(0., 1., 0.)), vec3(0.)), vec3(.2126, .7152, .0722)) * lift; } // how bright the road is without it
+      vec3 shine() { if (heatOn > .5 || dark <= 0.) discard; return vec3(1., .95, .84) * min(60., 3.4 * dark * (cone(vAt - vec2(.62, 0.)) + cone(vAt + vec2(.62, 0.))) / max(was(), .003)); }`;
+    const AHEAD = `${PLACE} varying vec2 vAt; vec4 there() { Car c = car(who.x); int i = int(who.x + .5) * 4 + 3; vec2 h = mix(carAt(carsA, i).xy, carAt(carsB, i).xy, carsMix) / vec2(16., 42.), p = vec2(position.x * 7.5, mix(2., 46., position.y * .5 + .5)); vAt = p;
+          float bend = (h.y - h.x) / 26.; vec3 flat1 = normalize(vec3(c.ahead.x, 0., c.ahead.z)); return modelMatrix * vec4(c.at + c.left * p.x + flat1 * p.y + vec3(0., (h.x - 16. * bend + bend * p.y) * p.y, 0.), 1.); }`;
+    this.beams = add(STRIP(7), new ShaderMaterial({ uniforms: { ...about, glowBox: light.uniforms.glowBox }, transparent: true, depthWrite: false, side: DoubleSide, blending: CustomBlending, blendSrc: DstColorFactor, blendDst: OneFactor,
+      vertexShader: `${AHEAD} varying vec3 vWorld; void main() { vec4 w = there(); vWorld = w.xyz; gl_Position = projectionMatrix * pulled(viewMatrix * w, .45 + .012 * vAt.y); }`,
+      fragmentShader: `${SHINE} ${RIM} uniform vec3 airLoss; uniform float airMurk; varying vec3 vWorld; void main() { float left = 1. - glowRim(vWorld); if (left <= 0.) discard; gl_FragColor = vec4(shine() * left * exp(-(airLoss.g + airMurk) * distance(vWorld, cameraPosition)), 1.); }` }), 1024, -2);
+    light.glow.add(new Mesh(this.beams.g, light.glow.material({ uniforms: about, vertexShader: `${AHEAD} ${ONTO} void main() { gl_Position = onto(there().xyz); }`, fragmentShader: `${SHINE} ${INTO} void main() { gl_FragColor = into(shine() * was()); }` })), this.group);
     // the lamps: two in front, two behind that also brake, and four that blink
     const spots = { front: { value: names.map(({ front }) => new Vector3(...(front ?? [0, -99, 0]))) }, back: { value: this.back = names.map(({ back }) => new Vector3(...back)) } };
     this.lamps = add(CORNERS(6), new ShaderMaterial({ uniforms: { ...about, ...spots }, transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,

@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import curb
 import openmap
 import overpass
 import roads
@@ -773,12 +774,14 @@ def scan(row, col, fine=0.6, most=400):
 
 
 def aerial(row, col):
-    """The square from above with a little of what is around it, as a JPEG in the measure of web maps, a pixel for every 30 cm in New York and 60 elsewhere. It is kept: the yards get their colors from it (yard.js)."""
-    known_square(row, col)
+    """The square from above with a little of what is around it, as a JPEG in the measure of web maps, a pixel for every 30 cm in New York and 60 elsewhere. It is kept: the yards get their colors from it (yard.js), and the map without Google is made of it."""
+    if not (17 * 100 <= row < 72 * 100 and -180 * 100 <= col < -64 * 100):
+        raise Refused(404, "There are only aerial photos of the United States")
     kept = DATA / f"buildings/{row}_{col}.jpg"
     with TAKING:
         if not kept.exists():
             tmp = kept.with_suffix(".tmp")
+            tmp.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_bytes(from_above(row, col))
             tmp.replace(kept)
         return kept.read_bytes()
@@ -916,6 +919,19 @@ def among(lat, lon, dy, dx):
 _skylines = {}
 
 
+def homes_in(row, col):
+    """The buildings of a square as they were read, if somebody has been there."""
+    known = load(f"buildings/{row}_{col}.json", {})
+    return known.get("homes", []) if isinstance(known, dict) else []  # the oldest of these files are plain lists: they are read again when somebody gets there
+
+
+def along(row, col):
+    """What stands along the streets of a square. See curb.py."""
+    ways = lambda: roads.square(row // 2, col // 2, get, load, save)["ways"]  # those squares are twice as wide
+    ground = lambda: roads.ground(row // 2, col // 2, get, DATA / "roads" / "ground")
+    return curb.square(row, col, get, load, save, ways, ground, homes_in(row, col), time.localtime().tm_wday == 3)
+
+
 def skyline(row, col):
     """What one sees of a square from far away: its large and its high buildings, as far as somebody has been there already. Only outlines and heights, so it is quick."""
     file, scans = DATA / f"buildings/{row}_{col}.json", DATA / f"buildings/{row}_{col}.scan.json"
@@ -923,8 +939,8 @@ def skyline(row, col):
         return []
     age = (file.stat().st_mtime, scans.stat().st_mtime if scans.exists() else 0)
     if _skylines.get((row, col), (None,))[0] != age:
-        about, seen, out = load(f"buildings/{row}_{col}.json", None) or {}, load(f"buildings/{row}_{col}.scan.json", None) or {}, []
-        for b in moved(about.get("homes", []), seen.get("rings")):
+        seen, out = load(f"buildings/{row}_{col}.scan.json", None) or {}, []
+        for b in moved(homes_in(row, col), seen.get("rings")):
             s, h = seen.get(b["id"]), b.get("h")
             if s and s.get("h"):
                 known = sorted(v for v in base64.b64decode(s["h"]) if v < 255)
@@ -1067,6 +1083,8 @@ class Page(BaseHTTPRequestHandler):
                 return sky.chart(ask["kind"], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "sky" / "charts"), "image/jpeg", "max-age=86400"
             case "GET", "/api/roads":
                 return (roads.square(int(ask["row"]), int(ask["col"]), get, load, save),)
+            case "GET", "/api/curb":
+                return (along(int(ask["row"]), int(ask["col"])),)
             case "GET", "/api/spans":
                 return ([w for w in roads.square(int(ask["row"]), int(ask["col"]), get, load, save)["ways"] if w.get("bridge") and not w.get("tunnel")],)
             case "GET", "/api/ground":

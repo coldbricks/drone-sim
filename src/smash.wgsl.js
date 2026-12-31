@@ -510,7 +510,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
     let slow = exp(-h * (t.drag + ${AIR})); let calm = select(1., .9, now.settle > 0u);
     m.l = vec4f(m.l.xyz * slow * calm, m.l.w); m.a = vec4f(m.a.xyz * exp(-h * (.4 * t.drag + .25)) * calm, 0.);
-    if (g.l.w == 0. && t.ball == 0. && t.drag == 0. && now.settle == 0u) { // whatever flies by itself has the air against it: a pane or a sheet of drywall never gets faster than 10 or 12 m/s, a brick hardly notices
+    if ((g.l.w == 0. || (t.kind & 0x400000u) != 0u) && t.ball == 0. && t.drag == 0. && now.settle == 0u) { // whatever flies by itself has the air against it: a pane or a sheet of drywall never gets faster than 10 or 12 m/s, a brick hardly notices. A street sign has it, too, with the post it is screwed to
       let v = length(m.l.xyz); if (v > 1.) { m.l = vec4f(m.l.xyz / (1. + h * v * .66 * front(t, axes(pose[i].q), m.l.xyz / v) / t.mass), m.l.w); }
     }
     if (g.l.w > 0.) { let falls = select(smoothstep(.5, .9, (m.l.y - m.l.w) / (now.push.y * h)), 0., now.settle > 0u); // two boards that are nailed together touch something, too, and still nothing holds them in the air
@@ -538,11 +538,11 @@ fn press(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, grip: f32, pull: f3
   o.kn = select(0., p.kn, raw > -max(pull, 0.) - p.kn * reach && !soft); o.kt = p.kt * s; o.f = vec3f(f, want * s);
   return o;
 }
-/** How hard to push a part of the overlap away. What does not touch yet may come all the way: held back here, everything would be braked by a cushion of air right before it hits. */
-fn part(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, bonded: bool, unit: f32) -> Push {
+/** How hard to push a part of the overlap away. What does not touch yet may come all the way: held back here, everything would be braked by a cushion of air right before it hits. What slides is only pushed out, not held back: that would turn a car that skids nose down into the road. */
+fn part(p: Point, n: vec3f, t1: vec3f, t2: vec3f, u: vec3f, bonded: bool, unit: f32, grip: f32) -> Push {
   let k = unit * now.apart.y; let most = now.apart.z * now.h; var o: Push; let gap = p.gap + select(now.apart.w, 0., bonded); // a hair of overlap keeps contacts alive
   let c = select(clamp(gap * now.apart.x, -most, most), gap, !bonded && gap > 0.) + dot(n, u); if ((bonded && p.gave.x == 0.) || (!bonded && c < 0.)) { o.kn = k; o.f.x = -k * c; }
-  let d = clamp(p.slip * now.apart.x, vec2f(-most), vec2f(most)) + vec2f(dot(t1, u), dot(t2, u)); if ((bonded && p.gave.y == 0.) || (!bonded && p.force.x > 0.)) { o.kt = k * select(.3, 1., bonded); let e = -o.kt * d; o.f.y = e.x; o.f.z = e.y; }
+  let d = clamp(p.slip * now.apart.x, vec2f(-most), vec2f(most)) + vec2f(dot(t1, u), dot(t2, u)); if ((bonded && p.gave.y == 0.) || (!bonded && length(p.force.yz) < grip * p.force.x * .98)) { o.kt = k * select(.3, 1., bonded); let e = -o.kt * d; o.f.y = e.x; o.f.z = e.y; }
   return o;
 }
 `;
@@ -570,7 +570,7 @@ fn add(e: vec2u, x: u32, l0: vec3f, a0: vec3f, k0: f32, reach: f32) {
   if (x >= holds[k].n) { return; }
   let o = go[e.y]; let n = holds[k].normal; let p = holds[k].at[x]; let bonded = holds[k].bonded > 0u; let t1 = side1(n); let t2 = cross(n, t1); let sg = select(-1., 1., first);
   let r = select(p.rb, p.ra, first); let q = select(p.ra, p.rb, first); let u = sg * (l0 + cross(a0, r) - o.l.xyz - cross(o.a.xyz, q)); var f: Push;
-  if (APART) { if (holds[k].pull < 0.) { return; } f = part(p, n, t1, t2, u, bonded, holds[k].unit); } else { f = press(p, n, t1, t2, u, holds[k].grip, holds[k].pull, holds[k].shear, reach); }
+  if (APART) { if (holds[k].pull < 0.) { return; } f = part(p, n, t1, t2, u, bonded, holds[k].unit, holds[k].grip); } else { f = press(p, n, t1, t2, u, holds[k].grip, holds[k].pull, holds[k].shear, reach); }
   let F = sg * (n * f.f.x + t1 * f.f.y + t2 * f.f.z) / k0; let kt = f.kt / k0; let dk = f.kn / k0 - kt; let w = cross(r, n); let kr = kt * r; let dn = dk * n; let dw = dk * w;
   gl += F; ga += cross(r, F);
   A0 += kt + dn * n; A1 += vec3f(dn.x * n.y, dn.x * n.z, dn.y * n.z);

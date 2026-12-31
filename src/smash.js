@@ -5,7 +5,7 @@ import { BALANCE, LEARN, SIZES, WGSL } from './smash.wgsl.js';
 export const STEP = 1 / 120;
 const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG } = SIZES;
 const LAST = COLORS - 4, SPILL = COLORS - 1; // whose turn it is: up to LAST the ordinary ones, then three for what is large, and the very last for what found no place in its own
-const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000;
+const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000, AIRY = 0x400000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
 const AT = { big: 28, rope: 28 + BIG, tune: 32 + BIG, room: 40 + BIG, late: 56 + BIG, base: 60 + BIG, tears: 64 + BIG, all: 68 + BIG }; // where what is in `now`, see Now in smash.wgsl.js
@@ -147,11 +147,11 @@ export class Smash {
 
   #encode(f) { const e = this.device.createCommandEncoder(); f(e); this.device.queue.submit([e.finish()]); }
 
-  /** The numbers of one thing as the programs want them. t: { p, s: size, ball: radius or 0, mass, made, grip, drag, group, part, apart: stands in a building without being joined to it } */
+  /** The numbers of one thing as the programs want them. t: { p, s: size, ball: radius or 0, mass, made, grip, drag, group, part, apart: stands in a building without being joined to it, airy: the air is against it also while others hold on to it } */
   static #thing(f, u, o, t) {
     const [x, y, z] = t.ball ? [2 * t.ball, 2 * t.ball, 2 * t.ball] : t.s, m = t.mass / 12;
     f.set([x / 2, y / 2, z / 2, t.ball || 0, ...(t.ball ? [0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2] : [m * (y * y + z * z), m * (x * x + z * z), m * (x * x + y * y)]), t.mass, ...t.p], o);
-    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0) | (t.apart ? APART : 0) | (t.leafy ? LEAFY : 0) | (t.wild ? WILD : 0);
+    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0) | (t.apart ? APART : 0) | (t.leafy ? LEAFY : 0) | (t.wild ? WILD : 0) | (t.airy ? AIRY : 0);
     f[o + 12] = t.drag ?? 0;
     f[o + 13] = t.grip;
   }

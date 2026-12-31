@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { Matrix4, Vector3 } from 'three';
 import { Cars, MOST, PARKED } from '../src/cars.js';
 import { CARS, NUMBERS } from '../src/drivers.js';
+import { Glow } from '../src/glow.js';
 
-const light = { uniforms: new Proxy({}, { get: () => ({ value: null }) }) }, boxes = CARS.map(() => ({ wide: 0.95, tall: 1.6, back: -2.3, front: 2.3 })), still = new Matrix4();
+const light = { uniforms: new Proxy({}, { get: () => ({ value: null }) }), glow: new Glow({}) }, boxes = CARS.map(() => ({ wide: 0.95, tall: 1.6, back: -2.3, front: 2.3 })), still = new Matrix4();
 /** Its numbers: where it stands, which way it looks, and which kind it is. */
 const one = (x, z, h, kind = 0, born = 7) => [x, 2, z, 0, h, 0, 0, 0, -2, 0, born, kind + 1, 0, 0, 0, 0];
 

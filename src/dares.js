@@ -3,9 +3,9 @@ import { dollars } from './bill.js';
 
 const FT = 3.28084, HOUSE = 120000; // a shed does not count as a house
 const share = (a, b) => (b ? a / b : 0), whole = (s) => [...s.homes.values()].filter((h) => h.worth > HOUSE), fallen = (h) => share(h.down, h.all), percent = (x) => `${Math.round(100 * x)}%`;
-const most = (list) => list.reduce((m, x) => Math.max(m, x), 0);
+const most = (list) => list.reduce((m, x) => Math.max(m, x), 0), poles = (s) => ['pole', 'pole2', 'pole3'].reduce((n, k) => n + (s.props?.get(k) ?? 0), 0);
 
-/** done(s): did they make it, best(s): how close they came, as [a number that grows, how it is written]. s: { homes, total, cars: scrap, thrown, arms: what was thrown, far: { toilet: how far one flew }, mover: { far, fast } of the best hit on a moving car, lanes: closed ones, near: how many buildings stand close by } */
+/** done(s): did they make it, best(s): how close they came, as [a number that grows, how it is written]. s: { homes, total, cars: scrap, thrown, arms: what was thrown, far: { toilet: how far one flew }, mover: { far, fast } of the best hit on a moving car, lanes: closed ones, near: how many buildings stand close by, props: what along the street is broken, name -> how many, jets: how many fountains there are } */
 export const DARES = [
   { id: 'one', name: 'ONE BALL', say: 'Bring a house down with a single steel ball. No bomb, no meteor, and EXPLOSIVE switched off.',
     done: (s) => s.thrown === 1 && s.plain && whole(s).some((h) => fallen(h) >= 0.8), best: (s) => (s.thrown === 1 && s.plain ? [most(whole(s).map(fallen)), (x) => `${percent(x)} DOWN`] : null) },
@@ -20,6 +20,9 @@ export const DARES = [
   { id: 'mover', name: 'MOVING TARGET', say: 'Hit a car that drives, from 300 feet away.', done: (s) => (s.mover?.far ?? 0) * FT >= 300, best: (s) => [s.mover?.far ?? 0, (x) => `${Math.round(x * FT)} FEET`] },
   { id: 'pile', name: 'PILEUP', say: 'Five cars for the scrapyard in one round.', done: (s) => s.cars >= 5, best: (s) => [s.cars, (x) => `${x} CARS`] },
   { id: 'closed', name: 'ROAD CLOSED', say: 'Close a road with four lanes or more. All of them. The traffic page will tell people why.', done: (s) => s.lanes >= 4, best: (s) => [s.lanes, (x) => `${x} LANES`] },
+  { id: 'mail', name: 'MAILBOX BASEBALL', say: 'Five mailboxes in one round, with steel balls. EXPLOSIVE has to be off.', done: (s) => s.plain && (s.props?.get('letterbox') ?? 0) >= 5, best: (s) => (s.plain ? [s.props?.get('letterbox') ?? 0, (x) => `${x} OF 5`] : null) },
+  { id: 'dark', name: 'LIGHTS OUT', say: 'Six power poles in one round. It looks best at night.', done: (s) => poles(s) >= 6, best: (s) => [poles(s), (x) => `${x} OF 6`] },
+  { id: 'wet', name: 'WATER PARK', say: 'Three fountains at once. Hydrants count, and so do the water mains under the roads.', done: (s) => (s.jets ?? 0) >= 3, best: (s) => [s.jets ?? 0, (x) => `${x} OF 3`] },
   { id: 'sweep', name: 'CLEAN SWEEP', say: 'Leave nothing of a big building: 95 % of more than 5,000 pieces.', done: (s) => [...s.homes.values()].some((h) => h.all >= 5000 && fallen(h) >= 0.95), best: (s) => [most([...s.homes.values()].filter((h) => h.all >= 5000).map(fallen)), (x) => `${percent(x)} DOWN`] },
 ];
 

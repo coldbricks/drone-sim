@@ -9,11 +9,11 @@ export const core = ({ s, slant }) => (slant ? [Math.max(0.3 * s[0], s[0] - Math
 
 const SAFE = 2; // whoever plans a building makes every joint so many times as strong as what it has to carry
 
-/** blocks: what it is built of. firm: how much stronger than usual its joints are, but those of a car that stands there are as strong as on the road. loose: nothing is glued. sound: planned like a real one, so every joint carries its load and nothing hangs in the air.
+/** blocks: what it is built of. firm: how much stronger than usual its joints are, but those of a car that stands there are as strong as on the road. loose: nothing is glued. wheels: it only stands on the ground and nothing holds it there. sound: planned like a real one, so every joint carries its load and nothing hangs in the air.
  *  rest: how many steps it gets to find its rest, least: how many it gets in any case. breathe: asked between the bites, may take its time, and says how many steps the next one has. Gives back what Smash.add wants: the things, their bonds with the force each one carries, and the colors; and at: where everything ended up, still: how fast it was at the end, steps: how many it took. */
-export async function settle(stage, blocks, { firm = 1, loose = false, sound = false, rest = sound ? 300 : 600, least = 60, breathe = null } = {}) {
-  const bonds = glueUp(blocks, loose ? () => null : (a, b) => hold(a, b)?.map((x) => x * (a.ride && b?.ride ? 1 : firm)) ?? null, blocks.links, sound), n = blocks.length;
-  const list = blocks.map((b) => ({ p: b.p, s: core(b), q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart, leafy: b.leafy, wild: b.wild }));
+export async function settle(stage, blocks, { firm = 1, loose = false, wheels = false, sound = false, rest = sound ? 300 : 600, least = 60, breathe = null } = {}) {
+  const bonds = glueUp(blocks, loose ? () => null : (a, b) => (wheels && !b ? null : hold(a, b)?.map((x) => x * (a.ride && b?.ride ? 1 : firm)) ?? null), blocks.links, sound), n = blocks.length;
+  const list = blocks.map((b) => ({ p: b.p, s: core(b), q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart, leafy: b.leafy, wild: b.wild, airy: b.airy }));
   stage.clear();
   stage.add(list, sound ? bonds.map((b) => ({ ...b, pull: 40 * b.pull, shear: 40 * b.shear })) : bonds);
   stage.steps(1, { dry: true });

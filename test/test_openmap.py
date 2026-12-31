@@ -88,6 +88,8 @@ class Skyline(unittest.TestCase):
                 self.assertEqual([(b["id"], b["h"]) for b in got], [("b", 6), ("c", 30.0)])
                 self.assertEqual(server.skyline(4266, -7376), [])
                 self.assertIs(server.skyline(4265, -7376), got)
+                (Path(room) / "buildings/4267_-7376.json").write_text('[{"id": "w1"}]', encoding="utf8")  # that is how they looked a long time ago
+                self.assertEqual(server.skyline(4267, -7376), [])
             finally:
                 server.DATA = was
 

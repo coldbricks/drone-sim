@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glueUp } from '../src/glue.js';
 import { MADE, SKIN, hold } from '../src/kit.js';
-import { apart, areaOf, beside, cover, measured, openings, outer, raise, survey, within } from '../src/real.js';
+import { apart, areaOf, beside, cover, measured, onto, openings, outer, raise, survey, within } from '../src/real.js';
 import { over } from '../src/roof.js';
 import { lookDown } from './above.js';
 
@@ -145,4 +145,10 @@ test('how far apart two outlines are does not depend on which one asks', () => {
   const long = [[-200, 0], [200, 0], [200, 20], [-200, 20]], hut = [[-3, 26], [3, 26], [3, 32], [-3, 32]];
   assert.equal(apart(long, hut), 6);
   assert.equal(apart(hut, long), 6);
+});
+
+test('the closest spot on an outline is on the outline, as far away as beside() says', () => {
+  const ring = [[0, 0], [20, 0], [20, 8], [9, 8], [9, 15], [0, 15]];
+  for (const [x, z] of [[-3, 4], [25, 9], [10, 12], [4, 7], [9, 15], [30, -10], [12, 7.5]]) { const [u, v] = onto(ring, x, z); assert.ok(beside(ring, u, v) < 1e-9); assert.ok(Math.abs(Math.hypot(u - x, v - z) - beside(ring, x, z)) < 1e-9); }
+  assert.deepEqual(onto(ring, 5, -2), [5, 0]);
 });

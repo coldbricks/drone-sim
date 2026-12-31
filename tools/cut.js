@@ -1,6 +1,7 @@
 // Cuts a model along the boxes the physics knows it by (THINGS in src/house.js), so that src/goods.js can move every piece with its box. Used by tools/goods.mjs.
 import { THINGS } from '../src/house.js';
 import { Kit, PIECES, SKIN, spin } from '../src/kit.js';
+import { PROPS } from '../src/props.js';
 import { VEHICLES } from '../src/vehicles.js';
 
 /** How much farther a model reaches than its boxes along x, y and z: a car has mirrors. */
@@ -143,4 +144,4 @@ export function cut(model, boxes) {
   return out;
 }
 
-export const boxesOf = (what) => { const k = new Kit(); if (THINGS[what]) THINGS[what](k, () => 0.5); else if (VEHICLES[what]) VEHICLES[what](k, undefined, () => 0.5, true); else k[what](); return Object.assign(k.list.filter((b) => !b.style || b.style < PIECES || what === 'car' || VEHICLES[what]), { over: OVER[what] }); }; // a car is not furniture
+export const boxesOf = (what) => { const k = new Kit(); if (THINGS[what]) THINGS[what](k, () => 0.5); else if (VEHICLES[what]) VEHICLES[what](k, undefined, () => 0.5, true); else if (PROPS[what]) PROPS[what].build(k, true); else k[what](); return Object.assign(k.list.filter((b) => !b.style || b.style < PIECES || what === 'car' || VEHICLES[what] || PROPS[what]), { over: OVER[what] }); }; // a car is not furniture

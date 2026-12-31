@@ -60,7 +60,7 @@ const GLOW = /* glsl */`
 const UP = /* glsl */`
   vec4 up(sampler2D t, float z) {
     vec2 p = spot * small - .5, i = floor(p), f = p - i; vec4 sum = vec4(0.); float all = 0.;
-    for (int k = 0; k < 4; k++) { vec2 o = vec2(k & 1, k >> 1), at = (i + o + .5) / small, g = mix(1. - f, f, o); float w = (g.x * g.y + .002) / (.01 + abs(away(at) - z) / z); sum += textureLod(t, at, 0.) * w; all += w; }
+    for (int k = 0; k < 4; k++) { vec2 o = vec2(k & 1, k >> 1), at = (i + o + .5) / small, g = mix(1. - f, f, o); float e = (away(at) - z) / z, w = (g.x * g.y + .002) / (.0002 + e * e); sum += textureLod(t, at, 0.) * w; all += w; }
     return sum / all;
   }`;
 
@@ -89,7 +89,11 @@ const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP} ${HAND}
       if (l > 5e-4) { vec3 sum = c; float all = 1., n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); for (int i = 0; i < 12; i++) { vec2 at = spot + go * ((float(i) + n) / 12. - .5); if (away(at) < own) continue; sum += textureLod(pic, at, 0.).rgb; all++; } c = sum / all; }
     }
     if (shading > 0.) { float a = up(shade, z).r; c *= mix(1., a, mix(.95, .55, smoothstep(.15, .9, dot(c, vec3(.2126, .7152, .0722))))); }
-    if (smoking > 0.) { vec4 s = up(smoke, z); c = c * s.a + s.rgb; }
+    if (smoking > 0.) {
+      vec4 s = up(smoke, z); float behind = max(max(away(spot + vec2(px.x, 0.)), away(spot - vec2(px.x, 0.))), max(away(spot + vec2(0., px.y)), away(spot - vec2(0., px.y))));
+      if (behind > z * 1.04) s = mix(s, up(smoke, behind), .5); // the rim of something: half of this pixel is what stands behind it, and there is smoke in front of that
+      c = c * s.a + s.rgb;
+    }
     c *= 1. + min(ring * push.y * 3., .25);
     vec3 g = vec3(0.); for (int l = 0; l < 6; l++) { vec2 o = exp2(float(l)) * .5 / dots; g += (textureLod(glow, spot + o, float(l)).rgb + textureLod(glow, spot - o, float(l)).rgb + textureLod(glow, spot + vec2(o.x, -o.y), float(l)).rgb + textureLod(glow, spot + vec2(-o.x, o.y), float(l)).rgb) * .25 * (l < 2 ? .10 : .055); }
     vec3 seen = develop((c + g) * taste.x); if (taste.y != 1.) seen = max(mix(vec3(dot(seen, vec3(.2126, .7152, .0722))), seen, taste.y), vec3(0.));

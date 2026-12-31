@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Bill, PRICE, dollars, price, prices } from '../src/bill.js';
 import { DARES, Dares } from '../src/dares.js';
-import { GOODS, MADE, PIECES } from '../src/kit.js';
+import { GOODS, MADE, PIECES, kit } from '../src/kit.js';
+import { PROPS } from '../src/props.js';
 import { areaOf, raise, survey } from '../src/real.js';
 
 /** A thing of pieces for the bill: blocks -> what the physics and the picture say about it. */
@@ -62,6 +63,19 @@ test('a car that only drives on is whole, one that comes apart is scrap', () => 
   assert.equal(bill.cars, 1);
 });
 
+test('what stands along the street has a price, and is counted by its name', () => {
+  const blocks = kit((k) => PROPS.hydrant.build(k))(), t = thing(blocks, { car: true, prop: true, name: 'hydrant' }), bill = new Bill();
+  bill.take(t);
+  assert.equal(bill.total, 0);
+  blocks.forEach((_, i) => { t.now[8 * i] += 3 + i; });
+  bill.take(t);
+  assert.ok(Math.abs(bill.total - PROPS.hydrant.price) < 0.05 * PROPS.hydrant.price, `${bill.total}`);
+  assert.deepEqual([...bill.props], [['hydrant', 1]]);
+  assert.equal(bill.cars, 0, 'it is no car');
+  bill.clear();
+  assert.equal(bill.props.size, 0);
+});
+
 test('how far the toilet flew', () => {
   const t = thing([{ s: [1, 1, 1], m: 6, p: [0, 1, 0], style: PIECES * (GOODS.indexOf('toilet') + 1) }]), bill = new Bill();
   bill.take(t);
@@ -96,6 +110,10 @@ test('the dares: what counts, and what does not', () => {
   assert.deepEqual(made(round({ total: 1.2e5, light: true })), ['cheap']);
   assert.deepEqual(made(round({ total: 1.2e6 })), ['million']);
   assert.deepEqual(made(round({ mover: { far: 95, fast: 20 }, cars: 5, lanes: 4 })), ['mover', 'pile', 'closed']);
+  const street = new Map([['letterbox', 5], ['pole', 1], ['pole2', 2], ['pole3', 3], ['bench', 9]]);
+  assert.deepEqual(made(round({ props: street, jets: 3 })), ['mail', 'dark', 'wet']);
+  assert.deepEqual(made(round({ props: street, jets: 2, plain: false })), ['dark']);
+  assert.deepEqual(made(round({ props: new Map([['letterbox', 4], ['pole', 5]]) })), []);
 });
 
 test('a dare is told once, and is still there the next time', () => {

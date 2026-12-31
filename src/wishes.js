@@ -10,13 +10,14 @@ export const WISHES = {
   haze: { name: 'HAZE', steps: [['NONE', 0], ['A LITTLE', 0.4], ['AS IT IS', 1], ['MORE', 2.2], ['A LOT', 5]], usual: 2 }, // times as much as on a clear day
   bright: { name: 'BRIGHTNESS', steps: [['DARKER', 0.75], ['AS IT IS', 1], ['BRIGHTER', 1.25], ['VERY BRIGHT', 1.6]], usual: 1 },
   color: { name: 'COLORS', steps: [['BLACK AND WHITE', 0], ['SOFTER', 0.7], ['AS THEY ARE', 1], ['STRONGER', 1.22], ['VERY STRONG', 1.5]], usual: 2 },
+  street: { name: 'LAMPS, SIGNS, HYDRANTS', steps: [['NONE', 0], ['ONLY CLOSE ONES', 0.45], ['ALL OF THEM', 1]], usual: 2 }, // what stands along the streets: from how far away one sees it
   sharp: { name: 'SHARPNESS', steps: [['BY ITSELF', -1], ['ALWAYS THE FINEST', 6], ['IN BETWEEN', 4], ['SMOOTHNESS FIRST', 2]], usual: 0 }, // which step of vr.js. By itself: as fine as it can be without a stumble
   screen: { name: 'SCREEN IN HAND', steps: [['OFF', 0], ['WHEN YOU LOOK AT IT', 1]], usual: 1 },
   labels: { name: 'BUTTON LABELS', steps: [['OFF', 0], ['WHEN YOU LOOK AT THEM', 1], ['ALWAYS', 2]], usual: 1 },
 };
 
 /** The ones that count on the screen, too. */
-export const PICTURE = ['haze', 'bright', 'color'];
+export const PICTURE = ['haze', 'bright', 'color', 'street'];
 
 export class Wishes {
   #at = {};

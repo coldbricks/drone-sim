@@ -34,7 +34,7 @@ export class Roadway {
   #taken = []; // { id, born, at }: when somebody became a thing
   #film = null; // what is shown of it, and what was there before
 
-  /** terrain: takes pictures of heights. told: { crashed(list), look(numbers) } what others want to know. hour(): what time it is there. */
+  /** terrain: takes pictures of heights. told: { look(numbers), posts({ posts, lat, lon, made }): the signs and lights along the roads, see posts.js } what others want to know. hour(): what time it is there. */
   constructor({ world, light, terrain, renderer, told = {}, hour = () => 13 }) {
     Object.assign(this, { world, light, terrain, renderer, told, hour });
     this.cars = new Cars(light);
@@ -42,10 +42,12 @@ export class Roadway {
     this.group.matrixAutoUpdate = false;
   }
 
+  lights = null; // { made, state }: what the traffic lights show, see shown() in posts.js
+
   /** off, clock: as many as there are at this hour of the day, rush: as at the worst time. */
   async turn(mode) {
     this.mode = mode;
-    if (mode === 'off') { this.group.visible = false; this.#worker?.terminate(); this.#worker = null; this.#queue = []; this.#asked = 0; this.#frame = null; this.about = null; this.drove = this.walled = 0; this.crashed = []; this.cars.gone.fill(0); this.#gone.clear(); this.#log = []; this.#taken = []; this.#film = null; for (const ok of this.#paves.values()) ok(null); this.#paves.clear(); this.watched = null; return; }
+    if (mode === 'off') { this.group.visible = false; this.#worker?.terminate(); this.#worker = null; this.#queue = []; this.#asked = 0; this.#frame = null; this.about = this.lights = null; this.drove = this.walled = 0; this.crashed = []; this.cars.gone.fill(0); this.#gone.clear(); this.#log = []; this.#taken = []; this.#film = null; for (const ok of this.#paves.values()) ok(null); this.#paves.clear(); this.watched = null; return; }
     if (!this.#worker) {
       this.#worker = new Worker('roads-worker.js', { type: 'module' });
       this.#worker.onmessage = ({ data }) => this.#hear(data);
@@ -68,6 +70,7 @@ export class Roadway {
   #hear(d) {
     if (d.trouble) { this.trouble = d.trouble; return; }
     if (d.roads) { this.trouble = null; this.about = d.roads; this.#looked = null; return; }
+    if (d.posts) { this.told.posts?.(d); return; }
     if (d.watch !== undefined) { this.watched = d.watch; return; }
     if (d.walled !== undefined) { this.walled = d.walled; this.shut = d.closed; return; }
     if (d.paved) { this.#paves.get(d.id)?.(d.paved); this.#paves.delete(d.id); return; }
@@ -192,6 +195,7 @@ export class Roadway {
     for (const [i, until] of this.#gone) if (d.at > until) { this.cars.gone[i] = 0; this.#gone.delete(i); } // from here on that number belongs to nobody, or to somebody new
     this.#spare.push(d.out);
     this.drove = d.cars;
+    this.lights = { made: d.made, state: d.lights };
     if (d.crashed.length) { this.crashed.push(...d.crashed); if (this.crashed.length > 40) this.crashed.splice(0, this.crashed.length - 40); }
   }
 

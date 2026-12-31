@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { FURNITURE } from '../src/house.js';
 import { GOODS, Kit, PIECES, SKIN } from '../src/kit.js';
+import { PROPS } from '../src/props.js';
 import { VEHICLES } from '../src/vehicles.js';
 import { boxesOf } from '../tools/cut.js';
 
@@ -14,10 +15,10 @@ function model(what) {
 
 for (const what of GOODS) test(`${what}: every box gets its piece of the model, right where the box is`, () => {
   const boxes = boxesOf(what), o = model(what), low = boxes.map(() => [9, 9, 9]), high = boxes.map(() => [-9, -9, -9]), sides = new Map();
-  assert.ok(boxes.length <= PIECES && o.index.length / 3 < (VEHICLES[what] ? 24000 : 13000));
+  assert.ok(boxes.length <= PIECES && o.index.length / 3 < (VEHICLES[what] || PROPS[what] ? 25000 : 13000));
   assert.ok(o.index.every((i) => i < o.part.length) && o.position.every(Number.isFinite));
   o.part.forEach((q, i) => { const p = q % PIECES; for (let k = 0; k < 3; k++) { low[p][k] = Math.min(low[p][k], o.position[3 * i + k]); high[p][k] = Math.max(high[p][k], o.position[3 * i + k]); } });
-  const far = VEHICLES[what] ? 0.9 : 0.26; // mirrors, mud flaps and springs stick out, but only they: see below
+  const far = VEHICLES[what] ? 0.9 : what === 'shelter' ? 1.25 : 0.26; // mirrors, mud flaps and springs stick out, and the rails between the posts of a bus shelter, but only they: see below
   boxes.forEach(({ s }, p) => { for (let k = 0; k < 3; k++) assert.ok(Math.abs(high[p][k] - s[k] / 2) < far && Math.abs(low[p][k] + s[k] / 2) < far, `piece ${p} along ${'xyz'[k]}: ${low[p][k].toFixed(2)} to ${high[p][k].toFixed(2)}, the box ${(s[k] / 2).toFixed(2)}`); });
   const all = boxes.map(() => 0), out = boxes.map(() => 0);
   for (let t = 0; t < o.index.length; t += 3) {
