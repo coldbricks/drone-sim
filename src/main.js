@@ -495,7 +495,7 @@ function learn(what) { known[what] = (known[what] ?? 0) + 1; if (known[what] < 9
 const GLYPHS = { a: ['A', 'B', 'A', 'A'], b: ['B', 'X', 'B', 'Y'], throw: ['RB', 'CLICK', 'RT', 'TRIGGER'], again: ['X', 'BACKSPACE', 'X', 'LEFT GRIP'], watch: ['HOLD X', 'P', 'HOLD X', 'Y'], pick: ['◀ ▶', 'WHEEL', '◀ ▶', 'B'], arm: ['◀ ▶', 'M', '▲ ▼', 'B'], hold: ['LB', 'T', 'LT', 'LEFT TRIGGER'], hot: ['F6', 'F6', 'F6', 'MENU'], shutter: ['RB', 'SPACE', 'RB', 'TRIGGER'], eye: ['X', '9', 'X', 'B'], colors: ['◀', '6', '◀', 'B'] }; // on the controller, on the keyboard, on the controller when it is laid out like in a game, and in the headset
 let tipped = '';
 /** What to call the thing one aims at. */
-const thing = (aimed) => { const { b, plan } = aimed?.home ?? {}; return !b ? 'place' : b.kind === 'bridge' ? 'bridge' : plan?.kind === 'tank' ? (plan.silo ? 'silo' : 'tank') : 'building'; }; // nothing is under the cross when somebody turns away from what a bomb is waiting for
+const thing = (aimed) => { const { b, plan } = aimed?.home ?? {}; return !b ? 'place' : b.kind === 'bridge' ? 'bridge' : b.kind === 'canopy' ? 'gas station' : plan?.kind === 'tank' ? (plan.silo ? 'silo' : 'tank') : 'building'; }; // nothing is under the cross when somebody turns away from what a bomb is waiting for
 
 function tip() {
   let line = [];
@@ -1455,7 +1455,7 @@ $('skyBusy').onchange = (e) => { skies.turn('busy', e.target.value); e.target.bl
 const breath = new MessageChannel(), waiting = [];
 breath.port1.onmessage = () => waiting.shift()?.();
 const pause = () => new Promise((ok) => { waiting.push(ok); breath.port2.postMessage(0); }); // lets the page do something else, also when nobody looks at it
-const OURS = `What breaks is our own${OPEN ? '' : ", not Google's"}: © OpenStreetMap contributors, FEMA, USGS, USDA, NYS ITS`;
+const OURS = `What breaks is our own${OPEN ? '' : ", not Google's"}: © OpenStreetMap contributors, FEMA, USGS, USDA, EPA, NYS ITS`;
 
 /** A clip of what was just watched, to keep: 1920 x 1080, 60 pictures a second, drawn one by one. Who made the world stands in it, Google wants that. */
 async function clip([width, height] = [1920, 1080]) {

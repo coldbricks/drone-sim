@@ -867,7 +867,7 @@ export class Wreck {
         some = true;
       }
       if (!b.atOnce && b.lost > 0.68 * n && !b.last) b.last = { y: y0 + b.roof, columns: all() }; // what is still in the air of the picture now does not belong there anymore
-      if (b.last && b.last.y > y0 + 0.3) { const y = b.last.y; b.last.y -= steps * Math.max(0.5, b.tall / 60); this.gap.column(b.last.columns, b.last.y, y); some = true; }
+      if (b.last && b.last.y > this.#deep(y0)) { const y = b.last.y; b.last.y -= steps * Math.max(0.5, b.tall / 60); this.gap.column(b.last.columns, b.last.y, y); some = true; }
       if (!some) continue;
       any = true;
       if (!b.seen) { b.seen = true; if (!this.film) this.#blast ??= { x: x0, z: z0, r: 0 }; this.blocks.add(first, n); const lot = this.#lots.get(b.home.id); if (lot) { this.#shown(lot, true); this.#dig(lot, true); if (b.shape.rows) for (const o of [...this.#lots.values()]) if (o.home.plan?.rows && Math.hypot(o.home.x - x0, o.home.z - z0) < o.home.r + b.size + 3) this.#edges(o); } if (!this.film) this.#later ||= performance.now() + 70; }
@@ -876,10 +876,13 @@ export class Wreck {
     if (!this.film) { this.#felled(pose); this.#falling(pose); }
   }
 
+  /** How far down the picture goes inside a house whose floor lies at y. Google has nothing below a roof, but on the map without Google the slope goes on under it, and would stick out of the floor. */
+  #deep(y) { return y + (this.world.open ? -1.2 : 0.3); }
+
   /** The columns of Google's picture that go with a house, or with one part of a large one: up to the walls next door, and down to the ground. */
   #shell(home, y0, part) {
     const next = this.town.near(home.x, home.z, home.r + 4).map((o) => o.home).filter((o) => o !== home), rows = home.plan?.rows, tips = rows ? [[rows[0], -1], [rows.at(-1), 1]] : []; // only those can stand in the way, not the whole town. tips: where a bridge goes on, or the road does, the picture stays
-    return this.gap.columns(home.out, 3.4, rows ? y0 - 1.2 : y0 + 0.3, (x, z) => next.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.4 && (within(o.out, x, z) || beside(o.out, x, z) <= 0.4)), (x, z, d) => this.#sill(x, z, d, y0, home), (x, z) => this.town.part(home, x, z) === part && !tips.some(([r, way]) => way * ((x - home.x - r.x) * r.u[0] + (z - home.z - r.z) * r.u[1]) > 0.1), home.plan?.open ? null : (x, z, d) => { const y = this.#earth(x, z, d, y0, home, false), up = this.#stands(x, z) - y; return up > 0.45 && up < 4.5 ? y - 0.35 : null; });
+    return this.gap.columns(home.out, 3.4, rows ? y0 - 1.2 : this.#deep(y0), (x, z) => next.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.4 && (within(o.out, x, z) || beside(o.out, x, z) <= 0.4)), (x, z, d) => this.#sill(x, z, d, y0, home), (x, z) => this.town.part(home, x, z) === part && !tips.some(([r, way]) => way * ((x - home.x - r.x) * r.u[0] + (z - home.z - r.z) * r.u[1]) > 0.1), home.plan?.open ? null : (x, z, d) => { const y = this.#earth(x, z, d, y0, home, false), up = this.#stands(x, z) - y; return up > 0.45 && up < 4.5 ? y - 0.35 : null; });
   }
 
   /** Google's walls stand a bit off the line, and their feet would stay as a skirt around the house. So right at the wall its ground goes, too, down to ours (#dirt), and farther out everything that stands on it. */
@@ -905,6 +908,24 @@ export class Wreck {
   get burning() { return this.#fires.length; }
   /** All that burns right now, in the frame of the smashing, see hearths() in gusts.js. */
   flames() { const P = this.newer, t = this.clock; return this.#fires.filter((f) => P[8 * f.i + 1] > -4000 && P[8 * f.i + 3] < 0.95).map((f) => ({ x: P[8 * f.i] + (f.off?.[0] ?? 0), y: P[8 * f.i + 1] + (f.off?.[1] ?? f.up ?? 0), z: P[8 * f.i + 2] + (f.off?.[2] ?? 0), r: f.r, oil: Boolean(f.oil), k: Math.max(0, Math.min(1, (t - f.from) * 0.4, (f.until - t) * 0.35)) })); }
+
+  /** The gas stations around: { lamps: where they hang, in the scene, high: how high over the ground, wide: how far each of them shines, whole: how much of the roof still hangs there, n: a number of its own }. */
+  forecourts() {
+    const out = [];
+    for (const h of this.town.homes.values()) {
+      if (h.b.kind !== 'canopy' || h.none || !this.town.plan(h)) continue;
+      const { half: [X, Z], H, seed } = h.plan, c = Math.cos(h.plan.turn), s = Math.sin(h.plan.turn), { x, z } = this.town.put(h), at = (u, v, y = 0) => this.#out(new Vector3(x + u * c + v * s, y, z + v * c - u * s)), long = X >= Z, L = Math.max(X, Z), W = Math.min(X, Z);
+      if (h.court?.frame !== h.frame) { // the ground is where the lowest spot next to it is
+        const low = [-1, 1].flatMap((e) => [-0.6, 0, 0.6].map((k) => { const p = long ? at(k * X, e * (Z + 2.6)) : at(e * (X + 2.6), k * Z); return this.world.floorAt(p.x, p.z); })).filter((y) => y !== null && Number.isFinite(y));
+        if (!low.length) continue;
+        const n = Math.max(1, Math.round(2 * L / 7)), y = Math.min(...low), high = H - 1.05;
+        h.court = { frame: h.frame, high, wide: W + 5.5, n: seed % 997, lamps: Array.from({ length: n }, (_, i) => { const l = -L + (i + 0.5) * 2 * L / n, p = long ? at(l, 0) : at(0, l); p.y = y + high; return p; }) };
+      }
+      const item = this.built.find((b) => b.home === h) ?? this.aside.list.find((q) => q.item.home === h)?.item;
+      out.push({ ...h.court, whole: item?.n ? Math.max(0, 1 - 2.2 * (item.lost ?? 0) / item.n) : 1 });
+    }
+    return out;
+  }
 
   /** Light in the windows of all that can break. share: of them, outages: where the power is gone, [x, z, how far around it, for how many seconds] in the scene. A house that was hit hard loses it, too. */
   lights(share, outages) {
@@ -1469,7 +1490,22 @@ export class Wreck {
   }
 
   /** Google's ground around a spot, and what is under the trees there. */
-  async #measure({ x, y, z }) { const px = await this.terrain.raw(this.group.matrixWorld, [x, y, z], HALF, SIZES.grid), land = { px, raw: px.slice(), x, z, half: HALF, homes: this.town.homes }; await this.#leaves(land); await this.#waters(land); return land; }
+  async #measure({ x, y, z }) {
+    const own = Boolean(this.world.open), [px, floor0] = await Promise.all([false, true].map((bald) => (own || !bald ? this.terrain.raw(this.group.matrixWorld, [x, y, z], HALF, SIZES.grid, bald) : null))), land = { px, raw: px.slice(), x, z, half: HALF, homes: this.town.homes };
+    await this.#leaves(land);
+    if (floor0) await this.#exactly(land, floor0);
+    await this.#waters(land);
+    return land;
+  }
+
+  /** The map without Google has a ground of its own under its trees, so nobody has to guess it. bald: the same picture without the trees. */
+  async #exactly({ px, bare, house }, bald) {
+    const n = SIZES.grid, M = n / 2;
+    for (let j = 0; j < n; j++) {
+      const r = rest(); if (r) await r;
+      for (let i = 0, a = (n - 1 - j) * n; i < n; i++) if (bald[a + i] > 0 && !house[(j >> 1) * M + (i >> 1)]) px[a + i] = bare[a + i] = bald[a + i];
+    }
+  }
 
   /** A tree does not stop a steel ball, and nothing stays lying on its leaves: what is tall, is no house, and has ground under it that the laser saw, is left out. A few milliseconds per picture. */
   async #leaves(land) {
@@ -1749,7 +1785,7 @@ export class Wreck {
     const { land } = this, n = SIZES.grid, pick = (px) => (x, z) => { const i = Math.floor((x - land.x + land.half) / (2 * land.half) * n), j = Math.floor((z - land.z + land.half) / (2 * land.half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : px[(n - 1 - j) * n + i]; return h > 0 ? h - 5000 : null; };
     const near = town.near(home.x, home.z, reach + 14).map((o) => o.home);
     for (const h of near) if (!h.busy && !this.#lots.has(h.id)) await this.#align(h); // or a piece of their walls counts as a tree
-    const here = { raw: pick(land.raw), bare: pick(land.bare) }, { decks } = this.#wooded2 ?? {}, wood = await lined(town.wood(home.x, home.z, reach + 14).filter((t) => !this.#swims(t.x, t.z)).map((t) => { const less = decks?.get(t.x + ',' + t.z); return less ? { ...t, h: Math.max(2, t.h - less), base: Math.max(0, t.base - less) } : t; }), home.x, home.z, here), had = this.built.flatMap((b) => b.trees ?? []);
+    const own = Boolean(this.world.open), here = { raw: pick(land.raw), bare: pick(land.bare), own }, { decks } = this.#wooded2 ?? {}, wood = await lined(town.wood(home.x, home.z, reach + 14).filter((t) => !this.#swims(t.x, t.z)).map((t) => { const less = decks?.get(t.x + ',' + t.z); return less ? { ...t, h: Math.max(2, t.h - less), base: Math.max(0, t.base - less) } : t; }), home.x, home.z, here), had = this.built.flatMap((b) => b.trees ?? []);
     here.house = await footprints(land, near.map((h) => h.out), wood);
     const first = spots ? wood.filter((t) => !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 2)).map((t) => ({ ...t, far: Math.min(...spots.map(([x, z]) => Math.hypot(t.x - x, t.z - z))) - t.r })).sort((a, b) => a.far - b.far) : wood;
     const me = this.#in(this.#eye).clone(), ground = pick(land.px);
@@ -1770,7 +1806,7 @@ export class Wreck {
     const y0 = here.bare(home.x, home.z) ?? at.y, kind = `trees/${++this.#groves}`, cooked = await this.#cook(kind, { trees: list.map((t) => ({ ...t, x: t.x - home.x, y: t.y - y0, z: t.z - home.z })) });
     if (gone() || !this.#known(at, 20)) return false;
     this.#hollow();
-    const net = await bed(cells, here, 14), like = home.plan === 0 ? [...town.homes.values()].filter((h) => h.b.scan?.p).sort((a, b) => Math.hypot(a.lat - home.lat, a.lon - home.lon) - Math.hypot(b.lat - home.lat, b.lon - home.lon))[0] ?? null : home, look = await floor(net.spots, home, list, reach, like); // a forest has no roof to compare the colors of the photo with
+    const net = await bed(cells, own ? { ...here, bare: (x, z) => { const y = here.bare(x, z); return y === null ? null : y - 0.4; } } : here, 14), like = home.plan === 0 ? [...town.homes.values()].filter((h) => h.b.scan?.p).sort((a, b) => Math.hypot(a.lat - home.lat, a.lon - home.lon) - Math.hypot(b.lat - home.lat, b.lon - home.lon))[0] ?? null : home, look = await floor(net.spots, home, list, reach, like); // a forest has no roof to compare the colors of the photo with
     return turn(async () => {
       if (!this.#known(at, 20)) return false;
       const g = new BufferGeometry(), m = net.spots.length;
@@ -1778,7 +1814,7 @@ export class Wreck {
       g.setIndex(net.index);
       g.computeVertexNormals();
       const mesh = new Mesh(g, this.soil), off = this.world.pin(this.#out(new Vector3(home.x, y0, home.z)), reach + 8), item = { kind, trees: list, from: cooked.from, columns, cells, lows: Float32Array.from(cells, ([x, z]) => here.bare(x + 0.5, z + 0.5) ?? list.reduce((a, t) => (Math.hypot(t.x - x, t.z - z) < Math.hypot(a.x - x, a.z - z) ? t : a)).y), fade: 0, home: null, at: [home.x, y0, home.z], low: y0 - 1, turn: 0, size: reach, tall: cooked.tall, mesh, unpin: off };
-      const edges = rim(cells, here, (x, z) => here.house.is(x, z, 0.8) || !others.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 2.5));
+      const edges = own ? [] : rim(cells, here, (x, z) => here.house.is(x, z, 0.8) || !others.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 2.5));
       mesh.receiveShadow = true;
       things.add(mesh);
       this.built.push(item);
@@ -2689,7 +2725,7 @@ export class Wreck {
   /** From what height on Google's picture may go there. */
   #opens({ home, top }) {
     const others = this.#next2(home);
-    this.gap.keep(home.out, home.plan?.floor ? (x, z) => this.#sill(x, z, 0, top, home) : top + 0.3, 4.2, (x, z, d) => (d > 0.6 && others.some((o) => within(o.out, x, z)) ? Infinity : this.#sill(x, z, d, top, home)));
+    this.gap.keep(home.out, home.plan?.floor ? (x, z) => this.#sill(x, z, 0, top, home) : this.#deep(top), 4.2, (x, z, d) => (d > 0.6 && others.some((o) => within(o.out, x, z)) ? Infinity : this.#sill(x, z, d, top, home)));
   }
 
   /** The color of its walls, from Google's picture. It has to be whole there for that. */
@@ -2791,7 +2827,7 @@ export class Wreck {
     let all = 0, worth = 0;
     for (const { home } of this.town.near(x, z, 2 * half)) {
       const { kind } = home.b, { out } = home;
-      if (own.has(home.id) || home.none || home.plan?.kind === 'tank' || ['bridge', 'shed', 'parking'].includes(kind)) continue; // panes of ours are pieces of their own
+      if (own.has(home.id) || home.none || home.plan?.kind === 'tank' || ['bridge', 'shed', 'parking', 'canopy'].includes(kind)) continue; // panes of ours are pieces of their own
       const top = this.#landAt(home.x, home.z), low = this.#around(home);
       if (top === null || low === null || !(top - low > 2.6)) continue;
       const floors = Math.max(1, Math.round((top - low) / 3.3)), glass = kind === 'works' ? 0.3 : kind === 'church' ? 0.4 : 1;

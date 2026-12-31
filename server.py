@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import curb
+import fuel
 import openmap
 import overpass
 import roads
@@ -909,8 +910,8 @@ def buildings(lat, lon, reach=180):
     return among(lat, lon, reach / 110_950, reach / 111_320 / math.cos(math.radians(lat)))
 
 
-def among(lat, lon, dy, dx):
-    """The same within so many degrees to the north and south, and to the east and west."""
+def among(lat, lon, dy, dx, wait=fuel.SOON):
+    """The same within so many degrees to the north and south, and to the east and west. wait: so many seconds for the list of the gas stations."""
     out, new, wood, lots, things = {}, [], [], {}, {}
     near = lambda x, y: abs(x - lon) < dx and abs(y - lat) < dy
     for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
@@ -940,7 +941,10 @@ def among(lat, lon, dy, dx):
         x, y = (sum(p[k] for p in b["ring"]) / len(b["ring"]) for k in (0, 1))
         if rank and any(r < rank and s > 0.3 * size and inside(x, y, o["ring"]) for r, s, o in known):
             del out[b["id"]]
-    return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "later": bool(LATER), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
+    spots, more = fuel.around(lat, lon, dy, dx, get, load, save, wait)
+    for id, name in fuel.mark(out.values(), spots).items() if spots else ():  # the roof over the pumps is no house
+        out[id] = {**out[id], "kind": "canopy", "fuel": name}
+    return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "later": bool(LATER) or more, "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 
 _skylines = {}
@@ -1131,7 +1135,7 @@ class Page(BaseHTTPRequestHandler):
                 return (about(),)
             case "GET", "/api/open/homes":
                 row, col = int(ask["row"]), int(ask["col"])
-                return (among(row / 100 + 0.005, col / 100 + 0.005, 0.00499, 0.00499),)
+                return (among(row / 100 + 0.005, col / 100 + 0.005, 0.00499, 0.00499, wait=5),)  # this map is drawn once, so better a moment later
             case "GET", "/api/open/skyline":
                 return ([b for s in ask["squares"].split(",")[:80] for b in skyline(*map(int, s.split("_")))],)
             case "GET", "/api/open/ahead":

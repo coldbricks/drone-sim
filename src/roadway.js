@@ -212,7 +212,7 @@ export class Roadway {
     this.#looked = { x: pos.x, z: pos.z, at: now, version };
     const at = _e.copy(pos).applyMatrix4(_m.copy(this.group.matrixWorld).invert()), run = this.#frame, x = Math.round(at.x), z = Math.round(at.z), y = at.y;
     try {
-      const frame = this.group.matrixWorld.clone(), px = await this.terrain.raw(frame, [x, y - 300, z], LOOK, DOTS);
+      const frame = this.group.matrixWorld.clone(), px = await this.terrain.raw(frame, [x, y - 300, z], LOOK, DOTS, Boolean(this.world.open)); // a road goes on under its trees
       if (this.#frame === run && this.#worker) this.#worker.postMessage({ do: 'top', px, n: DOTS, x, z, half: LOOK }, [px.buffer]);
     } catch (e) { this.trouble = String(e); } finally { this.#looking = false; }
   }

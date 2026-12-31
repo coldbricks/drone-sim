@@ -3,6 +3,7 @@ import { dollars } from './bill.js';
 
 const FT = 3.28084, HOUSE = 120000; // a shed does not count as a house
 const share = (a, b) => (b ? a / b : 0), whole = (s) => [...s.homes.values()].filter((h) => h.worth > HOUSE), fallen = (h) => share(h.down, h.all), percent = (x) => `${Math.round(100 * x)}%`;
+const stations = (s) => [...s.homes.values()].reduce((m, h) => (h.kind === 'canopy' ? Math.max(m, fallen(h)) : m), 0);
 const most = (list) => list.reduce((m, x) => Math.max(m, x), 0), poles = (s) => ['pole', 'pole2', 'pole3'].reduce((n, k) => n + (s.props?.get(k) ?? 0), 0);
 
 /** done(s): did they make it, best(s): how close they came, as [a number that grows, how it is written]. s: { homes, total, cars: scrap, thrown, arms: what was thrown, far: { toilet: how far one flew }, mover: { far, fast } of the best hit on a moving car, lanes: closed ones, near: how many buildings stand close by, props: what along the street is broken, name -> how many, jets: how many fountains there are } */
@@ -19,6 +20,7 @@ export const DARES = [
   { id: 'million', name: 'MILLION DOLLAR BABY', say: '$1,000,000 of damage in one round.', done: (s) => s.total >= 1e6, best: (s) => [s.total, dollars] },
   { id: 'mover', name: 'MOVING TARGET', say: 'Hit a car that drives, from 300 feet away.', done: (s) => (s.mover?.far ?? 0) * FT >= 300, best: (s) => [s.mover?.far ?? 0, (x) => `${Math.round(x * FT)} FEET`] },
   { id: 'pile', name: 'PILEUP', say: 'Five cars for the scrapyard in one round.', done: (s) => s.cars >= 5, best: (s) => [s.cars, (x) => `${x} CARS`] },
+  { id: 'fuel', name: 'FILL IT UP', say: 'A gas station, with one throw: every pump, and nine tenths of the roof over them.', done: (s) => s.thrown === 1 && stations(s) >= 0.9, best: (s) => (s.thrown === 1 ? [stations(s), (x) => `${percent(x)} DOWN`] : null) },
   { id: 'closed', name: 'ROAD CLOSED', say: 'Close a road with four lanes or more. All of them. The traffic page will tell people why.', done: (s) => s.lanes >= 4, best: (s) => [s.lanes, (x) => `${x} LANES`] },
   { id: 'mail', name: 'MAILBOX BASEBALL', say: 'Five mailboxes in one round, with steel balls. EXPLOSIVE has to be off.', done: (s) => s.plain && (s.props?.get('letterbox') ?? 0) >= 5, best: (s) => (s.plain ? [s.props?.get('letterbox') ?? 0, (x) => `${x} OF 5`] : null) },
   { id: 'dark', name: 'LIGHTS OUT', say: 'Six power poles in one round. It looks best at night.', done: (s) => poles(s) >= 6, best: (s) => [poles(s), (x) => `${x} OF 6`] },

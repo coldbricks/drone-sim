@@ -118,14 +118,14 @@ export function deck(raw, n, at, { x, z, r }, ground) {
 
 /** Where Google's picture has to go: under the crowns, and around them as far as the same wax goes on. cells: from Gap.rounds. house: see footprints. Gives the columns for Gap.column, each from what height on: down into the ground, or next to
  *  a house from a meter above its roof. foreign(x, z): what is closer to a tree that stays Google's stays with it. */
-export async function holes(cells, { raw, bare, house, foreign = () => false }) {
+export async function holes(cells, { raw, bare, house, foreign = () => false, own = false }) { // own: this map has a ground of its own under its trees, and that stays
   const list = [], at = new Map(cells.map((c) => [`${c.i},${c.k}`, c])), queue = cells.filter((c) => c.far < 0.7), known = new Set(queue);
   for (let q = 0; q < queue.length; q++) {
     if (q % 16 === 0) { const r = rest(); if (r) await r; }
     if (queue[q].far > 0.3 && foreign(queue[q].x, queue[q].z)) continue;
     if (queue[q].far > 0.7 && house.top(queue[q].x, queue[q].z, Math.min(RIM, queue[q].far + 0.4)) !== null) continue; // a bush that has grown together with a wall: behind it Google has none, and one would look into the house
     const { i, k, x, z, far } = queue[q], high = Math.max(...EDGE.map(([a, b]) => raw(x + a, z + b) ?? -Infinity)), y = bare(x, z), h = raw(x, z), roof = house.top(x, z, 1.05); // half a cell and the soft rim of the hole: the wall next to it stays whole
-    if (roof !== null) { if (far < 0.7 && high > roof + 1.2) list.push(i, k, 255, roof + 1); } else if (y !== null && h !== null && (far < 0.7 || high > y + 0.45)) list.push(i, k, 255, Math.min(y, h) - 0.6);
+    if (roof !== null) { if (far < 0.7 && high > roof + 1.2) list.push(i, k, 255, roof + 1); } else if (y !== null && h !== null && (far < 0.7 || high > y + 0.45)) list.push(i, k, 255, own ? y + 0.35 : Math.min(y, h) - 0.6);
     if (far > 0.7 && !(roof === null && y !== null && h > y + 0.45)) continue; // the wax ends here
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = at.get(`${i + a},${k + b}`); if (c && !known.has(c)) { known.add(c); queue.push(c); } }
   }

@@ -59,7 +59,7 @@ async function cook(kind, real = null) {
     return b;
   });
   if (stage.lost) throw new Error(stage.lost);
-  there.postMessage({ kind, made: ++made, pack, box, crowns, from: blocks.from, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
+  there.postMessage({ kind, made: ++made, pack, box, crowns, pumps: kind === 'gas' || shape?.kind === 'canopy', from: blocks.from, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
   const look = looks(blocks, at, shape);
   return { kind, made, n, look, guys: blocks.guys, peak: blocks.reduce((best, b, i) => (b.p[1] > blocks[best].p[1] ? i : best), 0), // its highest piece
      kin: kin(look), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from, took: { plan: t1 - t0, rest: t2 - t1, steps: c.steps } };

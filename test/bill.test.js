@@ -104,6 +104,8 @@ test('the dares: what counts, and what does not', () => {
   assert.deepEqual(made(round({ homes: flat, plain: false })), ['neighbors']);
   assert.deepEqual(made(round({ homes: new Map([[1, home({ down: 2600 })], [2, home({ down: 90 })]]) })), ['one']);
   assert.deepEqual(made(round({ homes: new Map([[1, home({ down: 2600, worth: 9000 })]]) })), [], 'a shed');
+  assert.deepEqual(made(round({ homes: new Map([[1, { ...home({ all: 378, down: 350, worth: 90000 }), kind: 'canopy' }]]) })), ['fuel']);
+  assert.deepEqual(made(round({ homes: new Map([[1, { ...home({ all: 378, down: 350, worth: 90000 }), kind: 'canopy' }]]), thrown: 2 })), []);
   assert.deepEqual(made(round({ homes: new Map([[1, home({ down: 24, burst: 19 })]]) })), ['windows']);
   assert.deepEqual(made(round({ homes: new Map([[1, home({ down: 900, burst: 20 })]]) })), []);
   assert.deepEqual(made(round({ far: { toilet: 31 } })), ['toilet']);

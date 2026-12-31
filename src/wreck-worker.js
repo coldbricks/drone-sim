@@ -17,6 +17,7 @@ const born = new Map(); // balls and parts of the drone: their own number -> sta
 let groups = 0, single = new Map(); // balls and parts of the drone: their own number -> place among the things
 const cracks = []; // panes a blow of air breaks: { i, at }
 const TANK = { reach: 8, out: 21, tear: 0.28 }; // what is in a car: it throws everything around, but it does not cut through a column like a bomb
+const PUMP = { reach: 6.6, out: 16, tear: 0.24, gas: true, wait: 1.3 }; // a gas pump that was torn off burns first, for up to so many seconds: so they go one after the other, all along the row
 const bombs = new Map(), fuses = [], blasts = []; // what blows up when it breaks or hits something: place among the things -> { reach, out, p, v }
 const built = [], spare = [], land = [null, null];
 const aside = new Map(); // number -> a building that left for a while, with all that became of it: see lift() and back()
@@ -38,7 +39,8 @@ function raise(c, [x, y, z], a, group, more = {}) {
   const co = Math.cos(a), si = Math.sin(a), put = (u, v, w) => [x + u * co + w * si, y + v, z - u * si + w * co], b = { kind, first, n: p.n, bond, bonds: p.m, pack: p, group, booms: c.booms, stamp: ++stamp, spot: (i) => put(...p.pose.subarray(8 * i, 8 * i + 3)), glass: c.glass.map((i) => [first + i, put(...p.pose.subarray(8 * i, 8 * i + 3))]) };
   if (/^(ride:)?mast\./.test(kind)) Object.assign(b, { peak: c.peak, top: b.spot(c.peak), tied: p.wires?.length ?? 0 }); // see gust()
   built.push(b);
-  for (const i of c.booms) bombs.set(first + i, { ...TANK });
+  if (c.pumps) b.pumps = true;
+  for (const i of c.booms) bombs.set(first + i, { ...(c.pumps ? PUMP : TANK) });
   if (c.crowns) { // trees, never turned: they notice a drone one by one, not all of the place
     b.crowns = c.crowns.map((q) => q.map((v, k) => v + [x, y, z][k % 3]));
     Object.assign(b, { from: c.from, felled: new Set() });
@@ -63,6 +65,15 @@ function gust(b, pose) {
   S.burst([x, y, z], 0.4 * high, [1.1 * Math.cos(a), 0, 1.1 * Math.sin(a)], 0, 1e-4);
   S.steps(1);
   Object.assign(b, { next: S.time + 0.8, gusts: (b.gusts ?? 0) + 1 });
+}
+
+/** A thing with something in it broke: it blows up, or, when it waits, a moment later. */
+function broke(i, p) {
+  const b = bombs.get(i);
+  if (b.lit) return;
+  if (!b.wait) { blow(i, p); return; }
+  b.lit = true;
+  fuses.push({ j: i, at: S.time + 0.06 + b.wait * Math.random() ** 1.3 });
 }
 
 /** Something blows up, and what else can blow up around it does so, too, a moment later. */
@@ -140,7 +151,7 @@ const jobs = {
     if (!awake) S.rest();
     const b = { ...was, first, bond: S.last, group, stamp: ++stamp, glass: was.glass.filter(([i]) => !p.gone[i - was.first]).map(([i, q]) => [i - was.first + first, q]) };
     built.push(b);
-    for (const i of b.booms) if (!p.gone[i]) bombs.set(first + i, { ...TANK });
+    for (const i of b.booms) if (!p.gone[i]) bombs.set(first + i, { ...(b.pumps ? PUMP : TANK) });
     const moved = ([x, y, z]) => { if (!by) return [x, y, z]; const [a, b, c, w] = by.q, e = b * z - c * y + w * x, f = c * x - a * z + w * y, g = a * y - b * x + w * z; return [by.at[0] + x + 2 * (b * g - c * f), by.at[1] + y + 2 * (c * e - a * g), by.at[2] + z + 2 * (a * f - b * e)]; };
     b.glass = b.glass.map(([i, q]) => [i, moved(q)]);
     b.spot = (i) => moved([...spots.subarray(8 * i, 8 * i + 3)]);
@@ -244,7 +255,7 @@ const jobs = {
     pressed += ((now - Math.max(began, done)) / (1000 * steps * STEP) - pressed) * 0.15;
     done = now;
     if (bombs.size) {
-      for (let i = 0; i < r.hits.length; i += 7) if (bombs.has(r.hits[i + 6]) && !(bombs.get(r.hits[i + 6]).at > seen) && (r.hits[i + 4] & 0x400 ? bombs.get(r.hits[i + 6]).thrown : r.hits[i + 4] & 0x200 && !bombs.get(r.hits[i + 6]).through)) blow(r.hits[i + 6], [...r.hits.subarray(i, i + 3)]); // on the water a bomb goes off, too. What is in a house does not
+      for (let i = 0; i < r.hits.length; i += 7) if (bombs.has(r.hits[i + 6]) && !(bombs.get(r.hits[i + 6]).at > seen) && (r.hits[i + 4] & 0x400 ? bombs.get(r.hits[i + 6]).thrown : r.hits[i + 4] & 0x200 && !bombs.get(r.hits[i + 6]).through)) broke(r.hits[i + 6], [...r.hits.subarray(i, i + 3)]); // on the water a bomb goes off, too. What is in a house does not
       for (const [i, b] of bombs) { // what was thrown goes off when something stops it. through: a tree or a house does not
         if (b.at > seen) continue;
         const q = [...r.pose.subarray(8 * i, 8 * i + 3)];
@@ -254,6 +265,7 @@ const jobs = {
         if (b.thrown && u && !b.lit && arrived(b, { q, u, jolt, dt, low: floor(q[0], q[2]) })) b.last = -1; // nothing that was thrown stays there as a dud
         if (b.through && jolt > 7) b.last ??= S.time + 0.4; // whatever it got through, it does not stay in there as a dud
         if (!b.lit && (jolt > (b.through ? Math.max(7, 0.45 * Math.hypot(...b.v)) : 7) || S.time > b.last)) {
+          if (b.wait) { broke(i, q); continue; }
           if (!b.fuse) { blow(i, q); continue; }
           fuses.push({ j: i, at: S.time + b.fuse }); // it gets through the wall first
           b.v = null;

@@ -34,7 +34,7 @@ export class Town {
       if (later) setTimeout(() => { if (this.#at === at) this.#at = null; }, 12000); // a better list is on its way
       if (!bridges) over.then((l) => { if (l.length && this.#at === at) this.#at = null; }); // and are asked for again once they are there
       const now = new Map(), better = [];
-      for (const b of buildings) { const old = this.homes.get(b.id); if (old && !old.busy && ((b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g))) || (b.moved && !old.b.moved))) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
+      for (const b of buildings) { const old = this.homes.get(b.id); if (old && !old.busy && ((b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g))) || (b.moved && !old.b.moved) || (b.kind === 'canopy' && old.b.kind !== 'canopy'))) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
       for (const s of bridges ?? []) now.set(s.id, this.homes.get(s.id) ?? bridge(s));
       if (!bridges) for (const h of this.homes.values()) if (h.b.kind === 'bridge') now.set(h.id, h);
       this.homes = now;

@@ -4,7 +4,9 @@
 import { aisles, minster } from './church.js';
 import { doors, dug, lies, spot } from './doors.js';
 import { LANDMARKS, egg, facesOut, landmark } from './landmarks.js';
+import { canopy, overPumps } from './fuel.js';
 import { circle, tank, vat } from './tanks.js';
+import { build } from './vehicles.js';
 import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
 import { Kit, MADE, SKIN, kit } from './kit.js';
 import { joined, level, over, paints, roofs, spots, strips } from './roof.js';
@@ -192,6 +194,7 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
   const size = Math.abs(areaOf(p)), seed = chance(b.id), roll = dice(seed);
   let seen = b.scan?.h ? spots(b.scan).map(([x, z, h]) => [...own([x, z]), h]) : null; // how high the laser saw it
   if (seen && level(seen, 0.6) < 1.6) seen = null; // it was not there yet
+  if (b.kind === 'canopy') { const high = seen?.map((q) => q[2]).filter((y) => y > 3.6).sort((x, y) => x - y); return overPumps(b, p, mid, a, high?.length > 6 ? high[high.length >> 1] : b.h, seed); }
   if (seen) b = { ...b, h: b.floors > 5 || (pieces.length && !yard) ? b.h : level(seen, 0.85) + (b.from || 0), floors: b.floors > 5 ? b.floors : null };
   let kind = b.kind || (size < 45 ? 'shed' : size < 330 && !(b.h > 13) && !(b.floors > 3) ? 'house' : size > 2500 && !(b.h > 14) ? 'works' : 'office');
   if (kind === 'flats' && (seen ? size < 420 && b.h < 13.5 : size < 320 && !(b.h > 10.5)) && !(b.floors > 3)) kind = 'house';
@@ -373,6 +376,7 @@ export function raise(r, part = 0) {
   if (r.kind === 'house' || r.kind === 'shed') return painted(fit(kit((k) => home(k, r))()), r);
   if (r.kind === 'egg') return kit((k) => egg(k, r, { tiles }))(); // every piece of it fits already
   if (r.kind === 'bridge') return kit((k) => span(k, r))();
+  if (r.kind === 'canopy') return kit((k) => canopy(k, r, (k2, ...what) => { const from = k2.list.length; build(k2, ...what); for (const b of k2.list.slice(from)) b.ride = true; }))();
   if (r.kind === 'tank') { const list = kit((k) => tank(k, r))(), lids = list.filter((b) => b.lid); for (const b of lids) b.skin = SKIN.bitumen; painted(list, r); for (const b of lids) b.skin = SKIN.paint; return list; } // the photo knows what color it is from above
   let last = null;
   for (const c of [1.15, 1.5, 2, 2.7, 3.6, 4.6, 5.35]) {

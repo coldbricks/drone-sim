@@ -163,7 +163,8 @@ export class Curb {
     group.visible = this.on && draw.ready && Boolean(this.#frame);
     if (!this.on || !draw.ready) return;
     if (now > this.#due) { this.#due = now + 700; this.sea = sea; this.#around(world.toEarth(pos)); }
-    if (!this.things.length) return;
+    const courts = dark > 0.1 ? this.wreck?.forecourts?.() ?? [] : []; // the roofs over the pumps, see below
+    if (!this.things.length && !courts.length) return;
     group.updateWorldMatrix(true, false);
     const eye = this.#into(_w.setFromMatrixPosition(camera.matrixWorld)).clone(), ahead = _w.set(0, 0, -1).transformDirection(camera.matrixWorld).transformDirection(_m).clone();
     if (now > this.#looked) { this.#looked = now + 400; this.#near = this.things.filter((t) => (t.d = Math.hypot(t.x - eye.x, t.z - eye.z)) < SEEN).sort((a, b) => a.d - b.d); }
@@ -183,6 +184,10 @@ export class Curb {
       draw.put(t.i, [t.x, t.y, t.z], t.turn, { tall: tall / (d * pixel), there, lit: lamp ? out * Math.max(0, Math.min(1, (dark - 0.1 - 0.12 * luck(t.n, 1)) * 6)) : 0, dye: t.dye, lean: t.lean, shows: t.light >= 0 ? (out < 0.5 ? 4 : brains ? (brains[t.light] >> (2 * t.phase)) & 3 : wink) : -1 });
     }
     for (const s of this.#squares.values()) for (const w of s.wires) this.#wire(w, eye, film);
+    for (const c of courts) { // under them it is as bright as day
+      const { x, z } = this.#into(_v.copy(c.lamps[0])), lit = Math.min(1, (dark - 0.1) * 6) * c.whole * this.#outage({ x, z, n: c.n }, now);
+      if (lit > 0.01 && Math.hypot(x - eye.x, z - eye.z) < SEEN) for (const l of c.lamps) { const q = this.#into(_v.copy(l)); draw.shine([q.x, q.y, q.z], q.y - c.high, c.wide, 2.4 * lit); }
+    }
     draw.end();
     this.stands = draw.seen;
   }

@@ -122,6 +122,9 @@ floor above, and stubs of rusty steel stick out of what is left.
 the stout ones in place of the lump Google shows. At night their red lights blink all along the horizon, thirty times a minute, for fifteen miles. A slim mast stands on a point, and nothing but wires keeps it up. Cut one, and it sways. Bomb an anchor, a hundred yards away from it, and 370 feet of steel lean over,
 slowly, and come down. Put a bomb at the foot of a 250-foot smokestack, and down it comes. The tallest ones want a meteor. And watch out for those wires yourself: from the air nobody sees them until it is too late.
 
+**Gas stations** are where they really are. The EPA knows every place with fuel tanks in the ground, the maps know the roof next to it, and the sim builds what is under it: columns, islands, pumps, now and then a parked car. A small ball takes down one end of the roof.
+Tear off a pump, though, and it burns first, then it goes, and so does the next one, all along the row. At night the lights under the roof shine on whoever fills up there. Only the color of the bands goes by the name. There are no signs of real brands.
+
 **Bombs fall from any height**, through the same air as everything else: from 3,800 feet that takes 11 seconds, and four in a row end up in the same crater. Every one of them digs it deeper. Drop as many as you like: each one goes off when it gets there, also ninety in nine
 seconds. And no two in a row sound alike, because what you hear are 22 real explosions, recorded on film for the movies long ago.
 
@@ -178,8 +181,8 @@ melt. And keep your distance when you drop something: a 2,000-pound bomb 80 feet
 
 **Glass.** A bomb breaks the windows all around, also in buildings that nobody hit: the blow travels at the speed of sound, then it rains shards, floor by floor. $650 each.
 
-**The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4, or in the headset's menu) is for those who need a reason. There are thirteen: bring a house down with a single ball, break every window and leave
-the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway, hit five mailboxes, take the power from a street. Three of them only count with EXPLOSIVE off.
+**The bill, and dares.** Everything has a price, what it takes to have it back new, and the sum runs along. **DARES** (F4, or in the headset's menu) is for those who need a reason. There are fourteen: bring a house down with a single ball, break every window and leave
+the walls standing, flatten one house and do not scratch the ones next to it, make a toilet fly 100 feet, close a highway, take out a whole gas station with one throw, hit five mailboxes, take the power from a street. Three of them only count with EXPLOSIVE off.
 
 What was built before 1935 is of cut stone or old brick inside, too, and what stands around a courtyard keeps its courtyard. A church gets its nave, aisles, transept and bell towers from the laser points, down to the pitch of the spire, and inside there are
 columns, beams under the roof and pews. And a few buildings nobody can guess from an outline have a plan of their own: The Egg in Albany breaks as
@@ -536,6 +539,7 @@ smaller shadow maps.
 | Along the street | `curb.py` what stands where, `curb.js` holds it together, `props.js` what each thing is made of, `posts.js` signs and traffic lights, `stands.js` draws them, `glow.js` the light of lamps and headlights, `gush.js` and `spray.js` water and sparks. `tools/street.mjs` makes the models |
 | The map without Google | Straight there: <http://127.0.0.1:8107/?open>. `openmap.py` gets public photos and heights, `sealevel.py` knows how high the sea is, `open.js` and `open-worker.js` make a map of them, `plot.js` the ground, `shells.js` and `facade.js` the buildings, `light.js` who is at home, `lane.js` keeps slow map services from holding up everything else |
 | New Year's Eve | `fireworks.js`: where every star of every shell is at any moment, in one formula, the swarm and what it writes, and the order of the show |
+| Gas stations | `fuel.py` asks the EPA and finds the roof over the pumps, `fuel.js` builds it |
 | Towers | `towers.py` asks the FAA, `aerials.js` puts them where they belong, `masts.js` what they are built of, their wires and lights, `lattice.js` draws them |
 | Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
 
@@ -551,7 +555,7 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 **Sky:** after S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020). **Smoke:** after J. Stam, R. Fedkiw and A. Selle. **Sun:** NOAA's formulas.
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and [USA Structures](https://gis-fema.hub.arcgis.com/pages/usa-structures) by Oak Ridge National Laboratory and FEMA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), moved to where the laser sees the walls), laser scans by the U.S. Geological Survey (3DEP), aerial
-photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **The map without Google:** aerial photos from The National Map (U.S. Geological Survey), heights from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, ETOPO1 by NOAA). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18, GEOID12B in Alaska and Hawaii. **Storms:** NOAA's MRMS, all weather radars of the country put together.
+photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Gas stations:** the U.S. Environmental Protection Agency's [UST Finder](https://www.epa.gov/ust/ust-finder). **The map without Google:** aerial photos from The National Map (U.S. Geological Survey), heights from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, ETOPO1 by NOAA). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18, GEOID12B in Alaska and Hawaii. **Storms:** NOAA's MRMS, all weather radars of the country put together.
 **The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL) or [adsb.fi](https://adsb.fi), airspace, runways, charts, the drone grid, radio masts and smokestacks (Digital Obstacle File), and what towers are called on the radio (NASR, December 24, 2026) from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
 mgg8, helijah, car66254, CityJet Training, Teemu_D, Artyotrix, Henry Chi, hakai315 and hikami3150: [who made which](web/planes/CREDITS.txt).
 **Explosions:** [Red Library: Explosions](https://archive.org/details/Red_Library_Explosions), from the optical sound effects of the University of Southern California's film school, saved by Craig Smith (CC0).

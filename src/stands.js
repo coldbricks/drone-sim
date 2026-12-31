@@ -169,6 +169,12 @@ export class Stands {
     if (shows >= 0) this.#signal(name, spot, shows, tall);
   }
 
+  /** Only the light, without anything that carries it: a lamp that looks down from at, `wide` meters around it on the ground at height low. */
+  shine(at, low, wide, lit, ink = COOL) {
+    Stands.#put(this.glows, { spot: [...at, 0.35], ink: [...ink, 1.2 * lit], way: [0, -1, 0] });
+    Stands.#put(this.pools, { spot: [at[0], low, at[2], 1.7 * wide], ink: [...ink, lit], lean: [0, 0] });
+  }
+
   /** What one phase of a traffic light shows: 0 red, 1 yellow, 2 green, 3 the arrow to the left, 4 nothing. */
   #signal(name, [x, y, z, turn], shows, tall) {
     if (shows > 3 || tall < 9) return;

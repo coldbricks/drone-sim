@@ -77,7 +77,7 @@ export class Terrain {
   constructor(renderer, scene, hide, vertex) {
     Object.assign(this, { renderer, scene, hide });
     this.#cam.matrixAutoUpdate = this.#cam.matrixWorldAutoUpdate = false;
-    this.height = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, uniforms: { level: { value: new Vector4() } }, vertexShader: vertex,
+    this.height = new ShaderMaterial({ side: DoubleSide, defines: { CAST: 1 }, uniforms: { level: { value: new Vector4() }, bald: { value: 0 } }, vertexShader: vertex,
       fragmentShader: 'uniform vec4 level; varying vec3 way; void main() { gl_FragColor = vec4(dot(cameraPosition + way, level.xyz) + level.w + 5000., 0., 0., 1.); }' });
   }
 
@@ -125,11 +125,12 @@ export class Terrain {
   /** How to get from a spot of the scene to its height in a frame. */
   #level({ elements: e }, out) { return out.set(e[4], e[5], e[6], -(e[4] * e[12] + e[5] * e[13] + e[6] * e[14])); }
 
-  /** The numbers as they come: rows from south to north, 5000 added, 0 where nothing is. */
-  async raw(frame, at, half, n) {
+  /** The numbers as they come: rows from south to north, 5000 added, 0 where nothing is. bald: without trees, which only works on the map without Google. */
+  async raw(frame, at, half, n, bald = false) {
     const { renderer, height } = this, target = this.#spare.get(n) ?? new WebGLRenderTarget(n, n, { type: FloatType, format: RedFormat, minFilter: NearestFilter, magFilter: NearestFilter });
     this.#spare.delete(n); // nobody else draws on it until it has been read
     this.#level(frame, height.uniforms.level.value);
+    height.uniforms.bald.value = bald ? 1 : 0;
     this.#shoot(target, height, frame, at, half);
     try { return await readback(renderer, target, new Float32Array(n * n)); } finally { if (this.#spare.has(n)) target.dispose(); else this.#spare.set(n, target); }
   }

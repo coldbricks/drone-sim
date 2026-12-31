@@ -18,7 +18,7 @@ const _v = new Vector3(), _x = new Vector3(), _y = new Vector3(), _z = new Vecto
 /** So many places at once can be without power. */
 export const OUTAGES = 8;
 /** Windows with somebody at home, on the map without Google (Google's pictures say nothing about windows). `windows`: what share of them is lit, or less than 0 where there are none. Which dots of a wall are a window, and
- *  which one, stands in the fourth channel of its picture (facade.js). pane.x: 1 on such a wall, pane.y: a number of its own for every piece of it. */
+ *  which one, stands in the fourth channel of its picture (facade.js). pane.x: 1 on such a wall, .5 on what is painted without windows, pane.y: a number of its own for every piece of it. */
 const SHINING = /* glsl */`
   flat varying vec2 pane; uniform float windows; uniform vec4 outages[${OUTAGES}]; // x, z and how far around it the power is gone, and for how many seconds
   float paneDice(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
@@ -28,6 +28,7 @@ const SHINING = /* glsl */`
     float power = 1.;
     for (int i = 0; i < ${OUTAGES}; i++) { vec4 o = outages[i]; if (o.z <= 0.) break; if (distance(p.xz, o.xy) < o.z) { float s = o.w - .25 * pane.y; power = min(power, s > .7 ? 0. : s < 0. ? 1. : .7 * step(.1, sin(s * 61. + pane.y * 40.))); } }
     if (power <= 0.) return vec3(0.);
+    if (1. - PIC(at).a > .95) return vec3(1., .95, .86) * 1.5 * power * smoothstep(0., .1, windows); /* the ceiling of a gas station */
     float close = 1. - smoothstep(.7, 1.8, foot), got = 0., tone = paneDice(vec3(floor(p.xz / 41.) + 90.5, 3.)), high = p.y / 3.3;
     if (close > 0.) {
       float v = (1. - texelFetch(map, ivec3(clamp(ivec2(at * 512.), 0, 511), int(layer)), 0).a) * 255.;
@@ -54,6 +55,9 @@ export const VERTEX = /* glsl */`
   #ifdef FADE
   flat varying float fade; uniform highp sampler2D fades;
   #endif
+  #ifdef CAST
+  uniform float bald;
+  #endif
   #ifdef USE_BATCHING
   ${CORNER}
   #endif
@@ -71,7 +75,7 @@ export const VERTEX = /* glsl */`
     #ifdef STACK
     layer = float(id); pane = vec2(0.);
     #ifdef USE_BATCHING
-    if (windows >= 0. && f.w > .02 && f.w < .1) { pane = vec2(1., float((cornerRaw.x * 1664525u ^ cornerRaw.y * 1013904223u) >> 12 & 65535u) / 65536.); f.w = 0.; } // a wall with windows
+    if (windows >= 0. && f.w > .02 && f.w < .1) { pane = vec2(abs(f.w - .04) < .01 ? 1. : .5, float((cornerRaw.x * 1664525u ^ cornerRaw.y * 1013904223u) >> 12 & 65535u) / 65536.); f.w = 0.; } // painted by the program, see WALL in shells.js
     #endif
     #endif
     #ifdef FADE
@@ -81,7 +85,7 @@ export const VERTEX = /* glsl */`
     face = vec4(f.xyz, max(0., f.w));
     gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * way, 1.); // from the eye on, so nothing trembles close up
     #ifdef CAST
-    if (f.w < -.5) gl_Position = vec4(2., 2., 2., 1.); // Google makes ribbons out of cables: no shadow from those
+    if (f.w < -.5 || (bald > .5 && f.w > .05)) gl_Position = vec4(2., 2., 2., 1.); // Google makes ribbons out of cables: no shadow from those. bald: without the trees of the map without Google, see raw() in terrain.js
     #endif
   }`;
 
@@ -231,6 +235,11 @@ const FRAGMENT = /* glsl */`
       vec3 s = PIC(vec2(b.x, a.y)).rgb * w12.x * w0.y + PIC(vec2(a.x, b.y)).rgb * w0.x * w12.y + PIC(b).rgb * w12.x * w12.y + PIC(vec2(d.x, b.y)).rgb * w3.x * w12.y + PIC(vec2(b.x, d.y)).rgb * w12.x * w3.y;
       c = mix(c, max(s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), vec3(0.)), near);
     }
+    // what the program painted has the color of the thing itself, without haze and without light
+    float drawn = 0., even = 0.; vec3 ink0 = c; // even: the map without Google. Its photos come from many airplanes, and nobody knows where the sun was: they count as lit from everywhere, and what shadow is in them stays
+    #ifdef STACK
+    drawn = step(.25, pane.x); even = step(0., windows);
+    #endif
     // the blue haze between the airplane and the ground
     c = clean(c);
     #ifdef BARE
@@ -239,18 +248,19 @@ const FRAGMENT = /* glsl */`
     // at the rim of a triangle the card goes on past its corners: what was between 0 and 1 there can be anything here, and one broken pixel would glow
     float wild = clamp(face.w, 0., 1.); vec3 n = dot(face.xyz, face.xyz) > 1e-4 ? normalize(face.xyz) : vec3(0., 1., 0.), p = cameraPosition + way;
     if (dot(n, way) > 0. && !gl_FrontFacing) n = -n;
-    float tree = wild, leaf = smoothstep(.36, .44, c.g / (c.r + c.g + c.b + 1e-4)), wrap = .45 * max(tree, .6 * leaf);
+    float tree = wild, leaf = (1. - drawn) * smoothstep(.36, .44, c.g / (c.r + c.g + c.b + 1e-4)), wrap = .45 * max(tree, .6 * leaf);
     // grass does not grow on walls: what is steep, smooth and green is a cable, which Google turns into a ribbon with the lawn behind it on it
     n = normalize(mix(n, vec3(0., 1., 0.), leaf * smoothstep(.9, .7, n.y) * smoothstep(.6, .35, tree)));
     // the light it had: was the sun on it? Its shape says so, and so does its color: shade is dark, and blue from the sky
     vec3 b = clean(SOFT(at, 2.).rgb);
-    float toward = dot(n, photoSun), hit = max(0., (toward + wrap) / (1. + wrap));
-    vec3 sky = fromSky(photoSkyLight, n), sun = photoSunLight * hit;
-    float free = shadows > 0. ? open(photoDepth, photoBox, p, n, min(3., sqrt(max(0., 1. - toward * toward)) / max(toward, .1)), 0.) : 1.;
+    vec3 up0 = mix(n, vec3(0., 1., 0.), even); float toward = dot(up0, photoSun), hit = max(0., (toward + wrap) / (1. + wrap));
+    vec3 sky = fromSky(photoSkyLight, up0), sun = photoSunLight * hit;
+    float free = shadows > 0. && even < .5 ? open(photoDepth, photoBox, p, n, min(3., sqrt(max(0., 1. - toward * toward)) / max(toward, .1)), 0.) : 1.;
     float bright = log2(dot(b, LUMA) / (.13 * sqrt(dot(sky + sun, LUMA) * dot(sky, LUMA)) / 3.14159265) + 1e-3), blue = log2((b.b + .004) / (b.r + .004));
     // deep in the sun or deep in the shade the shape is right; near the edge of a shadow, and in a tree, the color knows better. The weights are fitted to five places around Albany.
-    float shape = free * smoothstep(0., .25, hit), around = shadows > 0. ? open(photoDepth, photoBox, p, n, 1., 2.5) * smoothstep(0., .25, hit) : 1., sure = smoothstep(.7, 1., max(around, 1. - around));
+    float shape = free * smoothstep(0., .25, hit), around = shadows > 0. && even < .5 ? open(photoDepth, photoBox, p, n, 1., 2.5) * smoothstep(0., .25, hit) : 1., sure = smoothstep(.7, 1., max(around, 1. - around));
     float lit = 1. / (1. + exp(-1.4 * (mix(mix(2.4, 6.5, sure), 1.2, tree) * (shape - .5) + mix(.1, .25, tree) * bright + mix(2.8, 2.2, tree) * (mix(1., .7, tree) - blue))));
+    lit = mix(lit, 1., even);
     hit = mix(hit, max(hit, .55), tree);
     // shade gets its light from the blue sky, but also from the sunny ground next to it: how blue it was is read halfway from the spot itself
     float hue = mix(log2((c.b + .003) / (c.r + .003)), log2(sky.b / sky.r) + .35, .75); vec3 tint = vec3(exp2(-.5 * hue), .92, exp2(.5 * hue)); // measured on a roof and a street in Google's shade
@@ -266,6 +276,7 @@ const FRAGMENT = /* glsl */`
     float most = mix(mix(.26, .080, strong), .032, leaf * smoothstep(.09, .06, dot(b, LUMA)));
     most = mix(most, .022, max(.9 * tree, wild * smoothstep(.9, .7, cool) * smoothstep(1.5, 1.25, red))); pale = dot(c, LUMA);
     c *= pale < most ? 1. : (most + most * .6 * (1. - exp(-(pale - most) / (most * .6)))) / pale;
+    if (drawn > 0.) { c = mix(vec3(dot(ink0, LUMA)), ink0, .82) * vec3(.16, .172, .199); /* a camera set for daylight: white is white in the sun */ tree = leaf = wrap = lit = 0.; free = 1.; }
     #ifdef BARE
     { float w = 1.; vec2 uv0 = vec2(gl_FragCoord.xy) / size; if (only > .5 && only < 1.5) { float y = texture(ground, uv0).r; w = y > 0. && abs(dot(p, level.xyz) + level.w + 5000. - y) < .45 ? 1. : 0.; } else if (only > 1.5 && only < 2.5) w = abs(n.y) < .55 ? 1. : 0.; gl_FragColor = layer < 0. ? vec4(0.) : vec4(only > .5 ? c * 3.14159265 : seen0, 1.) * w; return; } // trees keep the color of the photo: their light says more about them than about the sun
     #endif
@@ -274,7 +285,7 @@ const FRAGMENT = /* glsl */`
     if (get > 0. && sunLight.g > 0.) clear = shadows > 0. ? open(sunDepth, sunBox, p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1)), 1.6 * step(.5, wild)) : 1.; // leaves let light through: soft shade in a tree
     clear = mix(smoothstep(.15, .85, clear), clear, step(.5, wild)); // the sun is small, so the edge of a shadow is sharper than its map
     if (drone.w > 0. && clear > 0.) { vec3 q = drone.xyz - p; float along = dot(q, airSun); clear *= along > 0. ? smoothstep(.06 + along * .003, .2 + along * .006, length(q - airSun * along)) : 1.; } // the drone's own shadow
-    float same = smoothstep(.9994, .99996, dot(photoSun, airSun)); // under the sun of the pictures their own shadows stay as they are
+    float same = (1. - drawn) * (1. - even) * smoothstep(.9994, .99996, dot(photoSun, airSun)); // under the sun of the pictures their own shadows stay as they are
     float calm = 0.;
     #ifdef GAP
     float freed = smoothstep(.55, .95, clear - free); same *= 1. - freed; // what threw this shadow is gone, so the sun gets here now
@@ -297,7 +308,7 @@ const FRAGMENT = /* glsl */`
     now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n) + glowing(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose * mix(vec3(1.), vec3(.95, .93, 1.2), calm);
     #ifdef STACK
-    { float foot9 = max(length(dx), length(dy)), meters9 = length(fwidth(p)); if (windows > 0. && pane.x > 0.) c += shining(p, face.xyz, foot9, meters9) * 1.35; }
+    { float foot9 = max(length(dx), length(dy)), meters9 = length(fwidth(p)); if (windows > 0. && pane.x > .75) c += shining(p, face.xyz, foot9, meters9) * 1.35; }
     #endif
     c = airBetween(c, way);
     float grain = 0.;

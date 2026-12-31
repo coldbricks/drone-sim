@@ -1,6 +1,7 @@
 // Buildings as one sees them from the air: walls with rows of windows, and the roofs the laser saw. The map without Google is made of these (plot.js). They come from the same
 // plans (real.js) as the houses that break, so when one of those takes its place it stands where this one stood. Meters, y is up. Knows nothing of the screen.
 import { ShapeUtils, Vector2 } from 'three';
+import { boxes, CEILING } from './fuel.js';
 import { over } from './roof.js';
 
 /** Corners and triangles of one piece of the map. uv: where in its picture, 0 to 1. rough: 0 for walls and ground, 1 for leaves, see normals.js. */
@@ -17,8 +18,8 @@ export class Sheet {
   }
 }
 
-/** A wall with windows says so where others say how rough they are. */
-export const WALL = 5 / 127;
+/** What the program painted itself says so where others say how rough they are: its colors are those of the thing, without any light, not like in a photo (light.js). WALL: there may be windows in it, PLAIN: there are none. */
+export const WALL = 5 / 127, PLAIN = 3 / 127, TRUNK = 8 / 127; // TRUNK: goes with the trees when only the ground counts
 const OUT = 0.35; // how far a roof goes over the wall
 
 /** One wall from a to b, the outside to the left of the way, from y0 up to y1. style: { row(floor): which strip of the picture, long: how many meters a strip shows, gap, at(row, meters, 0 to 1 from the bottom): the spot in the picture }. H: how high a floor is, foot: where the lowest one begins. */
@@ -36,7 +37,7 @@ export function wall(out, [ax, az], [bx, bz], y0, y1, { foot = 0, H = 3, style, 
   for (const [lo, hi, f, base = lo, all] of floors) for (let k = 0; k + 1 < cuts.length; k++) {
     if (cuts[k + 1] - cuts[k] < 1e-6) continue;
     const [x0, z0] = at(cuts[k]), [x1, z1] = at(cuts[k + 1]), m0 = k ? 0 : u0, m1 = m0 + (cuts[k + 1] - cuts[k]) * long, plain = f < 0 || (hi - lo < 0.72 * H && !all), a = plain ? 0.02 : (lo - base) / H, b = plain ? 0.07 : all ? 1 : Math.min(1, (hi - base) / H), row = Math.max(0, f);
-    out.face([[x0, lo, z0], [x1, lo, z1], [x1, hi, z1], [x0, hi, z0]], [style.at(row, m0, a), style.at(row, m1, a), style.at(row, m1, b), style.at(row, m0, b)], plain ? 0 : WALL);
+    out.face([[x0, lo, z0], [x1, lo, z1], [x1, hi, z1], [x0, hi, z0]], [style.at(row, m0, a), style.at(row, m1, a), style.at(row, m1, b), style.at(row, m0, b)], plain ? PLAIN : WALL);
   }
 }
 
@@ -67,7 +68,7 @@ export function shell({ walls, roofs }, plan, { put, y, low = 1.5, style, roof, 
       const ha = high(...a) - eave, hb = high(...b) - eave, mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], hm = high(...mid) - eave;
       if (form !== 'hip' && Math.max(ha, hb, hm) > 0.1) { // the gable over it
         const c = style.at(0, 0.3, 0.03), d = style.at(0, 2, 0.06), B = top(b, eave), A = top(a, eave);
-        if (hm > Math.max(ha, hb) + 0.05) walls.face([B, A, top(mid, eave + hm)], [c, d, d]); else if (ha > 0.05 && hb > 0.05) walls.face([B, A, top(a, eave + ha), top(b, eave + hb)], [c, d, d, c]); else walls.face([B, A, top(ha > hb ? a : b, eave + Math.max(ha, hb))], [c, d, d]);
+        if (hm > Math.max(ha, hb) + 0.05) walls.face([B, A, top(mid, eave + hm)], [c, d, d], PLAIN); else if (ha > 0.05 && hb > 0.05) walls.face([B, A, top(a, eave + ha), top(b, eave + hb)], [c, d, d, c], PLAIN); else walls.face([B, A, top(ha > hb ? a : b, eave + Math.max(ha, hb))], [c, d, d], PLAIN);
       }
     });
     const o = few ? 0 : OUT, e = [0, 1, 2, 3].map((i) => (shut[i] ? on[i] || 0 : o)), X0 = x0 - e[0], Z0 = z0 - e[1], X1 = x1 + e[2], Z1 = z1 + e[3], mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, up = eave + rise, down = (d) => eave - (shut.some(Boolean) && !o ? 0 : o) * rise / Math.max(0.5, d);
@@ -85,12 +86,23 @@ export function shell({ walls, roofs }, plan, { put, y, low = 1.5, style, roof, 
   /** Something plain: a chimney, a box on a flat roof. */
   const box = (x0, z0, x1, z1, y0, y1) => {
     const q = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]], c = [0, 1, 2, 3].map(() => plain);
-    q.forEach((a, i) => { const b = q[(i + 1) % 4]; roofs.face([top(a, y0), top(b, y0), top(b, y1), top(a, y1)], c); });
+    q.forEach((a, i) => { const b = q[(i + 1) % 4]; roofs.face([top(a, y0), top(b, y0), top(b, y1), top(a, y1)], c, PLAIN); });
     slab(q.map((a) => [...a, y1]));
   };
+  if (kind === 'canopy') { // a roof on columns: one sees through under it
+    const field = (k) => { const c = style.at(0, 0.3, (k + 0.45) / (CEILING + 1)); return [c, c, c, c]; }, gray = [plain, plain, plain, plain];
+    for (const { box: [x0, y0, z0, x1, y1, z1], ink } of boxes(plan)) {
+      if (few && y1 < 3) continue;
+      const q = [[x0, z0], [x0, z1], [x1, z1], [x1, z0]], [out, c] = ink < 0 ? [roofs, gray] : [walls, field(ink)]; // each sheet has a picture of its own
+      if (y1 > 0.1) q.forEach((a, i) => { const b = q[(i + 1) % 4]; out.face([top(a, y0), top(b, y0), top(b, y1), top(a, y1)], c, PLAIN); });
+      if (y0 > 3 && ink === 0) slab(q.map((a) => [...a, y1])); else if (y0 < 3) out.face(q.map((a) => top(a, y1)), c, PLAIN);
+      if (ink === 1) walls.face(q.toReversed().map((a) => top(a, y0)), field(CEILING), WALL);
+    }
+    return;
+  }
   if (kind === 'tank' || kind === 'silo' || kind === 'egg') {
     const h = kind === 'egg' ? Math.max(plan.H ?? 0, 18) : H, round = area(p) > 0 ? p.toReversed() : p, cone = plan.lid === 'cone' || plan.lid === 'dome' ? plan.rise ?? 0 : 0, c = [0, 1, 2, 3].map(() => plain), mid = [0, 1].map((k) => p.reduce((s, q) => s + q[k], 0) / p.length);
-    round.forEach((a, i) => { const b = round[(i + 1) % round.length]; roofs.face([top(a, -low), top(b, -low), top(b, h), top(a, h)], c); slab([[...b, h], [...mid, h + cone], [...a, h]].reverse()); });
+    round.forEach((a, i) => { const b = round[(i + 1) % round.length]; roofs.face([top(a, -low), top(b, -low), top(b, h), top(a, h)], c, PLAIN); slab([[...b, h], [...mid, h + cone], [...a, h]].reverse()); });
     return;
   }
   if (plan.holy) {
@@ -158,6 +170,6 @@ export function tree(out, x, y, z, { h, r, low, fir = false, roll, leaf, bark, f
   }
   if (few || low < 0.8) return;
   const w = 0.1 + 0.014 * h, n = 3, at = out.p.length / 3;
-  for (let i = 0; i < n; i++) for (const q of [-0.6, low + 0.35 * tall]) out.corner(x + w * Math.cos(2.1 * i), y + q, z + w * Math.sin(2.1 * i), ...bark, Math.cos(2.1 * i), 0, Math.sin(2.1 * i), 0.3);
+  for (let i = 0; i < n; i++) for (const q of [-0.6, low + 0.35 * tall]) out.corner(x + w * Math.cos(2.1 * i), y + q, z + w * Math.sin(2.1 * i), ...bark, Math.cos(2.1 * i), 0, Math.sin(2.1 * i), TRUNK);
   for (let i = 0; i < n; i++) { const p = at + 2 * i, q = at + 2 * ((i + 1) % n); out.ix.push(p, p + 1, q, q, p + 1, q + 1); }
 }

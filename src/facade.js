@@ -1,6 +1,8 @@
 // The walls of the buildings on the map without Google, painted by the program: strips one floor high, with windows the way each kind of building has them. The houses that break
 // have real ones (real.js); this is what one sees of all the others. Runs in a worker, on a canvas.
 
+import { BANDS } from './fuel.js';
+
 /** What each kind of building looks like: [the color of the wall, what it is made of, how wide and how high its windows are (parts of a floor), what is around them]. gap: from one window to the next, in meters, the same as in shells.js. */
 const LOOKS = {
   house: { gap: 3, wall: ['#d9d6cc', '#c9cfd2', '#bfb59c', '#a9b3a4', '#8fa2b0', '#d8c99a', '#9c5a48', '#e4e2dc', '#8b8478', '#b7a28a'], made: 'boards', w: 0.95, h: [0.3, 0.78], trim: '#ecebe6', stone: [6] },
@@ -12,16 +14,15 @@ const LOOKS = {
   school: { gap: 3.2, wall: ['#9b5744', '#a8745a', '#c0ae90'], made: 'brick', w: 2.3, h: [0.3, 0.84], trim: '#d9d6cd' },
   works: { gap: 8, wall: ['#b8bcbd', '#c9c5b8', '#8d99a3', '#a49c8b', '#d8d7d2'], made: 'sheet', w: 2.4, h: [0.72, 0.86], trim: '#6e7376', few: 0.6 },
   parking: { gap: 6, wall: ['#b3afa5', '#a19d94'], made: 'slabs', w: 5.5, h: [0.38, 0.82], trim: '#8b8880', dark: true },
+  canopy: { gap: 12, wall: BANDS.map(([, [wide]]) => `#${wide.toString(16).padStart(6, '0')}`), made: 'plain', w: 1, h: [0.4, 0.6], trim: '#cccccc', few: 0 },
   church: { gap: 4, wall: ['#a39c8e', '#8a5444', '#c6c0b2', '#7d7a74'], made: 'stone', w: 1.1, h: [0.2, 0.85], trim: '#d2cec3', round: true },
 };
 
 const mix = (hex, k, add = 0) => { const n = parseInt(hex.slice(1), 16), f = (s) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k + add))); return `rgb(${f(16)},${f(8)},${f(0)})`; };
 
-/** The shader takes the blue haze out of every photo (light.js), and out of these painted ones, too: without this a brick wall would be orange. */
-const hazed = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255], l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; return `#${c.map((v, k) => Math.max(0, Math.min(255, Math.round(v + (l - v) * 0.32 + [-1, 2, 2][k]))).toString(16).padStart(2, '0')).join('')}`; };
-
 /** Which strip a building gets: { kind, color }. */
-export function looks({ kind, seed = 0, made = '', floors = 1 }) {
+export function looks({ kind, seed = 0, made = '', floors = 1, band }) {
+  if (kind === 'canopy') return { kind, color: band ?? 0, gap: LOOKS.canopy.gap };
   let k = LOOKS[kind] ? kind : 'office';
   if (/glass/.test(made) || (k === 'office' && floors > 7 && seed % 5 < 2)) k = 'glass';
   const { wall, stone } = LOOKS[k], brick = /brick/.test(made) && k === 'house' ? 6 : null;
@@ -29,7 +30,7 @@ export function looks({ kind, seed = 0, made = '', floors = 1 }) {
 }
 
 /** Panes: which dots of the picture are glass, and of which window: that is what shines at night (light.js). 0: none, otherwise FIRST + STEP times its number, 0 to 11. */
-export const PANE = { FIRST: 100, STEP: 12, MOST: 12 };
+export const PANE = { FIRST: 100, STEP: 12, MOST: 12, LAMP: 250 }; // LAMP: shines all night, whoever is at home
 /** Fills them in: boxes [x, y, wide, high, value] in dots, later ones over earlier ones. */
 export function panes(boxes, size) {
   const out = new Uint8Array(size * size);
@@ -39,7 +40,13 @@ export function panes(boxes, size) {
 
 /** Paints one floor of a building, `long` meters of it, into a box of the picture. glass: a list the panes are added to. */
 function strip(g, x0, y0, w, h, { kind, color }, long, roll, glass, from = 0) {
-  const { gap, wall, made, w: wide, h: [lo, hi], trim, few = 1, dark, round } = LOOKS[kind], m = w / long, base = hazed(wall[color % wall.length]), brick = made === 'brick' || (kind === 'house' && color === 6);
+  if (kind === 'canopy') { // no wall at all: plain fields one over the other, the wide band, the thin one, the pumps, their screens, and the ceiling with its lamps
+    const all = [...BANDS[color][1], 0x24272a, 0xf4f3ee], n = all.length;
+    all.forEach((c, k) => { g.fillStyle = `#${c.toString(16).padStart(6, '0')}`; g.fillRect(x0, y0 + h * (n - 1 - k) / n, w, h / n); });
+    glass?.push([x0, y0, w, h / n - 1, PANE.LAMP]);
+    return;
+  }
+  const { gap, wall, made, w: wide, h: [lo, hi], trim, few = 1, dark, round } = LOOKS[kind], m = w / long, base = wall[color % wall.length], brick = made === 'brick' || (kind === 'house' && color === 6);
   g.save();
   g.beginPath(); g.rect(x0, y0, w, h); g.clip();
   g.fillStyle = base; g.fillRect(x0, y0, w, h);
