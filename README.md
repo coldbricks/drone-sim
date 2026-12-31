@@ -102,7 +102,7 @@ keeps some thirty houses in ruins and 160 craters, a small one about ten and 40.
 **Bombs fall from any height**, through the same air as everything else: from 3,800 feet that takes 11 seconds, and four in a row end up in the same crater. Every one of them digs it deeper. Drop as many as you like: each one goes off when it gets there, also ninety in nine
 seconds. And no two in a row sound alike, because what you hear are 22 real explosions, recorded on film for the movies long ago.
 
-**The news shows up.** Blow up enough, and half a minute later **SKY ONE** is on its way, a helicopter with a camera. It circles the smoke, climbs over towers, and wants nothing to do with your drone. When nothing happens anymore, it goes home. Hit it, and it glides down into a
+**The news shows up.** Blow up enough, and half a minute later **SKY ONE** is on its way, a helicopter with a camera. It circles the smoke, climbs over towers, and wants nothing to do with your drone. It talks to the controller about what you just did, and the controller has opinions. When nothing happens anymore, it goes home. Hit it, and it glides down into a
 field with a trail of smoke. Everybody is fine.
 
 **Weapons are safe until you say so.** Hold **A** for a moment, on the Xbox controller and in the headset, or press **X** on the keyboard, and they are hot. Once more, and nothing goes off while you film. What is falling goes on falling.

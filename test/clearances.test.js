@@ -1,7 +1,7 @@
 // What controllers and pilots say, and how callsigns are said.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ATC, GOSSIP, PILOT } from '../src/clearances.js';
+import { ATC, GOSSIP, NEWS, PILOT } from '../src/clearances.js';
 import { ALL, group, letter, next, pupils } from '../src/roster.js';
 import { aloud, plain } from '../src/phrases.js';
 import { KNOWN, behind, type } from '../src/wings.js';
@@ -18,6 +18,16 @@ test('clearances have the order of the book', () => {
   assert.equal(say(ATC.around, { high: 3000, drone: 'FINAL' }), 'SOUTHWEST 38, GO AROUND, DRONE ON THE FINAL. FLY RUNWAY HEADING, CLIMB AND MAINTAIN 3,000.');
   assert.equal(say(ATC.uas, { clock: 12, miles: 0, high: 700 }), "SOUTHWEST 38, UAS ACTIVITY, 12 O'CLOCK, LESS THAN A MILE, QUAD COPTER, 700."); // 2-1-22
   assert.equal(say(ATC.exit, { by: 'L' }), 'SOUTHWEST 38, TURN LEFT NEXT TAXIWAY, CONTACT GROUND, POINT 7.');
+});
+
+test('the news and the controller talk to each other: whoever calls says who it is, and the answer goes to somebody', () => {
+  assert.deepEqual(['hello', 'over', 'another', 'close', 'bye', 'hit', 'down'].filter((k) => !NEWS[k]?.length), [], 'everything the helicopter tells has words');
+  for (const [asks, says] of Object.values(NEWS).flat()) {
+    assert.match(asks, /^(APPROACH, )?SKY ONE, .+[.?]$/);
+    assert.match(says, /^(SKY|COLDBRICKS) ONE, .+\.$/);
+    assert.ok(asks === asks.toUpperCase() && says === says.toUpperCase());
+  }
+  for (const kind of ['bridge', 'church', 'cars', 'oil']) assert.ok(GOSSIP[kind]?.length, kind);
 });
 
 test('where the list has no name, nobody says an empty one', () => {

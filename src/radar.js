@@ -43,7 +43,7 @@ export class Radar {
 
   /** The antenna turns on. now: in seconds. */
   turn(now) {
-    const to = now / TURN * 360 % 360, from = this.#antenna ?? to - 359.9, here = this.here(), sea = this.skies.sky.sea ?? 0, { planes } = this.skies.traffic;
+    const to = now / TURN * 360 % 360, from = this.#antenna ?? to - 359.9, here = this.here(), sea = this.skies.sky.sea ?? 0, planes = new Map([...this.skies.traffic.planes, ...(this.skies.extra ?? []).filter((p) => p.call).map((p) => [p.hex, p])]);
     this.#antenna = to;
     for (const [hex, p] of planes) {
       if (!p.at) continue;

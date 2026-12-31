@@ -1,13 +1,14 @@
 // Makes the pieces of the map without Google, away from the picture: gets what is needed for one from our own server, keeps the photos and lists it needs again and again, and
 // gives back the same as bvh-worker.js does for one of Google's tiles.
-import { measured, survey } from './real.js';
+import { measured, survey, within } from './real.js';
 import { spots } from './roof.js';
 import { Facades, leaves } from './facade.js';
 import { LAST, ROOM, SHARP, SIZE, ground, latOf, lonOf, packed, tileOf, town, tree } from './plot.js';
 import { NEAR, loose, treeOf } from './search-tree.js';
 import { Sheet } from './shells.js';
+import { KINDS } from './canopy.js';
 
-const RAD = Math.PI / 180, MARGIN = 0.0004, GREEN = [[86, 104, 48], [70, 92, 44], [104, 116, 56], [48, 70, 46]]; // MARGIN: how much more than its square an aerial photo shows, in degrees, see aerial() in server.py
+const RAD = Math.PI / 180, MARGIN = 0.0004, GREEN = [[118, 138, 66], [98, 124, 60], [140, 150, 78], [66, 92, 60]], TALLEST = 40; // TALLEST: what is higher than that was no tree, but a piece of a tower that the laser took for one. MARGIN: how much more than its square an aerial photo shows, in degrees, see aerial() in server.py
 const dice = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 
 /** Remembers the last few answers. What failed is asked for again after a while. */
@@ -111,11 +112,12 @@ async function piece({ z, x, y, turn, deep }) {
     } else { const f = new Facades(g, [side, 0, SIZE - side, side], { rows: 9, long: 24, size: SIZE, floors: 2, roll }); style = (r) => f.style(r); }
     top = town({ z, x, y }, land, known.homes, { plan, style, walls, plain });
   }
-  if (known?.trees.length) for (const [lon, lat, h, r, low, fir] of known.trees) {
+  const rooms = known?.trees.length ? known.homes.map(({ ring }) => { const X = ring.map((q) => q[0]), Y = ring.map((q) => q[1]); return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y), ring]; }).filter(([a, b, c, d]) => c > box[0] && a < box[2] && d > box[1] && b < box[3]) : []; // no tree stands in a house
+  if (known?.trees.length) for (const [lon, lat, h, r, low, sort] of known.trees) {
     const [i, j] = tileOf(lat, lon, z);
-    if (i !== x || j !== y || (z < LAST && h < (z < 17 ? 9 : 5)) || (z < 17 && roll() < 0.35)) continue;
-    const [a, , b] = land.at.local(lat, lon, land.low), y0 = land.floor(a, b), c = fir ? 3 : Math.floor(roll() * 3), foot = Math.min(low ?? 0.3 * h, 0.6 * h);
-    tree(land.sheet, a, y0, b, { h, r: Math.max(1.2, r) * (z < 17 ? 1.25 : 1), low: foot, fir: Boolean(fir), roll, bark, few: z < LAST, leaf: (u, v) => spot((c + 0.02 + 0.96 * u) * leaf, side + (0.02 + 0.96 * v) * leaf) });
+    if (i !== x || j !== y || h > TALLEST || (z < LAST && h < (z < 17 ? 9 : 5)) || (z < 17 && roll() < 0.35) || rooms.some(([a, b, c, d, ring]) => lon > a && lon < c && lat > b && lat < d && within(ring, lon, lat))) continue;
+    const [a, , b] = land.at.local(lat, lon, land.low), y0 = land.floor(a, b), fir = KINDS[sort] === 'spruce', c = fir ? 3 : Math.floor(roll() * 3), foot = Math.min(low ?? 0.3 * h, 0.6 * h);
+    tree(land.sheet, a, y0, b, { h, r: Math.max(1.2, r) * (z < 17 ? 1.25 : 1), low: foot, fir, roll, bark, few: z < LAST, leaf: (u, v) => spot((c + 0.02 + 0.96 * u) * leaf, side + (0.02 + 0.96 * v) * leaf) });
     top = Math.max(top, land.low + h);
   }
   const m = land.at.matrix, t = (o) => [0, 1, 2].map((k) => turn[4 * k] * m[o] + turn[4 * k + 1] * m[o + 1] + turn[4 * k + 2] * m[o + 2]), matrix = [0, 4, 8, 12].flatMap((o) => [...t(o), o === 12 ? 1 : 0]); // the library turns everything over once more, so it is turned back first

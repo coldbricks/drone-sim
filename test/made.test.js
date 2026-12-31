@@ -31,7 +31,7 @@ test('into the wind, and on the other runway beside it if there is one', () => {
 
 test('half an hour goes by before anybody looks, and then the planes are where all others look for them', async () => {
   const traffic = { planes: new Map([['a1b2c3', { hex: 'a1b2c3', call: 'REAL' }]]) }, said = [], m = new MadeUp({ sky: { fields: [ALB], spaces, version: 1 }, speak: (p) => { said.push(p); return null; }, height: async () => 60, dice: dice(5) });
-  assert.ok(!m.on && !m.ready && m.name === '' && !m.gossip('house'));
+  assert.ok(!m.on && !m.ready && m.name === '' && !m.gossip('house') && !m.hear([]));
   let now = 100, n = 0;
   while (!m.ready && n++ < 3000) m.tick(1 / 60, plaza, around, traffic, now += 1 / 60);
   assert.ok(n > 1 && n < 3000, `${n} pictures`);
@@ -45,6 +45,11 @@ test('half an hour goes by before anybody looks, and then the planes are where a
     assert.ok(Math.hypot(...away(plaza, p.at)) < 95000 && Math.abs(p.at.h - p.baro + 30) < 1, 'over the ellipsoid here, over the sea on the scope');
   }
   assert.ok(said.length > 2 && m.log.length > 2 && m.log.length <= 24 && !m.log.some((l) => /[{|}]/.test(l.show)));
+  said.length = 0;
+  assert.ok(m.hear([{ p: { one: { call: 'SKY1' } }, kind: 'news', show: 'SKY ONE, ROGER.', say: 'SKY ONE, ROGER.' }, { p: null, kind: 'news', show: 'SKY ONE, GOOD IDEA.', say: 'SKY ONE, GOOD IDEA.' }]), 'somebody else gets a turn, too');
+  for (let i = 0; i < 90; i++) m.tick(1, plaza, around, traffic, now += 1);
+  const at = said.findIndex((p) => p.kind === 'news');
+  assert.ok(at >= 0 && said[at + 1]?.show === 'SKY ONE, GOOD IDEA.' && said[at].p.one.call === 'SKY1', said.map((p) => p.show).join(' | '));
   assert.equal(m.tracon.final.ground, 90, 'the runway is as high as in the picture: 60 over the ellipsoid, and the sea is 30 under it');
   m.stop(traffic);
   assert.deepEqual([...traffic.planes.keys()], ['a1b2c3'], 'only the real one stays');

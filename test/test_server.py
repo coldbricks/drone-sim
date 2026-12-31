@@ -64,14 +64,14 @@ class Server(unittest.TestCase):
     def test_voices_of_pilots(self):
         """More voices: one folder each, by a name that is a name and not a way to somewhere else."""
         self.assertEqual(ask("GET", "/api/voice")[1]["crew"], {})
-        for name, n in (("pilot-1", 1), ("pilot-12", 2), ("somebody", 3)):
+        for name, n in (("pilot-1", 1), ("pilot-12", 2), ("sky", 4), ("somebody", 3)):
             store = self.data / "voice_bank" / name
             store.mkdir(parents=True)
             (store / "index.json").write_text('{"rate": 12000, "said": [%d]}' % n, encoding="utf-8")
             (store / "voice.raw").write_bytes(bytes([n]) * 40)
         (self.data / "voice_bank" / "pilot-3").mkdir()  # nothing in it
         crew = ask("GET", "/api/voice")[1]["crew"]
-        self.assertEqual(list(crew), ["pilot-1", "pilot-12"])
+        self.assertEqual(list(crew), ["pilot-1", "pilot-12", "sky"])
         self.assertTrue(all(isinstance(t, int) for t in crew.values()))
         self.assertEqual(ask("GET", "/api/voice?bank=1&who=pilot-12"), (200, {"rate": 12000, "said": [2]}))
         self.assertEqual(ask("GET", "/api/voice?from=1&to=3&who=pilot-1"), (200, bytes([1]) * 4))

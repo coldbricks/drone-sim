@@ -29,7 +29,9 @@ import { Vr } from './vr.js';
 import { World } from './world.js';
 import { RUN } from './strike.js';
 import { ARMS, KINDS, Wreck, nameOf } from './wreck.js';
+import { NEWS } from './clearances.js';
 import { News } from './news.js';
+import { Talk } from './tracon.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
 import { byHand, give } from './slices.js';
@@ -261,6 +263,8 @@ const actions = {
     if (landing?.on) landing.stop?.();
     wreck.clear();
     news.clear();
+    ruined.clear();
+    saw = null;
     crash?.clear();
     flung.clear();
     blown = false;
@@ -667,11 +671,27 @@ async function hear() {
 const CAB = new Set('land option number enter closed extend base wait go hold wake exit around uas free'.split(' ')); // who works in the tower says these, and everything else comes out of the room with the radars
 const aside2 = (what, wait = 1400, rest) => setTimeout(() => { if (!(skies?.set.listen === 'all' && Math.random() < 0.5 && skies.made.gossip(what))) radio?.moment(what, rest); }, wait); // now and then somebody up there has seen it
 /** What is worth a word and has no place of its own: looked at a few times a second. */
-let blocked = null, burnt = false, still = 0, noticed = 0;
+let blocked = null, burnt = false, still = 0, noticed = 0, saw = null, wrecks = 0;
+const ruined = new Set();
+/** Something fell that does not fall every day: { what, t }. */
+function unusual() {
+  for (const b of wreck.built) {
+    const h = b.home, what = h && (h.b.kind === 'bridge' ? 'bridge' : h.plan?.kind === 'church' ? 'church' : h.plan?.kind === 'tank' ? 'oil' : null);
+    if (!what || ruined.has(b.kind) || !(b.lost > 0.3 * b.n)) continue;
+    ruined.add(b.kind);
+    return what;
+  }
+  const { cars } = wreck.bill, many = cars - wrecks;
+  wrecks = cars < wrecks ? cars : wrecks + Math.max(0, many) * 0.06; // how many went lately: it forgets them within some seconds
+  if (many > 7) { wrecks = cars; return 'cars'; }
+  return null;
+}
 function notice(dt, idle) {
   if ((noticed += dt) < 0.3) return;
   const by = crash?.blocked ?? null, fire = wreck.burning > 25;
-  if (by && by !== blocked) aside2('road', 5200, 90);
+  const odd = play === 'wreck' && !replay?.on ? unusual() : null;
+  if (odd) { saw = { what: odd, t: performance.now() }; aside2(odd, 4200); }
+  if (by && by !== blocked) { aside2('road', 5200, 90); saw = { what: 'road', t: performance.now() }; }
   if (fire && !burnt) aside2('fire', 3000, 60);
   blocked = by;
   burnt = fire;
@@ -683,8 +703,19 @@ function notice(dt, idle) {
 /** The helicopter of the news, see news.js: once per picture. Gives it the way skies.js wants to have it, or null. */
 const news = new News({ told: (what) => reported(what) }), _heli = new Vector3(), _tail = new Vector3();
 let smoked = 0;
-const reported = () => {};
+const SKY_ONE = { call: 'SKY1', short: 'SKY ONE', say: 'SKY ONE', brief: 'SKY1' }, spoken1 = new Set(), newsdesk = new Talk((part) => { say(part.show, '', 5); return radio?.chat(part.say, part.p?.one ?? null, 'tower') ?? null; }, Math.random, () => radio?.taken ?? false); // newsdesk: when nobody works the traffic, the two of them have the frequency for themselves
+/** What it has to say, and what the controller makes of it, see NEWS in clearances.js. */
+function reported(what) {
+  if (!skies || skies.set.listen !== 'all' || !radio) return;
+  const kind = what === 'another' && saw && performance.now() - saw.t < 25000 ? saw.what : what, all = [...(NEWS[kind] ?? []), ...(kind === what ? [] : NEWS[what])].filter(([a, b]) => radio.can(a, SKY_ONE) && radio.can(b)), one = all.find(([a]) => !spoken1.has(a) && kind !== what) ?? all.filter(([a]) => !spoken1.has(a)).sort(() => Math.random() - 0.5)[0] ?? all[Math.floor(Math.random() * all.length)];
+  if (!one) return;
+  spoken1.add(one[0]);
+  const parts = [{ p: { one: SKY_ONE }, kind: 'news', show: one[0], say: one[0] }, { p: null, kind: 'news', show: one[1], say: one[1] }];
+  if (!skies.made.hear(parts)) newsdesk.ask(null, () => parts, 2);
+  if (what === 'hit') aside2('news', 16000, 1);
+}
 function newsroom(dt, now) {
+  newsdesk.step(now);
   if (play !== 'wreck' || !skies.set.planes) { news.home(); ears.rotor(null); return null; }
   if (replay?.on) { ears.rotor(null); return null; }
   const eye = world.toEarth(drone.pos), p = news.tick(dt, now, { drone: drone.crashed ? null : eye, floor: (lat, lon) => { world.toWorld(lat, lon, eye.h, _heli); const y = world.floorAt(_heli.x, _heli.z); return y === null ? null : world.toEarth(_heli.setY(y)).h; } });
@@ -1705,4 +1736,4 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     if (err.need === 'key') askKey(err.message); else curtain('DRONE SIM', err.message);
   }
 })();
-window.sim = Object.assign(sim, { news, scene, camera, renderer, actions, areas, ears, ARMS, KINDS, rescue, search0: () => search, lens, pace, timer, finish, heat, flakes });
+window.sim = Object.assign(sim, { news, scene, camera, renderer, actions, areas, ears, ARMS, KINDS, rescue, search0: () => search, radio0: () => radio, lens, pace, timer, finish, heat, flakes });

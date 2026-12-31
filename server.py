@@ -247,7 +247,7 @@ def bank(who=""):
     return int(f.stat().st_mtime) if f.exists() else None
 
 
-PILOT = re.compile(r"pilot-\d{1,2}")
+PILOT = re.compile(r"pilot-\d{1,2}|sky")  # sky: the crew of the helicopter from the news, see src/news.js
 
 
 def crew():

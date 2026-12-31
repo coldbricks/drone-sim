@@ -127,10 +127,11 @@ export function humps(p, seen, step, roof, over2 = 1.6) {
 
 const BALL = (() => { // a ball of 32 triangles for the top of a tree
   let v = [[0, 1, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0]], f = [[0, 2, 1], [0, 3, 2], [0, 4, 3], [0, 1, 4], [5, 1, 2], [5, 2, 3], [5, 3, 4], [5, 4, 1]];
-  const mid = new Map(), half = (a, b) => { const k = a < b ? `${a},${b}` : `${b},${a}`; if (!mid.has(k)) { const m = v[a].map((x, i) => x + v[b][i]), l = Math.hypot(...m); mid.set(k, v.push(m.map((x) => x / l)) - 1); } return mid.get(k); };
-  const coarse = { v: v.slice(), f };
+  const k3 = v.map((p) => p.findIndex((x) => x)); // three corners of the picture of leaves, and no triangle has the same one twice: so each of them shows all of it, the other way around than its neighbor
+  const mid = new Map(), half = (a, b) => { const k = a < b ? `${a},${b}` : `${b},${a}`; if (!mid.has(k)) { const m = v[a].map((x, i) => x + v[b][i]), l = Math.hypot(...m); k3.push(3 - k3[a] - k3[b]); mid.set(k, v.push(m.map((x) => x / l)) - 1); } return mid.get(k); };
+  const coarse = { v: v.slice(), f, k3: k3.slice() };
   f = f.flatMap(([a, b, c]) => { const x = half(a, b), y = half(b, c), z = half(c, a); return [[a, x, z], [x, b, y], [z, y, c], [x, y, z]]; });
-  return { fine: { v, f }, coarse };
+  return { fine: { v, f, k3 }, coarse };
 })();
 
 /** A tree: x, y, z of its foot, h: how high it is, r: how wide its crown, low: where that begins. fir: does it come to a point? leaf(u, v): the spot in the picture, 0 to 1 each. A crown is a few round
@@ -145,11 +146,11 @@ export function tree(out, x, y, z, { h, r, low, fir = false, roll, leaf, bark, f
     for (let k = 1; k < n; k++) { const a = a0 + 6.283 * k / (n - 1) + 0.7 * roll(), d = 0.48 * wide; heaps.push([d * Math.cos(a), low + tall * (0.3 + 0.24 * roll()), d * Math.sin(a), wide * (0.48 + 0.12 * roll()), tall * (0.26 + 0.06 * roll())]); }
   }
   for (const [cx, cy, cz, rx, ry, cone] of heaps) {
-    const { v, f } = few || (fir && r < 2) ? BALL.coarse : BALL.fine, first = out.p.length / 3, a = roll() * 6.3, c = Math.cos(a), s = Math.sin(a), u0 = 0.25 + 0.5 * roll(), v0 = 0.25 + 0.5 * roll();
-    for (const [i, j, k] of v) {
+    const { v, f, k3 } = few || (fir && r < 2) ? BALL.coarse : BALL.fine, first = out.p.length / 3, a = roll() * 6.3, c = Math.cos(a), s = Math.sin(a), turn = roll() * 6.3, spot = [0, 1, 2].map((q) => [0.5 + 0.48 * Math.cos(turn + 2.0944 * q), 0.5 + 0.48 * Math.sin(turn + 2.0944 * q)]);
+    for (const [n, [i, j, k]] of v.entries()) {
       const wild = few ? 1 : 0.86 + 0.28 * roll(), taper = cone ? Math.max(0.05, 0.6 - 0.58 * j) : 1, ex = i * c - k * s, ez = i * s + k * c, px = cx + ex * rx * wild * taper, pz = cz + ez * rx * wild * taper, py = cy + j * ry * (few ? 1 : 0.92 + 0.14 * roll());
       const nx = 0.55 * ex + 0.45 * px / wide, ny = Math.max(-0.35, 0.62 * j + 0.5 * (py - low - 0.45 * tall) / tall), nz = 0.55 * ez + 0.45 * pz / wide, l = Math.hypot(nx, ny, nz) || 1; // the light falls on the whole crown and a little on each heap
-      out.corner(x + px, y + py, z + pz, ...leaf(u0 + 0.24 * i, v0 - 0.24 * (0.6 * j + 0.4 * k)), nx / l, ny / l, nz / l, 1);
+      out.corner(x + px, y + py, z + pz, ...leaf(...spot[k3[n]]), nx / l, ny / l, nz / l, 1);
     }
     for (const [i, j, k] of f) out.ix.push(first + i, first + j, first + k);
   }

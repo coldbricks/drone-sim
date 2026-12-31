@@ -72,10 +72,10 @@ export class Facades {
   }
 }
 
-/** Leaves from above, soft and dark in the middle of each: one square of the picture. */
+/** Leaves, light ones and dark ones between them: one square of the picture. */
 export function leaves(g, x, y, s, [r, k, b], roll) {
   g.save(); g.beginPath(); g.rect(x, y, s, s); g.clip();
-  g.fillStyle = `rgb(${r * 0.62},${k * 0.62},${b * 0.6})`; g.fillRect(x, y, s, s);
-  for (let i = 0; i < 1.1 * s; i++) { const q = 0.55 + 0.75 * roll(), d = s * (0.03 + 0.05 * roll()); g.fillStyle = `rgba(${r * q},${k * q},${b * q},.55)`; g.beginPath(); g.arc(x + roll() * s, y + roll() * s, d, 0, 6.3); g.fill(); }
+  g.fillStyle = `rgb(${r * 0.6},${k * 0.6},${b * 0.6})`; g.fillRect(x, y, s, s);
+  for (const [many, big, dark, light] of [[1, 0.12, 0.55, 0.95], [2.6, 0.055, 0.45, 1.3]]) for (let i = 0; i < many * s; i++) { const q = dark + (light - dark) * roll(), d = Math.max(0.6, s * big * (0.6 + 0.8 * roll())); g.fillStyle = `rgba(${r * q},${k * q},${b * q},.7)`; g.beginPath(); g.arc(x + roll() * s, y + roll() * s, d, 0, 6.3); g.fill(); }
   g.restore();
 }

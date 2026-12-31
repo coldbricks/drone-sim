@@ -36,6 +36,23 @@ test('a pilot has a voice, always the same, and it is one that can say the calls
   assert.ok(!r.taken && r.chat('LEFT HEADING 100, SOUTHWEST THIRTY-EIGHT.', SWA) > 2);
 });
 
+test('the one who can say it best has the seat, of several the newest, and the helicopter of the news has somebody of its own', () => {
+  const { r } = radio(), SKY = { call: 'SKY1', say: 'SKY ONE', short: 'SKY ONE' };
+  r.store(store(['SKY ONE, ROGER.']), get);
+  r.join('pilot-3', store(['SOUTHWEST THIRTY-EIGHT, ROGER.', 'SKY ONE, ROGER.', 'DELTA, SIX, EIGHTEEN.']), get);
+  r.join('pilot-12', store(['SOUTHWEST THIRTY-EIGHT, ROGER.', 'DELTA SIX EIGHTEEN, ROGER.']), get);
+  r.join('pilot-7', store(['SOUTHWEST THIRTY-EIGHT, ROGER.']), get);
+  assert.equal(r.seat(SWA), 'pilot-12', 'three can say it, and that one was made last');
+  assert.equal(r.seat(DAL), 'pilot-12');
+  assert.equal(r.seat({ call: 'UAL52', say: 'UNITED FIFTY-TWO', short: 'UNITED FIFTY-TWO' }), null);
+  assert.equal(r.seat(SKY), null, 'nobody else speaks for it');
+  assert.equal(r.chat('SKY ONE, ROGER.', SKY), null);
+  r.join('sky', store(['SKY ONE, ROGER.', 'SOUTHWEST THIRTY-EIGHT, ROGER.']), get);
+  assert.equal(r.seat(SKY), 'sky');
+  assert.equal(r.seat(SWA), 'pilot-12', 'and it flies nothing else');
+  assert.ok(r.chat('SKY ONE, ROGER.', SKY) > 0.5);
+});
+
 test('what is for the drone waits until the others are done, except when it cannot wait', async () => {
   const { r, ctx } = radio();
   r.store(store(['SOUTHWEST THIRTY-EIGHT, TURN LEFT HEADING ONE ZERO ZERO.', 'COLDBRICKS ONE, GO AROUND.', 'COLDBRICKS ONE, CONTACT TOWER.', 'TRAFFIC ALERT, COLDBRICKS ONE.']), get);

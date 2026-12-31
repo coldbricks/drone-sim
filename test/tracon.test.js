@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { RADIO } from '../src/sky.js';
 import { ends } from '../src/approach.js';
+import { GOSSIP } from '../src/clearances.js';
 import { Talk, Tracon, lasts } from '../src/tracon.js';
 import { CROSS, FT, GLIDE, KT, NM, behind, turn } from '../src/wings.js';
 
@@ -205,7 +206,7 @@ test('they talk about what they have seen, but not all the time', () => {
   assert.ok(w.gossip('house'));
   assert.equal(w.gossip('house'), false);
   w.step(60);
-  assert.ok(said.some((s) => /HOUSE/.test(s)), said.join(' | '));
+  assert.ok(GOSSIP.house.some(([a, b]) => said.some((s) => s.endsWith(a)) && said.some((s) => s.endsWith(b))), said.join(' | '));
 });
 
 test('one speaks and the others wait, and what matters comes first', () => {

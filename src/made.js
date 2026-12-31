@@ -105,6 +105,9 @@ export class MadeUp {
     this.#show(w, traffic, around.sea, now);
   }
 
+  /** Somebody who is not part of the traffic has something to say, and waits until it is their turn. parts: as in Talk of tracon.js. Gives whether there is a controller who listens. */
+  hear(parts) { if (!this.ready || !this.size) return false; this.tracon.talk.ask(null, () => parts, 2); return true; }
+
   /** Something happened that somebody up there may have seen. Gives whether they talk about it. */
   gossip(what) { return this.ready && this.size > 0 && this.tracon.gossip(what, (text, p) => this.can(text, p?.one ?? null)); }
 

@@ -6,6 +6,7 @@ import { cab, cockpit, hiss, radio, tight, unwav, wav } from './voice.js';
 export { spoken } from './phrases.js';
 import { spoken } from './phrases.js';
 
+const NEWS_CALL = 'SKY1';
 const LOUD = 0.62, ROOM = 0.0032, HISS = 0.004, GAP = [0.012, 0.075, 0.24]; // how loud the voice is, how loud the room behind it (35 dB less than the voice: one feels it more than one hears it) and the hiss, and how long it is quiet after a piece, after a comma, and after a sentence
 const USUAL = ['LEFT HEADING 220', 'DOWN TO 4,000', '3,000 UNTIL ESTABLISHED', 'CLEARED VISUAL', 'RUNWAY 19', 'CLEARED TO LAND', 'ALBANY APPROACH', 'INFORMATION CHARLIE', 'RUNWAY HEADING', 'CLIMBING 5,000', 'RIGHT TURN', 'OVER TO GROUND']; // what everybody says all day long
 const hash = (text) => [...text].reduce((s, l) => (s * 31 + l.charCodeAt(0)) % 9973, 7);
@@ -150,13 +151,22 @@ export class Radio {
   }
 
   /** One more pilot's voice: a store of sentences, with the callsigns it can say. */
-  join(name, index, get) { const bank = new Bank(index); this.#crew.set(name, { bank, get, eases: USUAL.reduce((s, t) => s + (bank.find(t, () => 0)?.cost ?? 9), 0) / USUAL.length }); this.#seats.clear(); } // eases: how hard the usual things are for it
+  join(name, index, get) {
+    const bank = new Bank(index), one = { name, bank, get, eases: USUAL.reduce((s, t) => s + (bank.find(t, () => 0)?.cost ?? 9), 0) / USUAL.length }; // eases: how hard the usual things are for it
+    one.age = Number(/\d+$/.exec(name)?.[0] ?? 0); // the higher the number, the later it was made, and the more it sounds like somebody
+    if (name === 'sky') this.#sky = one; else this.#crew.set(name, one); // the helicopter of the news has somebody of its own, who flies nothing else
+    this.#seats.clear();
+  }
+  #sky = null;
   get crew() { return this.#crew.size; }
-  /** Who says this callsign: always the same one, and it is the one who can say it in one breath. */
+  /** The name of the voice that says this callsign, or null. */
+  seat(one) { return this.#seat(one)?.name ?? null; }
+  /** Who says this callsign: always the same one, and it is one who can say it in one breath. Of several the latest. */
   #seat({ call, say, short }) {
+    if (call === NEWS_CALL) return this.#sky;
     if (!this.#seats.has(call)) {
-      const hard = (c) => [say, short].reduce((n, t) => n + (c.bank.find(`${t}.`, () => 0)?.cost ?? 100), c.eases), all = [...this.#crew.values()].map((c) => [c, hard(c)]).sort((a, b) => a[1] - b[1]);
-      this.#seats.set(call, all.length && all[0][1] < 100 ? all[0][0] : null);
+      const hard = (c) => [say, short].reduce((n, t) => n + (c.bank.find(`${t}.`, () => 0)?.cost ?? 100), 0), all = [...this.#crew.values()].map((c) => [c, hard(c)]).filter(([, h]) => h < 100), best = Math.min(...all.map(([, h]) => h)), good = all.filter(([, h]) => h < best + 1.2).map(([c]) => c);
+      this.#seats.set(call, good.sort((a, b) => b.age - a.age || a.eases - b.eases)[0] ?? null);
     }
     return this.#seats.get(call);
   }
@@ -181,6 +191,7 @@ export class Radio {
   chat(text, one = null, from = '') {
     if (!this.ears.on || this.loading || this.talking || !this.#wanted(true)) return null;
     const who = one ? this.#seat(one) : this.talks === 'all' ? this.#bank : null;
+    if (one?.call === NEWS_CALL && !who) return null;
     if (who && this.#ready) {
       const cuts = who.bank.find(text);
       if (!cuts) { console.warn('nobody can say', text); return null; }

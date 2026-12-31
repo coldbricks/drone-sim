@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { radio, unwav } from '../src/voice.js';
 
 const RATE = 12000, SURE = 0.3; // samples in a second. Words the aligner is less sure of than this are not used for anything new
-const LETTERS = /^(DFW|TSTC|CWA|HCF)$/i; // it never is sure of these: they are letters, not words
+const LETTERS = /^(DFW|TSTC|CWA|HCF|D-O-T|V-F-R|UH)$/i; // it never is sure of these: they are letters, not words
 
 const args = process.argv.slice(2), option = (name, or) => { const i = args.indexOf(`--${name}`); return i < 0 ? or : args.splice(i, 2)[1]; };
 const out = resolve(option('out', join(import.meta.dirname, '../data/voice_bank'))), by = option('by', ''), stories = option('stories', null);
