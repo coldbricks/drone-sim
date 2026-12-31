@@ -455,7 +455,7 @@ function learn(what) { known[what] = (known[what] ?? 0) + 1; if (known[what] < 9
 const GLYPHS = { a: ['A', 'B', 'A', 'A'], b: ['B', 'X', 'B', 'Y'], throw: ['RB', 'CLICK', 'RT', 'TRIGGER'], again: ['X', 'BACKSPACE', 'X', 'LEFT GRIP'], watch: ['HOLD X', 'P', 'HOLD X', 'Y'], pick: ['◀ ▶', 'WHEEL', '◀ ▶', 'B'], arm: ['◀ ▶', 'M', '▲ ▼', 'B'], hold: ['LB', 'T', 'LT', 'LEFT TRIGGER'], hot: ['F6', 'F6', 'F6', 'MENU'], shutter: ['RB', 'SPACE', 'RB', 'TRIGGER'], eye: ['X', '9', 'X', 'B'], colors: ['◀', '6', '◀', 'B'] }; // on the controller, on the keyboard, on the controller when it is laid out like in a game, and in the headset
 let tipped = '';
 /** What to call the thing one aims at. */
-const thing = ({ home: { b, plan } }) => (b.kind === 'bridge' ? 'bridge' : plan?.kind === 'tank' ? (plan.silo ? 'silo' : 'tank') : 'building');
+const thing = (aimed) => { const { b, plan } = aimed?.home ?? {}; return !b ? 'place' : b.kind === 'bridge' ? 'bridge' : plan?.kind === 'tank' ? (plan.silo ? 'silo' : 'tank') : 'building'; }; // nothing is under the cross when somebody turns away from what a bomb is waiting for
 
 function tip() {
   let line = [];
@@ -834,6 +834,7 @@ async function go(a) {
   slew(false);
   busy = true;
   document.activeElement?.blur();
+  const again = Boolean(a.id) && a.id === area?.id; // the same place once more means all of it from the beginning
   area = { ...a };
   areas.now = area;
   $('place').textContent = a.name;
@@ -842,8 +843,8 @@ async function go(a) {
   skies?.fresh();
   news.home();
   world.hurry(true);
-  wreck.clear();
   const at = a.start ?? a.spot;
+  if (again || !wreck.travel(at.lat, at.lon)) { wreck.clear(); crash?.clear(); curb?.clear(); ruined.clear(); }
   let there = false; // did it get there? Not when another place was picked meanwhile, or when Google has no picture of it
   try {
     await world.session.check(); // after a long sleep Google wants to be asked anew
@@ -1733,6 +1734,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     wreck.paved = (at, half, n, into) => roadway.paved(at, half, n, into);
     wreck.tarmac = (p) => { const e = world.toEarth(p); return Boolean(e && skies?.sky?.tarmac(e.lat, e.lon)); };
     wreck.prey = (from) => crash.prey(from);
+    wreck.posts = (eye, dir, far) => curb.aim(eye, dir, far); // whoever points at a lamp post means the post, and not the house behind it
     wreck.crowd = (at, reach) => crash.crowd(at, reach);
     wreck.valet = roadway;
     roadway.clock = () => (wreck.on && wreck.anchored ? wreck.clock : null);

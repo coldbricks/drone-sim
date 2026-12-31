@@ -1,10 +1,9 @@
 // node tools/planes.mjs FOLDER [name ...] : makes the planes one meets in the sky out of the models named below (web/planes/CREDITS.txt), which lie in that folder as Sketchfab hands them out.
 // Of each only what one sees from outside stays. It gets few triangles, one picture of its paint, taken from six sides, and its nose points to -z. Its landing gear and its propellers are parts of their own, so that they can go.
 // Needs ffmpeg, and once: npm i --no-save meshoptimizer
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MeshoptSimplifier } from 'meshoptimizer';
-import { box, colorAt, ff, load, look, pictures, twins } from './mesh.js';
+import { box, colorAt, ff, load, look, pack, pictures, twins } from './mesh.js';
 
 const legs = (n, x, y, z) => n === 'legs';
 /** A leg with two wheels under each wing and one under the nose, as long as a 737 needs them. */
@@ -28,6 +27,25 @@ const plain = (fin, more = () => null) => (c, [x, y, z]) => {
   if (is === 'white' || (hi > 46 && sat > 0.2)) return [228, 230, 232];
   return hi > 120 ? c.map((v) => 0.4 * v + 0.6 * 230) : c;
 };
+/** A plane of an air force: gray all over, without the signs of whose it is. How light it is stays: seams, windows and soot are still there. */
+const gray = (c, [x, y, z]) => {
+  const hi = Math.max(...c), lo = Math.min(...c), k = (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) / 100, fin = z > 0.1 && y > 0 && Math.abs(x) < 0.03;
+  if (Math.abs(x) > 0.05 && z > -0.415 && z < -0.275 && y > -0.075 && y < 0) return [112, 118, 124]; // there it says whose it is
+  if (!fin && (hi < 34 || (hi - lo < 14 && hi > 120))) return c; // glass and tires, and what is bare metal
+  return [112, 118, 124].map((v) => v * (hi - lo > 40 ? 0.96 : Math.max(0.87, Math.min(1.08, k))));
+};
+/** An A320 whose owner's name is still under the white, on its side, at its tail and below its wing. */
+const nameless = plain(0.05, (x, y, z, hi, sat, c) => { const X = Math.abs(x), side = X > 0.03 && X < 0.06; if (X > 0.19 && X < 0.42 && hi < 135) return 'line'; return side && ((y > -0.083 && y < -0.053 && ((z > -0.35 && z < -0.11) || (z > 0.2 && z < 0.29))) || (hi > 60 && c[0] > 1.04 * c[2])) ? 'white' : null; });
+/** The colors everybody in America knows: blue, with stripes over the tail and a heart below. Its name is not on it. */
+const southwest = (c, [x, y, z]) => {
+  const hi = Math.max(...c), X = Math.abs(x), blue = [44, 70, 164], gold = [246, 184, 40], red = [206, 30, 50], silver = [196, 200, 206], wing = X > 0.056 && !(y < -0.086 && z > -0.17 && z < -0.02 && X < 0.158), fin = X < 0.02 && y > 0;
+  if (hi < 60) return c; // windows, tires, the inside of the engines
+  if (wing) return X > 0.385 ? mix(blue, gold, (y - 0.0) * 900) : c;
+  const band = z - 0.62 * (y - 0.0) - 0.275; // how far back it is, leaning like the edge of its fin
+  if (z > 0.17 || fin) for (const [at, how, what] of [[0.112, 0.006, silver], [0.062, 0.05, red], [0.056, 0.006, silver], [0.006, 0.05, gold], [0, 0.006, silver]]) if (band > at && band < at + how) return what.map((v) => v * Math.min(1, hi / 225));
+  if (y < -0.1 && X < 0.05) { const u = x / 0.03, v = -(z - 0.09) / 0.03, h = (u * u + v * v - 1) ** 3 - u * u * v ** 3; if (h < 0) return u + 0.6 * v < -0.35 ? blue.map((q) => q * 1.5) : u + 0.6 * v < 0.35 ? red : gold; if ((u * u + v * v - 1.35) ** 3 - 1.1 * u * u * v ** 3 < 0) return silver; }
+  return blue.map((v) => v * Math.max(0.6, Math.min(1.06, hi / 215)));
+};
 /** Letters out of strokes, one high and WIDE wide, leaning a bit. ink(text, u, v): how far inside the line it is there, in heights of a letter: more than 0 is ink. */
 const LETTER = { S: [[1, 1, 0, 1], [0, 1, 0, 0.52], [0, 0.52, 1, 0.52], [1, 0.52, 1, 0], [1, 0, 0, 0]], K: [[0, 0, 0, 1], [1, 1, 0.08, 0.46], [0.36, 0.62, 1, 0]], Y: [[0, 1, 0.5, 0.5], [1, 1, 0.5, 0.5], [0.5, 0.5, 0.5, 0]], O: [[0, 0, 0, 1], [0, 1, 1, 1], [1, 1, 1, 0], [1, 0, 0, 0]], N: [[0, 0, 0, 1], [0, 1, 1, 0], [1, 0, 1, 1]], E: [[0, 0, 0, 1], [0, 1, 1, 1], [0, 0.52, 0.8, 0.52], [0, 0, 1, 0]], 1: [[0.5, 0, 0.5, 1], [0.5, 1, 0.12, 0.72]] }, SLIM = 0.62, STEP = 0.96;
 const ink = (text, u, v, thick = 0.1) => { let best = -9; [...text].forEach((k, i) => { for (const [a, b, c, d] of LETTER[k] ?? []) { const x0 = i * STEP + a * SLIM + 0.16 * b, x1 = i * STEP + c * SLIM + 0.16 * d, dx = x1 - x0, dy = d - b, t = Math.max(0, Math.min(1, ((u - x0) * dx + (v - b) * dy) / (dx * dx + dy * dy))); best = Math.max(best, thick - Math.hypot(u - x0 - t * dx, v - b - t * dy)); } }); return best; };
@@ -42,25 +60,29 @@ const bare = (c, [x, y, z]) => {
   if (hi > 150 || (hi - lo) / hi > 0.4) return 1;
   return Math.max(0.55, Math.min(1.04, (0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) / 89)) ** 0.8;
 };
-/** The helicopter of the news: white, blue below, with a stripe in between, and its name on the boom. */
-const news = (c, at) => {
-  const k = bare(c, at); if (k === null) return c;
-  const [x, y, z] = at, white = [203, 206, 209], blue = [22, 58, 124], flame = [240, 116, 30], line = -0.079 + 0.052 * (z + 0.35), dot = 900, tail = z - 0.332 - 0.42 * (y + 0.02); // dot: about so many of them are one long
-  let q = mix(white, flame, (line + 0.008 - y) * dot); q = mix(q, blue, (line - y) * dot); q = mix(q, flame, (tail + 0.011) * dot); q = mix(q, blue, tail * dot);
-  if (Math.abs(x) > 0.004 && z > 0.05 && z < 0.29) q = mix(q, blue, ink('SKY ONE', (x > 0 ? 0.264 - z : z - 0.082) / 0.0275, (y + 0.0435) / 0.0275) * 0.0275 * dot + 0.5);
-  if (Math.abs(x) > 0.03) { const u = (x > 0 ? 0.008 - z : z - 0.008), v = y + 0.044; q = mix(q, blue, (0.031 - Math.hypot(u, v)) * dot + 0.5); q = mix(q, white, ink('1', u / 0.032 + 0.36, v / 0.032 + 0.5, 0.13) * 0.032 * dot + 0.5); }
-  return q.map((v) => v * k);
+/** The AS350: red as it comes, with a white line along its side. news: the colors of SKY ONE, or else plain white with a gray line. */
+const star = (news) => (c, [x, y, z]) => {
+  const hi = Math.max(...c), lo = Math.min(...c), X = Math.abs(x), stripe = lo > 158, red = c[0] > 1.12 * c[1];
+  if (c[2] > 1.22 * c[0]) return [26, 33, 42]; // glass
+  if (!stripe && !red) return c;
+  if (y < -0.1 && X > 0.026) return [62, 64, 68]; // what it stands on
+  if (!news) return stripe ? [166, 171, 178] : [224, 226, 229];
+  const white = [205, 208, 212], blue = [22, 58, 124], flame = [240, 116, 30], dot = 1100, line = z < -0.2 ? -0.074 : z < -0.1 ? -0.074 + 0.56 * (z + 0.2) : z < -0.03 ? -0.018 : -0.018 - 0.9 * (z + 0.03), tail = z - 0.335 - 0.4 * (y - 0.01);
+  let q = mix(white, flame, (line + 0.007 - y) * dot); q = mix(q, blue, (line - y) * dot); q = mix(q, flame, (tail + 0.011) * dot); q = mix(q, blue, tail * dot);
+  if (X > 0.003 && X < 0.04 && z > 0.03 && z < 0.26) q = mix(q, blue, ink('SKY ONE', (x > 0 ? 0.236 - z : z - 0.05) / 0.027, (y - 0.066 * (z - 0.18) + 0.0265) / 0.027) * 0.027 * dot + 0.5);
+  if (X > 0.03) { const u = (x > 0 ? -0.128 - z : z + 0.128), v = y - 0.018; q = mix(q, blue, (0.029 - Math.hypot(u, v)) * dot + 0.5); q = mix(q, white, ink('1', u / 0.03 + 0.36, v / 0.03 + 0.5, 0.13) * 0.03 * dot + 0.5); }
+  return q;
 };
 /** A CRJ back to what it was made of, the Challenger, a business jet: the same fuselage, only longer in front of the wing and behind it. */
 const slot = (z, a, b, by) => (z > b ? by : z > a ? by * (z - a) / (b - a) : 0);
 const PLANES = {
-  b737: { file: 'boeing-737-max-8-southwest/source/untitled.glb', nose: '+z', fine: 4800, gear: legs, wheels: TWINS, own: 'swa', plain: plain(-0.022, (x, y, z, hi, sat) => (Math.abs(x) > 0.03 && Math.abs(x) < 0.05 && y > -0.0732 && y < -0.0628 && z < 0.36 ? (hi < 178 && sat < 0.36 ? 'pane' : 'white') : null)) },
-  a320: { file: 'white-airbus-a320-200/source/a320.glb', nose: '+z', fine: 2400, gear: (n, x, y) => y < -0.1175 && Math.abs(x) < 0.125 },
+  b737: { file: 'b737-800_model.glb', nose: '+z', fine: 12000, slim: 0.056, gear: (n, x, y, z) => (Math.abs(x) > 0.05 && Math.abs(x) < 0.095 && y < -0.095 && z > -0.045 && z < 0.005) || (Math.abs(x) < 0.012 && y < -0.1295 && z > -0.42 && z < -0.375), plain: plain(9), more: { swa: southwest } },
+  a320: { file: 'airbus_a320__g-euyu.glb', nose: '+z', fine: 12000, slim: 0.06, gear: (n, x, y, z) => /^Palette/.test(n) && Math.abs(x) < 0.125 && y < -0.083 && ((z > -0.06 && z < 0) || (z > -0.385 && z < -0.34)), own: 'baw', plain: nameless },
   e145: { file: 'embraer-erj-145/source/erj145.obj', nose: '-x', fine: 7000, gear: (n, x, y, z) => y < -0.0695 && Math.abs(x) < 0.1 && (z < -0.38 || Math.abs(z - 0.055) < 0.04), off: (n, x, y, z) => z < -0.27 && Math.hypot(x, y + 0.0219) > 0.0455 && !(Math.abs(x) < 0.012 && y < 0), shut: -0.307, glass: PANES, plain: plain(0.026) }, // its door is open, with stairs, and its windows are white
   e170: { file: 'united_airlines_erj_170.glb', nose: '+z', fine: 8000, gear: (n, x, y, z) => y < -0.1195 && Math.abs(x) < 0.104 && (Math.abs(z) < 0.035 || z < -0.335), own: 'ual', plain: plain(-0.004, (x, y, z) => (z > -0.295 && z < 0.055 && y > -0.0385 && y < -0.0165 ? 'white' : null)) },
   crj9: { file: 'airplane_crj-900_cityjet.glb', nose: '+z', fine: 6000, gear: (n, x, y) => y < -0.0668 && Math.abs(x) < 0.095, plain: plain(0.028, (x, y, z, hi, sat, c) => (z > 0.3 && y > 0 && Math.abs(x) < 0.012 ? 'white' : z > -0.466 && z < -0.406 && y > -0.0125 && y < 0.0062 && (sat > 0.1 || hi < 150) ? 'pane' : Math.abs(x) < 0.015 ? null : y > 0.0004 && y < 0.0145 && z > -0.355 && z < -0.24 ? 'white' : y > -0.0165 && y < 0.0004 && z > -0.36 && z < 0.26 && c[2] >= c[0] && sat > 0.12 ? 'pane' : null)) },
   c172: { file: 'cessna_172_skyhawk.glb', nose: '+z', fine: 6500, blades: (n, x, y) => n === 'Propelli' && Math.hypot(x, y + 0.0115) > 0.012 },
-  c130: { file: 'lockheed_c-130_hercules.glb', nose: '+z', fine: 7500, gear: (n, x, y) => /wheel|plane_body/.test(n) && y < -0.15 && Math.abs(x) < 0.09, blades: (n, x, y, z) => n === 'plane_body' && z < -0.196 && z > -0.21 && Math.abs(x) > 0.12, plain: plain(-0.02, (x, y, z, hi) => (z > -0.4 && hi > 34 ? 'white' : null)) },
+  c130: { file: 'lockheed_c-130_hercules.glb', nose: '+z', fine: 12000, gear: (n, x, y) => /^Palette/.test(n) && y < -0.1335 && Math.abs(x) < 0.07, engines: [-0.2965, -0.1445, 0.1445, 0.2965], off: (n, x, y, z) => /^Palette/.test(n) && z < -0.42 && x > 0.015 && x < 0.021 && y > -0.032 && y < -0.026, blades: (n, x, y, z) => /^Palette/.test(n) && z > -0.171 && z < -0.152 && Math.min(...[0.1445, 0.2965].map((e) => Math.hypot(Math.abs(x) - e, y + 0.034))) > 0.0125 && Math.abs(x) > 0.08, own: 'raf', plain: gray },
   b767: { file: 'boeing_757_quantas_free_interior.glb', only: /^Compone375$/, nose: '+z', fine: 7500, slim: 0.05, shut: 1, gear: (n, x, y, z) => (Math.abs(x) > 0.04 && Math.abs(x) < 0.1 && y < -0.093 && Math.abs(z) < 0.04) || (Math.abs(x) < 0.014 && y < -0.1015 && z < -0.4), // the file says 757, but it is a 767-300. One half of it is without a flaw: that becomes both
     plain: plain(-0.02, (x, y, z, hi) => { const door = Math.abs(x) > 0.024 && y > -0.0755 && y < -0.0335 && [0.273, -0.3915].map((at) => Math.abs(z - at)).find((d) => d < 0.0105); if (door !== undefined && door !== false) return door > 0.0093 || y > -0.0347 || y < -0.0743 ? 'line' : 'white'; return y < -0.1195 && Math.abs(x) < 0.1 ? (hi > 120 ? 'tire' : 'metal') : hi < 130 && ((Math.abs(x) > 0.03 && y > -0.064 && y < -0.036) || (z < -0.44 && y > -0.054)) ? 'pane' : (y < -0.085 && Math.abs(x) < 0.046 && Math.abs(z) < 0.036) || (y < -0.085 && Math.abs(x) < 0.013 && z < -0.4 && y > -0.112) || hi > 120 ? 'white' : null; }) },
   b777: { file: 'boeing_777-300er_model.glb', nose: '-x', fine: 9000, slim: 0.05, even: true, gear: (n, x, y, z) => (Math.abs(x) > 0.047 && Math.abs(x) < 0.0955 && y < -0.0725 && z > -0.045 && z < 0.03) || (Math.abs(x) < 0.017 && y < -0.0862 && Math.abs(z + 0.42) < 0.022), plain: plain(-0.002) },
@@ -79,8 +101,9 @@ const PLANES = {
       if ((m[2] > -0.35 && m[2] < -0.115) || (m[2] > 0.07 && m[2] < 0.14) || (m[2] > 0.16 && m[2] < 0.2)) return null;
       return [m[1] > 0.055 && m[2] > 0.35 ? x * 0.82 : x, y, 0.045 + (z - 0.045) + slot(-z, -0.045, 0.105, 0.036) + slot(-z, 0.115, 0.35, 0.235) - slot(z, 0.045, 0.07, 0.006) - slot(z, 0.07, 0.14, 0.07) - slot(z, 0.16, 0.2, 0.04)];
     }, cuts: [-0.35, -0.115, 0.07, 0.14, 0.16, 0.2] },
-  heli: { file: 'airbus-helicopter_s365_dauphin.glb', nose: '-x', fine: 9000, slim: 0.08, dark: /^transparent/, gear: (n, x, y) => /texture/.test(n) && y < -0.113, blades: (n) => /mainrotor/.test(n), spin: [[0, 0.0985, -0.082, 0.418, 'up', 0.0872]], plain: (c, at) => { const k = bare(c, at); return k === null ? c : [232, 234, 236].map((v) => v * k); }, more: { sky: news } },
-  c17: { file: 'boeing_c-17b_globemaster_iii.glb', nose: '+x', fine: 8000, gear: (n, x, y) => n === 'polygon.0' || (y < -0.1515 && Math.abs(x) < 0.1) },
+  heli: { file: 'airbus-helicopter_s365_dauphin.glb', nose: '-x', fine: 9000, slim: 0.08, dark: /^transparent/, gear: (n, x, y) => /texture/.test(n) && y < -0.113, blades: (n) => /mainrotor/.test(n), spin: [[0, 0.0985, -0.082, 0.418, 'up', 0.0872]], plain: (c, at) => { const k = bare(c, at); return k === null ? c : [232, 234, 236].map((v) => v * k); } },
+  as35: { file: 'as350_b2.glb', nose: '-z', fine: 5600, slim: 0.075, blades: (n, x, y, z) => y > 0.0925 && Math.hypot(x, z + 0.19) > 0.045 && z < 0.33, spin: [[0, 0.1365, -0.19, 0.485, 'up', 0]], plain: star(false), more: { sky: star(true) } },
+  c17: { file: 'boeing_c-17_globemaster_iii__zz173.glb', nose: '+z', fine: 12000, gear: (n, x, y) => /^Palette/.test(n) && y < -0.127 && Math.abs(x) < 0.105, own: 'raf', plain: gray },
 };
 const TURN = { '+z': (x, y, z) => [-x, y, -z], '-z': (x, y, z) => [x, y, z], '-x': (x, y, z) => [-z, y, x], '+x': (x, y, z) => [z, y, -x] };
 const [folder, ...only] = process.argv.slice(2), clock = () => `${(performance.now() / 1000).toFixed(1)} s`;
@@ -186,7 +209,7 @@ function photo(g, glass = [], as = null, slim = 0) {
       const o = (q.y + y) * WIDE + q.x + x; full[o] = 1; for (let i = 0; i < 3; i++) rgb[3 * o + i] = c[i] / n;
     }
   }
-  for (let round = 0; round < EDGE; round++) { // the color goes on beyond the edge, or from far away its rim would be black
+  for (let round = 0; round < 4 * EDGE; round++) { // the color goes on beyond the edge, as far as there is room, or from far away its rim would be black
     const was = full.slice();
     for (let y = 1; y < WIDE - 1; y++) for (let x = 1; x < WIDE - 1; x++) { const o = y * WIDE + x; if (was[o]) continue; let n = 0; const c = [0, 0, 0]; for (const d of [-1, 1, -WIDE, WIDE]) if (was[o + d]) { n++; for (let i = 0; i < 3; i++) c[i] += rgb[3 * (o + d) + i]; } if (n) { full[o] = 1; for (let i = 0; i < 3; i++) rgb[3 * o + i] = c[i] / n; } }
   }
@@ -248,29 +271,9 @@ function wheels(g, make) {
   return { ...g, p: Float64Array.from([...g.p, ...p]), uv: Float64Array.from([...g.uv, ...new Array(6 * m.length).fill(0)]), m: Uint16Array.from([...g.m, ...m]), twin: Uint8Array.from([...g.twin, ...m.map(() => 0)]) };
 }
 
-/** parts: name -> { position, normal, uv, index }. One file, small numbers. */
-function pack(file, parts, extras) {
-  const views = [], accessors = [], meshes = [], nodes = [], bufs = []; let at = 0;
-  const put = (buf, type, kind, count, more = {}) => { const b = Buffer.concat([buf, Buffer.alloc((4 - buf.length % 4) % 4)]); views.push({ buffer: 0, byteOffset: at, byteLength: buf.length, ...(type === 'SCALAR' ? {} : { byteStride: buf.length / count }) }); at += b.length; bufs.push(b); accessors.push({ bufferView: views.length - 1, componentType: kind, count, type, ...more }); return accessors.length - 1; };
-  for (const [name, { position, normal, uv, index }] of Object.entries(parts)) {
-    const n = position.length / 3, { lo, hi } = box(position), f = (v) => v.map(Math.fround), N = new Int8Array(4 * n);
-    if (!n) continue;
-    if (n > 65535) throw new Error(`${name}: too many corners`);
-    normal.forEach((v, i) => { N[4 * Math.floor(i / 3) + i % 3] = Math.round(127 * v); });
-    const a = { POSITION: put(Buffer.from(Float32Array.from(position).buffer), 'VEC3', 5126, n, { min: f(lo), max: f(hi) }), NORMAL: put(Buffer.from(N.buffer), 'VEC3', 5120, n, { normalized: true }), TEXCOORD_0: put(Buffer.from(Uint16Array.from(uv, (v) => Math.round(65535 * Math.max(0, Math.min(1, v)))).buffer), 'VEC2', 5123, n, { normalized: true }) };
-    meshes.push({ name, primitives: [{ attributes: a, indices: put(Buffer.from(Uint16Array.from(index).buffer), 'SCALAR', 5123, index.length) }] });
-    nodes.push({ mesh: meshes.length - 1, name });
-  }
-  let text = JSON.stringify({ asset: { version: '2.0' }, extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'], scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, accessors, bufferViews: views, buffers: [{ byteLength: at }], extras });
-  text += ' '.repeat((4 - Buffer.byteLength(text) % 4) % 4);
-  const long = Buffer.byteLength(text), head = (...v) => { const h = Buffer.alloc(4 * v.length); v.forEach((x, i) => h.writeUInt32LE(x, 4 * i)); return h; };
-  writeFileSync(file, Buffer.concat([head(0x46546c67, 2, 28 + long + at, long, 0x4e4f534a), Buffer.from(text), head(at, 0x004e4942), ...bufs]));
-  return 28 + long + at;
-}
-
 const round = (v) => +v.toFixed(4), farthest = (at, way) => { let best = -Infinity, p = null; for (let i = 0; i < at.length; i += 3) { const d = at[i] * way[0] + at[i + 1] * way[1] + at[i + 2] * way[2]; if (d > best) { best = d; p = [at[i], at[i + 1], at[i + 2]].map(round); } } return p; };
 for (const name of only.length ? only : Object.keys(PLANES)) {
-  const { file, only: some1, nose, fine, gear = () => false, blades = () => false, off = () => false, wheels: rolls, shut: door, even, dark, warp, cuts = [], glass, slim, plain: as, own, more = {}, spin: rotor } = PLANES[name], turn = TURN[nose];
+  const { file, only: some1, nose, fine, gear = () => false, blades = () => false, off = () => false, wheels: rolls, shut: door, even, dark, warp, cuts = [], glass, slim, plain: as, own, more = {}, spin: rotor, engines = [-0.342, -0.171, 0.171, 0.342] } = PLANES[name], turn = TURN[nose];
   let g = twins(pictures(load(join(folder, file), some1), 4096));
   if (dark) for (const m of g.materials) if (dark.test(m.name)) Object.assign(m, { pic: null, color: [0.05, 0.06, 0.08, 1] });
   for (let i = 0; i < g.p.length; i += 3) g.p.set(turn(g.p[i], g.p[i + 1], g.p[i + 2]), i);
@@ -286,7 +289,7 @@ for (const name of only.length ? only : Object.keys(PLANES)) {
   const body = weld(only1('body')), legs1 = weld(only1('gear')), props = weld(only1('blades')), low = { body: thin(body, fine), gear: thin(legs1, 900), blades: thin(props, 500), far: thin(thin(body, fine), 420, 0.05) };
   const parts = Object.fromEntries(Object.entries(low).map(([what, w]) => [what, dress(w, shot, skin, what === 'far' ? 0.03 : undefined, as, others)]));
   // where its propellers turn: [x, y, z, how long a blade is]
-  const spin = []; for (const c of new Set(props.index.length ? [0, 1, 2, 3].map((q) => (name === 'c172' ? 0 : q)) : [])) { const X = name === 'c172' ? 0 : [-0.342, -0.171, 0.171, 0.342][c], own = [...Array(props.at.length / 3).keys()].map((i) => props.at.subarray(3 * i, 3 * i + 3)).filter((p) => name === 'c172' || Math.abs(p[0] - X) < 0.08), b = box(own.flatMap((p) => [...p])), r = Math.max(b.hi[1] - b.lo[1], b.hi[0] - b.lo[0]) / 2; if (own.length) spin.push([(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2, r].map(round)); }
+  const spin = []; for (const c of new Set(props.index.length ? [0, 1, 2, 3].map((q) => (name === 'c172' ? 0 : q)) : [])) { const X = name === 'c172' ? 0 : engines[c], own = [...Array(props.at.length / 3).keys()].map((i) => props.at.subarray(3 * i, 3 * i + 3)).filter((p) => name === 'c172' || Math.abs(p[0] - X) < 0.08), b = box(own.flatMap((p) => [...p])), at2 = [0, 1].map((i) => (b.lo[i] + b.hi[i]) / 2), r = Math.max(...own.map((p) => Math.hypot(p[0] - at2[0], p[1] - at2[1]))); if (own.length) spin.push([(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2, r].map(round)); }
   const all = box([...body.at, ...legs1.at]), wide = box(body.at), extras = { ground: round(all.lo[1]), left: farthest(body.at, [-1, 0, 0]), right: farthest(body.at, [1, 0, 0]), tail: farthest(body.at, [0, 0, 1]), top: farthest(body.at, [0, 1, 0]), belly: round(wide.lo[1]), props: rotor ?? spin };
   const bytes = pack(`web/planes/${name}.glb`, parts, extras);
   const save = (file, rgb) => ff(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${WIDE}x${WIDE}`, '-i', '-', '-c:v', 'libaom-av1', '-still-picture', '1', '-crf', '26', '-cpu-used', '5', '-pix_fmt', 'yuv444p', `web/planes/${file}.avif`], rgb);

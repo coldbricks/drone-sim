@@ -9,7 +9,7 @@ const MOST = 48, FAR = 70; // so many of one kind at once; below so many pixels 
 const RAD = Math.PI / 180, COLD = 8800; // meters: from there on it is cold enough for a trail, nearly always
 /** Where the tail begins, in lengths of the plane: [how far back, how high], and who really flies it the way it is painted. */
 const KINDS = {
-  a320: { fin: [0.24, 0.004] }, b767: { fin: [0.25, -0.014] }, b777: { fin: [0.3, -0.004] }, a380: { fin: [0.24, -0.032] }, cl60: { fin: [0.165, 0.042] }, b737: { fin: [0.22, -0.026], own: { swa: /^SWA/ } }, crj9: { fin: [0.27, 0.026] }, e145: { fin: [0.22, 0.024] }, e170: { fin: [0.22, -0.006], own: { ual: /^(UAL|ASH)/ } }, c130: { fin: [0.18, -0.02], prop: true }, c17: { fin: [9, 9] }, c172: { fin: [9, 9], prop: true }, heli: { fin: [0.32, -0.01], own: { sky: /^SKY1$/ } },
+  a320: { fin: [0.24, 0.004], own: { baw: /^(BAW|SHT|CFE)/ } }, b767: { fin: [0.25, -0.014] }, b777: { fin: [0.3, -0.004] }, a380: { fin: [0.24, -0.032] }, cl60: { fin: [0.165, 0.042] }, b737: { fin: [0.24, -0.018], own: { swa: /^SWA/ } }, crj9: { fin: [0.27, 0.026] }, e145: { fin: [0.22, 0.024] }, e170: { fin: [0.22, -0.006], own: { ual: /^(UAL|ASH)/ } }, c130: { fin: [0.18, -0.02], own: { raf: /^RRR/ }, prop: true }, c17: { fin: [9, 9], own: { raf: /^RRR/ } }, c172: { fin: [9, 9], prop: true }, heli: { fin: [0.32, -0.01] }, as35: { fin: [0.37, 0.004], own: { sky: /^SKY1$/ } },
 };
 const GRAY = new Color(0x767f86), OLIVE = new Color(0x4b4f3b), WHITE = new Color(0xffffff);
 const OWN = [0x1d3f72, 0x8c1a1f, 0x2b3036, 0xb8bcc0, 0xb08a1e, 0x14573a, 0x3d6d9e, 0xa8481a]; // tails of those that belong to nobody one knows
@@ -148,14 +148,14 @@ export class Planes {
       if (!is) { p.spot = null; continue; }
       const ground = floor(p) ?? (p.free && p.down ? at.h : null), h = p.down || at.h === null ? ground : Math.max(at.h, ground ?? -Infinity), k = this.#kind(is.model, is.paint), { know } = k;
       if (h === null) { p.spot = null; continue; }
-      const long = is.long, stands = know ? -know.ground * long : 1.5, y = p.down ? h + stands : ground !== null ? Math.max(h, ground + stands) : h, out = low(p), gear = p.gear || wheels(p, out), lies = is.model === 'heli' ? { climb: 0.35 * at.climb - 2.4 - 5 * Math.min(1, p.speed / 60), speed: 0, down: p.down } : { climb: at.climb, speed: p.speed, down: p.down }; // a helicopter flies with its nose down
+      const long = is.long, stands = know ? -know.ground * long : 1.5, y = p.down ? h + stands : ground !== null ? Math.max(h, ground + stands) : h, out = low(p), gear = p.gear || wheels(p, out), lies = ['heli', 'as35'].includes(is.model) ? { climb: 0.35 * at.climb - 2.4 - 5 * Math.min(1, p.speed / 60), speed: 0, down: p.down } : { climb: at.climb, speed: p.speed, down: p.down }; // a helicopter flies with its nose down
       _m.multiplyMatrices(world.geo.matrixWorld, world.frame(at.lat, at.lon, y, at.way, _n));
       (p.spot ??= new Vector3()).setFromMatrixPosition(_m);
       p.far = p.spot.distanceTo(camera.position);
       p.long = long;
       _m.multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(1, 0, 0), nose(lies) * RAD))).multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(0, 0, 1), -at.bank * RAD))).scale(_s.set(long, long, long));
       if (!k.ready) continue;
-      const near = long / (p.far * dot) > FAR, green = is.model === 'heli' && (p.army || /^(H60|UH60|S70|H47|H53|H64)$/.test(p.type)), coat = green ? OLIVE : p.army || is.model === 'c130' && !p.call?.match(/^[A-Z]{3}\d/) ? GRAY : WHITE, back = green ? OLIVE : _c.set(tail(p.call, p.army ? 0x767f86 : is.model === 'heli' || is.model === 'cl60' ? OWN[(parseInt(p.hex, 16) || 0) % OWN.length] : undefined)); // the ski planes from Schenectady are gray with an orange tail
+      const near = long / (p.far * dot) > FAR, green = ['heli', 'as35'].includes(is.model) && (p.army || /^(H60|UH60|S70|H47|H53|H64)$/.test(p.type)), coat = green ? OLIVE : p.army || is.model === 'c130' && !p.call?.match(/^[A-Z]{3}\d/) ? GRAY : WHITE, back = green ? OLIVE : _c.set(tail(p.call, p.army ? 0x767f86 : is.model === 'heli' || is.model === 'cl60' ? OWN[(parseInt(p.hex, 16) || 0) % OWN.length] : undefined)); // the ski planes from Schenectady are gray with an orange tail
       this.#put(k, near || !k.parts.far ? 'body' : 'far', _m, coat, back);
       if (near && gear) this.#put(k, 'gear', _m, WHITE, WHITE);
       const turns = p.turns ?? (!p.down || p.speed > 1);
@@ -163,7 +163,7 @@ export class Planes {
       if (near && turns) for (const [x, y1, z, r, how, lean = 0] of know.props ?? []) {
         if (how === 'up') this.#put(k, 'blades', _t.makeTranslation(x, y1, z).multiply(_n.makeRotationAxis(_v.set(0, Math.cos(lean), -Math.sin(lean)), 36 * clock % (2 * Math.PI))).multiply(_n.makeTranslation(-x, -y1, -z)).premultiply(_m), WHITE, WHITE); // a rotor one can see
         _t.makeTranslation(x, y1, z); if (how === 'up') _t.multiply(_n.makeRotationX(-Math.PI / 2 - lean)).multiply(_n.makeRotationZ(36 * clock % (2 * Math.PI))); else if (how === 'side') _t.multiply(_n.makeRotationY(Math.PI / 2)); this.#put(k, 'discs', _t.premultiply(_m).scale(_s.set(r, r, r))); }
-      if (is.model !== 'heli' && at.h > COLD && white < MOST && !p.down) { // the trail: as long as it flew in half a minute, more or less, and a few hundred feet behind its engines
+      if (!['heli', 'as35'].includes(is.model) && at.h > COLD && white < MOST && !p.down) { // the trail: as long as it flew in half a minute, more or less, and a few hundred feet behind its engines
         const luck = (parseInt(p.hex, 16) || 1) % 17 / 17, l = p.speed * (14 + 46 * luck);
         _t.makeTranslation(_p.set(0, 0, 0.9).applyMatrix4(_m));
         this.trails.setMatrixAt(white, _t);

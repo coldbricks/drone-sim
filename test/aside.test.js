@@ -8,7 +8,7 @@ const close = (a, b, e = 1e-5) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i
 /** A shelf that draws nothing, and remembers what it was told. */
 function shelf() {
   const data = (n) => ({ image: { data: new Float32Array(n * (PAD0 + SITES)) } }), all = (f) => ({ value: Array.from({ length: SITES }, f) });
-  return { look: data(16), newer: data(8), older: data(8), uniforms: { sites: all(() => new Vector4()), births: all(() => new Vector4()), paints: all(() => 0), veiled: all(() => 0), eyeAt: { value: new Vector3() }, clock: { value: 0 } }, runs: [], hides: null,
+  return { look: data(16), newer: data(8), older: data(8), kins: new Map(), join(first, n, kin) { this.kins.set(first, kin); }, uniforms: { sites: all(() => new Vector4()), births: all(() => new Vector4()), paints: all(() => 0), veiled: all(() => 0), eyeAt: { value: new Vector3() }, clock: { value: 0 } }, runs: [], hides: null,
     add(first, n) { this.runs.push([first, n]); }, drop(first) { this.runs = this.runs.filter((r) => r[0] !== first); }, clear() { this.runs = []; }, sorted(hide = null) { this.hides = hide && Uint8Array.from(hide); }, goods: { look() {} } };
 }
 /** A wall of n boxes, a meter each, in a row. gone: which of them are not there anymore. */
@@ -82,4 +82,15 @@ test('what is behind one is not drawn, and is again as soon as one turns around'
   assert.deepEqual([front.shown, back.shown], [false, true]);
   a.tick(new Vector3(0, 2, 0), 1, 0.001, null);
   assert.deepEqual([front.shown, back.shown], [true, true]);
+});
+
+test('posts that are bent stay bent when they lie aside', () => {
+  const b = shelf(), a = new Aside([b]), w = wall([0, 0, 0], 4, [1]), kin = new Float32Array(16);
+  kin.set([0, 0, 1, 0.3, /* 1 */ 3, 1, 1, 0.3, /* 2 */ 4, 2, 1, 0.3, /* 3 */ 0, 3, 1, 0.3]);
+  const r = a.put({ ...w, kin });
+  assert.equal(r.n, 3, 'the one that is gone is not kept');
+  assert.deepEqual([...b.kins.get(r.first)].map((v) => +v.toFixed(1)), [0, 0, 1, 0.3, 3, 0, 1, 0.3, 0, 2, 1, 0.3], 'number two lost the one below, and the others know each other by their new numbers');
+  assert.equal(r.kin, kin, 'the whole list goes back into the physics with it');
+  a.put(wall([40, 0, 0], 2));
+  assert.equal(b.kins.get(5), null);
 });

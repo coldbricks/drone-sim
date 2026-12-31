@@ -19,7 +19,8 @@ const SHAPES = Object.entries({
   e145: 'E135 26.3 E145 29.9 E45X 29.9 E35L 26.3',
   c130: 'C130 29.8 C30J 34.4 L382 34.4 P3 35.6 E2 17.6 C2 17.3 CN35 21.4 C295 24.5 A400 45.1 C27J 22.7 DH8A 22.3 DH8B 22.3 DH8C 25.7 DH8D 32.8 AT43 22.7 AT45 22.7 AT46 22.7 AT72 27.2 AT75 27.2 AT76 27.2 SF34 19.7 D328 21.3 E120 20 J328 21.3 SH36 21.6',
   c17: 'C17 53 C5 75.3 C5M 75.3 A124 69.1',
-  heli: 'EC20 10.4 EC30 10.7 EC35 12.2 EC45 13 H145 13.6 EC55 14.3 EC75 15.7 B06 11.9 B06T 11.9 B407 12.7 B412 17.1 B427 13 B429 12.7 B430 15.3 B505 12.9 AS50 12.9 AS55 12.9 AS65 13.7 H500 9.4 H60 19.8 S70 19.8 UH1 17.4 UH60 19.8 H47 30.1 H53 30.2 H64 17.7 S76 16 S92 20.9 A109 13 A119 13 A139 16.7 A169 14.7 R22 8.8 R44 11.7 R66 11.7 B47G 13.2 G2CA 11.7 CABR 6.3 V22 17.5 MD52 9.4 MD60 11.7 EXPL 11.8 LAMA 12.9 GAZL 11.9',
+  heli: 'EC35 12.2 EC45 13 H145 13.6 EC55 14.3 EC75 15.7 B412 17.1 B427 13 B429 12.7 B430 15.3 AS65 13.7 H60 19.8 S70 19.8 UH1 17.4 UH60 19.8 H47 30.1 H53 30.2 H64 17.7 S76 16 S92 20.9 A109 13 A139 16.7 A169 14.7 G2CA 11.7 CABR 6.3 V22 17.5 MD60 11.7 EXPL 11.8 GAZL 11.9',
+  as35: 'AS50 11 AS55 11 B06 10.5 B06T 10.5 B407 11 B505 11.6 EC30 11 EC20 10.3 H500 8.3 R22 7.9 R44 10.4 R66 10.4 A119 11.2 MD52 8.3 LAMA 11.4 B47G 11.7',
 }).flatMap(([model, list]) => { const w = list.split(' '); return w.flatMap((t, i) => (i % 2 ? [] : [[t, { model, long: Number(w[i + 1]) }]])); });
 const SHAPE = new Map(SHAPES), BY_SIZE = { A1: { model: 'c172', long: 8.3 }, A2: { model: 'cl60', long: 18 }, A3: { model: 'a320', long: 37.6 }, A4: { model: 'b767', long: 47 }, A5: { model: 'b777', long: 63 }, A6: { model: 'cl60', long: 15 }, A7: { model: 'heli', long: 12 }, B1: { model: 'c172', long: 7 } };
 const LONGER = { C150: 7.3, C152: 7.3, C172: 8.3, C182: 8.8, C206: 8.6, C208: 11.5, C210: 8.6, C310: 9.7, C340: 10.5, C402: 11.1, C414: 11.1, C421: 11.1, SR20: 7.9, SR22: 7.9, S22T: 7.9, PA31: 9.9, PA34: 8.7, PA44: 8.4, PA46: 8.8, P46T: 9, DA40: 8.1, DA42: 8.6, DA62: 9.2, BE36: 8.4, BE58: 9.1, BE9L: 10.8, BE9T: 10.8, BE20: 13.3, BE30: 13.3, B350: 14.2, B190: 17.6, PC12: 14.4, TBM7: 10.7, TBM8: 10.7, TBM9: 10.7, DHC6: 15.8, DHC2: 9.2, C441: 11.9 };
@@ -50,7 +51,7 @@ export const NAMES = [
 ];
 export function called(p) {
   for (const [is, name] of NAMES) { const m = is.exec(p.type ?? ''); if (m) return name.replace(/\$(\d)/g, (_, i) => m[i]); }
-  return shape(p)?.model === 'heli' ? 'HELICOPTER' : p.type ?? 'TYPE UNKNOWN';
+  return ['heli', 'as35'].includes(shape(p)?.model) ? 'HELICOPTER' : p.type ?? 'TYPE UNKNOWN';
 }
 
 const median = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; }, turned = (a, b) => ((b - a + 540) % 360) - 180;

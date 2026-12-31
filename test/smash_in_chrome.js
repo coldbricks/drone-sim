@@ -102,9 +102,9 @@ window.check = async (kind) => {
   const heavy = blocks.reduce((m, b) => m + weight(b), 0), mid = [0, 1, 2].map((a) => blocks.reduce((m, b) => m + b.p[a] * weight(b), 0) / heavy), at = blocks.reduce((x, b) => (Math.hypot(b.p[0] - mid[0], b.p[1] - mid[1]) < Math.hypot(x.p[0] - mid[0], x.p[1] - mid[1]) ? b : x)).p;
   const front = Math.max(...blocks.map((b) => b.p[2])), t = performance.now(); // at the middle of all its weight
   const ball = S.put({ p: [at[0], Math.max(1.5, at[1]), front + 12], ball: 1, mass: 32660, made: MADE.steel, grip: 0.5, v: [0, 2, -34] });
-  let most = 0, skipped = 0;
-  for (let k = 0; k < 24; k++) { S.steps(10); r = await S.report(); most = Math.max(most, r.fast); skipped = Math.max(skipped, r.skipped); }
-  Object.assign(out, { down: r.down, ms: (performance.now() - t) / 240, most, sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) });
+  let most = 0, skipped = 0, cracks = 0;
+  for (let k = 0; k < 24; k++) { S.steps(10); r = await S.report(); most = Math.max(most, r.fast); skipped = Math.max(skipped, r.skipped); cracks += r.broken; }
+  Object.assign(out, { down: r.down, cracks, ms: (performance.now() - t) / 240, most, sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) });
   S.remove([ball]);
   S.clear(); // and it stands again
   S.place(pack);
@@ -137,10 +137,12 @@ window.check = async (kind) => {
 };
 
 /** Hits a building, takes it out as it lies there, and puts it back in another place of the memory: nothing may have changed, and nothing may jump. */
-window.aside = async (kind) => {
+window.aside = async (kind, [x0, z0] = [0, 0]) => { // x0, z0: miles from the middle of the frame
+  const flat = (x, z) => S.ground(new Float32Array(1024 * 1024), x0 + x - 128, z0 + z - 128, 0.25);
   const { list, bonds, at: stood, colors } = await settle(stage, PLANS[kind].blocks(), PLANS[kind]), n = list.length, pack = Smash.pack(list.map((t, i) => ({ ...t, p: [...stood.subarray(8 * i, 8 * i + 3)], q: [...stood.subarray(8 * i + 4, 8 * i + 8)] })), bonds, colors), blocks = PLANS[kind].blocks(), high = blocks.reduce((m, b) => m + b.p[1] * weight(b), 0) / blocks.reduce((m, b) => m + weight(b), 0);
   S.clear();
-  const first = S.place(pack, { at: [12, 0, -9], turn: 0.6, group: 3 }), ball = S.put({ p: [12 + 14, Math.max(1.5, high), -9 + 14], // at the height of most of its weight
+  flat(0, 0);
+  const first = S.place(pack, { at: [x0 + 12, 0, z0 - 9], turn: 0.6, group: 3 }), ball = S.put({ p: [x0 + 12 + 14, Math.max(1.5, high), z0 - 9 + 14], // at the height of most of its weight
     ball: 1, mass: 32660, made: MADE.steel, grip: 0.5, v: [-26, 2, -26] });
   let r, broke = 0;
   for (let k = 0; k < 60; k++) { S.late = Math.max(0, Math.min(1, (k / 6 - 4) / 3)); S.steps(20); r = await S.report(); broke += r.broken; if (k > 12 && r.fast < 0.2) break; } // late: like in the wreck-worker, or a wheel would swing on and on. A chimney that is still tipping over goes on tipping when it is back
@@ -150,7 +152,8 @@ window.aside = async (kind) => {
   let alone = 0, goes = 0;
   for (let k = 0; k < 12; k++) { S.steps(10); r = await S.report(); alone = Math.max(alone, r.fast); goes += r.broken; } // what it does when nobody takes it out
   S.clear();
-  S.add(Array.from({ length: 5 }, (_, i) => ({ p: [80 + 3 * i, 0.5, 80], s: [1, 1, 1], mass: 400, made: MADE.wood, grip: 0.5 }))); // so it gets other numbers
+  flat(48, -32); // the physics looks at a place next to it when it comes back
+  S.add(Array.from({ length: 5 }, (_, i) => ({ p: [x0 + 80 + 3 * i, 0.5, z0 + 80], s: [1, 1, 1], mass: 400, made: MADE.wood, grip: 0.5 }))); // so it gets other numbers
   const again = S.place(out);
   S.steps(1, { dry: true });
   r = await S.report();

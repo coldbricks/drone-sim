@@ -3,6 +3,7 @@
 import { Frustum, Matrix4, Sphere } from 'three';
 import { PAD0, SITES, slot } from './blocks.js';
 import { SEEN } from './grow.js';
+import { moved } from './kin.js';
 import { LEAF, PIECES } from './kit.js';
 
 /** How far along a line the closest of some pieces is, or `far` if there is none before that. P: where and how each one lies (eight numbers), L: how large it is (sixteen), from one number to before another. o, d: where the line begins, and its way (one meter long). */
@@ -71,13 +72,14 @@ export class Aside {
 
   /** Keeps the picture of one. id: the number the physics has for it, item: see wreck.js, look: sixteen numbers per piece without the number of a site in them, pose: eight each, site: [x, y, z, turn], paint: see hues.js, pad: { look, pose } of the concrete under it,
    *  down: how many of its pieces are not in their place, dyes: what keeps the colors of trees. Gives what it knows of it, or null if there is no room. */
-  put({ id, item, look, pose, site, paint = -1, pad = null, down = 0 }, dyes = null) {
+  put({ id, item, look, pose, kin = null, site, paint = -1, pad = null, down = 0 }, dyes = null) {
     const { list } = this, which = [];
     for (let i = 0; i < look.length / 16; i++) if (look[16 * i + 13] >> 10 >= PIECES || (pose[8 * i + 3] <= 0.75 && pose[8 * i + 1] > -4000)) which.push(i); // the pieces of a model have to stay together
     const n = which.length + (pad ? 1 : 0), free = (b) => { const mine = list.filter((r) => r.on === b), taken = new Set(mine.map((r) => r.slot)); return (item.car && mine.find((r) => r.item.car)?.slot) ?? Array.from({ length: SITES }, (_, i) => i).find((i) => !taken.has(i)); }, blocks = this.shelves.find((b) => this.#room(n, b) >= 0 && free(b) !== undefined);
     if (!blocks) return null;
     const first = this.#room(n, blocks), at = free(blocks), L = blocks.look.image.data, B = blocks.newer.image.data, u = blocks.uniforms; // all cars share one site
     which.forEach((i, k) => { L.set(look.subarray(16 * i, 16 * i + 16), 16 * (first + k)); B.set(pose.subarray(8 * i, 8 * i + 8), 8 * (first + k)); });
+    { const to = new Int32Array(look.length / 16).fill(-1); which.forEach((i, k) => { to[i] = k; }); blocks.join(first, n, kin && moved(kin, to, n)); }
     if (pad) { L.set(pad.look, 16 * (first + n - 1)); B.set(pad.pose, 8 * (first + n - 1)); }
     for (let k = first; k < first + n; k++) L[16 * k + 12] += slot(at);
     if (item.trees && dyes) { const all = []; for (let k = first; k < first + n; k++) if (L[16 * k + 3] === LEAF && L[16 * k + 15] === SEEN) all.push(k); dyes.take(all.flatMap((k) => [site[0] + L[16 * k + 4], site[2] + L[16 * k + 6]])).forEach((v, j) => { L[16 * all[j] + 15] = v; }); }
@@ -89,7 +91,7 @@ export class Aside {
     blocks.look.needsUpdate = blocks.older.needsUpdate = blocks.newer.needsUpdate = true;
     let spread = item.size + (item.tall ?? 0);
     for (const i of which) spread = Math.max(spread, Math.hypot(pose[8 * i] - item.at[0], pose[8 * i + 1] - item.at[1], pose[8 * i + 2] - item.at[2]) + 6);
-    const r = { id, item, look, pose, site, paint, pad, down, on: blocks, first, n, slot: at, spread };
+    const r = { id, item, look, pose, kin, site, paint, pad, down, on: blocks, first, n, slot: at, spread };
     list.push(r);
     blocks.add(first, n);
     this.version++;

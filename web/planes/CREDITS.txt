@@ -1,8 +1,8 @@
-The planes one meets in the sky. Other people made them and gave them away under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Thank you!
+The planes one meets in the sky. Other people made them and gave them away under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), or, where it says CC0, for anybody to do anything with. Thank you!
 
-b737, b737_swa   "Boeing 737 MAX 8 Southwest" by Dave Love SketchFab (Tyler_Dave)   https://sketchfab.com/3d-models/boeing-737-max-8-southwest-c430e6b6f5f245a5939ea9ef58dbabeb
-a320             "White Airbus A320-200" by Dave Love SketchFab (Tyler_Dave)        https://sketchfab.com/3d-models/white-airbus-a320-200-cf7c3f80fced48d18d6409af66579c62
-c130             "Lockheed C-130 Hercules" by Dave Love SketchFab (Tyler_Dave)      https://sketchfab.com/3d-models/lockheed-c-130-hercules-5acfb2eb4f204f51ab418856c116b68e
+a320, a320_baw   "Airbus A320 — G-EUYU" by mgg8, CC0 (public domain)                 https://sketchfab.com/3d-models/609e9164493b40d09784bdf59eb00769
+c130, c130_raf   "Lockheed C-130 Hercules" by mgg8, CC0 (public domain)              https://sketchfab.com/3d-models/d2f92fa0bc004cbba8d4733b29014588
+b737, b737_swa   "B737-800 Model" by hakai315                                        https://sketchfab.com/3d-models/6cbe380405794ea69d6b0a3d144dd1af
 e145             "Embraer ERJ 145" by helijah                                       https://sketchfab.com/3d-models/d0e93f7b8717493b959d797cad7a7051
 e170, e170_ual   "United Airlines Erj 170" by car66254                              https://sketchfab.com/3d-models/united-airlines-erj-170-0dd5b8e1c91a45e0955d4fbd1ffb881d
 crj9             "Airplane CRJ-900 Cityjet" by CityJet Training (artoud)            https://sketchfab.com/3d-models/airplane-crj-900-cityjet-02c4fa44604243c2bb48db64506a39af
@@ -11,11 +11,12 @@ b767             "Boeing 757 Quantas FREE interior" by Henry Chi (henrychi)     
 b777             "Boeing 777-300ER Model" by hakai315                               https://sketchfab.com/3d-models/boeing-777-300er-model-322e7961d2024bba834887878d2d49a2
 a380             "Airbus A380-800 Model (Without Landing Gear)" by hikami3150       https://sketchfab.com/3d-models/airbus-a380-800-model-without-landing-gear-15bf2a45aa2c4676b658ac43c8a1137b
 cl60             made from "Airplane CRJ-900 Cityjet" by CityJet Training (artoud)  see crj9
-heli, heli_sky   "Airbus-Helicopter S365 Dauphin" by helijah                        https://sketchfab.com/3d-models/airbus-helicopter-s365-dauphin-43d8641e790c45cbb698773cbc9ad51c
-c17              "Boeing C-17B Globemaster III" by Muhamad Mirza Arrafi             https://sketchfab.com/3d-models/boeing-c-17b-globemaster-iii-2f58a20aa82f404889ff8870f14ddd67
+heli             "Airbus-Helicopter S365 Dauphin" by helijah                        https://sketchfab.com/3d-models/airbus-helicopter-s365-dauphin-43d8641e790c45cbb698773cbc9ad51c
+as35, as35_sky   "AS350 B2" by Artyotrix                                              https://sketchfab.com/3d-models/76cf31c232bf4514ab1794d28a2b0ee1
+c17, c17_raf     "Boeing C-17 Globemaster III — ZZ173" by mgg8, CC0 (public domain)  https://sketchfab.com/3d-models/b7812b066c82482e92b8cf8bf1ac82a0
 
-What was changed (tools/planes.mjs): only what one sees from outside is left, with fewer triangles and all the paint in one picture; landing gear and propellers are parts of their own; the 737 and the A380 got wheels, the ERJ a closed door and dark windows;
-and for all the other airlines there is a white version without lettering. The b767 is one half of the original (which is closer to a 767 than to a 757), mirrored. The cl60, a private jet, is the CRJ-900 with the stretch taken out again: the real
-CRJ began as a stretched Challenger. The helicopter got plain white paint, and SKY ONE's colors and letters.
+What was changed (tools/planes.mjs): only what one sees from outside is left, with fewer triangles and all the paint in one picture; landing gear and propellers are parts of their own; the A380 got wheels, the ERJ a closed door and dark windows, the C-130 lost the probe it is fueled through;
+and for all the other airlines there is a white version without lettering, for all the other air forces a gray one. The blue one with the stripes on its tail (b737_swa) is our own paint. The b767 is one half of the original (which is closer to a 767 than to a 757), mirrored. The cl60, a private jet, is the CRJ-900 with the stretch taken out again: the real
+CRJ began as a stretched Challenger. The helicopters got plain white paint, and the AS350 SKY ONE's colors and letters.
 
 Names and colors of airlines belong to the airlines. None of them has anything to do with Drone Sim.

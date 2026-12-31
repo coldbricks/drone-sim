@@ -2,6 +2,7 @@
 // the graphics card finds the place in between by itself. What a block looks like lies in a third one. Surfaces come from formulas in the
 // building's own measure, so a course of bricks runs across blocks as if they were one wall, until it is torn apart.
 import { BufferAttribute, BufferGeometry, CanvasTexture, Data3DTexture, DataTexture, DoubleSide, DynamicDrawUsage, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshStandardMaterial, NearestFilter, RedFormat, RepeatWrapping, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
+import { GAP_AT } from './gap.js';
 import { Goods } from './goods.js';
 import { LEAF, MADE, PIECES, SIGNS, SKIN, WALL } from './kit.js';
 import { PHOTO } from './skins.js';
@@ -72,13 +73,14 @@ function chunk(...n) {
 }
 
 const PLACE = /* glsl */`
-  uniform highp sampler2D poseA, poseB, look; uniform highp sampler3D chances; uniform float between, clock; uniform vec4 sites[${SITES}]; uniform vec2 births[${SITES}]; uniform float veiled[${SITES}]; uniform highp sampler3D gap; uniform vec3 gapFrom, gapSize, eyeAt; attribute float who;
+  uniform highp sampler2D poseA, poseB, look, kin; uniform highp sampler3D chances; uniform float between, clock; uniform vec4 sites[${SITES}]; uniform vec2 births[${SITES}]; uniform float veiled[${SITES}]; uniform vec3 eyeAt; ${GAP_AT}
+  attribute float who;
   vec4 row(highp sampler2D m, int i) { return texelFetch(m, ivec2(i & ${WIDE - 1}, i >> ${Math.log2(WIDE)}), 0); }
   vec3 spin(vec4 q, vec3 v) { vec3 t = 2. * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
   float chance(float n) { return fract(sin(mod(n, 6283.) * 1.371) * 4375.85); }
   float mist(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r - .5; }
   int slot(float code) { int c = int(code); return (c & 15) | ((c >> 23) & 1) << 4; } // which of the sites, see slot() below
-  struct Placed { vec3 at, local, plain; vec4 q, size, rest, restQ, paint; float hurt, veil, bent; }; // veil: 1 as long as it stands behind Google's picture of the same building
+  struct Placed { vec3 at, local, plain; vec4 q, size, rest, restQ, paint; float hurt, veil, bent; vec3 mid; vec4 kin; }; // veil: 1 as long as it stands behind Google's picture of the same building
   /** A box can also be a drum (narrower at the top), a piece of a ring (n of them all around, leaning in), or have slanted ends: see form() in kit.js. p: a point of the plain box, h: half its size. */
   vec3 mold(vec3 p, vec3 h, int code) {
     int what = (code >> 5) & 3; float a = float((code >> 7) & 255), b = float((code >> 15) & 255);
@@ -110,8 +112,8 @@ const PLACE = /* glsl */`
       vec3 way = normalize(eyeAt - home); int side = (int(b.rest.w) >> 10) & 31; float a = float(side) * .39269908;
       if (dot(side == 17 ? vec3(0., 1., 0.) : vec3(cos(a), 0., sin(a)), way) > 0.) { // on the side one looks at: nobody sees it before there is a hole on the way to it
         float hole = 0., still = 1. - smoothstep(.02, .2, distance(p, home)); const vec3 T[4] = vec3[4](vec3(1., 1., 1.), vec3(1., -1., -1.), vec3(-1., 1., -1.), vec3(-1., -1., 1.));
-        for (int k = 0; k < 4; k++) { vec3 at = home + spin(b.q, T[k] * b.size.xyz * .6); for (int t = -2; t < 4; t++) hole = max(hole, textureLod(gap, (at + way * float(t) - gapFrom) / gapSize, 0.).r); }
-        b.veil = still * (1. - smoothstep(.15, .6, textureLod(gap, (home - gapFrom) / gapSize, 0.).r)); hidden = still > .5 && hole < .05;
+        for (int k = 0; k < 4; k++) { vec3 at = home + spin(b.q, T[k] * b.size.xyz * .6); for (int t = -2; t < 4; t++) hole = max(hole, gapAt(at + way * float(t))); }
+        b.veil = still * (1. - smoothstep(.15, .6, gapAt(home))); hidden = still > .5 && hole < .05;
       }
     }
     vec3 cut = vec3(0.);
@@ -136,8 +138,20 @@ const PLACE = /* glsl */`
     float t = (clock - births[s].x - births[s].y * r.y - .1 * chance(who)) / .17; // while it is put up they come down into their places
     if (t < 1. && i < ${PAD0}) { if (t <= 0.) b.local = vec3(0.); else p.y += 2.2 * (1. - t) * (1. - t); }
     if (hidden || max(a.w, c.w) > .75 || (b.veil > .5 && (int(b.paint.x) & 16) != 0)) b.local = vec3(0.); // gone, or it would stick out of the picture
-    b.at = p + spin(b.q, b.local); return b;
+    b.at = p + spin(b.q, b.local); b.mid = p; b.kin = i < ${PAD0} ? row(kin, i) : vec4(0.); return b;
   }
+  vec4 both(vec4 a, vec4 b) { return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz)); }
+  /** Steel that goes on in another piece bends over to it at its end, so what buckles stays in one piece, see kin.js. v: a spot as its piece sees it. */
+  void bow(inout Placed b, vec3 v) {
+    b.at = b.mid + spin(b.q, v); if (b.kin.w == 0.) return;
+    int a = int(b.kin.z); float h = b.size[a] * .5, s = v[a], next = s > 0. ? b.kin.x : b.kin.y, w = next > 0. ? .5 * smoothstep(h - b.kin.w, h, abs(s)) : 0.; if (w <= 0.) return;
+    int j = int(next) - 1; vec4 A = row(poseA, 2 * j), C = row(poseB, 2 * j), qa = row(poseA, 2 * j + 1), qc = row(poseB, 2 * j + 1), q1 = row(look, 4 * j + 2); if (max(A.w, C.w) > .75) return;
+    vec3 p1 = mix(A.xyz, C.xyz, between), r1 = b.rest.xyz - row(look, 4 * j + 1).xyz, e = vec3(0.); e[a] = sign(s) * h;
+    vec4 t1 = both(normalize(mix(qa, dot(qa, qc) < 0. ? -qc : qc, between)), vec4(-q1.xyz, q1.w)), q = both(t1, b.restQ); // how the other one has turned since they were joined, and how this one would lie if it had done the same
+    w *= 1. - smoothstep(.8, 1.5, distance(b.mid + spin(b.q, e), p1 + spin(t1, r1 + spin(b.restQ, e))) / (max(b.size[(a + 1) % 3], b.size[(a + 2) % 3]) + .03)); // torn off
+    b.at = mix(b.at, p1 + spin(t1, r1 + spin(b.restQ, v)), w); b.q = normalize(mix(b.q, dot(q, b.q) < 0. ? -q : q, w));
+  }
+  Placed bowed(vec3 corner) { Placed b = place(corner); bow(b, b.local); return b; }
   /** It counts as standing a bit farther away then, so the picture stays in front, although the two never fit to the centimeter. */
   void behind(inout vec4 clip, vec3 seen, float veil) { if (veil > 0.) { float z = seen.z * (1. + 1.8 * veil / length(seen)); clip.z = (projectionMatrix[2].z * z + projectionMatrix[3].z) / -z * clip.w; } }`;
 
@@ -210,9 +224,10 @@ export class Blocks {
     this.older = numbers(2);
     this.newer = numbers(2);
     this.look = numbers(4);
+    this.kin = numbers(1);
     this.signs = lettering();
     this.chances = chances;
-    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, paints: { value: new Array(SITES).fill(-1) }, hues: { value: null }, veiled: { value: new Array(SITES).fill(0) }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
+    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, kin: { value: this.kin }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, paints: { value: new Array(SITES).fill(-1) }, hues: { value: null }, veiled: { value: new Array(SITES).fill(0) }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
     this.painted = { ...u, ...skins.uniforms, signs: { value: this.signs } };
     // boxes that are whole, torn ones from close by, from the middle and from far away, round ones, glass, the concrete under it all, and the steel in what broke
     const who = (n, from = null) => { const a = new InstancedBufferAttribute(from ?? new Float32Array(n), 1); a.setUsage(DynamicDrawUsage); return a; }, some = (shape, list) => { const g = new InstancedBufferGeometry().copy(shape); g.setAttribute('who', list); g.instanceCount = 0; return g; };
@@ -223,9 +238,9 @@ export class Blocks {
     this.torn = Object.keys(fine).filter((k) => /\d$/.test(k));
     this.shape = new Uint8Array(MOST);
     this.boxes = [];
-    const lit = this.#lit(light), clear = this.#lit(light, true), open = this.#lit(light, false, true), steel = this.#steel(light), only = (fragmentShader, more, last = 'if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.);') => new ShaderMaterial({ vertexShader: `${PLACE}\nvarying float y;\nvoid main() { Placed it = place(position); vec4 p = vec4(it.at, 1.), e = modelViewMatrix * p; y = (modelMatrix * p).y; gl_Position = projectionMatrix * e; ${last} }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...u, ...more.uniforms } });
+    const lit = this.#lit(light), clear = this.#lit(light, true), open = this.#lit(light, false, true), steel = this.#steel(light), only = (fragmentShader, more, last = 'if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.);') => new ShaderMaterial({ vertexShader: `${PLACE}\nvarying float y;\nvoid main() { Placed it = bowed(position); vec4 p = vec4(it.at, 1.), e = modelViewMatrix * p; y = (modelMatrix * p).y; gl_Position = projectionMatrix * e; ${last} }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...u, ...more.uniforms } });
     const shade = only('void main() { gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }), high = only('uniform vec4 blockPlan; varying float y; void main() { gl_FragColor = vec4(max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: light.uniforms.blockPlan } });
-    const front = only('void main() { gl_FragColor = vec4(1.); }', { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, 'behind(gl_Position, e.xyz, it.veil); if (it.bent > 0.) gl_Position = vec4(2., 2., 2., 1.);'); // crumpled sheet metal comes out a hair different in every shader: there each of them has to see for itself what is in front
+    const front = only('void main() { gl_FragColor = vec4(1.); }', { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, 'behind(gl_Position, e.xyz, it.veil); if (it.bent > 0. || it.kin.w > 0.) gl_Position = vec4(2., 2., 2., 1.);'); // crumpled sheet metal and bent steel come out a hair different in every shader: there each of them has to see for itself what is in front
     const mesh = (g, m, order) => { const x = new Mesh(g, m); x.frustumCulled = x.visible = false; x.renderOrder = order; (g.drawn ??= []).push(x); return x; };
     // what only says how far away everything is comes first, so that nothing hidden has to be painted
     this.meshes = [...['whole', ...this.torn, 'round'].flatMap((k) => (k.startsWith('front') ? [mesh(fine[k], open, -2)] : [mesh(fine[k], front, -3), mesh(fine[k], lit, -2)])), mesh(fine.pads, lit, -1), mesh(fine.bars, steel, -1), mesh(fine.panes, clear, 4)];
@@ -267,7 +282,7 @@ export class Blocks {
       dressed(s);
       Object.assign(s.uniforms, this.painted);
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent; uniform float paints[${SITES}]; uniform sampler2D hues;`)
-        .replace('#include <beginnormal_vertex>', 'Placed it = place(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vBent = it.bent; vWho = who; vWall = vec4(0.);
+        .replace('#include <beginnormal_vertex>', 'Placed it = bowed(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vBent = it.bent; vWho = who; vWall = vec4(0.);
           if ((int(it.rest.w) & ${WALL}) != 0) { float hue0 = paints[slot(it.paint.x)]; if (hue0 >= 0.) vWall = texelFetch(hues, ivec2(int(hue0), 0), 0); } // the color it has in Google's picture, see hues.js
           mat3 seen = mat3(viewMatrix) * mat3(modelMatrix); axisX = seen * spin(it.q, vec3(1., 0., 0.)); axisY = seen * spin(it.q, vec3(0., 1., 0.)); axisZ = seen * spin(it.q, vec3(0., 0., 1.));`).replace('#include <project_vertex>', '#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, it.veil);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PAINT}`)
@@ -384,6 +399,22 @@ export class Blocks {
       if (k) { const g = fine[k]; g.attributes.who.array[g.instanceCount] = i; this.#count(k, g.instanceCount + 1); g.attributes.who.needsUpdate = true; } else { const s = [0, 1, 2].map((k) => look[16 * i + k]); this.shape[i] = SHAPES.findLastIndex((x) => x.fits(s, look[16 * i + 13] & 31)); this.boxes.push(i); }
     }
     this.#sort(this.newer.image.data);
+  }
+
+  /** Says which pieces of steel go on in which others, see kin.js: counted within the building, or null if none does. */
+  join(first, n, kin) {
+    const K = this.kin.image.data;
+    if (!kin && !K.subarray(4 * first, 4 * (first + n)).some((v) => v)) return;
+    for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) { const v = kin?.[4 * i + k] ?? 0; K[4 * (first + i) + k] = v && k < 2 ? v + first : v; }
+    this.kin.needsUpdate = true;
+  }
+
+  /** The same the other way around: what join() was told, or null. */
+  joined(first, n) {
+    const K = this.kin.image.data.slice(4 * first, 4 * (first + n));
+    let some = false;
+    for (let i = 0; i < n; i++) { if (!K[4 * i + 3]) continue; some = true; for (const k of [0, 1]) if (K[4 * i + k]) K[4 * i + k] -= first; }
+    return some ? K : null;
   }
 
   /** These are not drawn anymore. */

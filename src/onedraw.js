@@ -35,7 +35,7 @@ const COPY = /* glsl */`
     gl_FragColor = vec4(c * c, 1.);
   }`;
 
-const _m = new Matrix4(), _f = new Frustum(), _s = new Sphere(), _v = new Vector3(), _at = new Vector2();
+const NONE = [], _m = new Matrix4(), _f = new Frustum(), _s = new Sphere(), _v = new Vector3(), _at = new Vector2();
 const data = (values, wide, high, format, type) => { const t = new DataTexture(values, wide, high, format, type); t.minFilter = t.magFilter = NearestFilter; t.needsUpdate = true; return t; };
 
 /** What three draws. It takes this for one of its own batches, so the shaders get both pictures and everything goes out in one call. */
@@ -126,13 +126,13 @@ export class OneDraw {
     mesh._multiDrawCount = 0;
     if (which === 2 && turn) return;
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
-    const { x: ex, y: ey, z: ez } = _v.setFromMatrixPosition(camera.matrixWorld), hole = which < 2 && light.gapped ? light.gap?.ball(_s) ?? null : null, hx = hole?.center.x, hy = hole?.center.y, hz = hole?.center.z, hr = hole?.radius, P = _f.planes;
+    const { x: ex, y: ey, z: ez } = _v.setFromMatrixPosition(camera.matrixWorld), holes = which < 2 && light.gapped ? light.gap?.balls() ?? NONE : NONE, P = _f.planes;
     const now = this.cover === null ? 0 : performance.now();
     order.length = 0;
     for (let id = 0; id < ROOM; id++) {
       if (!shown[id]) continue;
       const o = 4 * id, cx = balls[o], cy = balls[o + 1], cz = balls[o + 2], r = balls[o + 3];
-      if (which < 2) { const special = grade[id] !== 1 || (hole !== null && (cx - hx) ** 2 + (cy - hy) ** 2 + (cz - hz) ** 2 < (r + hr) ** 2); if (special !== (which === 1)) continue; }
+      if (which < 2) { let special = grade[id] !== 1; for (let h = 0; h < holes.length && !special; h += 4) special = (cx - holes[h]) ** 2 + (cy - holes[h + 1]) ** 2 + (cz - holes[h + 2]) ** 2 < (r + holes[h + 3]) ** 2; if (special !== (which === 1)) continue; }
       let out = which < 2 && this.cover !== null && this.#covered(id, now);
       for (let k = 0; k < 6 && !out; k++) { const { normal: q, constant } = P[k]; out = q.x * cx + q.y * cy + q.z * cz + constant < -r; }
       if (out) continue;

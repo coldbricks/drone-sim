@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PIECES, kit, weight } from '../src/kit.js';
 import { PROPS, heads2, pictureOf } from '../src/props.js';
-import { SHAPES, beside, meets, push } from '../src/curb.js';
+import { SHAPES, beside, meets, push, struck } from '../src/curb.js';
 import { NAMES, shades } from '../src/stands.js';
 
 const near = (a, b, e, what = '') => assert.ok(Math.abs(a - b) < e, `${what} ${a} is not about ${b}`);
@@ -68,4 +68,14 @@ test('a few boxes that throw nearly the same shadow', () => {
     assert.ok(few.flat(2).every(Number.isFinite), name);
     near(top(few), top(all), 0.3, name);
   }
+});
+
+test('whoever points at a post means the post', () => {
+  const t = { name: 'cobra', x: 10, y: 5, z: -20, turn: 0.7 }, eye = [10, 9, 30], to = (x, y, z) => { const d = [x - eye[0], y - eye[1], z - eye[2]], l = Math.hypot(...d); return d.map((v) => v / l); };
+  near(struck(t, eye, to(10, 9, -20)), 50, 0.6, 'the pole, straight ahead');
+  near(struck(t, eye, to(10.2, 9, -20)), 50, 0.6, 'and a hand beside it, for it is thin from here');
+  assert.equal(struck(t, eye, to(12, 9, -20)), Infinity, 'two meters beside it is the house behind');
+  assert.equal(struck(t, eye, to(10, 9, -20), 30), Infinity, 'something else is closer');
+  assert.equal(struck(t, eye, to(10, 9, 80)), Infinity, 'it is behind whoever looks');
+  const car = { name: 'shelter', x: 0, y: 0, z: 0, turn: 0 }, wide = SHAPES.shelter.boxes.length; assert.ok(wide > 1 && struck(car, [0, 30, 0], [0, -1, 0]) < 28, 'from above it is the roof');
 });

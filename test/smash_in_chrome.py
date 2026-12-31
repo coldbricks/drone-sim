@@ -34,15 +34,15 @@ def main(only, plain):
         for kind in only or page.evaluate("()=>kinds"):
             r = page.evaluate("(k)=>check(k)", kind)
             wrong = [w for w, ok in {"does not come to rest": r["fast"] < .1, "breaks by itself": r["broke"] <= .002 * r["blocks"], "moves by itself": r["moved"] < .15 + .002 * r["tall"] + .15 * (kind == "woods"),  # what is tall gives a little under its own weight, and branches hang down
-                                     "nothing falls": r["down"] > 0,
+                                     "nothing breaks": r["down"] > 0 or r["cracks"] > .1 * r["blocks"],  # what is full of steel bars cracks and sags, and hangs on
                                      "numbers went bad": r["sound"], f"{r['skipped']} sit out": not r["skipped"], "something was shot away": r["most"] < 130, "does not go back up": r["back"] < .02, f"{r['burst']} joints burst around a ball that was there": r["burst"] <= .02 * r["blocks"] + 8, "does not stand in a street": r["street"] <= .004 * r["blocks"] and r["calm"] < .1 and r["walked"] < .15 + .002 * r["tall"]}.items() if not ok]
             bad += bool(wrong)
-            print(f"{'ok ' if not wrong else 'BAD'} {kind:<11}{r['blocks']:>6} blocks, still after {r['still']:>3} steps, moved {r['moved'] * 100:.1f} cm, {r['down']:>5} down after a ball, {r['ms']:.1f} ms a step", *wrong, sep="  ")
-        def back(kind):
+            print(f"{'ok ' if not wrong else 'BAD'} {kind:<11}{r['blocks']:>6} blocks, still after {r['still']:>3} steps, moved {r['moved'] * 100:.1f} cm, {r['down']:>5} down and {r['cracks']:>5} joints cracked or torn after a ball, {r['ms']:.1f} ms a step", *wrong, sep="  ")
+        def back(kind, at=(0, 0)):
             """Set aside in the middle of it, and brought back. Gives what happened, and what is wrong with that."""
-            r = page.evaluate("(k)=>aside(k)", kind)
-            return r, [w for w, ok in {"does not come back where it was": r["same"] < 1e-4, "same place in the memory": r["moved"] != 0, "nothing broke": r["broke"] > 0 or not r["of"], "jumps": r["jump"] < (8 if r["tipped"] else 3), "breaks when it is back": r["more"] <= 3 + .01 * r["broke"] + 1.5 * r["goes"] + 10 * min(r["tipped"], 6),  # some of it may have been falling anyway
-                                     "numbers went bad": r["sound"], "forgets what is down": abs(r["down"] - r["downs"]) <= 3 + .02 * r["down"]}.items() if not ok]
+            r = page.evaluate("([k,at])=>aside(k,at)", [kind, at])
+            return r, [w for w, ok in {"does not come back where it was": r["same"] < (2e-3 if at[0] else 1e-4), "same place in the memory": r["moved"] != 0, "nothing broke": r["broke"] > 0 or not r["of"], "jumps": r["jump"] < (8 if r["tipped"] else 3), "breaks when it is back": r["more"] <= 3 + .01 * r["broke"] + 1.5 * r["goes"] + 10 * min(r["tipped"], 6),  # some of it may have been falling anyway
+                                     "numbers went bad": r["sound"], "forgets what is down": abs(r["down"] - r["downs"]) <= 3 + .02 * r["down"] + .25 * r["alone"]}.items() if not ok]
         for kind in only or page.evaluate("()=>kinds"):
             r, wrong = back(kind)
             if wrong:  # no heap falls like the one before, and some stop just before another stone would have come loose: what is really wrong shows in two of three
@@ -51,6 +51,11 @@ def main(only, plain):
                 wrong = [w for w in {*wrong, *more[0], *more[1]} if sum(w in m for m in (wrong, *more)) > 1]
             bad += bool(wrong)
             print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} set aside at {r['still']:.2f} m/s and back: {r['broke']:>5} broke, {r['held']:>6} of {r['of']} joints hold, {r['same'] * 1000:.3f} mm off, {r['jump']:.2f} m/s more than from falling, {r['tipped']} fell, {r['more']} more broke (alone {r['goes']}), {r['down']} down and then {r['downs']}", *wrong, sep="  ")
+        for kind in only or ("house", "tower", "castle"):  # miles from the middle of the frame, where the graphics card's numbers would be a millimeter coarse
+            r, wrong = back(kind, (12000, -9000))
+            bad += bool(wrong)
+            print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} nine miles away: {r['broke']:>5} broke, {r['held']:>6} of {r['of']} joints hold, {r['same'] * 1000:.3f} mm off, {r['jump']:.2f} m/s", *wrong, sep="  ")
+        page.evaluate("()=>{ S.clear(); S.ground(new Float32Array(1024 * 1024), -128, -128, .25); }")
         for kind, low in ([(k, 3) for k in only] if only else [("house", 3), ("tower", 3), ("barn", 2.6)]):
             r = page.evaluate("([k,low])=>later(k,low)", [kind, low])
             wrong = [w for w, ok in {"never comes to rest": r["took"] <= 10, "does not fall": r["falls"][0] > .8 and r["starts"] < .13, "numbers went bad": r["sound"]}.items() if not ok]

@@ -31,6 +31,18 @@ export function meets(ball, t, soon = SOON) {
   return null;
 }
 
+/** How far along a line one of them is, or Infinity. o, d: where the line begins and its way, one meter long, in the same frame as the thing. A post is thin, and far away it is thinner than any crosshair: so it counts as a bit thicker, the more the farther away. */
+export function struck(t, [x, y, z], [a, b, c], far = Infinity) {
+  const cos = Math.cos(t.turn), sin = Math.sin(t.turn), dx = x - t.x, dz = z - t.z, o = [dx * cos - dz * sin, y - t.y, dz * cos + dx * sin], d = [a * cos - c * sin, b, c * cos + a * sin], fat = 0.08 + 0.004 * Math.hypot(...o);
+  let best = Infinity;
+  for (const [h, m] of SHAPES[t.name].boxes) {
+    let near = 0, end = Math.min(far, best);
+    for (let k = 0; k < 3; k++) { const u = (m[k] - h[k] - fat - o[k]) / (d[k] || 1e-9), v = (m[k] + h[k] + fat - o[k]) / (d[k] || 1e-9); near = Math.max(near, Math.min(u, v)); end = Math.min(end, Math.max(u, v)); }
+    if (near < end) best = near;
+  }
+  return best;
+}
+
 /** What an explosion does to one the physics has not taken over yet: { v, w }, or null if it does not feel it. The same law as for every single piece, see predict() in smash.wgsl.js, but what is light for its size
  *  is still blown away where a wall no longer minds: a sign almost twice as far out. */
 export function push(t, { p, reach, out }) {
@@ -194,6 +206,19 @@ export class Curb {
     });
   }
   #pole(lon, lat) { let best = null, low = 1e-6; for (const s of this.#squares.values()) for (const t of s.things) if (PROPS[t.name].wires) { const d = Math.hypot(t.lon - lon, t.lat - lat); if (d < low) { low = d; best = t; } } return best; }
+
+  /** How far away the first of them is that somebody points at, or Infinity. eye, dir: in the scene. */
+  aim(eye, dir, far = 400) {
+    if (!this.on) return Infinity;
+    const m = _m.copy(this.group.matrixWorld).invert(), o = eye.clone().applyMatrix4(m), d = dir.clone().transformDirection(m), O = o.toArray(), D = d.toArray();
+    let best = far;
+    for (const t of this.things) {
+      if (!t.ok || t.off !== undefined) continue;
+      const { tall } = PROPS[t.name], x = t.x - o.x, y = t.y + tall / 2 - o.y, z = t.z - o.z, along = x * d.x + y * d.y + z * d.z, r = tall / 2 + SHAPES[t.name].wide + 0.1 + 0.004 * along;
+      if (along > -r && along - r < best && x * x + y * y + z * z - along * along < r * r) best = Math.min(best, struck(t, O, D, best));
+    }
+    return best < far ? best : Infinity;
+  }
 
   /** Is a spot of the scene in one of them? Gives it, or null. */
   hit(pos, r = 0) {

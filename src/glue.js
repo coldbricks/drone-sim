@@ -51,7 +51,7 @@ export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) 
   const cell = 1.2, cells = new Map(), bonds = [], key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512;
   const local = (o, p) => back(o.q ?? FLAT, [p[0] - o.p[0], p[1] - o.p[1], p[2] - o.p[2]]);
   const reach = blocks.map((b) => { const A = axes(b.q ?? FLAT); return [0, 1, 2].map((i) => A.reduce((r, a, j) => r + Math.abs(a[i]) * b.s[j] / 2, 0) + (b.tie ? 0.2 : 0.02)); });
-  const add = (i, j, f, h) => { const a = blocks[i], n = f.points.length; bonds.push({ a: i, b: j, n: back(a.q ?? FLAT, f.n), la: f.points.map((p) => local(a, p)), lb: f.points.map((p) => (j < 0 ? p : local(blocks[j], p))), pull: h[0] * f.area / n, shear: h[1] * f.area / n, area: f.area }); };
+  const add = (i, j, f, h, stiff = false) => { const a = blocks[i], n = f.points.length; bonds.push({ stiff, a: i, b: j, n: back(a.q ?? FLAT, f.n), la: f.points.map((p) => local(a, p)), lb: f.points.map((p) => (j < 0 ? p : local(blocks[j], p))), pull: h[0] * f.area / n, shear: h[1] * f.area / n, area: f.area }); };
   blocks.forEach((b, i) => {
     const lo = b.p.map((x, k) => Math.floor((x - reach[i][k]) / cell)), hi = b.p.map((x, k) => Math.floor((x + reach[i][k]) / cell)), seen = new Set();
     for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) {
@@ -113,7 +113,7 @@ export function glueUp(blocks, hold, links = blocks.links ?? [], tight = false) 
   }
   for (const [i, j] of links) { // two that hold on to each other over what lies between them
     const a = blocks[i], b = blocks[j], h = hold(a, b), d = a.p.map((x, k) => x - b.p[k]), l = Math.hypot(...d), n = d.map((x) => x / l), e = cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]), w = Math.hypot(...e), g = cross(n, e), m = a.p.map((x, k) => (x + b.p[k]) / 2);
-    if (h) add(i, j, { n, area: 0.12, points: [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => m.map((c, k) => c + 0.4 * (x * e[k] + y * g[k]) / w)) }, h);
+    if (h) add(i, j, { n, area: 0.12, points: [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => m.map((c, k) => c + 0.4 * (x * e[k] + y * g[k]) / w)) }, h, true);
   }
   for (const { a, b, at, n, r, hold: most } of blocks.joints ?? []) { // the branches of a tree: four spots around the middle of the wood
     const o = blocks[a], w = unit(n), e = unit(cross(w, Math.abs(w[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), g = cross(w, e), points = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, y]) => at.map((c, k) => c + 0.8 * r * (x * e[k] + y * g[k])));

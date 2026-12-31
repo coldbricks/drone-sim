@@ -26,7 +26,7 @@ struct Now { // the same for all steps of one go
   room: array<vec4u, 4>, // for how many things of each color there is time
   late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that. z: how high the water stands, if w is above 0
   base: vec4f, // x: how low the cells begin: the land may lie anywhere, from the bottom of a canyon to its rim
-  tears: vec4f, // x: within which part of its reach a blast tears every joint, y: only what is at least so high above it gets thrown up
+  tears: vec4f, // x: within which part of its reach a blast tears every joint, y: only what is at least so high above it gets thrown up. z, w: how much of what a joint of concrete held its bars hold, pulled and sideways
 }
 struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
@@ -35,7 +35,7 @@ struct Thing { half: vec3f, ball: f32, inertia: vec3f, mass: f32, home: vec3f, k
 struct Point { ra: vec3f, gap: f32, rb: vec3f, kn: f32, force: vec3f, kt: f32, slip: vec2f, gave: vec2f } // gave: 1 when a joint gives way in this step, pulled and sideways. For what only touches: x is 1 when it is a hit that begins with a force of its own, y is how fast the two came together there
 struct Hold { a: u32, b: u32, n: u32, bonded: u32, normal: vec3f, grip: f32, pull: f32, shear: f32, unit: f32, fresh: f32, at: array<Point, 4> }
 struct Memory { la: vec3f, kn: f32, lb: vec3f, kt: f32, force: vec3f, sticks: f32 }
-struct Glue { normal: vec4f, la: array<vec4f, 4>, lb: array<vec4f, 4> }
+struct Glue { normal: vec4f, /* w: how far it gives before it tears, or below 0: it is whole, and hangs on its bars once it cracks, see tough.js */ la: array<vec4f, 4>, lb: array<vec4f, 4> }
 struct Box { lo: vec3f, big: f32, hi: vec3f, pad: f32 }
 struct Entry { thing: u32, cell: u32, next: u32 }
 
@@ -77,6 +77,7 @@ const HIT0 = 64u;
 fn alive(i: u32) -> bool { return (things[i].kind & 0x10000u) != 0u && atomicLoad(&marks[2u * THINGS + i]) == 0u; }
 fn brittle(i: u32) -> bool { return (things[i].kind & 0xffu) == GLASS; }
 fn tear(k: u32) { atomicAdd(&marks[3u * THINGS + holds[k].a], 1u); atomicAdd(&marks[3u * THINGS + holds[k].b], 1u); holds[k].n = 0u; }
+fn split(k: u32) { atomicAdd(&marks[3u * THINGS + holds[k].a], 1u); atomicAdd(&marks[3u * THINGS + holds[k].b], 1u); holds[k].pull *= now.tears.z; holds[k].shear *= now.tears.w; holds[k].fresh = 0.; glue[k].normal.w = -glue[k].normal.w; } // cracked: what is left are the bars
 const TOUGH = array<f32, 9>(13., 22., 27., 1e6, 1e6, 1e6, 19., 6., 1e6); // brick concrete wood steel plastic glass stone plaster sheet: hit at this speed (m/s) by something as heavy as a wall it goes to pieces, some later than others
 fn crushed(i: u32, energy: f32) -> bool { let k = things[i].kind; if (i < 2u || things[i].ball > 0. || (k & 0x20000u) != 0u) { return false; } let v = TOUGH[min(k & 0xffu, 8u)] * (.7 + 2.5 * fract(f32(i) * .754877666)); return energy > .5 * things[i].mass * v * v; }
 fn driven(i: u32) -> bool { return i < 2u; }
@@ -378,7 +379,7 @@ fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
   let a = holds[k].a; let b = holds[k].b; if (!alive(a) || (b > 0u && !alive(b))) { holds[k].n = 0u; return; }
   let xa = pose[a]; let xb = pose[b]; let g = glue[k]; let n = turn(xa.q, g.normal.xyz); let t1 = side1(n); let t2 = cross(n, t1); let unit = holds[k].unit;
   holds[k].normal = n;
-  if (now.blast[0].w > 0.) { let p = xa.p.xyz + turn(xa.q, g.la[0].xyz) - now.blast[0].xyz; if (length(p) < now.blast[0].w * now.tears.x) { tear(k); return; } }
+  if (now.blast[0].w > 0.) { let p = xa.p.xyz + turn(xa.q, g.la[0].xyz) - now.blast[0].xyz; let near = length(p) / (now.blast[0].w * now.tears.x); if (near < 1.) { if (g.normal.w < 0. && near > .6) { split(k); } else if (g.normal.w < .1 || near < .5) { tear(k); return; } } } // steel buckles where concrete is gone, and a bit farther away that hangs on its bars
   for (var x = 0u; x < holds[k].n; x++) {
     let ra = turn(xa.q, g.la[x].xyz); var rb = g.lb[x].xyz; if (b > 0u) { rb = turn(xb.q, rb); }
     let d = xa.p.xyz + ra - xb.p.xyz - rb; let o = holds[k].at[x];
@@ -446,12 +447,11 @@ fn colorAt(i: u32) -> u32 { return atomicLoad(&marks[THINGS + i]); }
 fn shatter(i: u32) { if (atomicExchange(&marks[2u * THINGS + i], 1u) == 0u) { hit(pose[i].p.xyz, things[i].mass, (things[i].kind & 0xffu) | 0x200u, length(motion[i].l.xyz), i); } }
 
 /** Too much for the glue: first it gives a little, which eats up the blow, then it is gone for good. It stays the way it was bent, like a nail: if it pulled back like a spring, one hit would make everything pop off, all over the house. */
-const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); // how far, in meters: brick concrete wood steel plastic glass stone plaster
 @compute @workgroup_size(64) fn crack(@builtin(global_invocation_id) id: vec3u) {
   let k = id.x;
   if (k >= now.bonds || holds[k].n == 0u || now.settle > 0u) { return; }
   let H = holds[k]; var bent = 0.; let ga = go[H.a]; let gb = go[H.b]; let n = H.normal; let t1 = side1(n); let t2 = cross(n, t1);
-  var give = GIVES[min(things[H.a].kind & 0xffu, 8u)]; if (H.b > 0u) { give = min(give, GIVES[min(things[H.b].kind & 0xffu, 8u)]); }
+  let bars = glue[k].normal.w < 0.; let give = select(glue[k].normal.w, .012, bars);
   for (var x = 0u; x < H.n; x++) {
     let p = H.at[x]; let f = p.force; let u = ga.l.xyz + cross(ga.a.xyz, p.ra) - gb.l.xyz - cross(gb.a.xyz, p.rb);
     let off = p.gap + dot(n, u); let slid = p.slip + vec2f(dot(t1, u), dot(t2, u)); let one = f.x <= -H.pull * .999 && off > 0.; let two = length(f.yz) >= (H.shear + H.grip * max(f.x, 0.)) * .999;
@@ -461,7 +461,7 @@ const GIVES = array<f32, 9>(.012, .012, .02, .02, .02, .004, .012, .01, .02); //
   if (bent == 0.) { return; }
   bent += H.fresh; holds[k].fresh = bent; // for a joint this is how far it gave already
   if (bent < give) { return; }
-  tear(k); count(C_BROKEN);
+  if (bars) { split(k); } else { tear(k); } count(C_BROKEN);
   if (brittle(H.a)) { shatter(H.a); } if (brittle(H.b)) { shatter(H.b); }
   let p = pose[H.a].p.xyz + H.at[0].ra; let v = length(motion[H.a].l.xyz - motion[H.b].l.xyz);
   if (atomicLoad(&out[C_HITS]) < 24u || (k * 7919u + atomicLoad(&out[C_BROKEN])) % 3u == 0u) { // one beam that snaps is always heard, of a whole avalanche every third is enough

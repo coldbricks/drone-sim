@@ -1,5 +1,5 @@
 // What stands along a street, as pieces that can break: each one looks toward +z, toward whoever drives by, and stands on the ground at 0. What one sees is a model (web/goods, made by tools/street.mjs), cut along these boxes.
-// Most of them are meant to give way when somebody drives into them: a lamp post breaks off at its foot, and a hydrant at a flange that is there for just that.
+// Many of them are meant to give way when somebody drives into them: a lamp post breaks off at its foot, and a hydrant at a flange that is there for just that. A sign is only a post in the ground: it folds over.
 import { MADE, SKIN, modeled, weight } from './kit.js';
 
 const { concrete, glass, plastic, sheet, steel, wood } = MADE;
@@ -51,7 +51,7 @@ export const PROPS = {
     });
     if (!empty) for (let i = 0; i < 6; i++) bag(k, 0.56 * (i % 3 - 1), i < 3 ? 0.46 : 0.82, i < 3 ? 0.06 : -0.08, 0.46);
   } },
-  meter: { tall: 1.4, wide: 0.11, price: 700, far: 150, build: (k) => thing(k, 'meter', 24, (box) => { box([-0.03, 0.03], [0, 1.02], [-0.03, 0.03], FOOT); box([-0.105, 0.105], [1.02, 1.4], [-0.045, 0.045], { full: 0.4, ...SCREWS }); }) },
+  meter: { tall: 1.4, wide: 0.11, price: 700, far: 150, build: (k) => thing(k, 'meter', 24, (box) => { box([-0.03, 0.03], [0, 1.02], [-0.03, 0.03]); box([-0.105, 0.105], [1.02, 1.4], [-0.045, 0.045], { full: 0.4, ...SCREWS }); }) },
   bench: { tall: 0.95, wide: 0.8, price: 1100, says: 'bench', far: 200, build: (k) => thing(k, 'bench', 95, (box) => {
     for (const s of [-1, 1]) box(s < 0 ? [-0.74, -0.62] : [0.62, 0.74], [0, 0.95], [-0.38, 0.38], { m: concrete, full: 0.5 });
     const plank = { m: wood, skin: SKIN.planks, ...SCREWS };
@@ -79,9 +79,9 @@ export const PROPS = {
     box([-1.2, 1.2], [0, 0.52], [-0.74, -0.28], { m: sheet, full: 0.04, ...SCREWS }); // the bench
   }) },
   // the ones below are drawn by tools/street.mjs itself
-  stop: { ours: true, tall: 2.88, wide: 0.12, price: 450, far: 260, build: (k) => thing(k, 'stop', 16, (box) => { box([-0.03, 0.03], [0, 1.2], [-0.06, -0.02], FOOT); box([-0.03, 0.03], [1.2, 2.88], [-0.06, -0.02]); box([-0.38, 0.38], [2.12, 2.88], [-0.02, 0.01], { m: sheet, full: 0.2, ...SCREWS }); }) },
-  yield: { ours: true, tall: 2.9, wide: 0.12, price: 400, far: 260, build: (k) => thing(k, 'yield', 15, (box) => { box([-0.03, 0.03], [0, 1.2], [-0.06, -0.02], FOOT); box([-0.03, 0.03], [1.2, 2.9], [-0.06, -0.02]); box([-0.45, 0.45], [2.12, 2.9], [-0.02, 0.01], { m: sheet, full: 0.15, ...SCREWS }); }) },
-  busstop: { ours: true, tall: 2.75, wide: 0.12, price: 380, says: 'busstop', far: 220, build: (k) => thing(k, 'busstop', 17, (box) => { box([-0.03, 0.03], [0, 1.3], [-0.06, -0.02], FOOT); box([-0.03, 0.03], [1.3, 2.75], [-0.06, -0.02]); box([-0.23, 0.23], [2.1, 2.72], [-0.02, 0.01], { m: sheet, full: 0.2, ...SCREWS }); }) },
+  stop: { ours: true, tall: 2.88, wide: 0.12, price: 450, far: 260, build: (k) => thing(k, 'stop', 16, (box) => { box([-0.03, 0.03], [0, 1.2], [-0.06, -0.02]); box([-0.03, 0.03], [1.2, 2.88], [-0.06, -0.02]); box([-0.38, 0.38], [2.12, 2.88], [-0.02, 0.01], { m: sheet, full: 0.2, ...SCREWS }); }) },
+  yield: { ours: true, tall: 2.9, wide: 0.12, price: 400, far: 260, build: (k) => thing(k, 'yield', 15, (box) => { box([-0.03, 0.03], [0, 1.2], [-0.06, -0.02]); box([-0.03, 0.03], [1.2, 2.9], [-0.06, -0.02]); box([-0.45, 0.45], [2.12, 2.9], [-0.02, 0.01], { m: sheet, full: 0.15, ...SCREWS }); }) },
+  busstop: { ours: true, tall: 2.75, wide: 0.12, price: 380, says: 'busstop', far: 220, build: (k) => thing(k, 'busstop', 17, (box) => { box([-0.03, 0.03], [0, 1.3], [-0.06, -0.02]); box([-0.03, 0.03], [1.3, 2.75], [-0.06, -0.02]); box([-0.23, 0.23], [2.1, 2.72], [-0.02, 0.01], { m: sheet, full: 0.2, ...SCREWS }); }) },
   signal: { ours: true, tall: 6.9, wide: 0.24, price: 38000, says: 'lamp', far: 520, sparks: true, arm: 6.6, build: (k) => mast(k, 'signal', 6.6, 2) },
   signal2: { ours: true, tall: 6.9, wide: 0.24, price: 52000, says: 'lamp', far: 520, sparks: true, arm: 11, build: (k) => mast(k, 'signal2', 11, 3) },
   cobra: { ours: true, tall: 9.2, wide: 0.17, price: 6500, says: 'lamp', far: 620, lamp: [0, 9, 2.3, 17], sparks: true, build: (k) => thing(k, 'cobra', 210, (box) => {
@@ -91,7 +91,7 @@ export const PROPS = {
   pole: { ours: true, tall: 11.5, wide: 0.18, price: 9500, says: 'power', far: 700, sparks: true, wires: WIRES, build: (k) => thing(k, 'pole', 560, (box) => { logs(box); box([0.15, 0.71], [8.55, 9.75], [-0.28, 0.28], { full: 0.5, nail: [6e5, 6e5] }); }) }, // with a transformer
   pole2: { ours: true, tall: 11.5, wide: 0.18, price: 6200, says: 'power', far: 700, sparks: true, wires: WIRES, lamp: [2.3, 7.98, 0, 17], build: (k) => thing(k, 'pole2', 430, (box) => { logs(box); box([0.13, 1.95], [7.5, 8.08], [-0.045, 0.045], { full: 0.12, ...SCREWS }); box([1.95, 2.7], [7.94, 8.16], [-0.16, 0.16], { m: sheet, full: 0.3, ...SCREWS }); }) }, // with a street light, over the road on its left
   pole3: { ours: true, tall: 11.5, wide: 0.18, price: 4800, says: 'power', far: 700, sparks: true, wires: WIRES, build: (k) => thing(k, 'pole3', 400, (box) => logs(box)) },
-  flagpole: { ours: true, tall: 9.1, wide: 0.12, price: 2800, far: 520, build: (k) => thing(k, 'flagpole', 75, (box) => { box([-0.065, 0.065], [0, 3], [-0.065, 0.065], { full: 0.3, ...FOOT }); box([-0.055, 0.055], [3, 6], [-0.055, 0.055], { full: 0.3 }); box([-0.09, 0.09], [6, 9.1], [-0.09, 0.09], { full: 0.1 }); box([0.09, 2.35], [7.55, 8.75], [-0.012, 0.012], { m: plastic, full: 0.1, ...SCREWS }); }) },
+  flagpole: { ours: true, tall: 9.1, wide: 0.12, price: 2800, far: 520, build: (k) => thing(k, 'flagpole', 75, (box) => { box([-0.065, 0.065], [0, 3], [-0.065, 0.065], { full: 0.3 }); box([-0.055, 0.055], [3, 6], [-0.055, 0.055], { full: 0.3 }); box([-0.09, 0.09], [6, 9.1], [-0.09, 0.09], { full: 0.1 }); box([0.09, 2.35], [7.55, 8.75], [-0.012, 0.012], { m: plastic, full: 0.1, ...SCREWS }); }) },
   letterbox: { ours: true, tall: 1.32, wide: 0.12, price: 85, says: 'mailbox', far: 160, build: (k, empty) => {
     thing(k, 'letterbox', 13, (box) => { box([-0.05, 0.05], [0, 1.02], [-0.05, 0.05], { m: wood, skin: SKIN.lumber }); box([-0.13, 0.13], [1.02, 1.32], [-0.25, 0.25], { m: sheet, full: 0.08, ...SCREWS }); });
     if (!empty) for (let i = 0; i < 4; i++) letter(k, 0, 1.08 + 0.03 * i, 0.03 * i);

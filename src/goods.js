@@ -144,7 +144,7 @@ export class Goods {
   }
 
   /** Where a corner is: gone and hidden boxes have no size, see place(). */
-  static WHERE = 'Placed it = place(vec3(1.)); bool sheet0 = it.bent > 0. && part > 31.5; vec3 there0 = dot(it.local, it.local) > 0. && !sheet0 ? it.at - spin(it.q, it.local) + spin(it.q, it.bent > 0. ? dent(it, position) : position) : vec3(0., -9999., 0.);';
+  static WHERE = 'Placed it = place(vec3(1.)); bool sheet0 = it.bent > 0. && part > 31.5; vec3 there0 = vec3(0., -9999., 0.); if (dot(it.local, it.local) > 0. && !sheet0) { bow(it, it.bent > 0. ? dent(it, position) : position); there0 = it.at; }';
   /** Sheet metal that was hit: how far it gives way depends on where it was on the whole thing, so the dents run on from one piece to the next, and both sides of a thin wall go the same way. Whatever is made of sheet metal is hollow: once it is bent, what closes the cuts is left out (sheet0), and one looks into the dark behind the other side. */
   static DENTS = `
     vec3 fold(vec3 P) { return vec3(mist(P * 1.9), .8 * mist(P * 1.9 + 7.3), mist(P * 1.9 + 13.7)) * .42 + vec3(mist(P * 5.3 + 3.1), mist(P * 5.3 + 17.), mist(P * 5.3 + 29.)) * .13; }

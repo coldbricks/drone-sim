@@ -2,6 +2,7 @@
 // (wreck-worker.js) must not wait for it while something is falling, so it is done here, and what is finished goes over there as plain numbers that only have to be put into place.
 import { outside } from './front.js';
 import { TREES, grow, packed } from './grow.js';
+import { kin } from './kin.js';
 import { MADE, PIECES, WALL, form, grove } from './kit.js';
 import { LATER, Line } from './line.js';
 import { PLANS, RIDES } from './plans.js';
@@ -57,7 +58,8 @@ async function cook(kind, real = null) {
   });
   if (stage.lost) throw new Error(stage.lost);
   there.postMessage({ kind, made: ++made, pack, box, crowns, from: blocks.from, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
-  return { kind, made, n, look: looks(blocks, at, shape), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from, took: { plan: t1 - t0, rest: t2 - t1, steps: c.steps } };
+  const look = looks(blocks, at, shape);
+  return { kind, made, n, look, kin: kin(look), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from, took: { plan: t1 - t0, rest: t2 - t1, steps: c.steps } };
 }
 
 const jobs = {

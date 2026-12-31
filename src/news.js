@@ -103,5 +103,5 @@ export class News {
   #drift = null;
 
   /** The way planes.js and tags.js know a plane. */
-  #seen(down) { const { at } = this, e = this.earth; return { hex: 'a5c911', type: 'AS65', call: 'SKY1', free: true, down, gear: this.job === 'fall', turns: !down || this.#since < 9, speed: at.speed, rate: at.climb, at: { ...e, way: at.way, bank: at.bank, climb: Math.atan2(at.climb, Math.max(12, at.speed)) / RAD } }; }
+  #seen(down) { const { at } = this, e = this.earth; return { hex: 'a5c911', type: 'AS50', call: 'SKY1', free: true, down, gear: this.job === 'fall', turns: !down || this.#since < 9, speed: at.speed, rate: at.climb, at: { ...e, way: at.way, bank: at.bank, climb: Math.atan2(at.climb, Math.max(12, at.speed)) / RAD } }; }
 }

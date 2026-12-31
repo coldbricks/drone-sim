@@ -1,6 +1,6 @@
 // Reads a model (glb or obj) into one list of triangles, and can look at it from any side without a graphics card. For tools/planes.mjs. Needs ffmpeg for the pictures.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 const KINDS = { 5120: [1, 'readInt8', 127], 5121: [1, 'readUInt8', 255], 5122: [2, 'readInt16LE', 32767], 5123: [2, 'readUInt16LE', 65535], 5125: [4, 'readUInt32LE', 1], 5126: [4, 'readFloatLE', 1] }, SIZES = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 export const ff = (args, input) => { const f = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-threads', '2', ...args], { input, windowsHide: true, maxBuffer: 1e9 }); if (f.status) throw new Error(String(f.stderr).slice(0, 400)); return f.stdout; };
@@ -71,3 +71,22 @@ export const png = (file, rgb, w, h) => ff(['-f', 'rawvideo', '-pix_fmt', 'rgb24
 
 /** Marks the triangles that lie on top of each other, as the two sides of one skin. */
 export function twins(mesh) { const { p, m } = mesh, { lo, hi } = box(p); const by = new Map(), k = 1 / (1e-5 * Math.max(...hi.map((v, i) => v - lo[i]))); for (let t = 0; t < m.length; t++) { const v = [0, 1, 2].map((c) => [0, 1, 2].map((i) => Math.round(p[9 * t + 3 * c + i] * k)).join()).sort().join(';'), a = by.get(v); if (a) a.push(t); else by.set(v, [t]); } mesh.twin = new Uint8Array(m.length); for (const a of by.values()) if (a.length > 1) for (const t of a) mesh.twin[t] = 1; return mesh; }
+/** parts: name -> { position, normal, uv, index }. One file, small numbers. */
+export function pack(file, parts, extras) {
+  const views = [], accessors = [], meshes = [], nodes = [], bufs = []; let at = 0;
+  const put = (buf, type, kind, count, more = {}) => { const b = Buffer.concat([buf, Buffer.alloc((4 - buf.length % 4) % 4)]); views.push({ buffer: 0, byteOffset: at, byteLength: buf.length, ...(type === 'SCALAR' ? {} : { byteStride: buf.length / count }) }); at += b.length; bufs.push(b); accessors.push({ bufferView: views.length - 1, componentType: kind, count, type, ...more }); return accessors.length - 1; };
+  for (const [name, { position, normal, uv, index }] of Object.entries(parts)) {
+    const n = position.length / 3, { lo, hi } = box(position), f = (v) => v.map(Math.fround), N = new Int8Array(4 * n);
+    if (!n) continue;
+    if (n > 65535) throw new Error(`${name}: too many corners`);
+    normal.forEach((v, i) => { N[4 * Math.floor(i / 3) + i % 3] = Math.round(127 * v); });
+    const a = { POSITION: put(Buffer.from(Float32Array.from(position).buffer), 'VEC3', 5126, n, { min: f(lo), max: f(hi) }), NORMAL: put(Buffer.from(N.buffer), 'VEC3', 5120, n, { normalized: true }), TEXCOORD_0: put(Buffer.from(Uint16Array.from(uv, (v) => Math.round(65535 * Math.max(0, Math.min(1, v)))).buffer), 'VEC2', 5123, n, { normalized: true }) };
+    meshes.push({ name, primitives: [{ attributes: a, indices: put(Buffer.from(Uint16Array.from(index).buffer), 'SCALAR', 5123, index.length) }] });
+    nodes.push({ mesh: meshes.length - 1, name });
+  }
+  let text = JSON.stringify({ asset: { version: '2.0' }, extensionsUsed: ['KHR_mesh_quantization'], extensionsRequired: ['KHR_mesh_quantization'], scene: 0, scenes: [{ nodes: nodes.map((_, i) => i) }], nodes, meshes, accessors, bufferViews: views, buffers: [{ byteLength: at }], extras });
+  text += ' '.repeat((4 - Buffer.byteLength(text) % 4) % 4);
+  const long = Buffer.byteLength(text), head = (...v) => { const h = Buffer.alloc(4 * v.length); v.forEach((x, i) => h.writeUInt32LE(x, 4 * i)); return h; };
+  writeFileSync(file, Buffer.concat([head(0x46546c67, 2, 28 + long + at, long, 0x4e4f534a), Buffer.from(text), head(at, 0x004e4942), ...bufs]));
+  return 28 + long + at;
+}

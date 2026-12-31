@@ -15,6 +15,7 @@ let stamp = 0; // counts everything that is added: a report that was on its way 
 const born = new Map(); // balls and parts of the drone: their own number -> stamp
 let groups = 0, single = new Map(); // balls and parts of the drone: their own number -> place among the things
 const cracks = []; // panes a blow of air breaks: { i, at }
+const TANK = { reach: 8, out: 21, tear: 0.28 }; // what is in a car: it throws everything around, but it does not cut through a column like a bomb
 const bombs = new Map(), fuses = [], blasts = []; // what blows up when it breaks or hits something: place among the things -> { reach, out, p, v }
 const built = [], spare = [], land = [null, null];
 const aside = new Map(); // number -> a building that left for a while, with all that became of it: see lift() and back()
@@ -35,7 +36,7 @@ function raise(c, [x, y, z], a, group, more = {}) {
   if (first < 0) return null;
   const co = Math.cos(a), si = Math.sin(a), put = (u, v, w) => [x + u * co + w * si, y + v, z - u * si + w * co], b = { kind, first, n: p.n, bond, bonds: p.m, pack: p, group, booms: c.booms, stamp: ++stamp, spot: (i) => put(...p.pose.subarray(8 * i, 8 * i + 3)), glass: c.glass.map((i) => [first + i, put(...p.pose.subarray(8 * i, 8 * i + 3))]) };
   built.push(b);
-  for (const i of c.booms) bombs.set(first + i, { reach: 8, out: 21 });
+  for (const i of c.booms) bombs.set(first + i, { ...TANK });
   if (c.crowns) { // trees, never turned: they notice a drone one by one, not all of the place
     b.crowns = c.crowns.map((q) => q.map((v, k) => v + [x, y, z][k % 3]));
     Object.assign(b, { from: c.from, felled: new Set() });
@@ -107,13 +108,13 @@ const jobs = {
     const p = await S.lift(first, b.pack, falls ? (x, z) => floor(x, z, falls) ?? falls.y[0] : null);
     if (!p) return { lifted: null };
     aside.set(id, { ...b, pack: p });
-    return { lifted: p.pose.slice() };
+    return { lifted: Smash.spots(p) };
   },
   /** And there it is again. by: { at, q }: everything is counted from another spot since then. */
   back({ id, run: from, by = null }) {
     const was = aside.get(id);
     if (!was || from !== run) return { built: null };
-    const { pack: p } = was, u = new Uint32Array(p.thing), f = new Float32Array(p.thing), group = groups = groups % 250 + 1;
+    const { pack: p } = was, spots = Smash.spots(p), u = new Uint32Array(p.thing), f = new Float32Array(p.thing), group = groups = groups % 250 + 1;
     for (let i = 0; i < p.n; i++) u[16 * i + 11] = (u[16 * i + 11] & ~0xff00) | (group << 8);
     const first = S.place(p, by && { ...by, group });
     if (first < 0) return { built: { no: 'full' } };
@@ -121,13 +122,13 @@ const jobs = {
     if (!awake) S.rest();
     const b = { ...was, first, bond: S.last, group, stamp: ++stamp, glass: was.glass.filter(([i]) => !p.gone[i - was.first]).map(([i, q]) => [i - was.first + first, q]) };
     built.push(b);
-    for (const i of b.booms) if (!p.gone[i]) bombs.set(first + i, { reach: 8, out: 21 });
+    for (const i of b.booms) if (!p.gone[i]) bombs.set(first + i, { ...TANK });
     const moved = ([x, y, z]) => { if (!by) return [x, y, z]; const [a, b, c, w] = by.q, e = b * z - c * y + w * x, f = c * x - a * z + w * y, g = a * y - b * x + w * z; return [by.at[0] + x + 2 * (b * g - c * f), by.at[1] + y + 2 * (c * e - a * g), by.at[2] + z + 2 * (a * f - b * e)]; };
     b.glass = b.glass.map(([i, q]) => [i, moved(q)]);
-    b.spot = (i) => moved([...p.pose.subarray(8 * i, 8 * i + 3)]);
+    b.spot = (i) => moved([...spots.subarray(8 * i, 8 * i + 3)]);
     if (!b.crowns) { // so that it notices the drone
       bounds ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < p.n; i++) if (!p.gone[i]) { const q = moved(p.pose.subarray(8 * i, 8 * i + 3)); for (let k = 0; k < 3; k++) { if (q[k] < bounds[k]) bounds[k] = q[k]; if (q[k] > bounds[k + 3]) bounds[k + 3] = q[k]; } }
+      for (let i = 0; i < p.n; i++) if (!p.gone[i]) { const q = moved(spots.subarray(8 * i, 8 * i + 3)); for (let k = 0; k < 3; k++) { if (q[k] < bounds[k]) bounds[k] = q[k]; if (q[k] > bounds[k + 3]) bounds[k + 3] = q[k]; } }
     }
     return { built: { first, n: b.n, stamp: b.stamp, time: S.time, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } };
   },

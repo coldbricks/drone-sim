@@ -12,3 +12,9 @@ other posters and timetables.
 
 stop, yield, busstop, signal, signal2, cobra, pole, pole2, pole3, flagpole, letterbox, hoop, billboard:
 made by Coldbricks with tools/street.mjs. Same license as the rest of Drone Sim (MIT).
+
+bomb:
+made from "Low Poly WWII Style 500lb Bomb" by Pippa (Peter Primini, https://sketchfab.com/Planetrix23)
+https://sketchfab.com/3d-models/low-poly-wwii-style-500lb-bomb-c6f4e1adb6f940ae83d0386e79d5ca1c
+License: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+Changed: turned, smoothed, and its picture made smaller (tools/bomb.mjs).

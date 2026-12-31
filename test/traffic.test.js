@@ -57,7 +57,7 @@ test('who only knows its height by air pressure gets what the others are off by'
 
 test('a model for every type, as long as the real one', () => {
   assert.deepEqual(shape({ type: 'B38M' }), { model: 'b737', long: 39.5 });
-  assert.equal(shape({ type: 'E75L' }).model, 'e170'); assert.equal(shape({ type: 'CRJ9' }).long, 36.4); assert.equal(shape({ type: 'C30J' }).model, 'c130'); assert.equal(shape({ type: 'H60' }).model, 'heli');
+  assert.equal(shape({ type: 'E75L' }).model, 'e170'); assert.equal(shape({ type: 'CRJ9' }).long, 36.4); assert.equal(shape({ type: 'C30J' }).model, 'c130'); assert.equal(shape({ type: 'H60' }).model, 'heli'); assert.equal(shape({ type: 'AS50' }).model, 'as35');
   assert.deepEqual([['B763', 'b767'], ['MD11', 'b767'], ['B77L', 'b777'], ['A333', 'b777'], ['B748', 'a380'], ['A388', 'a380'], ['C56X', 'cl60'], ['GLF5', 'cl60'], ['CRJ2', 'crj9'], ['A321', 'a320']].filter(([t, m]) => shape({ type: t }).model !== m), []);
   assert.equal(shape({ type: 'SR22' }).long, 7.9); assert.equal(shape({ type: 'WHAT', size: 'A5' }).long, 63); assert.equal(shape({}).model, 'c172');
   assert.equal(shape({ size: 'C2' }), null, 'a fuel truck');
