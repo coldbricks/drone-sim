@@ -3,6 +3,7 @@ import json, sys, tempfile, time, unittest, urllib.error, urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import sealevel
 import sky
 
 RING = lambda x, y, r: [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]]
@@ -29,8 +30,6 @@ class Fake:
         if self.down:
             raise urllib.error.URLError("no network")
         q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(url).query).items()}
-        if "geodesy" in url:
-            return url, json.dumps({"geoidHeight": -30 - (float(q["lat"]) - 40) * 2}).encode()
         if "metar" in url:
             return url, json.dumps([{"icaoId": "KFAR", "lat": 41, "lon": -90.9, "altim": 1000, "wdir": 10, "wspd": 5}, {"icaoId": "KXYZ", "lat": 40.2, "lon": -90.2, "altim": 1013.2, "wdir": 280, "wspd": 10, "wgst": 20, "elev": 87, "temp": -3, "rawOb": "METAR KXYZ"}, {"icaoId": "KNOP", "lat": 40.2, "lon": -90.2}]).encode()
         if "adsb" in url:
@@ -78,8 +77,11 @@ class Around(unittest.TestCase):
     def test_page_by_page(self):
         self.assertEqual(len(self.ask(Fake(pages=1))["airspace"]), 5)
 
-    def test_sea_level_between_the_corners(self):
-        self.assertAlmostEqual(self.ask(Fake(), 40.25, -90.4)["sea"], -30.5, 2)
+    def test_sea_level_without_asking_anybody(self):
+        get = Fake()
+        self.assertAlmostEqual(self.ask(get, 40.5, -90.5)["sea"], sealevel.level(40.5, -90.5), 2)
+        self.assertFalse([u for u in get.asked if "geo" in u.split("/")[2]])
+        self.assertIsNone(self.ask(Fake(), 48.9, 2.3)["sea"])
 
     def test_nobody_learns_the_spot(self):
         get = Fake()

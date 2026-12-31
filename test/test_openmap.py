@@ -1,6 +1,5 @@
 """What the map without Google is made of: python -m unittest discover -s test -p "test_*.py" """
 import base64
-import json
 import os
 import re
 import sys
@@ -13,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.dont_write_bytecode = True
 import openmap
+import sealevel
 
 PNG, JPG = b"\x89PNG\r\n\x1a\n" + b"x" * 40, b"\xff\xd8\xff\xe0" + b"x" * 40_000
 
@@ -120,31 +120,22 @@ class Squares(unittest.TestCase):
 
 
 class Sea(unittest.TestCase):
-    def test_four_corners_and_each_only_once(self):
-        kept, asked = {}, []
+    def test_four_corners_with_noaas_numbers(self):  # as its service gives them one by one
+        self.assertEqual(openmap.sea(21.3, -157.8), {"at": [21, -158], "sea": [12.3, 15.86, 6.21, 2.24]})  # Honolulu, out of the older model
+        self.assertEqual(openmap.sea(18.4, -66.1)["at"], [18, -67])
+        self.assertAlmostEqual(sealevel.level(18.5, -66.5), -44.45, 2)
+        self.assertAlmostEqual(sealevel.level(61.5, -150.5), 5.33, 2)
 
-        def get(url, *_):
-            asked.append(url)
-            lat, lon = (float(p.split("=")[1]) for p in url.split("?")[1].split("&"))
-            return url, json.dumps({"geoidHeight": -30 + lat / 100 + lon / 1000}).encode(), {}
-        load, save = lambda name, other: json.loads(json.dumps(kept.get(name, other))), lambda name, v: kept.update({name: v})
-        a = openmap.sea(42.65, -73.75, get, load, save)
-        self.assertEqual(a["at"], [42, -74])
-        self.assertEqual(a["sea"], [-29.654, -29.653, -29.644, -29.643])
-        openmap.sea(42.1, -73.1, get, load, save)
-        self.assertEqual(len(asked), 4)
-        openmap.sea(42.1, -72.9, get, load, save)
-        self.assertEqual(len(asked), 6)
+    def test_between_the_corners_and_over_the_edge(self):
+        a, b = sealevel.level(41, -90), sealevel.level(41, -89.5)
+        self.assertAlmostEqual(sealevel.level(41, -89.75), (a + b) / 2, 6)
+        self.assertEqual(sealevel.level(17.5, -157), sealevel.level(18, -157))  # a bit south of the grid its edge still counts
+        for lat, lon in ((48.86, 2.29), (0, -90), (30, -145)):
+            self.assertIsNone(sealevel.level(lat, lon))
+            with self.assertRaises(ValueError):
+                openmap.sea(lat, lon)
         with self.assertRaises(ValueError):
-            openmap.sea(91, 0, get, load, save)
-
-
-class Geoid(unittest.TestCase):
-    def test_alaska_and_hawaii_have_the_older_model(self):
-        self.assertNotIn("model", openmap.geoid(42, -90))
-        self.assertNotIn("model", openmap.geoid(18, -67))  # Puerto Rico has the new one
-        for lat, lon in ((61, -151), (21, -158)):
-            self.assertTrue(openmap.geoid(lat, lon).endswith("&model=13"))
+            openmap.sea(91, 0)
 
 
 class Skyline(unittest.TestCase):

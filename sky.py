@@ -5,8 +5,9 @@ hear (open data, ODbL). None of them learns where one flies: they are only asked
 """
 import json, math, re, threading, time, urllib.error, urllib.parse
 
+import sealevel
+
 FAA = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/{}/FeatureServer/0/query?"
-GEOID = "https://geodesy.noaa.gov/api/geoid/ght?"
 METAR = "https://aviationweather.gov/api/data/metar?"
 PLANES = {"lol": "https://api.adsb.lol/v2/point/{:.1f}/{:.1f}/{}",  # open data (ODbL), 500 questions a day, more for those who feed it
           "fi": "https://opendata.adsb.fi/api/v3/lat/{:.1f}/lon/{:.1f}/dist/{}"}  # one a second, for personal use. Whoever asks agrees to its terms, so only when somebody has picked it
@@ -109,15 +110,8 @@ def place(row, col, get):
         if (r := runway(f)) and (a := fields.get(f["properties"]["AIRPORT_ID"])):
             a["runways"].append(r)
     points = lambda layer, more: [{"id": f["properties"]["IDENT"], "at": [round(v, 5) for v in f["geometry"]["coordinates"][:2]], **more(f["properties"])} for f in _ask(get, layer, box, "*") if f.get("geometry") and f["properties"].get("IDENT")]
-    corners = []
-    for lat, lon in ((south, west), (south, west + 0.5), (south + 0.5, west), (south + 0.5, west + 0.5)):
-        try:
-            corners.append(json.loads(get(GEOID + urllib.parse.urlencode({"lat": lat, "lon": lon}))[1])["geoidHeight"])
-        except (OSError, ValueError, KeyError):
-            corners = None  # outside of the United States
-            break
     return {"version": VERSION, "read": int(time.time()), "airspace": space, "grid": grid, "fields": list(fields.values()), "navaids": points("NAVAIDSystem", lambda p: {"name": p.get("NAME_TXT"), "kind": p.get("CLASS_TXT")}),
-            "fixes": points("DesignatedPoints", lambda p: {}), "sea": corners and [round(c, 2) for c in corners]}
+            "fixes": points("DesignatedPoints", lambda p: {})}
 
 
 def around(lat, lon, get, load, save):
@@ -135,9 +129,8 @@ def around(lat, lon, get, load, save):
             except (OSError, ValueError, KeyError):
                 if not known or known.get("version") != VERSION:
                     raise
-    u, v = lon * 2 - col, lat * 2 - row
-    sea = known["sea"] and sum(h * k for h, k in zip(known["sea"], ((1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v)))
-    return {**known, "square": [row, col], "sea": sea and round(sea, 2)}
+    sea = sealevel.level(lat, lon)
+    return {**known, "square": [row, col], "sea": None if sea is None else round(sea, 2)}
 
 
 def _again(key, seconds, make):

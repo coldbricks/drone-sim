@@ -1141,7 +1141,7 @@ class Page(BaseHTTPRequestHandler):
                 near = sorted(((row, col) for row in range(int(lat * 100 // 1) - 2, int(lat * 100 // 1) + 3) for col in range(int(lon * 100 // 1) - 2, int(lon * 100 // 1) + 3)), key=lambda q: math.hypot(q[0] + .5 - lat * 100, q[1] + .5 - lon * 100))
                 return ({"squares": openmap.ahead(lat, lon, get, DATA / "open", [(square, *q) for q in near] + [(aerial, *q) for q in near[:9]])},)
             case "GET", "/api/open/sea":
-                return (openmap.sea(float(ask["lat"]), float(ask["lon"]), get, load, save),)
+                return (openmap.sea(float(ask["lat"]), float(ask["lon"])),)
             case "GET", ("/api/open/photos" | "/api/open/high"):
                 return *openmap.square(path.rsplit("/", 1)[1], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "open"), "max-age=864000"
             case "GET", "/api/aerial":
