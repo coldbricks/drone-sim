@@ -2,7 +2,7 @@
 const BY = { CRASH: 'DRONE CRASHES INTO', BOMB: 'BOMB HITS', METEOR: 'METEOR HITS', AIRSTRIKE: 'AIRSTRIKE HITS', EARTHQUAKE: 'EARTHQUAKE ROCKS', FLARE: 'FIRE AT' };
 /** The line in large letters. arm: what was thrown, what: what it hit. */
 export const headline = (arm, what) => (arm ? `${BY[arm] ?? (/TONS?$/.test(arm) ? `${arm} OF STEEL HIT` : `${arm} HITS`)} ${what}` : `${what} COMES APART`);
-const WORDS = { house: 'HOUSE', flats: 'APARTMENT BUILDING', shed: 'GARAGE', office: 'OFFICE BUILDING', works: 'FACTORY', shop: 'STORE', school: 'SCHOOL', church: 'CHURCH', parking: 'PARKING GARAGE', bridge: 'BRIDGE', tank: 'TANK', '': 'BUILDING' };
+const WORDS = { house: 'HOUSE', flats: 'APARTMENT BUILDING', shed: 'GARAGE', office: 'OFFICE BUILDING', works: 'FACTORY', shop: 'STORE', school: 'SCHOOL', church: 'CHURCH', parking: 'PARKING GARAGE', canopy: 'GAS STATION', bridge: 'BRIDGE', tank: 'TANK', '': 'BUILDING' };
 /** What a building is called on the air. name: its own, if it has one, kind: what the map says it is, plan: how ours was drawn. */
 export const called = ({ name = '', kind = '', plan = '' } = {}) => (name || (WORDS[plan === 'tank' ? plan : kind ?? ''] ?? kind)).toUpperCase();
 export const dollars = (v) => `$${Math.round(v).toLocaleString('en-US')}`;

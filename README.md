@@ -125,6 +125,10 @@ slowly, and come down. Put a bomb at the foot of a 250-foot smokestack, and down
 **Gas stations** are where they really are. The EPA knows every place with fuel tanks in the ground, the maps know the roof next to it, and the sim builds what is under it: columns, islands, pumps, now and then a parked car. A small ball takes down one end of the roof.
 Tear off a pump, though, and it burns first, then it goes, and so does the next one, all along the row. At night the lights under the roof shine on whoever fills up there. Only the color of the bands goes by the name. There are no signs of real brands.
 
+<img src="docs/gas-station.avif" width="100%" alt="A gas station at night, bright under its white roof. A steel ball tears a pump off, it explodes, then the next one, until the whole roof flies apart over a row of fireballs. Then the same from above">
+
+<sub>One ball of 12 tons. Filmed by the sim's own replay over the open map, without Google. Map data © OpenStreetMap contributors, aerial photos NYS ITS GIS, USDA NAIP and USGS, buildings FEMA, fuel tanks EPA.</sub>
+
 **Bombs fall from any height**, through the same air as everything else: from 3,800 feet that takes 11 seconds, and four in a row end up in the same crater. Every one of them digs it deeper. Drop as many as you like: each one goes off when it gets there, also ninety in nine
 seconds. And no two in a row sound alike, because what you hear are 22 real explosions, recorded on film for the movies long ago.
 
