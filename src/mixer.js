@@ -10,6 +10,7 @@ export const KNOBS = {
   room: ['RADIO NOISE', 'What is behind the voices on the radio'],
   world: ['SURROUNDINGS', 'Wind, birds, crickets, the city'],
   crash: ['CRASHES', 'What breaks, burns and explodes'],
+  sirens: ['SIRENS', 'Police, fire engines and ambulances'],
   bells: ['ALERTS', 'The calm tones, and the voice in the cockpit'],
 };
 /** How much louder a knob makes it: 1 at 100 %, nothing at 0, and in between the way an ear hears it. */

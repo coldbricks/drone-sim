@@ -30,6 +30,7 @@ import { World } from './world.js';
 import { RUN } from './strike.js';
 import { ARMS, KINDS, Wreck, nameOf } from './wreck.js';
 import { NEWS } from './clearances.js';
+import { Calls } from './calls.js';
 import { News } from './news.js';
 import { Talk } from './tracon.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
@@ -49,6 +50,7 @@ import { Roadway } from './roadway.js';
 import { Crash } from './crash.js';
 import { Curb } from './curb.js';
 import { PROPS } from './props.js';
+import { CARS } from './drivers.js';
 import { Dares, DARES } from './dares.js';
 import { dollars } from './bill.js';
 import { SkyList, whereabouts } from './skylist.js';
@@ -272,6 +274,7 @@ const actions = {
     if (landing?.on) landing.stop?.();
     wreck.clear();
     news.clear();
+    calls.clear();
     ruined.clear();
     saw = null;
     crash?.clear();
@@ -743,6 +746,19 @@ function newsroom(dt, now) {
 }
 newsroom.far = 0;
 
+/** Those who come when something blows up, see calls.js. Where that is counts in meters to the east and south on Earth, as the scene may get a new middle. */
+const calls = new Calls({ send: ({ at }, what, n) => roadway?.call(world.toWorld(at.lat, at.lon, at.h, _heli), what, n), home: (n) => roadway?.leave(n) }), howled = new Map(), SIRENS = { firetruck: 'fire', ambulance: 'ambulance' };
+let dispatched = 0;
+const spot911 = (p) => { const at = world.toEarth(p); return { at, x: at.lon * 111320 * Math.cos(Math.round(at.lat) * RAD), y: 0, z: -at.lat * 110950 }; };
+function dispatch(dt, now) {
+  if (play !== 'wreck' || !roadway || roadway.mode === 'off') { if (calls.sites.length) calls.clear(); ears.sirens([]); return; }
+  if (now > dispatched) { dispatched = now + 0.5; calls.tick(now, roadway.rescue.length); const what = calls.sites.length && ears.wants; if (what) roadway.tune(what); }
+  const list = [];
+  if (!replay?.on) for (const [id, kind, on] of roadway.rescue) { const c = on && roadway.car(id); if (!c) continue; const far = c.at.distanceTo(camera.position), was = howled.get(id) ?? far; howled.set(id, far); list.push({ id, what: SIRENS[CARS[kind].name] ?? 'police', far, toward: (was - far) / Math.max(dt, 0.004) }); }
+  if (!list.length) howled.clear();
+  ears.sirens(list, slowly());
+}
+
 /** It comes apart: in a hard crash, or too high. From here on the pieces fall on their own, and one watches from outside. */
 function breakUp(speed, high = false) {
   const { ram, far } = drone.kind, hit = drone.crashed?.vel; // how it hit, before it bounced off
@@ -842,6 +858,7 @@ async function go(a) {
   curtain(a.name, '', a.story);
   skies?.fresh();
   news.home();
+  calls.clear();
   world.hurry(true);
   const at = a.start ?? a.spot;
   if (again || !wreck.travel(at.lat, at.lon)) { wreck.clear(); crash?.clear(); curb?.clear(); ruined.clear(); }
@@ -1162,6 +1179,7 @@ function onward(t) {
   notice(dt, !drone.landed && !drone.crashed && !drone.auto && drone.vel.length() < 0.6 && !slewing && !replay?.on && play !== 'rescue' && document.hasFocus());
   const raid = skies && !busy && wreck?.raider();
   const paper = skies && !busy && wreck ? newsroom(dt, t / 1000) : null;
+  if (!busy && wreck) dispatch(dt, t / 1000);
   if (skies) skies.extra = [...(paper ? [paper] : []), ...(raid ? [{ hex: '1a', type: 'C130', call: '', army: true, free: true, down: false, speed: RUN.speed, at: { ...world.toEarth(raid.at), way: (Math.atan2(raid.way.x, -raid.way.z) * 180 / Math.PI + 360) % 360, bank: 0, climb: raid.climb } }] : [])];
   if (skies && !busy) skies.tick(dt, { drone, earth: world.toEarth(drone.pos), agl: env.ground === null ? null : drone.pos.y - env.ground, flying: !drone.landed && !drone.crashed && !slewing && !watched, camera, size, high: vr.on ? { angle: 0.021 } : 15 * size.y / innerHeight, clear: play === 'wreck', plain: play === 'rescue' || Boolean(landing?.blind), dot: wreck.dot, night: Math.min(1, Math.max(0, (2 - sunNow.height) / 8)) });
   if (roadway && !busy) {
@@ -1661,7 +1679,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
       failed: (why, worked) => say(worked ? 'THE DEMOLITION STOPPED. START OVER (F10) BRINGS IT BACK.' : /WebGPU|too small/.test(why) ? `WRECK DOES NOT RUN HERE: ${why}` : 'THE DEMOLITION STOPPED. Reload the page.', 'warn', 9),
       cost: (bill) => { if (!replay.on) judge(bill); },
       boom: (at, reach, out, wet) => {
-        if (!replay.on) { crash?.boom(at, reach, out); curb?.boom(at, reach, out); if (skies) news.bang(world.toEarth(at), performance.now() / 1000, reach); }
+        if (!replay.on) { crash?.boom(at, reach, out); curb?.boom(at, reach, out); if (skies) news.bang(world.toEarth(at), performance.now() / 1000, reach); calls.bang(spot911(at), performance.now() / 1000, reach); }
         if (reach > 7) aside2('big', 3200);
         const d = at.distanceTo(camera.position), near = at.distanceTo(drone.pos);
         ears.boom(d, slowly(), true, reach, wet);
@@ -1726,9 +1744,10 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     $('newton').hidden = !paged;
     $('newtonOn').setAttribute('aria-pressed', paged);
     roadway = new Roadway({ world, light, terrain, renderer, hour: () => hourIs });
-    crash = new Crash({ wreck, roadway, told: { took: (n, kind) => aside2(/truck|tractor|trailer/.test(kind) ? 'truck' : /bus/.test(kind) ? 'bus' : 'car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
+    crash = new Crash({ wreck, roadway, told: { took: (n, kind) => aside2(/truck|tractor|trailer|garbage/.test(kind) ? 'truck' : /bus/.test(kind) ? 'bus' : 'car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
     curb = new Curb({ world, light, wreck, roadway, ask: (row, col) => api(`curb?row=${row}&col=${col}`) });
     roadway.told.posts = (d) => curb.posts(d);
+    roadway.told.siren = (what, d) => ears.horn(what, d);
     curb.start(renderer).catch((e) => { curb.trouble = String(e.message ?? e); });
     taste();
     wreck.paved = (at, half, n, into) => roadway.paved(at, half, n, into);

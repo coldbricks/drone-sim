@@ -19,8 +19,25 @@ export const BUILT = {
   boxtruck: { front: [0.95, 0.82, 3.62], back: [1.1, 1.0, -3.7], low: [1.1, 0.5, 2.5, 2.1, 3.65], high: [1.25, 0.95, 3.26, -3.7, 1.95] },
   tractor: { front: [0.95, 1.0, 3.62], back: [0.4, 0.8, -3.7], low: [1.1, 0.4, 1.9, -0.6, 3.7], high: [1.2, 1.2, 3.8, 0.2, 2.2] },
   schoolbus: { front: [0.9, 1.0, 4.2], back: [1.0, 1.25, -4.38], low: [1.25, 0.5, 1.9, -4.35, 4.3], high: [1.3, 1.5, 3.25, -4.35, 3.2] },
+  garbage: { front: [0.81, 0.96, 4.2], back: [0.74, 0.66, -4.2], red: 0.4, low: [1.19, 0.45, 2.5, 2.1, 4.25], high: [1.32, 0.55, 3.15, -4.15, 2.15] },
+  firetruck: { front: [0.89, 1.27, 4.46], back: [0.94, 0.66, -4.78], red: 9, low: [1.25, 0.5, 1.6, -4.75, 4.75], high: [1.25, 1.5, 2.7, -4.4, 4.3] },
+  ambulance: { front: [0.8, 1.01, 3.58], back: [1.1, 0.52, -3.32], red: 9, low: [1.03, 0.4, 1.4, -3.3, 3.6], high: [1.24, 0.45, 2.61, -3.29, 0.9] },
+  citybus: { front: [0.92, 1.12, 5.82], back: [1.14, 1.24, -5.7], low: [1.27, 0.43, 1.65, -5.9, 5.9], high: [1.26, 1.6, 2.97, -5.85, 5.5] },
+  police: { front: [0.69, 0.69, 2.46], back: [0.63, 0.82, -2.52], low: [0.93, 0.24, 1.02, -2.65, 2.62], high: [0.72, 1, 1.52, -1.6, 1] },
+  service: { front: [0.77, 1.18, 2.86], back: [0.81, 1.4, -2.74], red: 1.3, low: [1.06, 0.42, 1.4, -2.9, 2.95], high: [0.95, 1.4, 2.05, -2.7, 1.45] },
+  towtruck: { front: [0.76, 1.04, 4.12], back: [0.86, 0.7, -3.62], low: [1.25, 0.45, 1.35, -4.1, 2.2], high: [1.15, 0.6, 2.72, 2.2, 4.1] },
+  taxi: { front: [0.69, 0.7, 2.44], back: [0.64, 0.83, -2.52], low: [0.93, 0.24, 1.02, -2.62, 2.6], high: [0.72, 1, 1.52, -1.6, 1] },
+  mail: { front: [0.78, 1.05, 2.64], back: [0.86, 1.48, -2.74], low: [1.03, 0.38, 1.3, -2.8, 2.85], high: [0.98, 1.3, 2.12, -2.72, 1.75] },
   trailer: { front: null, back: [0.98, 1.02, -7.3], red: 0.8, low: [0.9, 0.3, 1.1, -6.6, -3.9], high: [1.29, 1.05, 4.08, -7.28, 7.28] },
 };
+
+/** The lights of those who come when something happens: [how far to the left, how high, how far ahead, red 0, blue 1 or white 2, seen from everywhere 0, from the front 1 or from behind -1]. They flash in turns: the odd ones, then the even ones. */
+export const FLASH = {
+  police: [[0.36, 1.62, -0.3, 0, 0], [-0.36, 1.62, -0.3, 1, 0], [0.28, 0.62, 2.68, 1, 1], [-0.28, 0.62, 2.68, 0, 1], [0.42, 1.12, -2.0, 0, -1], [-0.42, 1.12, -2.0, 1, -1]],
+  firetruck: [[0.48, 2.74, 3.5, 0, 0], [-0.48, 2.74, 3.5, 0, 0], [0.98, 0.95, 4.5, 0, 1], [-0.98, 0.95, 4.5, 2, 1], [1.12, 2.45, -4.45, 0, -1], [-1.12, 2.45, -4.45, 0, -1]],
+  ambulance: [[1.0, 2.38, 0.98, 0, 1], [-1.0, 2.38, 0.98, 0, 1], [0.34, 2.38, 0.98, 2, 1], [-0.34, 2.38, 0.98, 0, 1], [1.04, 2.38, -3.34, 0, -1], [-1.04, 2.38, -3.34, 0, -1]],
+};
+const FLASHES = Object.keys(FLASH).map((name) => CARS.findIndex((c) => c.name === name));
 
 /** Where one of them is, for a vertex shader. who.x is its number, who.y its color. In its own frame z is ahead, y up and x to its left. */
 const PLACE = /* glsl */`
@@ -70,7 +87,7 @@ export class Cars {
       const get = (k, color) => new TextureLoader().loadAsync(`goods/${name}_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
       const [shapes, c, n, m] = await Promise.all([shape(`cars/${name}.glb`), get('c', true), get('n'), get('m')]), { gray, axles, back } = shapes.get('near').userData, k = this.#kinds[i] = { maps: [c, n, m] }, rear = [-CARS[i].len / 2 + 0.6, BUILT[name].red ?? 0]; // only what is behind this, and higher than that, is a lamp
 
-      if (back && back[1] < 1.3 && name !== 'trailer') this.back[i].set(back[0], back[1], back[2]);
+      if (back && back[1] < 1.3 && BUILT[name].red === undefined) this.back[i].set(back[0], back[1], back[2]);
       const fine = this.#skin({ map: c, normalMap: n, roughnessMap: m }, gray, axles, rear), plain = this.#skin({}, gray, axles, rear);
       for (const level of ['near', 'less', 'far', 'dot']) {
         const from = shapes.get(level), g = new InstancedBufferGeometry();
@@ -149,7 +166,7 @@ export class Cars {
     const spots = { front: { value: names.map(({ front }) => new Vector3(...(front ?? [0, -99, 0]))) }, back: { value: this.back = names.map(({ back }) => new Vector3(...back)) } };
     this.lamps = add(CORNERS(6), new ShaderMaterial({ uniforms: { ...about, ...spots }, transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
       vertexShader: `${PLACE} uniform vec3 front[${N}], back[${N}], airLoss; uniform float pixel, dark, clock, airMurk; varying vec2 vAt; flat varying vec3 vInk;
-        void main() { Car c = car(who.x); int n = int(position.z + .5); float side = n % 2 == 0 ? 1. : -1., brakes = mod(c.lit, 2.) >= 1. ? 1. : 0., l = c.lit >= 4. ? -1. : c.lit >= 2. ? 1. : 0., on = 0., wide = .16, way = 1.; vec3 f = front[c.kind], b = back[c.kind], p = vec3(0.), ink = vec3(0.);
+        void main() { Car c = car(who.x); int n = int(position.z + .5); float side = n % 2 == 0 ? 1. : -1., brakes = mod(c.lit, 2.) >= 1. ? 1. : 0., turns = mod(c.lit, 8.), l = turns >= 4. ? -1. : turns >= 2. ? 1. : 0., on = 0., wide = .16, way = 1.; vec3 f = front[c.kind], b = back[c.kind], p = vec3(0.), ink = vec3(0.);
           if (n < 2) { p = vec3(side * f.x, f.y, f.z); ink = vec3(1., .95, .85); on = f.y < 0. ? 0. : .12 + 2.6 * dark; wide = .15 + .1 * dark; }
           else if (n < 4) { p = vec3(side * b.x, b.y, b.z); ink = vec3(1., .035, .02); on = .85 * dark + brakes * (1. + 1.6 * dark); way = -1.; wide = .14 + .05 * brakes; }
           else { bool flash = l != 0. && fract(clock * 1.45 + fract(who.x * .37)) < .52; p = n == 4 ? vec3(l * f.x * 1.12, f.y, f.z - .1) : vec3(l * b.x * 1.04, b.y + .05, b.z); way = n == 4 ? 1. : -1.; ink = vec3(1., .42, .03); on = flash && !(n == 4 && f.y < 0.) ? 1.6 : 0.; wide = .12; }
@@ -157,6 +174,21 @@ export class Cars {
           float big = max(wide * mix(.55, 1., dark), one * 1.15) + .0024 * far * glare, thin = min(1., wide * wide * 9. / (one * one)); on *= n < 4 ? mix(smoothstep(18., 90., far), 1., dark) : 1.; vInk = ink * on * smoothstep(-.02, .22, toward) * (1. + .8 * glare) * mix(thin, 1., .35 * dark) * mix(1., 1. / (1. + far / 700.), dark) * exp(-(airLoss.g + airMurk) * far); vAt = position.xy;
           mv = pulled(mv, .3); mv.xy += position.xy * big * 2.2; gl_Position = dot(vInk, vec3(1.)) < .004 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv; }`,
       fragmentShader: 'uniform float heatOn; varying vec2 vAt; flat varying vec3 vInk; void main() { float r = dot(vAt, vAt); if (r > 1. || heatOn > .5) discard; gl_FragColor = vec4(vInk * (exp(-r * 7.) + .5 * smoothstep(.22, .06, r)) * (1. - r), 0.); }' }), MOST, 3);
+    // the flashing lights: who.y says whose they are, see FLASH. Each side has its turn, about once a second and a half, with two short flashes in it
+    const TURN = 'float turn(float id, float side) { return fract(clock * 1.35 + fract(id * .377) + side * .5); }', LIT = FLASHES.length * 6, flash = { flashAt: { value: Object.values(FLASH).flatMap((l) => l.map(([x, y, z, ink, way]) => new Vector4(x, y, z, 10 * ink + way + 1))) } };
+    this.flashes = add(CORNERS(6), new ShaderMaterial({ uniforms: { ...about, ...flash }, transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor,
+      vertexShader: `${PLACE} uniform vec4 flashAt[${LIT}]; uniform vec3 airLoss; uniform float pixel, dark, clock, airMurk; varying vec2 vAt; flat varying vec3 vInk; ${TURN}
+        void main() { Car c = car(who.x); int n = int(position.z + .5); vec4 f = flashAt[int(who.y + .5) * 6 + n]; float kind = floor(f.w / 10. + .01), way = f.w - 10. * kind - 1., t = turn(who.x, n % 2 == 0 ? 0. : 1.), on = t < .12 || (t > .2 && t < .34) ? 1. : 0.;
+          vec3 ink = kind < .5 ? vec3(1., .03, .02) : kind < 1.5 ? vec3(.06, .16, 1.) : vec3(1., .96, .9);
+          vec4 mv = modelViewMatrix * vec4(c.at + c.left * f.x + c.up * f.y + c.ahead * f.z, 1.); float far = length(mv.xyz), toward = dot(normalize(cameraPosition - (modelMatrix * vec4(c.at, 1.)).xyz), normalize(mat3(modelMatrix) * c.ahead)) * way, one = far * pixel;
+          float wide = .15 + .1 * dark, big = max(wide, one * 1.5) + .0042 * far * (.35 + .65 * dark), thin = min(1., wide * wide * 14. / (one * one)); vInk = ink * on * (way == 0. ? 1. : smoothstep(-.05, .2, toward)) * (kind < 1.5 && kind > .5 ? 2.2 : 1.35) * (1.5 + 2.2 * dark) * mix(thin, 1., .3 + .5 * dark) * exp(-(airLoss + airMurk) * far); vAt = position.xy;
+          mv = pulled(mv, .35); mv.xy += position.xy * big * 2.2; gl_Position = on < .5 ? vec4(2., 2., 2., 1.) : projectionMatrix * mv; }`,
+      fragmentShader: 'uniform float heatOn; varying vec2 vAt; flat varying vec3 vInk; void main() { float r = dot(vAt, vAt); if (r > 1. || heatOn > .5) discard; gl_FragColor = vec4(vInk * (exp(-r * 8.) + .6 * smoothstep(.16, .04, r)) * (1. - r), 0.); }' }), 24, 3);
+    light.glow.add(new Mesh(this.flashes.g, light.glow.material({ uniforms: { ...about, ...flash }, // and at night what they shine on, all around, in soft pulses
+      vertexShader: `${PLACE} uniform vec4 flashAt[${LIT}]; uniform float clock; varying vec2 vAt; flat varying vec3 vInk; ${TURN} ${ONTO}
+        void main() { Car c = car(who.x); int n = int(position.z + .5); vec4 f = flashAt[int(who.y + .5) * 6 + n]; float kind = floor(f.w / 10. + .01), t = turn(who.x, n % 2 == 0 ? 0. : 1.); vec3 ink = kind < .5 ? vec3(1., .03, .02) : kind < 1.5 ? vec3(.05, .14, 1.) : vec3(1., .96, .9);
+          float on = n < 2 ? smoothstep(0., .1, t) * smoothstep(.5, .3, t) : 0.; vInk = ink * on; vAt = position.xy; vec3 w = (modelMatrix * vec4(c.at + c.left * (f.x * 5. + position.x * 17.) + c.ahead * (f.z + position.y * 17.), 1.)).xyz; gl_Position = on <= 0. ? vec4(2., 2., 2., 1.) : onto(w); }`,
+      fragmentShader: `uniform float heatOn, dark; varying vec2 vAt; flat varying vec3 vInk; ${INTO} void main() { float r = dot(vAt, vAt); if (r > 1. || heatOn > .5) discard; gl_FragColor = into(vInk * dark * 2.6 * (1. - r) * (1. - r) / (1. + 9. * r)); }` })), this.group);
   }
 
   /** Pictures onto the graphics card one by one, so that nothing stalls later. */
@@ -245,7 +277,7 @@ export class Cars {
     if (now < this.#due) return;
     this.#due = now + 14;
     for (const l of this.#lists) l.n = 0;
-    const { shades, beams, lamps } = this, put = (l, i, c) => { if (l.n < l.room) { l.d[2 * l.n] = i; l.d[2 * l.n + 1] = c; l.n++; } };
+    const { shades, beams, lamps, flashes } = this, put = (l, i, c) => { if (l.n < l.room) { l.d[2 * l.n] = i; l.d[2 * l.n + 1] = c; l.n++; } };
     let seen = 0;
     for (let i = 0, o = 0; i < ALL; i++, o += NUMBERS) {
       const kind = d[o + 11];
@@ -261,6 +293,7 @@ export class Cars {
       if (i >= MOST) continue; // nobody sits in it
       if (dark > 0.02 && size > 4 && CARS[kind - 1].name !== 'trailer') put(beams, i, c);
       put(lamps, i, c);
+      if (d[o + 8] >= 8 && size > 1.5) put(flashes, i, Math.max(0, FLASHES.indexOf(kind - 1)));
     }
     this.seen = seen;
     for (const l of this.#lists) { l.g.instanceCount = l.n; if (l.n) { l.a.clearUpdateRanges(); l.a.addUpdateRange(0, 2 * l.n); l.a.needsUpdate = true; } }

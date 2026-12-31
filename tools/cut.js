@@ -2,7 +2,7 @@
 import { THINGS } from '../src/house.js';
 import { Kit, PIECES, SKIN, spin } from '../src/kit.js';
 import { PROPS } from '../src/props.js';
-import { VEHICLES } from '../src/vehicles.js';
+import { GROWN, VEHICLES } from '../src/vehicles.js';
 
 /** How much farther a model reaches than its boxes along x, y and z: a car has mirrors. */
 const OVER = { car: [1.09, 1, 1], suv: [1.12, 1, 1], pickup: [1.17, 1, 1], boxtruck: [1.23, 1, 1.01], tractor: [1.21, 1.02, 1], schoolbus: [1.19, 1, 1], trailer: [1, 1, 1] };
@@ -70,6 +70,7 @@ export function fit({ position, normal, uv, index }, boxes) {
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], from = [...low], to = [...high];
   for (let i = 0; i < position.length; i++) { const k = i % 3; low[k] = Math.min(low[k], position[i]); high[k] = Math.max(high[k], position[i]); }
   for (const b of boxes) { const r = reach(b); for (let k = 0; k < 3; k++) { from[k] = Math.min(from[k], b.p[k] - r[k]); to[k] = Math.max(to[k], b.p[k] + r[k]); } }
+  if (boxes.grown) for (let k = 0; k < 3; k++) { from[k] = low[k] * boxes.grown; to[k] = high[k] * boxes.grown; } // it is in meters already, only smaller
   (boxes.over ?? []).forEach((o, k) => { const m = (from[k] + to[k]) / 2, r = (to[k] - from[k]) / 2 * o; from[k] = m - r; to[k] = m + r; });
   const scale = low.map((v, k) => (to[k] - from[k]) / Math.max(1e-6, high[k] - v)), spot = spots(position), shell = shells(spot, index), room = new Map(), wheels = new Map();
   position = Float64Array.from(position, (v, i) => from[i % 3] + (v - low[i % 3]) * scale[i % 3]);
@@ -144,4 +145,4 @@ export function cut(model, boxes) {
   return out;
 }
 
-export const boxesOf = (what) => { const k = new Kit(); if (THINGS[what]) THINGS[what](k, () => 0.5); else if (VEHICLES[what]) VEHICLES[what](k, undefined, () => 0.5, true); else if (PROPS[what]) PROPS[what].build(k, true); else k[what](); return Object.assign(k.list.filter((b) => !b.style || b.style < PIECES || what === 'car' || VEHICLES[what] || PROPS[what]), { over: OVER[what] }); }; // a car is not furniture
+export const boxesOf = (what) => { const k = new Kit(); if (THINGS[what]) THINGS[what](k, () => 0.5); else if (VEHICLES[what]) VEHICLES[what](k, undefined, () => 0.5, true); else if (PROPS[what]) PROPS[what].build(k, true); else k[what](); return Object.assign(k.list.filter((b) => !b.style || b.style < PIECES || what === 'car' || VEHICLES[what] || PROPS[what]), { over: OVER[what], grown: GROWN[what] }); }; // a car is not furniture

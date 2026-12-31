@@ -9,7 +9,7 @@ const GRID = SIZES.grid, CALM = 0.05; // slower than this counts as standing sti
 let last = null; // where everything was a moment ago, when it is about to fall asleep
 let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null, burns = false, doze = false; // doze: something burns, but nothing moves. The time goes on, and nobody has to work for it
 const CALMED = 7; // so many seconds after the worst everything goes by the calm rules (smash.js, late). What still trembles three seconds later is held tight, until something new happens
-let lull = 0, flow = 0, least = Infinity; // how many seconds nothing new began to fall, how many things move by now, and the fewest that did since
+let lull = CALMED, flow = 0, least = Infinity; // how many seconds nothing new began to fall (at first everything is calm, or a ruin that comes back would crumble once more), how many things move by now, and the fewest that did since
 let calm = 0; // when the next explosion may be: one after the other, or the picture stands still
 let stamp = 0; // counts everything that is added: a report that was on its way already does not have the newest things yet
 const born = new Map(); // balls and parts of the drone: their own number -> stamp
@@ -200,7 +200,7 @@ const jobs = {
   quake({ hard, long }) { quake = { hard, long, t: 0 }; wake(); },
   gone({ ids }) { sweep((id) => ids.includes(id)); },
   sweep({ balls, parts }) { sweep((id) => (id > 0 ? balls : parts)); },
-  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = calm = 0; hung = -1; run = n; broken = lull = flow = 0; least = Infinity; awake = burns = doze = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
+  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = calm = 0; hung = -1; run = n; broken = flow = 0; lull = CALMED; least = Infinity; awake = burns = doze = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
   /** n steps. back: memory that can be used again. The next question may come while this one is still being worked on. */
   async tick({ n, p, v, wide, back, single: one = false }) {
     if (back) spare.push(back);

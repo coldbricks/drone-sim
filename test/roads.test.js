@@ -71,6 +71,12 @@ test('traffic by the hour: the rush is the most, trucks drive at night', () => {
   near(all, 1, 0.03, 'over the day it comes out even:');
 });
 
+test('where one sees a smooth rise that the maps know nothing of, the road follows it. A row of parked cars is no rise', () => {
+  const lie = (top) => { const n = net([map({ a: [-200, 0], b: [200, 0] }, [{ on: 'a b', count: [500, 0, 0, 0.1, 0.5, 0] }])], ...HERE); drape(n, () => 100, top); return n.edges[0].lanes[0]; }, hump = (x) => 100 + 1.9 * Math.exp(-((x / 60) ** 4));
+  const t = lie((x) => hump(x)), u = lie((x) => 100 + (((x % 6.1) + 6.1) % 6.1 < 4.6 ? 1.5 : 0)), v = lie((x) => 100 + (Math.abs(x) < 60 ? 6 + 2 * Math.sin(x) : 0));
+  for (let i = 0; i < t.n; i++) { assert.ok(Math.abs(t.y[i] - hump(t.x[i])) < 0.45, `${t.y[i]} at ${t.x[i]}`); assert.ok(Math.abs(u.y[i] - 100) < 0.25, `on the cars: ${u.y[i]}`); assert.ok(Math.abs(v.y[i] - 100) < 0.25, `in the trees: ${v.y[i]}`); }
+});
+
 test('the road lies on the ground, goes straight over a bridge, and follows what one sees unless that is a tree', () => {
   const at = (m, ground, top, off) => { const n = make(m); drape(n, ground, top, off); return n; };
   const valley = (x) => (Math.abs(x) < 60 ? 80 : 100), way = map({ a: [-400, 0], b: [-70, 0], c: [70, 0], d: [400, 0] }, [{ on: 'a b' }, { on: 'b c', bridge: 1 }, { on: 'c d' }]);

@@ -2,6 +2,7 @@
 // Browsers stay silent until the first key or click on a page.
 import { LEAF, MADE } from './kit.js';
 import { KNOBS, Mixer } from './mixer.js';
+import { LOOPS, RATE } from './sirens.js';
 
 const VOICES = 26, SOUND = 343, ALL = 0.55; // at once, meters per second, and how loud all of it is
 const LARGE = Array.from({ length: 11 }, (_, k) => `blast-${k + 1}`), SMALL = Array.from({ length: 11 }, (_, k) => `blast-${k + 12}`); // real explosions from old film sound: long ones that roll on, and short dry ones, see tools/film_booms.py
@@ -101,6 +102,8 @@ export class Ears {
     this.#ends = [];
     this.#rung = {};
     this.#last = 0;
+    this.#heard = this.#horns;
+    this.#horns = new Map();
     this.on = true;
     this.at = 0;
     this.ctx = this.#make(new OfflineAudioContext(2, Math.ceil(seconds * rate), rate));
@@ -112,6 +115,7 @@ export class Ears {
     const c = this.ctx, { on, ...rest } = this.#kept;
     Object.assign(this, rest, { on, at: null });
     this.#kept = null;
+    this.#horns = this.#heard;
     this.#ends = [];
     this.#rung = {};
     this.#last = 0;
@@ -360,6 +364,40 @@ export class Ears {
     m.g.gain.setTargetAtTime(this.on && far !== null ? 0.85 * near : 0, now, 0.15);
     m.low.frequency.setTargetAtTime(220 + 5200 * near * near, now, 0.15); // far away only the slap is left
     m.s.playbackRate.setTargetAtTime(SOUND / (SOUND - Math.max(-90, Math.min(90, toward))), now, 0.2);
+  }
+
+  #horns = new Map(); // number of who has it -> { s, low, g }
+  #heard = null; // and those one hears, while a clip gets its own
+  #loops = {};
+  #asked = {};
+  /** Which siren somebody has to work out next, or nothing. That takes a tenth of a second, so it is done beside the picture (commute.js), before anybody needs it. */
+  get wants() { const now = performance.now(), what = this.ctx && Object.keys(LOOPS).find((k) => !this.#loops[k] && !(now - this.#asked[k] < 5000)); if (what) this.#asked[what] = now; return what; }
+  /** Here it is. */
+  horn(what, d) { if (!this.ctx) return; const b = this.#loops[what] = this.ctx.createBuffer(1, d.length, RATE); b.copyToChannel(d, 0); }
+  /** Who drives around with a siren on: { id, what: see LOOPS, far: meters, toward: how fast it comes closer, in m/s } each. Only the closest three, or one hears nothing else anymore. */
+  sirens(list, slow = 1) {
+    const c = this.ctx, all = this.#horns;
+    if (!this.#plays || (!list.length && !all.size)) return;
+    const near = this.on ? list.toSorted((a, b) => a.far - b.far).slice(0, 3) : [], now = this.#now;
+    for (const [id, m] of all) if (!near.some((o) => o.id === id)) { m.g.gain.setTargetAtTime(0, now, 0.25); m.s.stop(now + 1.5); all.delete(id); }
+    for (const { id, what, far, toward } of near) {
+      const b = this.#loops[what];
+      if (!b) continue;
+      let m = all.get(id);
+      if (!m) {
+        m = { s: c.createBufferSource(), low: c.createBiquadFilter(), g: c.createGain() };
+        Object.assign(m.s, { buffer: b, loop: true });
+        m.low.type = 'lowpass';
+        m.g.gain.value = 0;
+        m.s.connect(m.low).connect(m.g).connect(this.bus.sirens);
+        m.s.start(now, (id * 1.37) % b.duration); // no two of them howl together
+        all.set(id, m);
+      }
+      const close = Math.min(1, 42 / (far + 28));
+      m.g.gain.setTargetAtTime(0.3 * close, now, 0.12);
+      m.low.frequency.setTargetAtTime(420 + 6500 * close ** 1.2, now, 0.12);
+      m.s.playbackRate.setTargetAtTime(slow * (0.985 + 0.03 * ((id * 0.618) % 1)) * SOUND / (SOUND - Math.max(-90, Math.min(90, toward))), now, 0.15);
+    }
   }
 
   /** The rush of air around a drone that falls, 0 to 1. */

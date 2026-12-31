@@ -1,6 +1,7 @@
 // What the traffic worker does with the messages of the page. No worker in here, so the tests can talk to it, too.
 import { Count, Drivers, NUMBERS, corridor, grade } from './drivers.js';
 import { posts, shown } from './posts.js';
+import { LOOPS } from './sirens.js';
 import { STEP as SAMPLE, drape, local, net } from './roads.js';
 
 export const STEP = 50; // squares per degree, as in roads.py
@@ -133,12 +134,19 @@ export class Commute {
     d.poses(out);
     const paint = [], from = this.#born, { lat, lon } = this.net;
     for (let i = d.cars.length; i--;) { const c = d.cars[i]; if (c.born <= from) break; paint.push(c.id, c.paint); if (c.tow >= 0) paint.push(c.tow, c.paintTow); this.#born = Math.max(this.#born, c.born); }
-    const crashed = d.crashed.splice(0).map((c) => c.id), reply = { at, out, paint, crashed, cars: d.cars.length, lat, lon, lights: shown(this.net), made: this.made };
+    const crashed = d.crashed.splice(0).map((c) => c.id), reply = { at, out, paint, crashed, rescue: d.rescue.map((c) => [c.id, c.kind, c.siren]), cars: d.cars.length, lat, lon, lights: shown(this.net), made: this.made };
     if (this.#watch) this.#look(dt, reply);
     return { reply, move: [out.buffer] };
   }
 
   take({ id }) { this.drivers?.take(id); }
+
+  /** Something blew up there: one of those has to come. what: see RESCUE in drivers.js, site: a number for the place. Answers with how far it has to drive, or null when nobody can. */
+  call({ x, z, what, site }) { return { reply: { called: this.drivers?.call(x, z, what, site) ?? null, what, site } }; }
+  /** What a siren sounds like: worked out here, where nobody has to wait for it. */
+  siren({ what }) { const d = LOOPS[what](); return { reply: { siren: d, what }, move: [d.buffer] }; }
+  /** And they can go home again: all of them, or those from one place. */
+  leave({ site = null }) { this.drivers?.leave(site); }
 
   /** How high the roads are around a spot, seen from above: n by n, rows from north to south, NaN beside them. */
   pave({ x: x0, z: z0, half, n, id }) {

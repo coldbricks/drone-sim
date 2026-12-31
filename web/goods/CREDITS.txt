@@ -18,3 +18,10 @@ made from "Low Poly WWII Style 500lb Bomb" by Pippa (Peter Primini, https://sket
 https://sketchfab.com/3d-models/low-poly-wwii-style-500lb-bomb-c6f4e1adb6f940ae83d0386e79d5ca1c
 License: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
 Changed: turned, smoothed, and its picture made smaller (tools/bomb.mjs).
+
+garbage, firetruck, ambulance, citybus, police, service, towtruck, taxi, mail (here and in web/cars):
+made from "Generic civil service vehicles pack" by Comrade1280 (https://sketchfab.com/comrade1280)
+https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465
+License: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
+Changed: taken out of the pack, turned, made as large as real ones, their pictures put together into one, cut into pieces,
+simpler shapes for far away (tools/service.mjs, tools/goods.mjs, tools/cars.mjs).

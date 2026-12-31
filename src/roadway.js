@@ -16,6 +16,7 @@ export class Roadway {
   walled = 0; // how many lanes something lies on
   shut = 0; // on how many lanes of one road nobody gets through anymore
   crashed = []; // who could not stop anymore, until somebody asks
+  rescue = []; // who was called, see call(): [number, kind, is its siren on]
   #worker = null;
   #frame = null; // { lat, lon, m }
   #queue = [];
@@ -47,7 +48,7 @@ export class Roadway {
   /** off, clock: as many as there are at this hour of the day, rush: as at the worst time. */
   async turn(mode) {
     this.mode = mode;
-    if (mode === 'off') { this.group.visible = false; this.#worker?.terminate(); this.#worker = null; this.#queue = []; this.#asked = 0; this.#frame = null; this.about = this.lights = null; this.drove = this.walled = 0; this.crashed = []; this.cars.gone.fill(0); this.#gone.clear(); this.#log = []; this.#taken = []; this.#film = null; for (const ok of this.#paves.values()) ok(null); this.#paves.clear(); this.watched = null; return; }
+    if (mode === 'off') { this.group.visible = false; this.#worker?.terminate(); this.#worker = null; this.#queue = []; this.#asked = 0; this.#frame = null; this.about = this.lights = null; this.drove = this.walled = 0; this.crashed = []; this.rescue = []; this.cars.gone.fill(0); this.#gone.clear(); this.#log = []; this.#taken = []; this.#film = null; for (const ok of this.#paves.values()) ok(null); this.#paves.clear(); this.watched = null; return; }
     if (!this.#worker) {
       this.#worker = new Worker('roads-worker.js', { type: 'module' });
       this.#worker.onmessage = ({ data }) => this.#hear(data);
@@ -72,6 +73,8 @@ export class Roadway {
     if (d.roads) { this.trouble = null; this.about = d.roads; this.#looked = null; return; }
     if (d.posts) { this.told.posts?.(d); return; }
     if (d.watch !== undefined) { this.watched = d.watch; return; }
+    if (d.called !== undefined) { this.told.called?.(d); return; }
+    if (d.siren) { this.told.siren?.(d.what, d.siren); return; }
     if (d.walled !== undefined) { this.walled = d.walled; this.shut = d.closed; return; }
     if (d.paved) { this.#paves.get(d.id)?.(d.paved); this.#paves.delete(d.id); return; }
     if (!d.out) return;
@@ -195,6 +198,7 @@ export class Roadway {
     for (const [i, until] of this.#gone) if (d.at > until) { this.cars.gone[i] = 0; this.#gone.delete(i); } // from here on that number belongs to nobody, or to somebody new
     this.#spare.push(d.out);
     this.drove = d.cars;
+    this.rescue = d.rescue;
     this.lights = { made: d.made, state: d.lights };
     if (d.crashed.length) { this.crashed.push(...d.crashed); if (this.crashed.length > 40) this.crashed.splice(0, this.crashed.length - 40); }
   }
@@ -219,6 +223,17 @@ export class Roadway {
     const p = _e.copy(pos).applyMatrix4(_m.copy(this.group.matrixWorld).invert());
     this.#worker.postMessage({ do: 'watch', x: p.x, z: p.z });
   }
+
+  /** Something blew up there: police, a fire engine or an ambulance has to come. pos: in the scene, site: a number for the place. told.called gets the answer. */
+  call(pos, what, site) {
+    if (!this.#worker || !this.#frame) return;
+    const p = _e.copy(pos).applyMatrix4(_m.copy(this.group.matrixWorld).invert());
+    this.#worker.postMessage({ do: 'call', x: p.x, z: p.z, what, site });
+  }
+  /** Has a siren worked out: told.siren gets it. */
+  tune(what) { this.#worker?.postMessage({ do: 'siren', what }); }
+  /** They can go home: all of them, or those from one place. */
+  leave(site = null) { this.#worker?.postMessage({ do: 'leave', site }); }
 
   /** What lies on the road: see walls() in commute.js, in the frame of the group. */
   walls(m, move = []) { if (!m.grids) this.walled = this.shut = 0; this.#worker?.postMessage({ do: 'walls', ...m }, move); }

@@ -315,7 +315,7 @@ export function net(squares, lat, lon, { half = 3000, mid = [0, 0], joined = [] 
 
 /** Puts the net onto the ground. ground(x, z): how high the bare ground is, top(x, z): how high what one sees from above is, each may say null. off: how much higher the picture lies than the ground, everywhere the same. last(x, z): the best guess where both say null. */
 export function drape(net, ground, top = () => null, off = 0, last = () => null) {
-  const near = (t, i) => { const x = t.x[i] * net.flip, z = t.z[i], g = ground(x, z), h = top(x, z); return [g === null ? null : g + off, h, g === null && h === null ? last(x, z) : null]; };
+  const near = (t, i) => { const k = Math.min(t.n - 2, Math.floor(i)), u = i - k, x = (t.x[k] + (t.x[k + 1] - t.x[k]) * u) * net.flip, z = t.z[k] + (t.z[k + 1] - t.z[k]) * u, g = ground(x, z), h = top(x, z); return [g === null ? null : g + off, h, g === null && h === null ? last(x, z) : null]; };
   for (const e of net.edges) {
     const l = e.link, spans = [];
     let s = 0;
@@ -337,11 +337,18 @@ export function drape(net, ground, top = () => null, off = 0, last = () => null)
 
 /** One lane. spans: where it is on a bridge or in a tunnel, as places in it. */
 function lay(t, near, spans) {
-  const n = t.n, y = new Float64Array(n), known = new Uint8Array(n), lift = new Float64Array(n), seen = new Uint8Array(n);
+  const n = t.n, y = new Float64Array(n), known = new Uint8Array(n), lift = new Float64Array(n), seen = new Uint8Array(n), more = new Float64Array(n).fill(NaN); // more: how much higher it looks than the ground is said to be
   for (let i = 0; i < n; i++) {
     const [g, h, any] = near(t, i);
     if (g !== null) { y[i] = g; known[i] = 1; } else if (h !== null) { y[i] = h; known[i] = 2; } else if (any !== null) { y[i] = any; known[i] = 3; }
-    if (g !== null && h !== null && Math.abs(h - g) < 1.1) { lift[i] = h - g; seen[i] = 1; }
+    if (g !== null && h !== null) { more[i] = h - g; if (Math.abs(h - g) < 1.1) { lift[i] = h - g; seen[i] = 1; } }
+  }
+  for (let i = 0; i < n; i++) if (!seen[i] && Math.abs(more[i]) < 3.6) { // trees, trucks and parked cars are ragged, when one looks at every meter. What runs along smoothly is the ground itself, and what they said about it is wrong there
+    let s0 = 0, s1 = 0, s2 = 0, y0 = 0, y1 = 0, y2 = 0, all = 0;
+    for (let d = -12; d <= 12; d++) { const k = i + d / t.step; if (k < 0 || k > n - 1) continue; all++; const [g, h] = near(t, k); if (g === null || h === null) continue; const v = h - g; s0++; s1 += d; s2 += d * d; y0 += v; y1 += v * d; y2 += v * v; }
+    if (s0 < 8 || s0 < 0.8 * all) continue;
+    const b = (s0 * y1 - s1 * y0) / (s0 * s2 - s1 * s1), a = (y0 - b * s1) / s0, left = (y2 - a * y0 - b * y1) / s0; // a line through it, and what does not lie on that
+    if (left < 0.03) { lift[i] = more[i]; seen[i] = 1; }
   }
   if (known.includes(0) && known.some((k) => k)) for (let i = 0; i < n; i++) if (!known[i]) { let d = 1; while (!known[i - d] && !known[i + d]) d++; y[i] = known[i - d] ? y[i - d] : y[i + d]; } // a gap: as high as what is next to it
   for (const [a, b, p] of spans) { // a bridge goes straight from the one end to the other: nothing under it counts

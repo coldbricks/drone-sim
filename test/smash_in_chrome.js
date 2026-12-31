@@ -146,12 +146,13 @@ window.aside = async (kind, [x0, z0] = [0, 0]) => { // x0, z0: miles from the mi
     ball: 1, mass: 32660, made: MADE.steel, grip: 0.5, v: [-26, 2, -26] });
   let r, broke = 0;
   for (let k = 0; k < 60; k++) { S.late = Math.max(0, Math.min(1, (k / 6 - 4) / 3)); S.steps(20); r = await S.report(); broke += r.broken; if (k > 12 && r.fast < 0.2) break; } // late: like in the wreck-worker, or a wheel would swing on and on. A chimney that is still tipping over goes on tipping when it is back
-  const still = r.fast;
+  const still = r.fast, { late } = S;
   S.remove([ball]);
   const was = r.pose.slice(8 * first, 8 * (first + n)), { down } = r, out = await S.lift(first, pack), holds = (p) => { const h = new Uint32Array(p.hold); let c = 0; for (let k = 0; k < p.m; k++) if (h[76 * k + 2]) c++; return c; };
   let alone = 0, goes = 0;
   for (let k = 0; k < 12; k++) { S.steps(10); r = await S.report(); alone = Math.max(alone, r.fast); goes += r.broken; } // what it does when nobody takes it out
   S.clear();
+  S.late = late; // by the same rules as before, or one would compare two different things
   flat(48, -32); // the physics looks at a place next to it when it comes back
   S.add(Array.from({ length: 5 }, (_, i) => ({ p: [x0 + 80 + 3 * i, 0.5, z0 + 80], s: [1, 1, 1], mass: 400, made: MADE.wood, grip: 0.5 }))); // so it gets other numbers
   const again = S.place(out);
