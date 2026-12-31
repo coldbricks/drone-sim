@@ -1,5 +1,5 @@
 """The lists of buildings, the laser scans and the photos, without the net: what the public services answer is made up here."""
-import base64, json, math, os, struct, sys, tempfile, time, unittest, urllib.parse
+import base64, json, math, os, struct, sys, tempfile, time, unittest, urllib.error, urllib.parse
 from pathlib import Path
 
 TMP = tempfile.TemporaryDirectory()
@@ -47,6 +47,7 @@ class Lists(unittest.TestCase):
             raise OSError("no net")
         server.get = get
         overpass._down.clear()
+        overpass._busy.clear()
         for f in Path(TMP.name).rglob("*.j*"):
             f.unlink()
 
@@ -71,6 +72,29 @@ class Lists(unittest.TestCase):
             server.square(ROW, COL + 3)
         self.answers[first] = house  # and when both are resting they are asked all the same
         self.assertEqual([b["id"] for b in server.square(ROW, COL + 3)], ["w1"])
+
+    def test_who_has_too_much_to_do_is_left_in_peace(self):
+        self.addCleanup(overpass._busy.clear)
+        said, asked = {}, []
+
+        def get(url, *_, **__):
+            asked.append(url)
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", said, None)
+        for headers, wait in (({}, overpass.BUSY), ({"Retry-After": "400"}, 400), ({"Retry-After": "5"}, overpass.BUSY), ({"Retry-After": "99999"}, overpass.MOST), ({"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}, overpass.BUSY)):
+            overpass._busy.clear()
+            asked.clear()
+            said = headers
+            with self.assertRaises(OSError):
+                overpass.ask(get, "?")
+            self.assertEqual(asked, overpass.HOSTS)
+            with self.assertRaises(OSError):
+                overpass.ask(get, "?")
+            self.assertEqual(asked, overpass.HOSTS, "nobody is asked a second time")
+            for until in overpass._busy.values():
+                self.assertAlmostEqual(until - time.time(), wait, delta=3)
+        first, *_ = overpass.HOSTS
+        overpass._busy[first] = time.time() - 1  # its time is over
+        self.assertEqual(overpass.ask(lambda *_, **__: (None, b'{"elements": [1]}', None), "?"), [1])
 
     def test_what_was_read_off_googles_pictures_is_not_kept(self):
         plain = {"areas": [{"id": "a", "name": "A"}, {"id": "b", "name": "B", "light": 960}]}
