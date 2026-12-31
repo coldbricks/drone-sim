@@ -238,9 +238,9 @@ export class Radio {
   get stories() { return this.#bank ? [...this.#bank.bank.moments.keys()] : []; }
   get story() { return this.#last2; }
   /** Something happened, and there is something to say about it. Not every time, or it gets old, and nothing twice before everything else was said once. */
-  moment(what, rest = 25) {
+  moment(what, rest = 25, like = null) {
     const { untrue } = this;
-    const its = new RegExp(`^any-${what}(-\\d+)?$`), all = [...[...this.#lines.keys()].filter((id) => its.test(id)).map((id) => ({ id, name: id })), ...(this.talks === 'all' && this.#bank?.bank.moments.get(what) || []).map((m) => ({ ...m, name: m.text }))].filter((m) => !untrue?.(m.name)), now = performance.now();
+    const its = new RegExp(`^any-${what}(-\\d+)?$`), all = [...[...this.#lines.keys()].filter((id) => its.test(id)).map((id) => ({ id, name: id })), ...(this.talks === 'all' && this.#bank?.bank.moments.get(what) || []).map((m) => ({ ...m, name: m.text }))].filter((m) => !untrue?.(m.name) && (!like || like.test(m.name))), now = performance.now();
     let mine = all.filter((m) => !this.#told.has(m.name));
     if (!mine.length && all.length) { for (const m of all) if (all.length < 3 || m.name !== this.#last2) this.#told.delete(m.name); mine = all.filter((m) => !this.#told.has(m.name)); }
     if (!this.#wanted() || !mine.length || !this.#ready || this.taken || now - (this.#said.get(what) ?? -1e9) < rest * 1000 || (rest && now - this.#joked < 7000)) return false;

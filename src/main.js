@@ -36,6 +36,7 @@ import { Talk } from './tracon.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
 import { DEEP as TALL_STRIP, strip } from './newscast.js';
+import { END as SHOW_ENDS, Fireworks, newYear, season } from './fireworks.js';
 import { TORN, above, blast, hearths, shoved } from './gusts.js';
 import { wash } from './wash.js';
 import { byHand, give } from './slices.js';
@@ -101,6 +102,7 @@ finish.fit();
 light.warm(scene, finish);
 
 let skies = null, skyList = null, radar = null, scopeDue = 0, scoped = localStorage.getItem('drone_radar') === 'on', newton = null, landing = null, needled = '', paged = localStorage.getItem('drone_newton') === 'on', pageDue = 0, roadway = null, operator = null, crash = null, curb = null, aerials = null, desked = localStorage.getItem('drone_desk') === 'on', deskDue = 0, hourIs = 13; // who flies here right now, and whose air it is
+let gala = null, before2 = false, invited = false, partied = false; // the fireworks, whether they made it night, and whether anybody knows about them
 let replay = null, making = null; // watching it again, and the clip that is made of it right now
 const suns = new Map(); // where the sun stood when Google took its pictures of a place, and how hazy it was. Only for as long as this page is open: nothing that was read off those pictures is kept
 let world, course, models, scope, wreck, hangar, search, busy = true, shown = 'photo', sunNow = { ...PHOTO, label: 'PHOTO' }, scopeOn = false, area = null, last = 0, warned = '';
@@ -321,6 +323,7 @@ const actions = {
   sound: () => { ears.toggle(); tools(); mixboard.draw(); },
   replay: () => (replay?.on ? unwatch() : watch()), play: () => { replay.toggle(); filmBar(); }, rewind: () => { replay.again(); filmBar(); }, angle: () => { replay.turn(1); filmBar(); }, takeNext: () => { replay.choose(replay.n + 1); filmBar(); }, takeBack: () => { replay.choose(replay.n - 1); filmBar(); },
   slower: () => { if (!replay?.on) return mode({ S: 'N', N: 'C', C: 'C' }[drone.mode]); replay.gear(1); filmBar(); }, quicker: () => { replay.gear(-1); filmBar(); }, gear: () => { if (replay.speed === SPEEDS.at(-1)) replay.gear(-9); else replay.gear(1); filmBar(); }, clip: () => clip(),
+  show: () => { if (busy || !gala || replay?.on) return; if (gala.on && gala.t < SHOW_ENDS - 9) { gala.stop(); say('ENOUGH FOR TONIGHT', '', 3); } else party(); },
   hot: () => { if (!smashing()) return; wreck.hot = !wreck.hot; localStorage.setItem('drone_hot', wreck.hot ? 'on' : 'off'); learn('hot'); say(wreck.hot ? 'EVERYTHING EXPLODES' : 'ONLY BOMBS EXPLODE', wreck.hot ? 'warn' : '', 2.4); tools(); },
   breaks: () => { breaks = !breaks; localStorage.setItem('drone_breaks', breaks ? 'on' : 'off'); tools(); },
   fleet: () => { panel('fleet'); if (!$('fleet').hidden) hangar?.step(0); }, colors: () => { // one after the other, and the normal camera at the end
@@ -518,7 +521,7 @@ function tools() {
 
 const sim = {
   drone, input, hud, cam,
-  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get radar() { return radar; }, get newton() { return newton; }, get roadway() { return roadway; }, get crash() { return crash; }, get curb() { return curb; }, get aerials() { return aerials; }, get radio() { return radio; }, get operator() { return operator; }, get landing() { return landing; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get radar() { return radar; }, get newton() { return newton; }, get roadway() { return roadway; }, get crash() { return crash; }, get curb() { return curb; }, get aerials() { return aerials; }, get gala() { return gala; }, get radio() { return radio; }, get operator() { return operator; }, get landing() { return landing; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   get trip() { return going; }, // another number whenever one goes somewhere else
@@ -925,7 +928,7 @@ async function go(a) {
 
 // ------------------------------------------------ the picture
 
-const noShadow = () => [sky.dome, body, course?.group, scope?.group, wreck?.group, search?.frame, skies?.planes.group, roadway?.group, curb?.group, aerials?.group, landing?.soup.mesh, landing?.beacons].filter(Boolean); // what is built has a shadow map of its own
+const noShadow = () => [sky.dome, body, course?.group, scope?.group, wreck?.group, search?.frame, skies?.planes.group, roadway?.group, curb?.group, aerials?.group, landing?.soup.mesh, landing?.beacons, gala?.group].filter(Boolean); // what is built has a shadow map of its own
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -1181,6 +1184,7 @@ function onward(t) {
     ears.water(...(wreck.on ? wreck.rush(camera.position) : [0, 999]));
     wreck.wash = blows();
     wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
+    if (gala) festive(dt, air.night ?? 0);
   }
   if (world) { world.beat = vr.on ? 0.6 * vr.beat : pace.every * (pace.refresh || 8); world.batch.gentle = vr.on; world.batch.fade(); }
   if (wreck) wreck.smoke.still = (vr.on ? 1000 / vr.beat : pace.hz) < 100;
@@ -1193,7 +1197,7 @@ function onward(t) {
   const paper = skies && !busy && wreck ? newsroom(dt, t / 1000) : null;
   if (!busy && wreck) dispatch(dt, t / 1000);
   if (skies) skies.extra = [...(paper ? [paper] : []), ...(raid ? [{ hex: '1a', type: 'C130', call: '', army: true, free: true, down: false, speed: RUN.speed, at: { ...world.toEarth(raid.at), way: (Math.atan2(raid.way.x, -raid.way.z) * 180 / Math.PI + 360) % 360, bank: 0, climb: raid.climb } }] : [])];
-  if (skies && !busy) skies.tick(dt, { drone, earth: world.toEarth(drone.pos), agl: env.ground === null ? null : drone.pos.y - env.ground, flying: !drone.landed && !drone.crashed && !slewing && !watched, camera, size, high: vr.on ? { angle: 0.021 } : 15 * size.y / innerHeight, clear: play === 'wreck', plain: play === 'rescue' || Boolean(landing?.blind), dot: wreck.dot, night: Math.min(1, Math.max(0, (2 - sunNow.height) / 8)) });
+  if (skies && !busy) skies.tick(dt, { drone, earth: world.toEarth(drone.pos), agl: env.ground === null ? null : drone.pos.y - env.ground, flying: !drone.landed && !drone.crashed && !slewing && !watched, camera, size, high: vr.on ? { angle: 0.021 } : 15 * size.y / innerHeight, clear: play === 'wreck', plain: play === 'rescue' || Boolean(landing?.blind) || Boolean(gala?.on), dot: wreck.dot, night: Math.min(1, Math.max(0, (2 - sunNow.height) / 8)) });
   if (roadway && !busy) {
     const view = { pos: drone.pos, camera, pixel: wreck.dot, wide: vr.on ? 0.3 : Math.cos(Math.atan(Math.tan(camera.fov * RAD / 2) * Math.hypot(1, camera.aspect))), dark: air.night ?? 0, sea: skies.sky.sea ?? 0, calm: !wreck.hovers };
     if (watched) roadway.film(wreck.clock, view); else roadway.tick(dt * slowly(), view);
@@ -1331,6 +1335,42 @@ function roasts() {
   into = 'IT MELTED OVER THE FIRE.';
   breakUp(4);
 }
+/** The swarm counts down and the fireworks go up, right in front of whoever watches, wherever that is. zero: seconds until midnight. See fireworks.js. */
+function party(zero = 24) {
+  const eye = vr.on ? camera.position.clone() : drone.pos.clone(), way = vr.on ? camera.getWorldDirection(new Vector3()) : new Vector3(Math.sin(drone.yaw), 0, -Math.cos(drone.yaw)), yaw = Math.atan2(way.x, -way.z), foot = eye.clone().add(_blow.set(Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(vr.on ? 190 : 290)); // in the headset one sees more of the sky, so it may fill more of it
+  foot.y = Math.max(eye.y + 34, (world.floorAt(foot.x, foot.z) ?? eye.y - 60) + 58);
+  for (let k = 0; k < 9 && world.hit(eye, _from.copy(foot).sub(eye).normalize().clone(), vr.on ? 175 : 270); k++) foot.y += 24; // over the roofs
+  const c = Math.cos(yaw), s = Math.sin(yaw), ground = (x, z) => { const y = world.floorAt(foot.x + x * c - z * s, foot.z + x * s + z * c); return (y ?? foot.y - 110) - foot.y; };
+  if ((air.night ?? 0) < 0.6) { before2 = true; sim.setLight('night', { quiet: true }); }
+  gala.start({ foot: world.toEarth(foot), yaw, ground, zero, deep: vr.on ? 250 : 330, wind: wreck.wind });
+  if (!vr.on && Math.abs(drone.gimbal) < 60) drone.gimbal = Math.max(drone.gimbal, 7);
+  if (season()) setTimeout(() => radio?.moment('year', 0, /FIREWORKS/), Math.max(0, 1000 * (zero - 19)));
+  $('show').setAttribute('aria-pressed', true);
+}
+/** Once per picture. */
+function festive(dt, night) {
+  if (gala.on) {
+    if (busy) gala.stop(true);
+    else {
+      const eye = camera.position, { lat, lon, h } = gala.foot;
+      gala.tick(dt * slowly(), { at: world.toWorld(lat, lon, h, _blow), eye, right: _from.setFromMatrixColumn(camera.matrixWorld, 0), pixel: wreck.dot, dark: night, ears, slow: slowly() });
+      if (!drone.crashed && !drone.landed && !slewing && !replay?.on && gala.touches(drone.pos, drone.kind.r)) {
+        if (drone.kind.tough) ears.hit(0.5, 3, 1); else { drone.crashed = { vel: drone.vel.clone() }; drone.vel.multiplyScalar(0.2); into = 'THAT WAS ONE OF THE 720 THAT WRITE UP HERE.'; ears.hit(0.7, 3, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(8); }
+      }
+    }
+    if (!gala.on) lightsOn();
+  }
+  gala.glare();
+}
+/** It is over. The night stays: whoever sits in the dark does not want the sun in their face all at once. */
+function lightsOn() { $('show').setAttribute('aria-pressed', false); if (before2 && shown === 'night' && !busy) say(vr.on ? 'LIGHT, IN THE MENU, BRINGS THE DAY BACK' : 'N BRINGS THE DAY BACK', '', 6); before2 = false; }
+/** At midnight on New Year's Eve it starts by itself, and before that somebody says how. */
+setInterval(() => {
+  const now = new Date(), left = new Date(now.getFullYear(), 11, 31, 23, 59, 60) - now;
+  if (busy || !gala || gala.on || replay?.on || play === 'rescue' || document.hidden) return;
+  if (left > 0 && left < 26000 && !partied) { partied = true; party(left / 1000); } else if (!invited && season(now) && performance.now() > 45000 && !drone.crashed) { invited = true; say(`HAPPY ${newYear(now)}! ${vr.on ? 'Y, FIREWORKS' : 'F3'} STARTS THE SHOW`, 'good', 9); }
+}, 1000);
+
 /** Blasts on their way to the drone: as fast as the sound. */
 const waves = [], _blow = new Vector3(), _from = new Vector3();
 function shoves(t) {
@@ -1612,7 +1652,7 @@ const pages = {
     { name: 'JUST FLY', value: 'WEAPONS SAFE', on: play === 'free', act: then(() => { if (play === 'wreck') arm(); else sim.setPlay('free'); }) }, { name: 'WRECK', value: 'WEAPONS HOT', on: play === 'wreck', act: then(() => { if (play !== 'wreck' && play !== 'rescue') arm(); else sim.setPlay('wreck'); }) }, { name: 'ANIMAL RESCUE', on: play === 'rescue', act: go2('rescue') }, { name: 'RINGS', on: play === 'rings', act: then(() => sim.setPlay('rings')) },
     { name: 'DRONE', value: flying(), act: go2('drones') }, { name: 'PLACE', value: area?.name ?? '', act: go2('places') }, { name: 'YOU ARE', value: SEATS[seat.view], act: move }, { name: 'LIGHT', value: sunNow.label, act: actions.light },
     { name: 'THROW', value: armed(), off: play !== 'wreck', act: actions.heavier }, { name: 'BUILD', value: nameOf(wreck.kind), off: play !== 'wreck', act: then(() => { wreck.pick(0); tools(); }) }, { name: replay?.on ? 'END THE REPLAY' : 'WATCH IT AGAIN', on: Boolean(replay?.on), off: !wreck.taped, act: then(actions.replay) }, { name: 'CLEAR IT AWAY', off: play !== 'wreck' || !wreck.any, act: then(actions.clear) },
-    { name: 'DARES', value: `${dares.count} OF ${DARES.length} DONE`, act: go2('dares') }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: agl(HIGH), off: play === 'rescue', act: then(actions.high) }, { name: 'COME HOME', act: then(actions.home) },
+    ...(season() ? [{ name: 'FIREWORKS', value: gala.on ? 'ENOUGH' : `HAPPY ${newYear()}`, on: gala.on, act: then(actions.show) }] : []), { name: 'DARES', value: `${dares.count} OF ${DARES.length} DONE`, act: go2('dares') }, { name: 'ENGINES', value: drone.engines ? 'RUNNING' : 'OFF', act: then(actions.engines) }, { name: agl(HIGH), off: play === 'rescue', act: then(actions.high) }, { name: 'COME HOME', act: then(actions.home) },
     { name: 'SOUND', value: ears.on ? ears.mixer.usual ? 'HOW LOUD IS WHAT' : 'YOUR OWN MIX' : 'OFF', act: go2('sound') }, { name: 'ATC RADIO', value: LISTEN[skies.set.listen], act: actions.listen }, { name: 'PLANES', value: !skies.set.planes ? 'NONE' : skies.set.from === 'sim' ? 'SIMULATED' : 'THE REAL SKY', act: nextSky }, { name: 'TAGS ON YOUR HANDS', value: wishes.tags ? 'WHEN YOU LOOK' : 'OFF', act: () => wishes.untag() },
     { name: 'START OVER', value: 'EVERYTHING IS BACK', act: then(actions.over) }, { name: 'BACK TO THE START', act: then(actions.reset) }, { name: 'VIEW', value: 'PICTURE, HAZE, SIZE, 3D', act: go2('view') }, { name: 'SKY', value: 'PLANES, RADAR, LANDING', act: go2('sky') }, 
     { name: 'EVERYTHING EXPLODES', value: wreck.hot ? 'YES' : 'ONLY BOMBS', off: play !== 'wreck', act: actions.hot }, { name: 'SLOW MOTION', value: wreck.slow ? 'ON' : 'OFF', off: play !== 'wreck', act: actions.slow }, { name: `COMES APART OVER ${Math.round(TOO_HIGH * hud.u.height[0]).toLocaleString('en-US')} ${hud.u.height[1]}`, value: breaks ? 'YES' : 'NO', act: actions.breaks }, { name: 'LEAVE VR', act: () => vr.stop() },
@@ -1629,7 +1669,7 @@ const pages = {
     { name: 'PLANES', value: skies.set.planes ? 'ON' : 'OFF', act: actions.traffic }, { name: 'WHERE THEY ARE FROM', value: skies.set.from === 'sim' ? 'SIMULATED' : skies.invents ? 'SIMULATED FOR NOW' : 'THE REAL SKY', off: !skies.set.planes, act: () => skies.turn('from', skies.set.from === 'sim' ? 'lol' : 'sim') }, { name: 'ATC RADIO', value: LISTEN[skies.set.listen], act: actions.listen }, { name: 'LABELS', value: { radar: 'LIKE ON RADAR', plain: 'IN PLAIN WORDS', off: 'OFF' }[skies.set.tags], act: actions.tags }, { name: 'AIRSPACE', value: skies.set.space ? 'ON' : 'OFF', act: actions.airspace },
     { name: 'DRONE GRID', value: skies.set.grid ? 'ON' : 'OFF', act: actions.grid }, { name: 'A CONTROLLER WATCHES', value: skies.set.watch ? 'YES' : 'NO', act: actions.watched }, { name: 'RADAR', value: scoped ? 'ON YOUR LEFT' : 'OFF', act: actions.radar }, { name: 'RADAR SHOWS', value: `${radar.range} MILES`, off: !scoped, act: () => { if (radar.range === 40) radar.zoom(-9); else radar.zoom(1); } }, { name: 'CHART UNDER IT', value: { vfr: 'VFR', ifr: 'IFR LOW' }[radar.chart] ?? 'NONE', off: !scoped, act: () => radar.under({ vfr: 'ifr', ifr: 'ifr' }[radar.chart] ?? 'vfr') },
     { name: 'TRAFFIC', value: { off: 'NONE', clock: 'AS MUCH AS THERE IS', rush: 'RUSH HOUR' }[roadway.mode], act: actions.roadNext }, { name: 'THE ROAD\'S PAGE', value: desked ? 'ON YOUR RIGHT' : 'OFF', act: actions.road },
-    { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter },
+    { name: 'FIREWORKS', value: gala.on ? 'ENOUGH' : season() ? `HAPPY ${newYear()}` : 'START THE SHOW', on: gala.on, act: then(actions.show) }, { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter },
     { name: 'LAND ON THE NEEDLES', value: landing.on ? 'ONCE MORE' : (([e]) => (e ? `${e.field.id} ${e.name}` : 'NO RUNWAY HERE'))(landing.choices(world.toEarth(drone.pos))), act: then(actions.approach) }, { name: 'LOW CLOUDS', value: landing.clouds ? 'DOWN TO 200 FT' : 'NONE', act: actions.lowClouds }, { name: 'AUTOLAND', value: landing.auto ? 'IT FLIES' : 'YOU FLY', act: actions.autoland }, BACK,
   ] }),
   drones: () => ({ title: 'DRONES', items: [...FLEET.map((k) => ({ name: k.name, value: quick(k.modes.S.h, k.modes.S.surge), on: !hangar.now && drone.kind === k, act: then(() => hangar.fly(null, k)) })), ...hangar.list.slice(0, 11).map((x) => ({ name: x.file.replace(/\.glb$/i, ''), on: hangar.now === x.file, act: then(() => hangar.fly(x)) })), BACK] }),
@@ -1818,6 +1858,9 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     roadway = new Roadway({ world, light, terrain, renderer, hour: () => hourIs });
     crash = new Crash({ wreck, roadway, told: { took: (n, kind) => aside2(/truck|tractor|trailer|garbage/.test(kind) ? 'truck' : /bus/.test(kind) ? 'bus' : 'car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
     curb = new Curb({ world, light, wreck, roadway, ask: (row, col) => api(`curb?row=${row}&col=${col}`) });
+    gala = new Fireworks({ light, told: { zero: () => { if (season()) { say(`HAPPY NEW YEAR ${newYear()}`, 'good', 7); setTimeout(() => radio?.moment('year', 0, /YEAR FROM THE TOWER|YEAR\.$/), 6500); } }, count: (n) => { if (n > 0) ears.chime(n > 3 ? 'near' : 'ring'); }, burst: (at, inch) => { const far = at.distanceTo(drone.pos); if (far < 60) waves.push({ at, reach: 0.14 * inch, gas: false, due: performance.now() + 1000 * far / 343 / Math.max(0.1, slowly()) }); } } });
+    scene.add(gala.group);
+    setTimeout(() => finish.prepare(() => renderer.compileAsync(gala.group, camera, scene)).catch(() => {}), 15000); // so that nothing stops when somebody starts it
     aerials = new Aerials({ world, light, wreck, ask: (row, col) => api(`towers?row=${row}&col=${col}`), told: { fell: (tower, at) => { toppled = true; say(`${feetOf(tower)} OF ${tower.spec.kind === 'stack' ? 'SMOKESTACK' : 'TOWER'}, DOWN`, 'good', 4); aside2('big', 2600); calls.bang(spot911(at), performance.now() / 1000, 14); } } });
     roadway.told.posts = (d) => curb.posts(d);
     roadway.told.siren = (what, d) => ears.horn(what, d);

@@ -479,6 +479,65 @@ export class Ears {
     o.stop(t + 1.2);
   }
 
+  /** Noise or a tone from one side, with its own course. side: -1 is left, 1 is right. */
+  #from(side, t, long, louds) {
+    const c = this.ctx, g = c.createGain(), p = c.createStereoPanner();
+    p.pan.value = Math.max(-0.8, Math.min(0.8, side));
+    g.gain.setValueAtTime(1e-4, t);
+    for (const [at, loud] of louds) g.gain.exponentialRampToValueAtTime(Math.max(1e-4, loud), t + at);
+    g.gain.exponentialRampToValueAtTime(1e-4, t + long);
+    g.connect(p).connect(this.bus.crash);
+    return g;
+  }
+
+  /** A mortar throws a shell of fireworks up: a short dull thump. far: meters, inch: how wide it is. */
+  lift(far, inch, side = 0) {
+    if (!this.on || !this.#plays) return;
+    const c = this.ctx, t = this.#now + far / SOUND, loud = 0.5 * (inch / 6) * Math.min(1, 110 / (far + 40)), o = c.createOscillator();
+    o.frequency.setValueAtTime(118, t); o.frequency.exponentialRampToValueAtTime(41, t + 0.16);
+    o.connect(this.#from(side, t, 0.24, [[0.006, loud], [0.09, 0.5 * loud]]));
+    o.start(t); o.stop(t + 0.3);
+  }
+
+  /** And up there it goes off: a crack, a thump one feels, and what comes back from the houses. crackles: with hundreds of small ones after it. */
+  shell(far, inch, side = 0, crackles = false, slow = 1) {
+    if (!this.on || !this.#plays) return;
+    const c = this.ctx, t = this.#now + far / SOUND, now = this.#now, big = inch / 6, near = Math.min(1, 190 / (far + 60)), pace = 0.4 + 0.6 * slow;
+    this.#shells = this.#shells.filter((at) => at > now - 0.5);
+    if (this.#shells.length > 14) return; // nobody could tell them apart anymore
+    this.#shells.push(now);
+    const loud = 0.95 * big ** 0.8 * near / Math.sqrt(1 + 0.16 * this.#shells.length), hiss = (long, louds, high, low, late = 0) => {
+      const n = c.createBufferSource(), f = c.createBiquadFilter();
+      Object.assign(n, { buffer: this.noise, loop: true }); f.type = 'lowpass';
+      f.frequency.setValueAtTime(high, t + late); f.frequency.exponentialRampToValueAtTime(low, t + late + long);
+      n.connect(f).connect(this.#from(side * (late ? -0.5 : 1), t + late, long, louds));
+      n.start(t + late, Math.random() * 1.5); n.stop(t + late + long + 0.05);
+    };
+    hiss(0.32 / pace, [[0.002, 1.5 * loud], [0.05, 0.5 * loud]], (900 + 5200 * near) * pace, 160); // the crack
+    hiss(2.3 * big ** 0.4 / pace, [[0.03, 0.42 * loud], [0.5, 0.17 * loud]], 420 * pace, 70, 0.16 + 0.1 * Math.random()); // it rolls away
+    const o = c.createOscillator();
+    o.frequency.setValueAtTime(72 * pace / big ** 0.3, t); o.frequency.exponentialRampToValueAtTime(27 * pace, t + 0.42);
+    o.connect(this.#from(0.4 * side, t, 0.6 / pace, [[0.004, 1.35 * loud], [0.16, 0.6 * loud]])); // the thump
+    o.start(t); o.stop(t + 0.7 / pace);
+    if (!crackles) return;
+    const n = c.createBufferSource(), g = c.createGain();
+    n.buffer = this.#crackles(); n.playbackRate.value = pace * (0.85 + 0.3 * Math.random()); g.gain.value = 0.85 * near * big;
+    const p = c.createStereoPanner(); p.pan.value = Math.max(-0.7, Math.min(0.7, side)); n.connect(g).connect(p).connect(this.bus.crash);
+    n.start(t + 1.15 / pace);
+  }
+  #shells = [];
+  #dry = null;
+  /** Two seconds of small dry pops, made once. */
+  #crackles() {
+    if (this.#dry) return this.#dry;
+    const c = this.ctx, r = c.sampleRate, b = c.createBuffer(2, 2 * r, r);
+    for (let k = 0; k < 230; k++) {
+      const at = Math.floor(r * 1.7 * Math.random() ** 0.8), long = r * (0.004 + 0.012 * Math.random()), loud = 0.12 + 0.5 * Math.random() ** 3, side = Math.random();
+      for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch), much = loud * (ch ? side : 1 - side); for (let i = 0; i < 6 * long && at + i < d.length; i++) d[at + i] += much * (Math.random() * 2 - 1) * Math.exp(-i / long); }
+    }
+    return this.#dry = b;
+  }
+
   /** hard: 0 to 1. far: meters. slow: 1, or less in slow motion: everything deeper and longer. */
   hit(hard, made, far, slow = 1) {
     const c = this.ctx, loud = Math.min(1, hard * hard * 1.6) * Math.min(1, 14 / (far + 6));

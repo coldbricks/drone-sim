@@ -11,7 +11,7 @@
 ![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
 [![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
 
-[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Real sky](#the-real-sky) · [Landing](#land-on-the-needles) · [Rush hour](#rush-hour) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
+[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Real sky](#the-real-sky) · [Landing](#land-on-the-needles) · [Rush hour](#rush-hour) · [New Year's Eve](#new-years-eve) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
 
 <img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
@@ -240,6 +240,17 @@ Nobody runs on rails. In every car sits somebody who keeps a distance, wants to 
   the interstate, and it says *HOUSE ON ROADWAY, EXPECT DELAYS*
 - By the clock, or always the worst hour of the day. Counts are there for the United States; elsewhere the kind of road has to do. People drive on the left where they do
 
+## New Year's Eve
+
+Press **F3** (in the headset **Y**, then FIREWORKS), and 720 drones rise from the ground in front of you, line up as a screen in the sky, and count down from ten. At zero they write the year, a heart, a drone made of drones, and behind them the fireworks go up for
+a minute and a quarter. On December 31 it starts by itself, so that zero is midnight on your clock.
+
+<img src="docs/new-year.avif" width="100%" alt="Night over Albany: hundreds of small lights in the sky count three, two, one, then five golden shells burst at once, the city lights up, and the lights write 2027">
+
+<sub>Filmed over the open map, without Google. Map data © OpenStreetMap contributors, aerial photos NYS ITS GIS, USDA NAIP and USGS, buildings FEMA.</sub>
+
+The shells are as big as real ones: a six-inch shell climbs for four seconds and opens 430 feet wide, a twelve-inch one 740. There are peonies, golden willows that hang in the air for six seconds, rings, hearts, crossettes that burst a second time, and mines out of the ground. You see each one before you hear it, because sound takes its time. Every burst lights the smoke of the last one and the streets below. And yes, you can fly into the swarm. Once.
+
 ## Newton's page
 
 Press **NEWTON**, or `'`, and the sim shows its work. In the air: thrust, weight and drag as arrows, to scale and live; what it costs to stay up at every speed, with the speed that keeps you up longest and the one that takes you farthest; how
@@ -327,6 +338,7 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Rings on or off | | O |
 | Ring here, undo ring, with the rings on | A, D-pad left | G, Backspace |
 | Next light: as photographed, morning, evening, night | D-pad right | N |
+| Fireworks, and 720 drones that write in the sky | | F3 |
 | Earlier, later in the day | | , . |
 | Camera settings | Hold right stick in | I |
 | Slew: put the drone anywhere, type an altitude | Hold left stick in | Y |
@@ -505,6 +517,7 @@ smaller shadow maps.
 | The street | `street.js` the houses around the one that breaks, `front.js` what one sees of them from outside, `hues.js` the color of their walls, `doors.js` driveways, garages, front doors and steps |
 | Along the street | `curb.py` what stands where, `curb.js` holds it together, `props.js` what each thing is made of, `posts.js` signs and traffic lights, `stands.js` draws them, `glow.js` the light of lamps and headlights, `gush.js` and `spray.js` water and sparks. `tools/street.mjs` makes the models |
 | A map without Google | Still being built, at <http://127.0.0.1:8107/?open>, for the United States: `openmap.py` gets public photos and heights, `open.js` and `open-worker.js` make a map of them, `plot.js` the ground, `shells.js` and `facade.js` the buildings |
+| New Year's Eve | `fireworks.js`: where every star of every shell is at any moment, in one formula, the swarm and what it writes, and the order of the show |
 | Towers | `towers.py` asks the FAA, `aerials.js` puts them where they belong, `masts.js` what they are built of, their wires and lights, `lattice.js` draws them |
 | Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
 
