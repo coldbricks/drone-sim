@@ -1,5 +1,5 @@
 // What the traffic worker does with the messages of the page. No worker in here, so the tests can talk to it, too.
-import { Count, Drivers, NUMBERS, corridor, grade } from './drivers.js';
+import { Count, Drivers, NUMBERS, RESCUE, corridor, grade } from './drivers.js';
 import { posts, shown } from './posts.js';
 import { LOOPS } from './sirens.js';
 import { STEP as SAMPLE, drape, local, net } from './roads.js';
@@ -63,7 +63,7 @@ export class Commute {
   /** Where the drone is: { lat, lon, sea: how high sea level is over the ellipsoid }. What is missing is fetched, the closest first. */
   async around({ lat, lon, sea = 0, half = 2200 }) {
     const f = this.#frame, spot = f && local(f.lat, f.lon), [x, , north] = spot ? spot(lat, lon, 0) : [Infinity, 0, 0];
-    if (!f || Math.hypot(x, north) > 9000) { this.#frame = { lat, lon }; this.picture = null; this.off = sea; this.drivers = this.net = this.#had = this.#watch = null; return this.around({ lat, lon, sea, half }); }
+    if (!f || Math.hypot(x, north) > 9000) { this.#frame = { lat, lon }; this.picture = null; this.off = sea; if (this.drivers?.rescue.length) this.told?.({ lost: this.drivers.rescue.map((c) => [Object.keys(RESCUE).find((k) => RESCUE[k].kind === c.kind), c.site.n]) }); this.drivers = this.net = this.#had = this.#watch = null; return this.around({ lat, lon, sea, half }); }
     const list = around(lat, lon, half + 300), now = ++this.#run, have = this.#had;
     this.#want = list.map(([r, c]) => `${r},${c}`);
     for (const k of this.#want) { const s = this.#squares.get(k); if (s) s.at = now; }
@@ -104,6 +104,7 @@ export class Commute {
     if (was) for (const c of was.cars) c.was = was.high(c);
     this.#lay();
     this.drivers = new Drivers(fresh, { ...this.#set, seed: this.#run + 7, keep: was, covered });
+    if (this.drivers.lost.length) this.told?.({ lost: this.drivers.lost });
     if (was) { const old = new Map(was.cars.map((c) => [c.born, c.was])); for (const c of this.drivers.cars) { const d = (old.get(c.born) ?? NaN) - this.drivers.high(c); if (Math.abs(d) < 6) c.dy = (c.dy ?? 0) + d; } }
     if (!was) this.#born = 0; // whoever was put on the road since the last step has not been told to anybody yet
     this.drivers.eye = mid;
@@ -142,7 +143,7 @@ export class Commute {
   take({ id }) { this.drivers?.take(id); }
 
   /** Something blew up there: one of those has to come. what: see RESCUE in drivers.js, site: a number for the place. Answers with how far it has to drive, or null when nobody can. */
-  call({ x, z, what, site }) { return { reply: { called: this.drivers?.call(x, z, what, site) ?? null, what, site } }; }
+  call({ x, z, what, site, there }) { return { reply: { called: this.drivers?.call(x, z, what, site, there) ?? null, what, site, there } }; }
   /** What a siren sounds like: worked out here, where nobody has to wait for it. */
   siren({ what }) { const d = LOOPS[what](); return { reply: { siren: d, what }, move: [d.buffer] }; }
   /** And they can go home again: all of them, or those from one place. */

@@ -1,10 +1,12 @@
 // Watching it again. The tape (tape.js) says what happened, wreck.js shows any moment of it, and this here says which moment and from where: the way the director cut it (shots.js), or from wherever one flies the camera.
 // Nothing on the page is touched here, see main.js.
+import { called, headline, spent } from './newscast.js';
+import { PLANS } from './plans.js';
 import { Vector3 } from 'three';
 import { Flown, LONGEST, angles, direct, straight } from './shots.js';
 import { star } from './stars.js';
 
-export const ANGLES = { director: 'DIRECTOR', along: 'BEHIND IT', street: 'FROM THE STREET', above: 'FROM ABOVE', star: 'FOLLOW THE STAR', drone: 'AS IT WAS', free: 'BY HAND' };
+export const ANGLES = { director: 'DIRECTOR', sky: 'SKY ONE', along: 'BEHIND IT', street: 'FROM THE STREET', above: 'FROM ABOVE', star: 'FOLLOW THE STAR', drone: 'AS IT WAS', free: 'BY HAND' };
 export const SPEEDS = [null, 1, 0.5, 0.25, 0.1]; // null: as the director says
 const TICK = 1 / 240, RAD = Math.PI / 180, LOG = LONGEST + 2;
 const YAW = 4, PITCH = 5, ROLL = 6, GIMBAL = 7, WHOLE = 8, RUNS = 9, EYE = 10, TURNED = 13, FOV = 17, FALLS = 18, VEL = 19, SHOWN = 22, KIND = 23; // where things are in a line of the tape: see track() in wreck.js
@@ -131,7 +133,7 @@ export class Replay {
       return !others.some((o) => { const y = inside(e, f, { x: o.at[0], z: o.at[2] }, 0.8 * o.size); return y !== null && y < o.at[1] + o.tall; });
     };
     const from = tape.where(take.from, take);
-    return { star: take.star === undefined || take.to === Infinity ? (take.star = star(tape, take)) : take.star, from: take.from, lead: take.lead, hit, calm: Math.max(take.from + 1, Math.min(about.calm, (hit ?? take.from) + 14)), spot, mid, size, tall, hero: hero?.at ?? null, drone, meteor, boom, eye: from ? from.slice(EYE, EYE + 3) : null, floor, free };
+    return { what: own ? called(own.home ? { name: own.home.b?.name, kind: own.home.b?.kind, plan: own.home.plan?.kind } : own.car ? { kind: 'parked car' } : { kind: PLANS[own.kind]?.name }) : 'QUIET STREET', star: take.star === undefined || take.to === Infinity ? (take.star = star(tape, take)) : take.star, from: take.from, lead: take.lead, hit, calm: Math.max(take.from + 1, Math.min(about.calm, (hit ?? take.from) + 14)), spot, mid, size, tall, hero: hero?.at ?? null, drone, meteor, boom, eye: from ? from.slice(EYE, EYE + 3) : null, floor, free };
   }
 
   /** How long this shot goes on, in seconds. */
@@ -139,6 +141,14 @@ export class Replay {
 
   /** Is the one that flew off so ridiculously in the picture right now? */
   get starring() { const { film, view, facts } = this; return this.on && facts.star && (view === 'star' || film.parts?.[this.#part]?.what === 'star') ? facts.star : null; }
+
+  /** What SKY ONE puts on the air right now, see newscast.js, or null when somebody else has the camera. */
+  get air() {
+    const n = this.#now, { from, hit, what } = this.facts ?? {};
+    if (!this.on || !n || !(this.making ? n.live : this.view === 'sky')) return null;
+    const s = Math.max(0, n.t - (hit ?? from)), yet = hit === null || n.t >= hit;
+    return { head: yet ? headline(this.take?.name ?? '', what) : 'SOMETHING IS ABOUT TO HAPPEN', cost: yet ? spent(this.tape.costs, from, n.t) : 0, clock: `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, s: this.s, first: Math.round(7 * from) };
+  }
 
   /** What came flying: a ball, or the drone itself. { at(t), drone } */
   #hero(take, until) {
@@ -239,7 +249,7 @@ export class Replay {
   #write(dt, camera) {
     this.#real += dt;
     const d = camera.getWorldDirection(_v), e = this.wreck.onTape(camera.position, new Vector3()), l = this.wreck.onTape(_w.copy(camera.position).addScaledVector(d, 20), new Vector3()), log = this.#log;
-    log.push([this.#real, this.#now.t, e.x, e.y, e.z, l.x, l.y, l.z, camera.fov, camera.near]);
+    log.push([this.#real, this.#now.t, e.x, e.y, e.z, l.x, l.y, l.z, camera.fov, camera.near, this.view === 'sky' ? 1 : 0]);
     while (log[0][0] < this.#real - LOG) log.shift();
   }
 

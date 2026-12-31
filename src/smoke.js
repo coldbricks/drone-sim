@@ -122,6 +122,7 @@ const MARCH = /* glsl */`
   }`;
 
 export class Smoke {
+  fan = null; // fan(seconds): somebody blows into it all the time, asked before every step
   still = false; // its grain stands still. With many pictures a second it may change with every one: then the eye takes the mean
   live = 0; // until when (in seconds of the smashing) there may be something in the air
   on = false;
@@ -224,6 +225,9 @@ export class Smoke {
   /** The wind, in meters per second to the east and to the south. Down between the houses there is less of it than on the mast of the airport, and never none at all. */
   blows([u, w]) { const l = Math.hypot(u, w), k = 0.55 * Math.min(l, 11) / (l || 1); this.u.breeze.value.set(l > 1.5 ? k * u : 1, 0, l > 1.5 ? k * w : 0.5); }
 
+  /** The smallest ball it can blow in, in meters. */
+  get finest() { const { value: c } = this.u.cell; return 0.9 * Math.max(c.x, c.y); }
+
   /** Is a spot inside the box? */
   holds(x, y, z) { const b = this.box; return Boolean(b) && Math.abs(x - b.x) < b.half * 0.94 && Math.abs(z - b.z) < b.half * 0.94 && y < b.y + b.high * 0.96 && y > b.y - 3; }
 
@@ -291,7 +295,7 @@ export class Smoke {
     this.#owed = Math.min(this.#owed + dt, 2.5 * STEP);
     const was = this.renderer.getRenderTarget();
     let went = 0;
-    while (this.#owed >= STEP) { this.#owed -= STEP; this.#step(); went++; }
+    while (this.#owed >= STEP) { this.#owed -= STEP; this.fan?.(STEP); this.#step(); went++; }
     if (went) { u.dust.value = this.dust[1].texture; this.#to(this.shine, 'shine'); }
     this.renderer.setRenderTarget(was);
     u.between.value = this.#owed / STEP;

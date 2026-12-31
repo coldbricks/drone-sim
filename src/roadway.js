@@ -74,6 +74,7 @@ export class Roadway {
     if (d.posts) { this.told.posts?.(d); return; }
     if (d.watch !== undefined) { this.watched = d.watch; return; }
     if (d.called !== undefined) { this.told.called?.(d); return; }
+    if (d.lost) { this.told.lost?.(d.lost); return; }
     if (d.siren) { this.told.siren?.(d.what, d.siren); return; }
     if (d.walled !== undefined) { this.walled = d.walled; this.shut = d.closed; return; }
     if (d.paved) { this.#paves.get(d.id)?.(d.paved); this.#paves.delete(d.id); return; }
@@ -224,11 +225,11 @@ export class Roadway {
     this.#worker.postMessage({ do: 'watch', x: p.x, z: p.z });
   }
 
-  /** Something blew up there: police, a fire engine or an ambulance has to come. pos: in the scene, site: a number for the place. told.called gets the answer. */
-  call(pos, what, site) {
-    if (!this.#worker || !this.#frame) return;
+  /** Something blew up there: police, a fire engine or an ambulance has to come. pos: in the scene, site: a number for the place, there: it was there already, and only the road was gone for a while. told.called gets the answer: how far it has to drive, or null when nobody can come. */
+  call(pos, what, site, there = false) {
+    if (!this.#worker || !this.#frame) { this.told.called?.({ called: null, what, site, there }); return; }
     const p = _e.copy(pos).applyMatrix4(_m.copy(this.group.matrixWorld).invert());
-    this.#worker.postMessage({ do: 'call', x: p.x, z: p.z, what, site });
+    this.#worker.postMessage({ do: 'call', x: p.x, z: p.z, what, site, there });
   }
   /** Has a siren worked out: told.siren gets it. */
   tune(what) { this.#worker?.postMessage({ do: 'siren', what }); }

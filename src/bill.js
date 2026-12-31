@@ -8,6 +8,7 @@ const REST = { house: 3.1, shed: 1, garage: 1.8, flats: 5, office: 8, school: 5.
 const WORTH = { tower: 3.2e7, wheel: 2.6e6, bridge: 5.5e6 }; // what the pieces do not show: the radios of a control tower alone cost more than its walls
 const WATCHED = ['toilet', 'bath', 'fridge', 'tv']; // whose flights are measured
 export const PRICE = { sofa: 1400, bed: 1600, chair: 180, shelf: 450, fridge: 2100, bath: 1900, toilet: 420, tv: 1100, dresser: 650, desk: 1900, counter: 9500, table: 900, car: 32000, suv: 46000, pickup: 58000, boxtruck: 72000, tractor: 175000, schoolbus: 135000, trailer: 52000, garbage: 290000, firetruck: 780000, ambulance: 260000, citybus: 560000, police: 61000, service: 115000, towtruck: 145000, taxi: 34000, mail: 58000 };
+const WINDOW = 650; // a pane, somebody who puts it in, and somebody who sweeps the street
 const TREE = 240; // for every meter of its height: what a gardener takes to put a grown one there
 
 /** What one piece costs. s: its size, m: what it is made of. */
@@ -36,11 +37,15 @@ export class Bill {
   total = 0; // dollars
   homes = new Map(); // number of a building -> { all, down: pieces, panes, burst, cost, worth }
   cars = 0; // how many of them are scrap
+  panes = 0; // windows that burst all around
   props = new Map(); // what of the things along the street is broken: name -> how many
   far = {}; // how far the best things flew, in meters: toilet, bath, ...
   #items = new Map();
 
-  clear() { this.total = this.cars = 0; this.props = new Map(); this.far = {}; this.homes = new Map(); this.#items.clear(); }
+  /** So many windows of other buildings, all around a blast. */
+  windows(n) { this.panes += n; this.total += WINDOW * n; }
+
+  clear() { this.total = this.cars = this.panes = 0; this.props = new Map(); this.far = {}; this.homes = new Map(); this.#items.clear(); }
 
   /** A few times a second. built: see wreck.js, now and base: where every piece is and stood (8 numbers each), look: 16 numbers each. */
   take({ built, now, base, look }) {

@@ -29,6 +29,9 @@ export class Hues {
     this.flat.children[0].frustumCulled = false;
   }
 
+  /** Has the card translate it now. In flight that would stop the picture. */
+  warm() { const { renderer } = this, was = renderer.getRenderTarget(); renderer.setRenderTarget(this.target); renderer.compile(this.flat, this.#cam); renderer.setRenderTarget(was); }
+
   get texture() { return this.target.texture; }
 
   /** The dot of a house, or -1 when nobody has looked at it yet. */

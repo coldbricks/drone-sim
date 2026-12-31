@@ -1,11 +1,12 @@
 // Everybody on the road, as one sees them: thousands at once for next to nothing. The worker says where they are ten times a second (drivers.js); the graphics card works out from two such moments where each one is right now, and turns
 // its wheels. There are four shapes of every kind (tools/cars.mjs), the farther away the simpler. Under each lies its shadow, at night there are its lights and what they shine on.
-import { CustomBlending, DataTexture, DoubleSide, DstColorFactor, DynamicDrawUsage, FloatType, Group, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, NearestFilter, OneFactor, RGBAFormat, ShaderMaterial, SrcColorFactor, TextureLoader, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
+import { CustomBlending, DataTexture, DoubleSide, DstColorFactor, DynamicDrawUsage, FloatType, Group, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, Mesh, MeshStandardMaterial, NearestFilter, OneFactor, RGBAFormat, ShaderMaterial, SrcColorFactor, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { AIR_PARS, SH } from './air.js';
 import { CARS, NUMBERS } from './drivers.js';
 import { INTO, ONTO, RIM } from './glow.js';
 import { BLOCKS, OPEN } from './light.js';
 import { shape } from './scans.js';
+import { picture } from './pictures.js';
 
 export const MOST = 4096; // so many bodies at most; a semi has two
 export const PARKED = 1024; // and so many more stand on parking lots, with the numbers after those (lots.js)
@@ -84,7 +85,7 @@ export class Cars {
   /** Gets the models from the server. */
   load() {
     return this.loaded ??= Promise.all(CARS.map(async ({ name }, i) => {
-      const get = (k, color) => new TextureLoader().loadAsync(`goods/${name}_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
+      const get = (k, color) => picture(`goods/${name}_${k}.avif`, Boolean(color));
       const [shapes, c, n, m] = await Promise.all([shape(`cars/${name}.glb`), get('c', true), get('n'), get('m')]), { gray, axles, back } = shapes.get('near').userData, k = this.#kinds[i] = { maps: [c, n, m] }, rear = [-CARS[i].len / 2 + 0.6, BUILT[name].red ?? 0]; // only what is behind this, and higher than that, is a lamp
 
       if (back && back[1] < 1.3 && BUILT[name].red === undefined) this.back[i].set(back[0], back[1], back[2]);

@@ -1,11 +1,12 @@
 // Real furniture instead of plain boxes. The physics knows a sofa as a few boxes (THINGS in house.js); what one sees is a model out of web/goods that tools/goods.mjs
 // has cut along those boxes, and every piece goes where its box goes. So it stands there in one piece, and comes apart with its stuffing showing.
-import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, ShaderMaterial, TextureLoader, Vector4 } from 'three';
+import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, RepeatWrapping, ShaderMaterial, Vector4 } from 'three';
 import { HIGH, LESS, SEEN, TREES, WIDE } from './grow.js';
 import { GOODS, PIECES, SKIN } from './kit.js';
 import { PROPS, pictureOf } from './props.js';
 import { shape } from './scans.js';
 import { VEHICLES } from './vehicles.js';
+import { picture } from './pictures.js';
 
 const MOST = 256; // so many of each kind at most
 const FAR = [0.022, 0.065]; // from where on a tree is one with fewer twigs: when a dot of the picture covers so many meters there
@@ -34,7 +35,7 @@ export class Goods {
 
   /** The trees, see grow.js. All of them wear the same leaves and the same bark. Of each there are three: the farther away it is, the fewer twigs it has. */
   async #forest() {
-    const get = (k, color) => new TextureLoader().loadAsync(`goods/leaves_${k}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, wrapT: RepeatWrapping, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
+    const get = (k, color) => picture(`goods/leaves_${k}.avif`, Boolean(color), { wrapT: RepeatWrapping });
     const [c, n] = await Promise.all([get('c', true), get('n')]);
     for (let i = 0; i < TREES.length; i++) {
       const kind = this.#kinds[GOODS.length + i] = { levels: [], first: [], at: new Map() };
@@ -119,7 +120,7 @@ export class Goods {
 
   #pictures = new Map(); // what several of them share is loaded once
   async #make(what) {
-    const get = (k, color) => { const name = `goods/${pictureOf(what)}_${k}.avif`; if (!this.#pictures.has(name)) this.#pictures.set(name, load(name, color)); return this.#pictures.get(name); }, load = (name, color) => new TextureLoader().loadAsync(name).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
+    const get = (k, color) => { const name = `goods/${pictureOf(what)}_${k}.avif`; if (!this.#pictures.has(name)) this.#pictures.set(name, load(name, color)); return this.#pictures.get(name); }, load = (name, color) => picture(name, Boolean(color));
     const [parts, c, n, m] = await Promise.all([shape(`goods/${what}.glb`), get('c', true), get('n'), get('m')]), [from] = parts.values();
     return this.#model({ what, from, c, n, m });
   }

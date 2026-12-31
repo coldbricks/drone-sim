@@ -18,6 +18,7 @@ export class Tape {
   balls = new Map(); // number -> { r, arm }
   parts = new Map(); // number -> mesh
   way = []; // where drone and camera were: [t, ...], see SAMPLE
+  costs = []; // what all of it had cost by then: [t, dollars], see bill.js
   start = new Float32Array(8 * N); // where everything was before the first frame
   #last = new Float32Array(8 * N); // and where it is by the last one
   #early = []; // the way while nothing moved, by the clock on the wall
@@ -44,6 +45,7 @@ export class Tape {
     this.notes = [];
     this.cast = [];
     this.way = [];
+    this.costs = [];
     this.gone = this.bytes = 0;
     this.balls.clear();
     this.parts.clear();
@@ -101,6 +103,7 @@ export class Tape {
     if (!this.takes.length) this.takes.push({ from, to: Infinity, lead: 0, name: '' });
     while (this.notes.length && this.notes[0].t < from) this.notes.shift();
     this.cast = this.cast.filter((c) => c.to > this.gone);
+    while (this.costs.length > 1 && this.costs[1][0] <= from) this.costs.shift(); // the last one before stays: that much it was already
     if (this.way.length > 400 && this.way[200][0] < from) this.way.splice(0, 200);
   }
 
@@ -118,6 +121,9 @@ export class Tape {
 
   /** The last frame that is not later than t, or -1 if that is before the first one. */
   at(t) { return near(this.frames, t, (f) => f.time); }
+
+  /** What all of it has cost by now. */
+  cost(t, all) { if ((this.costs.at(-1)?.[1] ?? 0) !== all) this.costs.push([t, all]); }
 
   /** Something is thrown, or begins some other way. */
   take(name, t) {

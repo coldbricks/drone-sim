@@ -1,9 +1,10 @@
 // The drones that began as a scan or as a design: the shapes come out of web/drones, what turns, glows and burns is built here. Meters, looking toward -z.
-import { BufferAttribute, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Group, LatheGeometry, LinearMipmapLinearFilter, Matrix4, Mesh, Raycaster, RepeatWrapping, Shape, ShapeGeometry, SphereGeometry, TextureLoader, TorusGeometry, Vector2, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, CylinderGeometry, DoubleSide, Group, LatheGeometry, Matrix4, Mesh, Raycaster, RepeatWrapping, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LEGS } from './drone.js';
 import { kit } from './frames.js';
+import { picture } from './pictures.js';
 
 const UP = Math.PI / 2, RAD = Math.PI / 180, mm = (...p) => p.map((x) => x / 1000);
 
@@ -191,7 +192,6 @@ export async function shape(url) {
 /** Gets one of them from the server and builds it. */
 export async function scan(id, light) {
   const [make, pictures] = BUILD[id], [file, ...skins] = filesOf(id).map((f) => `drones/${f}`);
-  const [parts, ...maps] = await Promise.all([shape(file), ...skins.map((f) => new TextureLoader().loadAsync(f))]);
-  maps.forEach((t, i) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: 'cg'.includes(pictures[i]) ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }));
+  const [parts, ...maps] = await Promise.all([shape(file), ...skins.map((f, i) => picture(f, 'cg'.includes(pictures[i])))]);
   return make(light, { parts, ...Object.fromEntries([...pictures].map((k, i) => [k, maps[i]])) });
 }

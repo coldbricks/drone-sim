@@ -55,6 +55,7 @@ export class Drivers {
   clock = 0;
   crashed = []; // who has just driven into something: whoever smashes things takes these over
   rescue = []; // who was called, see call()
+  lost = []; // and those whose road is not on the map anymore: [what, site]
   counts = { in: 0, out: 0, late: 0, gone: 0 };
   eye = null; // where somebody looks from: [x, z] on the map
   #tidy = 0;
@@ -159,6 +160,7 @@ export class Drivers {
       used.add(c.id); if (c.tow >= 0) used.add(c.tow);
     }
     this.#free = this.#free.filter((i) => !used.has(i));
+    for (const c of old.rescue) if (!used.has(c.id)) this.lost.push([Object.keys(RESCUE).find((k) => RESCUE[k].kind === c.kind), c.site.n]);
     this.cars.sort((a, b) => a.born - b.born);
     const lights = new Map(old.net.lights.flatMap((l) => l.phases.flatMap((p, i) => p.map((e) => [e.key, [l, i]]))));
     for (const l of this.net.lights) { const [o, i] = lights.get(l.phases[0][0]?.key) ?? []; if (o) Object.assign(l, { on: i ? 1 - o.on : o.on, t: o.t, state: o.state, asked: i ? [...o.asked].reverse() : [...o.asked] }); }
@@ -337,10 +339,19 @@ export class Drivers {
 
   // ---------------------------------------------------- when something blew up
 
-  /** Something happened there: one of that kind (RESCUE) comes from somewhere around, as fast as it can. x, z: on the map, site: a number for that place, see leave(). Gives how far it has to drive, in meters, or null when nobody can get there. */
-  call(x, z, what = 'police', site = 0) {
+  /** Something happened there: one of that kind (RESCUE) comes from somewhere around, as fast as it can. x, z: on the map, site: a number for that place, see leave(), there: it has been there for a while already. Gives how far it has to drive, in meters, or null when nobody can get there. */
+  call(x, z, what = 'police', site = 0, there = false) {
     const { kind, over, a } = RESCUE[what], k = CARS[kind], place = { x, z, n: site, tries: 0 }, goal = this.#place(place, k.len);
     if (!goal) return null;
+    if (there) {
+      if (goal.t.cars.some((c) => c.s - c.len < goal.s + 2 && c.s > goal.s - k.len - 2)) return null; // somebody is right there: later
+      const c = this.#make(goal.t, goal.s, 0, kind);
+      if (!c) return null;
+      Object.assign(c, { site: place, goal, there: this.clock || 0.1, aside: SHOULDER, want: SHOULDER, set: { over, a, b: 3, T: 0.8, polite: 0 } });
+      goal.t.parked++;
+      this.rescue.push(c);
+      return 0;
+    }
     const all = ways(goal.t.edge), want = 420 + 480 * this.chance(), { flip } = this.net;
     let best = null, low = Infinity;
     for (const [e, { far }] of all) {

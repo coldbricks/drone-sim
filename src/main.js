@@ -35,6 +35,8 @@ import { News } from './news.js';
 import { Talk } from './tracon.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
+import { DEEP as TALL_STRIP, strip } from './newscast.js';
+import { wash } from './wash.js';
 import { byHand, give } from './slices.js';
 import { PICTURE, WISHES, Wishes } from './wishes.js';
 import { Landing } from './landing.js';
@@ -730,7 +732,7 @@ function reported(what) {
 function newsroom(dt, now) {
   newsdesk.step(now);
   if (play !== 'wreck' || !skies.set.planes) { news.home(); ears.rotor(null); return null; }
-  if (replay?.on) { ears.rotor(null); return null; }
+  if (replay?.on) { ears.rotor(replay.air ? 62 : null); return null; } // whoever watches from up there sits in it
   const eye = world.toEarth(drone.pos), p = news.tick(dt, now, { drone: drone.crashed ? null : eye, floor: (lat, lon) => { world.toWorld(lat, lon, eye.h, _heli); const y = world.floorAt(_heli.x, _heli.z); return y === null ? null : world.toEarth(_heli.setY(y)).h; } });
   if (!p) { ears.rotor(null); return null; }
   world.toWorld(p.at.lat, p.at.lon, p.at.h, _heli);
@@ -747,7 +749,7 @@ function newsroom(dt, now) {
 newsroom.far = 0;
 
 /** Those who come when something blows up, see calls.js. Where that is counts in meters to the east and south on Earth, as the scene may get a new middle. */
-const calls = new Calls({ send: ({ at }, what, n) => roadway?.call(world.toWorld(at.lat, at.lon, at.h, _heli), what, n), home: (n) => roadway?.leave(n) }), howled = new Map(), SIRENS = { firetruck: 'fire', ambulance: 'ambulance' };
+const calls = new Calls({ send: ({ at }, what, n, there) => roadway?.call(world.toWorld(at.lat, at.lon, at.h, _heli), what, n, there), home: (n) => roadway?.leave(n) }), howled = new Map(), SIRENS = { firetruck: 'fire', ambulance: 'ambulance' };
 let dispatched = 0;
 const spot911 = (p) => { const at = world.toEarth(p); return { at, x: at.lon * 111320 * Math.cos(Math.round(at.lat) * RAD), y: 0, z: -at.lat * 110950 }; };
 function dispatch(dt, now) {
@@ -1168,6 +1170,7 @@ function onward(t) {
     ears.roar(wreck.loud, far, slowly());
     ears.fire(wreck.on ? wreck.burning : 0, far);
     ears.water(...(wreck.on ? wreck.rush(camera.position) : [0, 999]));
+    wreck.wash = blows();
     wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
   }
   if (world) { world.beat = vr.on ? 0.6 * vr.beat : pace.every * (pace.refresh || 8); world.batch.gentle = vr.on; world.batch.fade(); }
@@ -1200,7 +1203,7 @@ function tell(t, { rush, sticks }) {
   if (replay?.on) { const w = replay.where(); ears.motor(drone.kind.hum, Boolean(body.visible && w?.engines), Math.min(1.25, (w?.vel.length() ?? 0) / drone.kind.modes.S.h), 0.4, w ? camera.position.distanceTo(w.pos) : 99, replay.rate); } else ears.motor(drone.kind.hum, !busy && !drone.landed && !drone.crashed && !slewing && drone.engines, Math.min(1.25, rush / drone.kind.modes.S.h), Math.min(1, drone.acc.length() / drone.gear.accel), vr.on ? Math.max(1, camera.position.distanceTo(drone.pos) / seat.big) : cam.view === 2 ? camera.position.distanceTo(drone.pos) : 1, wreck?.slow ? 0.3 : 1 - 0.7 * (wreck?.hold ?? 0));
   if (!vr.on && !busy) pace.spent(timer.last, t, Boolean(wreck?.behind), wreck?.load ?? 0);
 
-  if (replay?.on) filmBar(t); else if (!busy) {
+  if (replay?.on) { filmBar(t); broadcast(); } else if (!busy) {
     const above = warn(), next = course.target(_ring), home = { dist: Math.hypot(drone.home.x - drone.pos.x, drone.home.z - drone.pos.z), bearing: bearing(drone.home) };
     hud.thermal(heat, cam.marker);
     hud.draw(drone, { above, home, ring: next && { bearing: bearing(next) }, sticks, found: drone.gear.senses && !drone.crashed ? env.found : null, earth: world.toEarth(drone.pos), light: sunNow.label });
@@ -1281,6 +1284,31 @@ function unwatch() {
   tools();
 }
 
+/** The strip of the news under a picture that SKY ONE's camera shows. c: what to draw on, x, y, w: where, u: how large 1/1080 of a picture is there. */
+let ink = null, inked = '';
+function onAir(c, x, y, w, u, air) {
+  const theme = document.documentElement.dataset.theme ?? document.documentElement.className;
+  if (inked !== theme || !ink) { inked = theme; ink = { font: getComputedStyle(document.body).fontFamily, onAlarm: '#fff', onBrand: css('--bg'), ...Object.fromEntries(['alarm', 'brand', 'text', 'bright', 'muted', 'panel', 'recess', 'border'].map((k) => [k, css(`--${k}`)])) }; }
+  strip(c, x, y, w, u, air, ink);
+}
+/** The same on the page, over the bar of the film. */
+function broadcast() {
+  const page = $('onair'), air = vr.on ? null : replay.air;
+  if (page.hidden === Boolean(air)) page.hidden = !air;
+  if (!air) return;
+  const wide = Math.round(page.clientWidth * devicePixelRatio), u = wide / 1730, high = Math.round(TALL_STRIP * u);
+  if (page.width !== wide || page.height !== high) Object.assign(page, { width: wide, height: high });
+  const c = page.getContext('2d');
+  c.clearRect(0, 0, wide, high);
+  onAir(c, 0, 0, wide, u, air);
+}
+
+/** What the propellers push down right now, for the smoke below, see wash.js. */
+function blows() {
+  const d = replay?.on ? replay.where() : drone, w = d && !d.landed && !d.crashed && (!replay?.on || (d.engines && d.shown)) ? wash({ ...d, kind: d.kind, vel: d.vel, acc: d.acc, power: d.power ?? 1 }) : null;
+  return w && { ...w, at: d.pos };
+}
+
 const clockOf = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 let reeled = '', dragged = false, shone = null;
 /** What the bar under the film says. */
@@ -1346,7 +1374,8 @@ async function clip([width, height] = [1920, 1080]) {
         see(now);
         ears.roar(wreck.loud, 0.6 * camera.position.distanceTo(wreck.spot(replay.facts.spot, _v)), slowly());
         c.drawImage(canvas, 0, 0, width, height);
-        const lines = OPEN ? [credits(clock)] : [credits(clock), `${wreck.town.homes.size ? `${OURS} · ` : ''}For promotional purposes only`], high = Math.round(height / 60), logo = OPEN ? null : $('credit').querySelector('img'), wide = logo ? 5.6 * high : -0.6 * high; // Google wants its logo there, a good fifth taller than the letters
+        const lines = OPEN ? [credits(clock)] : [credits(clock), `${wreck.town.homes.size ? `${OURS} · ` : ''}For promotional purposes only`], high = Math.round(height / 60), logo = OPEN ? null : $('credit').querySelector('img'), wide = logo ? 5.6 * high : -0.6 * high, u = height / 1080, { air } = replay; // Google wants its logo there, a good fifth taller than the letters
+        if (air) onAir(c, 0.05 * width, height - lines.length * high * 1.45 - (TALL_STRIP + 14) * u, 0.9 * width, u, air);
         c.font = `600 ${high}px system-ui, sans-serif`;
         c.textBaseline = 'middle';
         lines.forEach((text, k) => { const y = height - (lines.length - k) * high * 1.45, x = 0.7 * high + (k ? 0 : wide + 0.6 * high); c.fillStyle = 'rgba(0,0,0,.5)'; c.fillRect(0, y, x + c.measureText(text).width + 0.7 * high, high * 1.45); c.fillStyle = '#fff'; c.fillText(text, x, y + high * 0.74); if (!k && logo) c.drawImage(logo, 0.7 * high, y + 0.12 * high, wide, wide * 22 / 105); });
@@ -1748,6 +1777,8 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     curb = new Curb({ world, light, wreck, roadway, ask: (row, col) => api(`curb?row=${row}&col=${col}`) });
     roadway.told.posts = (d) => curb.posts(d);
     roadway.told.siren = (what, d) => ears.horn(what, d);
+    roadway.told.lost = (l) => calls.lost(l);
+    roadway.told.called = ({ called, what, site, there }) => { if (called === null && there) calls.lost([[what, site]]); }; // no road there yet: once more in a while
     curb.start(renderer).catch((e) => { curb.trouble = String(e.message ?? e); });
     taste();
     wreck.paved = (at, half, n, into) => roadway.paved(at, half, n, into);

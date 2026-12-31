@@ -88,14 +88,14 @@ export const STAINS = /* glsl */`
   uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; uniform vec4 lake; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down, wet from 1 on up), how many there are, and how hot the burnt ones still are
   vec3 stains(vec3 p, vec3 n) { // how black it is, how dusty, and how much foam there is, or, below 0, how wet it is
     vec3 all = vec3(0.); float wet0 = 0.;
-    for (int i = 0; i < ${MARKS}; i++) {
+    for (int i = 0; i < ${MARKS}; i++) { // rim0: rays and dust reach farther than the circle in some directions, and nothing may end there as if it were cut
       if (float(i) >= marked) break;
       vec3 d = p - marks[i].xyz; float l = length(d), r = l / marks[i].w, a = soots[i]; if (r > 1. || a == 0.) continue;
-      d /= l + .01; float flat0 = smoothstep(.45, .8, n.y), fine = snowGrain(p * .9) * .6 + snowGrain(p * 2.7) * .4;
+      d /= l + .01; float flat0 = smoothstep(.45, .8, n.y), rim0 = smoothstep(1., .76, r), fine = snowGrain(p * .9) * .6 + snowGrain(p * 2.7) * .4;
       if (a > 1.) { wet0 = max(wet0, (a - 1.) * smoothstep(1., .72, r + .34 * (fine - .5)) * flat0); continue; }
-      if (a > 0.) all.x = max(all.x, a * smoothstep(1., .3, r * (.52 + .85 * snowGrain(d * 6.5 + float(i) * 9.)) + .5 * (fine - .5)) * mix(.3 + .5 * max(0., dot(n, -d)), 1., flat0));
-      else if (a > -1.) all.y = max(all.y, -a * smoothstep(1., .3, r + .7 * (fine - .5)) * mix(.3, 1., flat0) * (.65 + .5 * snowGrain(p * 6.1)));
-      else all.z = max(all.z, (-1. - a) * smoothstep(.12, .62, 1. - r + 1.1 * (fine - .5) + .5 * (snowGrain(p * 5.3) - .5))); // more and more holes toward its rim
+      if (a > 0.) all.x = max(all.x, a * rim0 * smoothstep(1., .3, r * (.52 + .85 * snowGrain(d * 6.5 + float(i) * 9.)) + .5 * (fine - .5)) * mix(.3 + .5 * max(0., dot(n, -d)), 1., flat0));
+      else if (a > -1.) all.y = max(all.y, -a * rim0 * smoothstep(1., .3, r + .7 * (fine - .5)) * mix(.3, 1., flat0) * (.65 + .5 * snowGrain(p * 6.1)));
+      else all.z = max(all.z, (-1. - a) * rim0 * smoothstep(.12, .62, 1. - r + 1.1 * (fine - .5) + .5 * (snowGrain(p * 5.3) - .5))); // more and more holes toward its rim
     }
     if (all.z == 0.) all.z = -wet0;
     return min(all, vec3(1.));

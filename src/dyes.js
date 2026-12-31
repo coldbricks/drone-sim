@@ -13,11 +13,14 @@ export class Dyes {
   constructor(renderer, crowns) {
     this.renderer = renderer;
     this.target = new WebGLRenderTarget(WIDE, WIDE, { type: HalfFloatType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });
-    this.points = new Points(new BufferGeometry(), new ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: crowns, vertexShader: `${DYED}\nvarying vec3 dye; void main() { dye = dyed(position.xy); int k = int(position.z); gl_Position = vec4((vec2(k & ${WIDE - 1}, k / ${WIDE}) + .5) / ${WIDE / 2}. - 1., 0., 1.); gl_PointSize = 1.; }`, fragmentShader: 'varying vec3 dye; void main() { gl_FragColor = vec4(dye, 1.); }' }));
+    this.points = new Points(new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(3), 3)), new ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: crowns, vertexShader: `${DYED}\nvarying vec3 dye; void main() { dye = dyed(position.xy); int k = int(position.z); gl_Position = vec4((vec2(k & ${WIDE - 1}, k / ${WIDE}) + .5) / ${WIDE / 2}. - 1., 0., 1.); gl_PointSize = 1.; }`, fragmentShader: 'varying vec3 dye; void main() { gl_FragColor = vec4(dye, 1.); }' }));
     this.points.frustumCulled = false;
     this.scene = new Scene();
     this.scene.add(this.points);
   }
+
+  /** Has the card translate it now. In flight that would stop the picture. */
+  warm() { const { renderer } = this, was = renderer.getRenderTarget(); renderer.setRenderTarget(this.target); renderer.compile(this.scene, this.#cam); renderer.setRenderTarget(was); }
 
   get texture() { return this.target.texture; }
 

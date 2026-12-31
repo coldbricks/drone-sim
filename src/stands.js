@@ -1,12 +1,13 @@
 // How what stands along the streets is drawn, hundreds of things at once: each in three finenesses (tools/street.mjs), with its shadow on the ground, and at night with the light of its lamps on the road. The wires between power poles are in here, too.
 // Which things there are and where they stand is the business of curb.js. Everything is in the frame of the group: x to the east, y up, z to the south.
-import { BufferAttribute, CustomBlending, DataTexture, DoubleSide, DstColorFactor, DynamicDrawUsage, FloatType, Group, InstancedBufferAttribute, InstancedBufferGeometry, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, NearestFilter, NoBlending, OneFactor, OneMinusSrcAlphaFactor, RGBAFormat, ShaderMaterial, SrcColorFactor, TextureLoader, ZeroFactor } from 'three';
+import { BufferAttribute, CustomBlending, DataTexture, DoubleSide, DstColorFactor, DynamicDrawUsage, FloatType, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, NearestFilter, NoBlending, OneFactor, OneMinusSrcAlphaFactor, RGBAFormat, ShaderMaterial, SrcColorFactor, ZeroFactor } from 'three';
 import { AIR_PARS, SH } from './air.js';
 import { INTO, ONTO, RIM } from './glow.js';
 import { kit } from './kit.js';
 import { BLOCKS, OPEN } from './light.js';
 import { PROPS, heads2, pictureOf } from './props.js';
 import { shape } from './scans.js';
+import { picture } from './pictures.js';
 
 export const NAMES = Object.keys(PROPS);
 const ROOM = { near: 160, less: 320, far: 768 }, NEAR = 150, LESS = 44; // how many of one kind at most, and how many pixels high something has to be for the finer shapes
@@ -58,7 +59,7 @@ export class Stands {
   /** Gets the models from the server. What does not come is not there, the rest is. */
   load() {
     return this.loaded ??= Promise.all(NAMES.map(async (name, i) => {
-      const pic = (k, color) => { const file = `goods/${pictureOf(name)}_${k}.avif`; if (!this.#pictures.has(file)) this.#pictures.set(file, new TextureLoader().loadAsync(file).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: color ? 'srgb' : '', minFilter: LinearMipmapLinearFilter }))); return this.#pictures.get(file); };
+      const pic = (k, color) => { const file = `goods/${pictureOf(name)}_${k}.avif`; if (!this.#pictures.has(file)) this.#pictures.set(file, picture(file, Boolean(color))); return this.#pictures.get(file); };
       const [shapes, c, n, m] = await Promise.all([shape(`curb/${name}.glb`), pic('c', true), pic('n'), pic('m')]), { gray } = shapes.get('near').userData, k = { maps: [c, n, m] }, fine = this.#skin(name, { map: c, normalMap: n, roughnessMap: m }, gray), plain = shapes.has('far') ? this.#skin(name, {}, gray) : null;
       for (const level of ['near', 'less', 'far']) {
         const from = shapes.get(level);

@@ -66,6 +66,17 @@ const around = ({ look, far, angle, high, turn, fov, floor }) => {
   return (t, s) => { const go = turn * RAD * s, i = Math.floor(go / EACH), k = soft(go / EACH - i), [x, z] = at(angle + go); return { eye: [x, y(i) + (y(i + 1) - y(i)) * k, z], look, fov }; };
 };
 
+/** From the helicopter of the news: it circles high above, and the one at the camera has a long lens. First everything around, then closer and closer to what is about to happen, a hand that is a bit too slow when it does, and after a while closer again to what is left.
+ *  size, tall: of the building, reach: how far an explosion goes, 0 when there is none. One sees a hit at once, and feels it when the sound has come that far. */
+const press = ({ look, angle, far, high, way, hit, size, tall, reach }) => {
+  const tight = Math.max(26, 1.5 * size + 0.75 * tall + 9), wide = Math.max(80, 3 * size + 1.7 * tall + 1.2 * reach), away = Math.hypot(far, high), felt = hit === null ? Infinity : hit + away / 343, hand = (t, k) => Math.sin(1.9 * t + k) + 0.6 * Math.sin(4.3 * t + 2.1 * k) + 0.35 * Math.sin(9.7 * t + 0.7 * k); // no hand is quite still
+  return (t, s) => {
+    const a = angle + way * 2.4 * RAD * s, x = Math.cos(a), z = Math.sin(a), since = t - (hit ?? t), closer = hit === null ? soft((s - 1) / 3) : soft((since + 3.6) / 2.2) * (1 - soft((since - 0.4) / 1.5)) + 0.62 * soft((since - 3.4) / 2.6);
+    const shown = wide * (tight / wide) ** closer, jolt = t < felt ? 0 : (reach ? 0.011 : 0.002) * Math.exp((felt - t) / 0.45) * Math.sin(41 * (t - felt)), u = 0.0009 * shown * hand(t, 0), v = 0.0007 * shown * hand(t, 4) + away * jolt - 0.07 * shown; // what matters stands a bit over the middle, the strip is under it
+    return { eye: [look[0] + far * x, look[1] + high + 1.5 * Math.sin(0.31 * s), look[2] + far * z], look: [look[0] - z * u, look[1] + v, look[2] + x * u], fov: 2 * Math.atan(shown / 2 / away) / RAD };
+  };
+};
+
 /** Beside something that flies through the air, as if one flew along: always from the same side, the one from where it is seen best. star: see stars.js. */
 export function follow(star, { floor, free }) {
   const { from, to, at } = star, soft2 = (t, w) => { const sum = [0, 0, 0]; for (const k of [-1, -0.6, -0.25, 0, 0.25, 0.6, 1]) at(t + k * w).forEach((x, i) => { sum[i] += x / 7; }); return sum; }, a = at(from), b = at(to), way = Math.atan2(b[2] - a[2], b[0] - a[0]), when = [0, 0.15, 0.3, 0.45, 0.6, 0.8, 1].map((k) => from + k * (to - from));
@@ -101,7 +112,8 @@ export function angles(o) {
   const above = late(function* () { const q = yield* side(), p = yield* seek({ look: mid, far: wide, high: 0.5 * wide, want: q.angle + q.more * RAD, sweep: 42, ...see }); return around({ look: mid, far: p.far, angle: p.angle, high: p.high, turn: 6.5 * p.way, fov: 44, floor }); });
   const with0 = hero && hit !== null && !o.meteor ? chase({ hero, from: o.from - (o.drone ? o.lead : 0), hit, spot, near: Math.max(9, 0.75 * size + 6, reach + 4), behind: o.drone ? 4.2 : 6, begin: o.eye, lift: o.drone ? 0.9 : 1.1 }) : null;
   const up = hero && o.meteor ? (t, s) => { const c = street(t, s), k = soft((t - end + 0.35) / 0.5); return { ...c, look: mix(hero(Math.min(t, end)), look, k), fov: 62 - 12 * k }; } : null; // from the street up to it
-  return { along: with0 ?? up ?? street, street, above, ...(o.star ? { star: late(function* () { yield; return follow(o.star, o); }) } : {}) };
+  const ring = Math.max(195, 2.2 * tall + 110), sky = Object.assign(late(function* () { const q = yield* side(), p = yield* seek({ look: mid, far: ring, high: 0.62 * ring, want: q.angle - 0.6 * q.more * RAD, sweep: 36, ...see }); return press({ look: mix(mid, spot, 0.35), angle: p.angle, far: p.far, high: p.high, way: p.way, hit, size, tall, reach }); }), { live: true });
+  return { along: with0 ?? up ?? street, street, above, sky, ...(o.star ? { star: late(function* () { yield; return follow(o.star, o); }) } : {}) };
 }
 
 /** What one sees at every moment of a film that is made of several pieces. Each: { from, to, pace(t), cam(t, s), most }: from which moment to which, and at most so many seconds. */
@@ -150,13 +162,13 @@ export function direct(o, cams = angles(o)) {
 }
 
 /** The same take in one go, from one of the cameras. */
-export function straight(o, cam) { return new Program([{ from: o.from - Math.min(o.lead, o.drone ? 1.9 : 0.5), to: o.calm, pace: (t) => pace(t, o.hit), cam }], 90); }
+export function straight(o, cam) { return new Program([{ from: o.from - Math.min(o.lead, cam.live ? 3 : o.drone ? 1.9 : 0.5), to: o.calm, pace: cam.live ? () => 1 : (t) => pace(t, o.hit), cam }], 90); } // live: on television nobody slows time down
 
-/** What somebody flew by hand: list of [real second, moment of the tape, eye x y z, look x y z, fov], as it was watched. Evenly again, whatever the pictures did. */
+/** What somebody flew by hand: list of [real second, moment of the tape, eye x y z, look x y z, fov, near, 1 when it was SKY ONE's], as it was watched. Evenly again, whatever the pictures did. */
 export class Flown {
   constructor(list, longest = LONGEST) { this.list = list; this.long = Math.min(longest, list.at(-1)[0] - list[0][0]); }
   at(s) {
     const { list } = this, x = list[0][0] + s, i = Math.max(1, Math.min(list.length - 1, list.findIndex((r) => r[0] >= x) >>> 0)), a = list[i - 1], b = list[i], cut = b[1] < a[1] - 1e-6 || Math.hypot(b[2] - a[2], b[3] - a[3], b[4] - a[4]) > 4, k = b[0] > a[0] ? Math.max(0, Math.min(1, (x - a[0]) / (b[0] - a[0]))) : 0, y = a.map((v, c) => (cut ? (k < 0.5 ? v : b[c]) : v + (b[c] - v) * k)); // not halfway between two shots
-    return { t: y[1], part: 0, eye: y.slice(2, 5), look: y.slice(5, 8), fov: y[8], near: y[9] };
+    return { t: y[1], part: 0, eye: y.slice(2, 5), look: y.slice(5, 8), fov: y[8], near: y[9], live: y[10] > 0.5 };
   }
 }

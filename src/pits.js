@@ -28,6 +28,7 @@ export function fallen(joules) {
 /** The same where there is asphalt or concrete on the ground: that holds a lot back. About half to two thirds as wide as in a lawn. */
 export const paved = (size) => (size && 0.65 * size.r > 0.5 ? { r: 0.65 * size.r, deep: 0.6 * size.deep } : null);
 
+const THIN = 0.16; // from there on the dirt is drawn as crumbs, see the soil in wreck.js
 export class Pit {
   from = 0; // since when it is there
   on = true;
@@ -79,6 +80,9 @@ export class Pit {
     g.setAttribute('cover', new BufferAttribute(cover, 2));
     g.setIndex(index);
     g.computeVertexNormals();
+    const s = this.solid = new BufferGeometry(); // what throws a shadow: not where only crumbs are left of it, or the ground between them lies in the shadow of dirt that is not there
+    for (const [name, a] of Object.entries(g.attributes)) s.setAttribute(name, a);
+    s.setIndex(index.filter((_, i) => { const t = i - i % 3; return [0, 1, 2].every((c) => cover[2 * index[t + c]] < THIN); }));
   }
 
   /** No crater is round: how far out its rim is in this direction. */

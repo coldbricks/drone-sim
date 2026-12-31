@@ -117,3 +117,14 @@ test('every kind of ground has a number of its own, and the material tells them 
   assert.deepEqual(all.filter(pit), [SOIL]); // once the ground under parked cars had the number of the slabs, and there was a black hole under every one of them
   assert.deepEqual(all.filter(slab), [SLAB]);
 });
+
+test('only what is solid throws a shadow: the rim does, the crumbs farther out do not', () => {
+  for (const hard of [false, true]) {
+    const p = new Pit({ x: 0, z: 0, r: 5, deep: 2.2, ground: flat, hard, luck: luck() }), { index } = p.solid, y = p.position.array, cover = p.geometry.attributes.cover.array;
+    assert.equal(p.solid.attributes.position, p.geometry.attributes.position); // both go down together when the next one is dug there
+    let top = -9, far = 0;
+    for (let k = 0; k < index.count; k++) { const i = index.array[k]; assert.ok(cover[2 * i] < 0.17); if (cover[2 * i + 1] === 0 || k < 3 * 82 * 34) { top = Math.max(top, y[3 * i + 1]); far = Math.max(far, Math.hypot(y[3 * i], y[3 * i + 2])); } }
+    assert.ok(top > 0.25, `the rim is ${top} m high`);
+    assert.ok(index.count > 0.3 * p.geometry.index.count && index.count < p.geometry.index.count);
+  }
+});

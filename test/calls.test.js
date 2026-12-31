@@ -73,6 +73,29 @@ test('the map changes on the way: they still get there. A freeway without an exi
   assert.equal(new Drivers(road, { hour: 3, seed: 2, most: 500 }).call(30, 40, 'fire'), null);
 });
 
+test('somebody flies away and comes back: whoever was there is there again', () => {
+  const d = town(), site = [90, 60];
+  run(d, 10);
+  for (const what of ['police', 'fire']) d.call(...site, what, 4);
+  const far = net([highway([40000, 800, 800, 0.1, 0.5, 1], { long: 900 })], ...HERE, { half: 5000 });
+  drape(far, () => 100);
+  const away = new Drivers(far, { hour: 17, seed: 9, most: 3000, keep: d, covered: () => true });
+  assert.deepEqual(away.lost, [['police', 4], ['fire', 4]]);
+  const sent = [], c = new Calls({ send: (s, what, n, there) => sent.push([what, n, there]), home: () => {} });
+  for (let i = 0; i < 4; i++) c.bang({ x: 0, z: 0 }, 10, 4);
+  for (let t = 10; t < 40; t += 0.5) c.tick(t);
+  sent.length = 0;
+  c.lost([['police', 1], ['fire', 1], ['fire', 77]]);
+  for (let t = 40; t < 60; t += 0.5) c.tick(t);
+  assert.deepEqual(sent, [['police', 1, true], ['fire', 1, true]]);
+  const back = new Drivers(town().net, { hour: 17, seed: 11, most: 3000, keep: away, covered: () => false });
+  for (let i = 0; i < 200 && back.rescue.length < 2; i++) { back.step(0.1); if (i % 40 === 0) for (const what of ['police', 'fire']) if (!back.rescue.some((o) => CARS[o.kind].name === (what === 'fire' ? 'firetruck' : what))) back.call(...site, what, 4, true); }
+  assert.equal(back.rescue.length, 2);
+  assert.ok(back.rescue.every((o) => o.there && o.v === 0 && o.aside > 2));
+  run(back, 60);
+  assert.ok(inside(back) < 1.2);
+});
+
 test('who is called: the worse, the more, and after a while they go home', () => {
   const sent = [], home = [], c = new Calls({ send: (s, what, n) => sent.push([what, n]), home: (n) => home.push(n) });
   c.bang({ x: 0, z: 0 }, 100, 4);

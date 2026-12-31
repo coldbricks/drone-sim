@@ -5,6 +5,7 @@ import { LEAF } from './kit.js';
 import { DEVELOP, OPEN } from './light.js';
 import { PHOTO } from './skins.js';
 
+export const RAIN = 14; // glass from high up: the air holds it, so it does not fall faster and faster, it flutters down and glitters
 const PUFFS = 4000, LUMPS = 12000, CRUMBS = 60000, LARGE = 0.13, _v = new Vector3(); // LARGE: from this size on, in meters, one sees that a piece is no plain box
 
 /** What flies has a clock of its own. The time of the physics stands still while nothing moves on the ground, and smoke, sparks and splinters would hang in the air like a photo. s: by how many seconds the air is ahead. */
@@ -79,8 +80,12 @@ const FLIGHT = /* glsl */`
   vec3 roll(vec3 v, vec3 k, float a) { return v * cos(a) + cross(k, v) * sin(a) + k * dot(k, v) * (1. - cos(a)); }
   /** Where a corner of a bit is now, and its shape: whole and half bricks, crumbs, splinters, shards of glass. own: the corner as if it lay still. */
   vec3 flight(vec3 corner, out vec3 own) {
-    float t = clock - from.w, g = 9.81, drop = max(0., from.y - fast.w), land = (fast.y + sqrt(max(0., fast.y * fast.y + 2. * g * drop))) / g, f = min(t, land), after = max(0., t - land), id = kind.w * 91.7; int made = int(kind.z);
-    vec3 at = from.xyz + fast.xyz * f - vec3(0., .5 * g * f * f, 0.); at.xz += fast.xz * .12 * (1. - exp(-6. * after)) * (made == 5 ? .4 : 1.);
+    float t = clock - from.w, g = 9.81, drop = max(0., from.y - fast.w), land = (fast.y + sqrt(max(0., fast.y * fast.y + 2. * g * drop))) / g, f = min(t, land), after = max(0., t - land), id = kind.w * 91.7; int made = int(kind.z); bool rain = made == 14; if (rain) made = 5;
+    vec3 at = from.xyz + fast.xyz * f - vec3(0., .5 * g * f * f, 0.);
+    if (rain) { // no shard falls faster than this, and what pushed it out is used up soon
+      float most = 9. + 9. * luck(id + 2.), deep = drop * g / (most * most), end = most / g * (deep > 20. ? deep + log(2.) : log(exp(deep) + sqrt(max(0., exp(2. * deep) - 1.)))); f = min(max(t, 0.), end); after = max(0., t - end); float x = g * f / most, slow = (1. - exp(-.9 * f)) / .9;
+      at = from.xyz + vec3(fast.x * slow, -most * most / g * (x > 20. ? x - log(2.) : log(cosh(x))), fast.z * slow); at.xz += vec2(sin(f * 3.1 + id), cos(f * 2.3 + id)) * .3 * (1. - exp(-f)); land = end;
+    } at.xz += fast.xz * .12 * (1. - exp(-6. * after)) * (made == 5 ? .4 : 1.);
     float life = 25. + 30. * kind.w, big = t < 0. || kind.x == 0. || ((made == 11 || made == 12) && t > land) ? 0. : kind.x * smoothstep(life, life - 1.5, t), n = dot(corner, vec3(3.7, 11.3, 29.1)) + id; vec3 rough = vec3(luck(n), luck(n + 1.3), luck(n + 2.7)) - .5, s;
     if (made == 0 && luck(id) < .55) { s = vec3(.2 * (luck(id + 1.) < .5 ? 1. : .55), .064, .096); own = corner * s * .5 + rough * vec3(.022, .008, .012); big = min(1., big * 9.); } // a brick
     else if (made == 2) { s = vec3(1.5, .11 + .16 * luck(id + 2.), .06 + .05 * luck(id + 3.)); own = corner * s * .5; own.x += sign(corner.x) * abs(corner.x) * (luck(n + 5.) - .7) * .55; own *= big; big = 1.; } // a splinter
@@ -173,7 +178,7 @@ export class Bits extends Group {
         s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${plain ? '#define PLAIN\n' : ''}${FLIGHT}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
           .replace('#include <begin_vertex>', 'vec3 transformed = flight(position, vOwn); vTone = kind.z; vLuck = kind.w;');
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PHOTO}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
-          .replace('#include <color_fragment>', `int k0 = int(vTone); vec3 a0 = abs(cross(dFdx(vOwn), dFdy(vOwn))); vec2 uv0 = a0.x > a0.y && a0.x > a0.z ? vOwn.zy : a0.y > a0.z ? vOwn.xz : vOwn.xy; int p0 = k0 == 2 ? P_LUMBER : k0 == 1 || k0 == 13 ? P_BROKEN : k0 == 7 ? P_PLASTER : P_ROCK;
+          .replace('#include <color_fragment>', `int k0 = int(vTone); if (k0 == 14) k0 = 5; vec3 a0 = abs(cross(dFdx(vOwn), dFdy(vOwn))); vec2 uv0 = a0.x > a0.y && a0.x > a0.z ? vOwn.zy : a0.y > a0.z ? vOwn.xz : vOwn.xy; int p0 = k0 == 2 ? P_LUMBER : k0 == 1 || k0 == 13 ? P_BROKEN : k0 == 7 ? P_PLASTER : P_ROCK;
             vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : k0 == 10 ? mix(vec3(.066, .046, .030), vec3(.17, .12, .076), vLuck * vLuck) : k0 == 11 ? vec3(.72, .79, .82) : k0 == 12 ? vec3(.022, .016, .010) : k0 == 13 ? vec3(.075, .073, .070) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
             diffuseColor.rgb = own0 * (k0 == 5 || k0 == 9 || k0 == 11 || k0 == 12 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = k0 == 5 ? .05 : k0 == 11 ? .3 : k0 == 12 ? .12 : .9;');

@@ -1,9 +1,10 @@
 // The real planes in the air around here (traffic.js), as one sees them: models that other people made and gave away (web/planes/CREDITS.txt), as long as the real ones, in the colors of their airline as far as they are known, with
 // their lights, their gear down when they are low, and a white trail when they are high up in the cold. tools/planes.mjs makes them.
-import { BufferAttribute, BufferGeometry, CircleGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LinearMipmapLinearFilter, Matrix4, MeshStandardMaterial, OneFactor, PlaneGeometry, Points, Quaternion, ShaderMaterial, TextureLoader, Vector3, ZeroFactor } from 'three';
+import { BufferAttribute, BufferGeometry, CircleGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, OneFactor, PlaneGeometry, Points, Quaternion, ShaderMaterial, Vector3, ZeroFactor } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { AIR_PARS } from './air.js';
 import { shape, tail } from './traffic.js';
+import { picture } from './pictures.js';
 
 const MOST = 48, FAR = 70; // so many of one kind at once; below so many pixels the light one will do
 const RAD = Math.PI / 180, COLD = 8800; // meters: from there on it is cold enough for a trail, nearly always
@@ -94,7 +95,7 @@ export class Planes {
     let k = this.#kinds.get(key);
     if (k) return k;
     this.#kinds.set(key, k = { ready: false, n: { body: 0, gear: 0, blades: 0, far: 0, discs: 0 } });
-    const pic = new TextureLoader().loadAsync(`planes/${model}${paint ? `_${paint}` : ''}.avif`).then((t) => Object.assign(t, { flipY: false, anisotropy: 8, colorSpace: 'srgb', minFilter: LinearMipmapLinearFilter }));
+    const pic = picture(`planes/${model}${paint ? `_${paint}` : ''}.avif`);
     k.loading = Promise.all([this.#model(model), pic]).then(([know, map]) => {
       const skin = this.#skin(map, KINDS[model], !paint && !['c172', 'c17'].includes(model)), coat = new InstancedBufferAttribute(new Float32Array(3 * MOST), 3), tailed = new InstancedBufferAttribute(new Float32Array(3 * MOST), 3);
       k.parts = {};
