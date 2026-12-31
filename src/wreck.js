@@ -18,6 +18,7 @@ import { Hues } from './hues.js';
 import { Street } from './street.js';
 import { EARTH, HEAVY, LEAF, MADE, OIL, SKIN, TAR, WALL } from './kit.js';
 import { DRIVEN, PLANS, RIDES } from './plans.js';
+import { mast } from './masts.js';
 import { PROPS } from './props.js';
 import { PHOTO, Skins } from './skins.js';
 import { shape as shapes } from './scans.js';
@@ -222,6 +223,7 @@ export class Wreck {
   #rested = ''; // which shadows of what does not move are drawn already
   #shelved = 0; // counts what the physics handed out, see #shelve
   #lying = []; // steel balls that came to rest somewhere else: { p, q, r, arm }
+  #stumps = new Map(); // towers of which ours stand in the picture instead of Google's, see unveil(): key -> { columns, low, top, fade }
   #olds = []; // the ground of other places keeps its colors: { soil, target }
   #nextNear = 0;
   #away = 0; // how many pieces of what stands aside are not in their place
@@ -421,7 +423,7 @@ export class Wreck {
     if (!this.built.length && ![...this.#fronts.values()].some((f) => !f.on)) return true;
     for (const b of [...this.built]) { this.#drop(b); this.#shut(b.columns); }
     this.#unfront(true);
-    if (!this.aside.size && !this.#fronts.size && !this.pits.length && !this.#parks.length) { this.gap.clear(); this.light.setHoles(false); }
+    if (!this.aside.size && !this.#fronts.size && !this.pits.length && !this.#parks.length && !this.#stumps.size) { this.gap.clear(); this.light.setHoles(false); }
     this.light.opened();
     return true;
   }
@@ -490,6 +492,7 @@ export class Wreck {
     for (const f of this.#fronts.values()) if (f.on && f.columns !== columns) this.#open2(f, Math.round(255 * f.fade));
     for (const p of this.pits) if (p.columns !== columns) gap.column(p.columns, p.low, p.top);
     for (const p of this.#parks) if (p.columns !== columns) this.#clear2(p);
+    for (const s of this.#stumps.values()) if (s.columns !== columns) this.#cut(s);
     gap.flush();
     this.light.opened();
   }
@@ -605,6 +608,7 @@ export class Wreck {
     this.#unfront();
     for (const p of [...this.pits]) this.#fill(p, true);
     this.gap.clear();
+    this.#stumps.clear();
     this.light.setHoles(false);
     this.#lying = [];
     this.marks = [];
@@ -679,7 +683,7 @@ export class Wreck {
 
   /** Has a building glued and settled. That takes up to a second, once per kind. */
   #cook(kind, real = null) {
-    if (!PLANS[kind] && !RIDES[kind] && !real) return Promise.resolve(null);
+    if (!PLANS[kind] && !RIDES[kind] && !mast(kind) && !real) return Promise.resolve(null);
     if (!this.#cooking.has(kind)) {
       if (!real && PLANS[kind]) this.#ask({ do: 'sketch', kind }, this.cook).then((d) => this.#sketched.set(kind, d.look), () => {});
       this.#cooking.set(kind, (real?.plan ? this.#way(real.plan).then(() => this.#ask({ do: 'cook', kind, real }, this.cook)) : this.#ask({ do: 'cook', kind, real }, this.cook)).then(({ cooked }) => { this.cooked.set(kind, cooked); return cooked; }, (err) => { console.warn(`${kind} cannot be built:`, err.message); setTimeout(() => this.#cooking.delete(kind), 15000); throw err; })); // and is tried again after a while
@@ -791,7 +795,7 @@ export class Wreck {
   }
 
   /** One report later: what was new is old now. */
-  #turn({ pose, n, seen, hits, time, down, single, awake, doze, late = 0, bang, broken }) {
+  #turn({ pose, n, seen, snapped, hits, time, down, single, awake, doze, late = 0, bang, broken }) {
     if (n < this.#count) pose.set(this.#base.subarray(8 * n, 8 * this.#count), 8 * n);
     for (const b of this.built) if (b.stamp > seen) pose.set(this.#base.subarray(8 * b.first, 8 * (b.first + b.n)), 8 * b.first); // it was made before this building came, and still has what stood in its place before
     pose.set(this.#base.subarray(8 * PAD0), 8 * PAD0);
@@ -804,6 +808,7 @@ export class Wreck {
     this.#t1 = time;
     if (this.#coming2.length && !this.film) this.#arrive(seen); // whoever drives in right now does not belong into what happened before
     for (const b of this.built) if (b.car) for (let k = 0; k < 3; k++) b.at[k] = pose[8 * b.first + k];
+    for (const [first, k] of snapped ?? []) this.built.find((b) => b.first === first)?.cut?.set(k, time);
     this.#downs = down;
     this.down = down + this.#away;
     this.#dozes = Boolean(doze);
@@ -1966,12 +1971,29 @@ export class Wreck {
     if (this.gap.flush()) { this.light.setHoles(true); if (most === 255) this.light.opened(); }
   }
 
+  /** Google's picture of a tower is left out, and ours stands there instead (aerials.js). key: which one, at: its foot in the scene, r: so far around it, tall: in meters, at once: it was like that already. Gives false as long as that cannot be. */
+  unveil(key, at, r, tall, atOnce = false) {
+    if (this.#stumps.has(key)) return true;
+    if (!this.on || this.failed || this.film || !this.land || !this.anchored) return false;
+    const p = this.#in(at), { gap } = this;
+    this.#hollow();
+    if (!gap.holds(p.x, p.z, r + 3) || gap.room < 12) return false;
+    const s = { columns: gap.rounds([{ x: p.x, z: p.z, r }], 0.4).flatMap((c) => [c.i, c.k, 255, -1e5]), low: p.y + 0.9, top: p.y + tall + 8, fade: atOnce ? 1 : 0 };
+    this.#stumps.set(key, s);
+    if (atOnce) { this.#cut(s); gap.flush(); this.light.setHoles(true); this.light.opened(); }
+    return true;
+  }
+  /** Google's is back there. */
+  veil(key) { const s = this.#stumps.get(key); if (!s || this.film) return; this.#stumps.delete(key); this.#shut(s.columns); }
+  #cut(s) { this.gap.column(s.columns, s.low, s.top, Math.round(255 * s.fade)); }
+
   /** It goes grain by grain, and ours have been standing in it all the time. */
   #dissolve(dt) {
     const wax = (b) => { if (b.trees && b.fade < 1) { b.fade = Math.min(1, b.fade + dt / FADE); this.#unwax(b, Math.round(255 * b.fade)); } };
     for (const b of this.built) if (b.first !== undefined) wax(b);
     for (const { item } of this.aside.list) wax(item);
     for (const p of this.#parks) if (p.fade < 1) { p.fade = Math.min(1, p.fade + dt / FADE); this.#clear2(p); if (this.gap.flush()) { this.light.setHoles(true); if (p.fade === 1) this.light.opened(); } }
+    for (const s of this.#stumps.values()) if (s.fade < 1) { s.fade = Math.min(1, s.fade + dt / FADE); this.#cut(s); if (this.gap.flush()) { this.light.setHoles(true); if (s.fade === 1) this.light.opened(); } }
     const blow = this.#blast;
     if (blow) { // it rolls through the street, and one house after the other becomes ours in its dust
       blow.r += BLOW * dt * (this.slow ? SLOW : this.pace * (1 - (1 - SLOW) * this.hold));
@@ -3460,6 +3482,7 @@ export class Wreck {
       this.#passed.clear();
       this.#lost.clear();
       this.#unlit = null;
+      this.#stumps.clear();
       if (this.gap.on) { this.gap.clear(); this.light.setHoles(false); this.light.opened(); }
     }
     this.#blast = null;
@@ -3544,7 +3567,7 @@ export class Wreck {
   #coming2 = []; // { item, seen }: they are in the physics already, but no report has them yet
 
   /** Gets all kinds of them ready, one after the other, before anybody needs them. names: of the vehicles, or of what stands along the streets (props.js). */
-  async garage(names = DRIVEN) { for (const name of names) { if (this.cooked.has(`ride:${name}`)) continue; await new Promise((ok) => { setTimeout(ok, PROPS[name] ? 30 : 900); }); if (this.failed) return; try { await this.#cook(`ride:${name}`); } catch (err) { console.warn(name, err.message); } } } // one by one, so that the houses do not wait for them
+  async garage(names = DRIVEN) { for (const name of names) { if (this.cooked.has(`ride:${name}`)) continue; await new Promise((ok) => { setTimeout(ok, PROPS[name] || mast(name) ? 30 : 900); }); if (this.failed) return; try { await this.#cook(`ride:${name}`); } catch (err) { console.warn(name, err.message); } } } // one by one, so that the houses do not wait for them
 
   /** How loud the water is that shoots up somewhere, 0 to 1, for somebody who is there, and how far away the closest of it is. */
   rush(eye) { let loud = 0, far = 999; for (const { at, hard } of this.gush.roar) { const d = this.#out(_v.set(...at)).distanceTo(eye); loud += hard * Math.min(1, 14 / (d + 10)); far = Math.min(far, d); } return [Math.min(1, loud), far]; }
@@ -3553,8 +3576,8 @@ export class Wreck {
   garaged(name) { return this.cooked.has(`ride:${name}`); }
 
   /** One of them drives into the physics: from now on it breaks like everything else. kind: see vehicles.js, at, q, v: where it is, how it lies there and how fast it is, in the scene, paint: its color, seen(): from now on it is on the picture. Resolves to false when that cannot be.
-   *  prop: it does not drive, it stands along the street (props.js), and its foot is in the ground. */
-  async ride({ kind: name, at, q, v, w, paint, prop = false }, seen = () => {}) {
+   *  prop: it does not drive, it stands along the street (props.js), and its foot is in the ground. feet: how much higher than that the ground is where each of its wires ends (masts.js). seen gets where it is and what it is from now on. */
+  async ride({ kind: name, at, q, v, w, paint, prop = false, feet = null }, seen = () => {}) {
     const kind = `ride:${name}`, cooked = this.cooked.get(kind);
     if (!cooked || !this.on || this.failed || this.film || !this.land || !this.#known(this.#in(at), 9)) return false;
     const here = this.#in(at), land = this.#landAt(here.x, here.z);
@@ -3569,14 +3592,16 @@ export class Wreck {
       if (run !== this.#run) return false;
     }
     const item = { kind, car: true, prop, name, at: this.#in(at).toArray(), turn: 0, size: Math.max(prop ? 1 : 2.6, cooked.look.reduce((m, x, i) => (i % 16 === 6 || (prop && i % 16 === 4) ? Math.max(m, Math.abs(x)) : m), 0) + 0.5), tall: cooked.tall, paint, unpin() {} };
-    if (prop) Object.assign(item, { foot: item.at.slice(), parts: PROPS[name].parts ?? cooked.n, way: new Euler().setFromQuaternion(_q.setFromRotationMatrix(_inv).multiply(q), 'YXZ').y });
+    if (prop) Object.assign(item, { foot: item.at.slice(), parts: PROPS[name] ? PROPS[name].parts ?? cooked.n : 0, way: new Euler().setFromQuaternion(_q.setFromRotationMatrix(_inv).multiply(q), 'YXZ').y });
+    if (cooked.guys?.length) Object.assign(item, { guys: cooked.guys, cut: new Map(), feet });
+    item.peak = cooked.peak;
     item.slot = this.#slot(item);
     if (item.slot === undefined) return false;
     _q.setFromRotationMatrix(_inv);
     const way = v.clone().applyQuaternion(_q), lies = _q.clone().multiply(q), entry = { item, seen };
     item.v = way.toArray();
     this.#coming2.push(entry);
-    const { built } = await this.#ask({ do: 'build', kind, made: cooked.made, at: item.at, turn: 0, q: lies.toArray(), v: item.v, w, run });
+    const { built } = await this.#ask({ do: 'build', kind, made: cooked.made, at: item.at, turn: 0, q: lies.toArray(), v: item.v, w, feet: item.feet, run });
     if (run !== this.#run || !built || built.no) { this.#coming2 = this.#coming2.filter((e) => e !== entry); return false; }
     Object.assign(item, { first: built.first, n: built.n, stamp: built.stamp, mass: built.mass, bonds: built.bonds, from: built.time });
     this.#awake = this.moving = true;
@@ -3588,6 +3613,25 @@ export class Wreck {
     }
     return true;
   }
+
+  /** These wires of a mast are cut. list: which of its guys. */
+  snip(item, list) {
+    const now = list.filter((k) => !item.cut.has(k));
+    if (!now.length || item.first === undefined || this.film) return;
+    for (const k of now) item.cut.set(k, this.clock);
+    this.worker.postMessage({ do: 'snip', first: item.first, list: now, run: this.#run });
+    this.#awake = this.moving = true;
+  }
+
+  /** Where a spot on a piece of something is right now, in the scene, or null while it is not in the physics. i: which piece of it, la: the spot, counted from the middle of the piece. */
+  joint(item, i, la, out) {
+    if (item.first === undefined) return null;
+    const a = this.older, b = this.newer, o = 8 * (item.first + i) + 4;
+    if (!(b[o - 3] > -4000)) return null;
+    this.#where(item.first + i, this.#between, out);
+    return this.#out(out.add(_w.fromArray(la).applyQuaternion(_q.set(a[o], a[o + 1], a[o + 2], a[o + 3]).slerp(_inv2.set(b[o], b[o + 1], b[o + 2], b[o + 3]), this.#between))), out);
+  }
+  #between = 1; // how far the picture is from the last report but one to the last one
 
   /** The first report that has them came: now they can be seen. seen: what it has. */
   #arrive(stamp) {
@@ -3614,7 +3658,7 @@ export class Wreck {
       blocks.add(first, n);
       this.#keep(item);
       const late = this.clock - item.from;
-      e.seen(this.#out(_v.fromArray(item.at).add(_w.fromArray(v).multiplyScalar(late))).clone());
+      e.seen(this.#out(_v.fromArray(item.at).add(_w.fromArray(v).multiplyScalar(late))).clone(), item);
     }
     if (rest.length < this.#coming2.length) { blocks.look.needsUpdate = blocks.older.needsUpdate = blocks.newer.needsUpdate = true; this.#shaded = ''; }
     this.#coming2 = rest;
@@ -3900,6 +3944,7 @@ export class Wreck {
     Object.assign(film, { fresh: false, quiet: true, k: -1, note: 0 });
     const open = gap.fill(tape.holes); // what was open before that
     for (const p of this.#parks) this.#clear2(p); // the cars on the lots are ours there, too
+    for (const s of this.#stumps.values()) this.#cut(s); // and the towers
     light.setHoles(gap.flush() || open);
     light.opened();
     this.#clean();
@@ -4069,6 +4114,7 @@ export class Wreck {
     if (this.gush.jets.length) this.gush.tick(Math.max(0, Math.min(0.1, air - this.#breath)), air, this.clock, Boolean(film));
     this.water.show(this.gush.spray(air), air, tall);
     this.fire.tick(air);
+    this.#between = k;
     this.#singles(k);
     this.#glare();
     this.#stains(Math.max(0, air - this.#breath));

@@ -211,5 +211,21 @@ export class Tape {
     if (out.hit === null && early !== null) { out.hit = early; out.at = there; } // a soft one, into a front door or a tree
     return out;
   }
+
+  /** When one single thing is at rest again in a take, or null if it never moved: the top of a mast falls for a long time before it hits anything. i: which of the things. */
+  stops(take, i, fast = 1.5) {
+    const list = this.frames;
+    let last = null, y = null, t = null;
+    for (let k = Math.max(0, this.at(take.from)); k < list.length && list[k].time <= take.to; k++) {
+      const { which, place, time } = list[k];
+      let a = 0, b = which.length;
+      while (a < b) { const m = (a + b) >> 1; if (which[m] < i) a = m + 1; else b = m; }
+      if (which[a] !== i) continue;
+      const p = place.subarray(3 * a, 3 * a + 3);
+      if (y && time > t && Math.hypot(p[0] - y[0], p[1] - y[1], p[2] - y[2]) / (time - t) > fast && time - t < 0.5) last = time;
+      y = [...p]; t = time;
+    }
+    return last;
+  }
 }
 export { LEAD, SAMPLE };

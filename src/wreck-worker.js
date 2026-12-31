@@ -167,10 +167,11 @@ const jobs = {
     wake();
   },
   /** q, v: for a vehicle that comes out of the traffic: how it lies on the road, and how fast it is. */
-  async build({ kind, made, at, turn: a, run: from, q, v, w }) {
+  async build({ kind, made, at, turn: a, run: from, q, v, w, feet }) {
     const c = await pack(kind, made), f = new Float32Array(c.pack.thing);
     if (from !== run) return { built: null };
-    const b = raise(c, at, a, groups = groups % 250 + 1, v && { q, v, w });
+    const pack1 = feet && c.pack.wires.length ? { ...c, pack: { ...c.pack, wires: c.pack.wires.map((g) => { const to = [g.to[0], g.to[1] + (feet[g.k] ?? 0), g.to[2]], j = 8 * g.i, from1 = [0, 1, 2].map((x) => c.pack.pose[j + x]), was = Math.hypot(...g.to.map((x, n) => x - from1[n])), now = Math.hypot(...to.map((x, n) => x - from1[n])); return { ...g, to, long: g.long * now / was }; }) } } : c; // on a slope each wire is as long as it has to be
+    const b = raise(pack1, at, a, groups = groups % 250 + 1, v && { q, v, w });
     if (b && v) wake();
     return { built: b ? { first: b.first, n: b.n, stamp: b.stamp, time: S.time, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } : { no: 'full' } };
   },
@@ -183,6 +184,7 @@ const jobs = {
     for (const { i, in: long, ...how } of list) { if (bombs.has(i)) continue; bombs.set(i, { ...how, at: stamp }); fuses.push({ j: i, at: S.time + long }); }
     wake();
   },
+  snip({ first, list, run: from }) { if (from !== run) return; S.cut(S.wires.flatMap((q, w) => (q && q.first === first && list.includes(q.k) ? [w] : []))); wake(); },
   burst(d) { burst = d; wake(); },
   /** For tests: what holds what right now, two pieces each, 0 is the ground: first every joint, then everything that touches. */
   async probe() {
@@ -218,7 +220,7 @@ const jobs = {
     if (cracks.length) { const now = cracks.filter((c) => c.at <= S.time + n * STEP).map((c) => c.i); if (now.length) { S.smash(now); cracks.splice(0, cracks.length, ...cracks.filter((c) => !now.includes(c.i))); } still = 0; }
     const rests = doze;
     if (rests) S.time += n * STEP; else if (n) S.steps(n, { single: one });
-    const seen = stamp, r = await S.report(spare.pop()), now = performance.now();
+    const seen = stamp, r = await S.report(spare.pop()), now = performance.now(), snapped = S.wires.length ? S.snapped(r.hits) : [];
     if (rests) { r.hits = new Float32Array(0); r.broken = r.drone = 0; } // it would tell its last step again and again
     if (mine !== run) return { time: r.time, pose: r.pose, hits: r.hits, n: r.n, awake }; // everything was cleared away in the meantime: nothing of this counts
     pressed += ((now - Math.max(began, done)) / (1000 * steps * STEP) - pressed) * 0.15;
@@ -263,7 +265,7 @@ const jobs = {
       S.fell(b.pack, b.first, b.group, a, b.from[t + 1] ?? b.n);
     });
     for (let i = 2; i < r.n; i++) if (r.pose[8 * i + 1] > -4000 && !(woods.length && stands(i))) for (let k = 0; k < 3; k++) { const x = r.pose[8 * i + k]; if (x < bounds[k]) bounds[k] = x; if (x > bounds[k + 3]) bounds[k + 3] = x; }
-    return { time: r.time, seen, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bang };
+    return { time: r.time, seen, snapped, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bang };
   },
 };
 

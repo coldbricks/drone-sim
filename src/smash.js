@@ -5,14 +5,14 @@ import { BARS, gives } from './tough.js';
 
 export const STEP = 1 / 120;
 const EASY = 0.03; // so much farther, in meters, a joint may give that was set aside and comes back: at first nothing leans on anything there, and for a few steps it carries more than its share
-const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG } = SIZES;
+const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG, wires: WIRES } = SIZES;
 const LAST = COLORS - 4, SPILL = COLORS - 1; // whose turn it is: up to LAST the ordinary ones, then three for what is large, and the very last for what found no place in its own
-const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000, AIRY = 0x400000;
-const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: MOST * 64, marks: MOST * 20, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
+const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000, AIRY = 0x400000, SWAYS = 0x800000;
+const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: (MOST + WIRES) * 64, marks: MOST * 20 + WIRES * 4, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
 const AT = { big: 28, rope: 28 + BIG, tune: 32 + BIG, room: 40 + BIG, late: 56 + BIG, base: 60 + BIG, tears: 64 + BIG, all: 68 + BIG }; // where what is in `now`, see Now in smash.wgsl.js
 const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things']);
-const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
+const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'guys', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
 
 /** Is it on the list of what is large? A ball is, whatever its size: it is so heavy that it gets its turn after all that it touches. */
 const large = (t) => Boolean(t.ball) || Math.max(...t.s) > 5.6;
@@ -53,6 +53,7 @@ export class Smash {
   ranges = []; // what the buildings have: [first, n, bond, bonds] each, in order
   big = [1]; // what is too large for the cells: the drone, balls, long beams
   rope = null; // { i, length }
+  wires = []; // what holds up a mast: { i, la: where it is fixed to that thing, to: the spot in the ground, long, pull: newtons, snapped }, or null where one was. See guys() in smash.wgsl.js
   push = [0, -9.81, 0];
   low = 0; // the lowest ground there is
   sea = null; // how high the water stands, if there is any: whatever lies more than 3.5 meters under that is under water
@@ -133,6 +134,7 @@ export class Smash {
     this.ranges = [];
     this.big = [1];
     this.rope = this.flies = null; // the drone is told anew, too
+    this.wires = [];
     this.girth = 0;
     this.push = [0, -9.81, 0]; // whatever shook
     this.late = 0;
@@ -153,18 +155,19 @@ export class Smash {
 
   #encode(f) { const e = this.device.createCommandEncoder(); f(e); this.device.queue.submit([e.finish()]); }
 
-  /** The numbers of one thing as the programs want them. t: { p, s: size, ball: radius or 0, mass, made, grip, drag, group, part, apart: stands in a building without being joined to it, airy: the air is against it also while others hold on to it } */
+  /** The numbers of one thing as the programs want them. t: { p, s: size, ball: radius or 0, mass, made, grip, drag, group, part, apart: stands in a building without being joined to it, sways: part of a slim mast, which nothing keeps from tipping over, airy: the air is against it also while others hold on to it } */
   static #thing(f, u, o, t) {
     const [x, y, z] = t.ball ? [2 * t.ball, 2 * t.ball, 2 * t.ball] : t.s, m = t.mass / 12;
     f.set([x / 2, y / 2, z / 2, t.ball || 0, ...(t.ball ? [0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2, 0.4 * t.mass * t.ball ** 2] : [m * (y * y + z * z), m * (x * x + z * z), m * (x * x + y * y)]), t.mass, ...t.p], o);
-    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0) | (t.apart ? APART : 0) | (t.leafy ? LEAFY : 0) | (t.wild ? WILD : 0) | (t.airy ? AIRY : 0);
+    u[o + 11] = t.made | ((t.group ?? 0) << 8) | ALIVE | (t.part ? PART : 0) | (t.apart ? APART : 0) | (t.leafy ? LEAFY : 0) | (t.wild ? WILD : 0) | (t.airy ? AIRY : 0) | (t.sways ? SWAYS : 0);
     f[o + 12] = t.drag ?? 0;
     f[o + 13] = t.grip;
   }
 
   /** Many things, glued together, as plain numbers the graphics card takes as they are: a whole building goes into its place in a few milliseconds, and another worker can make it (cook-worker.js).
+   *  wires: what holds it up, see tie(): i counted within the list, to within its frame. k: its number, which it keeps whatever happens to the others.
    *  bonds: [{ a, b, n: direction from b to a as a sees it, la, lb: four points each, pull, shear: how much a point holds, force: what each point carried when it stood before, five numbers each }], a and b counted within the list, b = -1 is the ground. */
-  static pack(list, bonds = [], colors = null) {
+  static pack(list, bonds = [], colors = null, wires = []) {
     const n = list.length, m = bonds.length, thing = new ArrayBuffer(n * 64), f = new Float32Array(thing), u = new Uint32Array(thing), pose = new Float32Array(n * 8), motion = new Float32Array(n * 8), mark = new Uint32Array(n), big = [];
     list.forEach((t, i) => { Smash.#thing(f, u, 16 * i, t); pose.set([...t.p, 0, ...(t.q ?? [0, 0, 0, 1])], 8 * i); motion.set([...(t.v ?? [0, 0, 0]), t.v?.[1] ?? 0, ...(t.w ?? [0, 0, 0]), 0], 8 * i); mark[i] = colors?.[i] ?? 0; if (large(t)) big.push(i); });
     const glue = new Float32Array(m * 36), hold = new ArrayBuffer(m * 304), hf = new Float32Array(hold), hu = new Uint32Array(hold), next = new Uint32Array(4 * m).fill(NONE), start = new Uint32Array(2 * n).fill(NONE); // see links in smash.wgsl.js
@@ -180,7 +183,7 @@ export class Smash {
       start[2 * g.a] = 2 * k;
       if (!ground) { next.set([start[2 * g.b], g.a], 4 * k + 2); start[2 * g.b] = 2 * k + 1; }
     });
-    return { n, m, thing, pose, motion, mark, big, glue, hold, next, start };
+    return { n, m, thing, pose, motion, mark, big, glue, hold, next, start, wires: wires.map((q, k) => ({ k, ...q })) };
   }
 
   /** What became of a building, as a pack that place() puts back just the way it is now: where every piece lies and how fast it is, which joints still hold, and what they carry. first: as place() gave it, pack: what was put there. The building stays where it is.
@@ -191,6 +194,7 @@ export class Smash {
     const mid = [...this.mid], [, n, k0, m] = range, mark = (k) => this.read('marks', (k * MOST + first) * 4, n * 4, Uint32Array);
     const [thing, pose, motion, color, gone, torn, hold, glue] = await Promise.all([this.read('things', first * 64, n * 64), this.read('pose', first * 32, n * 32), this.read('motion', first * 32, n * 32), mark(1), mark(2), mark(3), m ? this.read('holds', k0 * 304, m * 304, Uint32Array) : new Uint32Array(0), m ? this.read('glue', k0 * 144, m * 144) : new Float32Array(0)]);
     for (let o = 0; o < 76 * m; o += 76) { hold[o] -= first; hold[o + 1] = hold[o + 1] === 0 ? NONE : hold[o + 1] - first; }
+    const tied = this.wires.map((q, w) => ({ q, w })).filter(({ q }) => q && q.i >= first && q.i < first + n), carry = tied.length ? await this.read('marks', 5 * MOST * 4, this.wires.length * 4, Uint32Array) : null, load = carry && new Float32Array(carry.buffer), wires = tied.filter(({ w }) => carry[w] !== NONE).map(({ q, w }) => ({ ...q, i: q.i - first, force: load[w] }));
     const fell = floor ? laid({ n, m, thing, pose, motion, gone, hold }, (x, z) => floor(x + mid[0], z + mid[1])) : new Uint8Array(n);
     motion.fill(0);
     const gave = new Float32Array(hold.buffer);
@@ -203,7 +207,7 @@ export class Smash {
       if (!ground) torn[b]++;
     }
     for (let i = 0; i < n; i++) if (!gone[i]) pose[8 * i + 3] = Math.min(0.5, 0.125 * torn[i]); // as finish() in smash.wgsl.js tells it
-    return { n, m, mid, thing: thing.buffer, pose, motion, mark: color, gone, torn, big: pack.big, glue, hold: hold.buffer, next: pack.next, start: pack.start };
+    return { n, m, mid, thing: thing.buffer, pose, motion, mark: color, gone, torn, big: pack.big, glue, hold: hold.buffer, next: pack.next, start: pack.start, wires };
   }
 
   /** Where every piece of a pack is in the frame, eight numbers each. */
@@ -263,13 +267,14 @@ export class Smash {
       queue.writeBuffer(b.links, 2 * k0 * 8, next);
       queue.writeBuffer(b.links, (FIRST + first) * 8, start);
     }
+    if (pack.wires?.length) this.#tie(pack.wires.map((q) => { const x = q.to[0] + px, y = q.to[1], z = q.to[2] + pz; return { ...q, i: first + q.i, first, to: [x0 + R[0] * x + R[1] * y + R[2] * z, y0 + R[3] * x + R[4] * y + R[5] * z, z0 + R[6] * x + R[7] * y + R[8] * z] }; }));
     this.#ends();
     if (n > 1) { this.colors = LAST; this.contacts = CONTACTS; this.turns = null; } // it has to look again
     return first;
   }
 
   /** Adds many things at once, see pack. Returns the number of the first, or -1 when there is no room. */
-  add(list, bonds = [], colors = null) { return this.place(Smash.pack(list, bonds, colors)); }
+  add(list, bonds = [], colors = null, wires = []) { return this.place(Smash.pack(list, bonds, colors, wires)); }
 
   /** The first place where so many fit between those that are taken. k: 0 for things, 2 for bonds. */
   #gap(k, from, n) { for (const r of this.ranges.filter((r) => r[k + 1]).sort((x, y) => x[k] - y[k])) { if (r[k] - from >= n) break; from = Math.max(from, r[k] + r[k + 1]); } return from; }
@@ -285,6 +290,7 @@ export class Smash {
   drop(first) {
     const i = this.ranges.findIndex((r) => r[0] === first);
     if (i < 0) return;
+    this.cut(this.wires.flatMap((q, w) => (q && q.i >= first && q.i < first + this.ranges[i][1] ? [w] : [])));
     const [[, n, bond, bonds]] = this.ranges.splice(i, 1), pose = new Float32Array(8 * n);
     for (let k = 0; k < n; k++) pose.set([0, -5000, 0, 1, 0, 0, 0, 1], 8 * k);
     this.device.queue.writeBuffer(this.b.pose, first * 32, pose);
@@ -313,6 +319,33 @@ export class Smash {
     for (const k of [1, 2, 3]) queue.writeBuffer(this.b.marks, (k * MOST + i) * 4, new Uint32Array(1));
     return i;
   }
+
+  /** Ties things to the ground: { i, la, to, long, pull, force: what it carries already } each, see wires. Gives their numbers, -1 for whom there is no room. */
+  tie(list) { return this.#tie(list.map((q) => ({ ...q, to: this.#near(q.to) }))); }
+  #tie(list) {
+    return list.map((q) => {
+      let w = this.wires.indexOf(null);
+      if (w < 0) w = this.wires.length < WIRES ? this.wires.push(null) - 1 : -1;
+      if (w < 0) return -1;
+      this.wires[w] = { ...q };
+      const f = new Float32Array(16), u = new Uint32Array(f.buffer);
+      f.set([...q.la, q.long, ...q.to, q.pull]);
+      u[11] = q.i;
+      this.device.queue.writeBuffer(this.b.things, (MOST + w) * 64, f);
+      this.device.queue.writeBuffer(this.b.marks, (5 * MOST + w) * 4, new Float32Array([q.force ?? 0]));
+      return w;
+    });
+  }
+
+  /** Which wires snapped, out of what a report says was heard: [the first thing of what they held up, which of its wires] each. From then on it is told as if the thing had broken where the wire was fixed. */
+  snapped(hits) {
+    const out = [];
+    for (let o = 0; o < hits.length; o += 7) if (hits[o + 4] & 0x800) { const w = hits[o + 6] - MOST, q = this.wires[w]; hits[o + 4] = 0x103; hits[o + 6] = q?.i ?? 1; if (q) { out.push([q.first, q.k]); this.cut([w]); } }
+    return out;
+  }
+
+  /** These wires are cut. */
+  cut(list) { for (const w of list) if (this.wires[w]) { this.wires[w] = null; this.device.queue.writeBuffer(this.b.things, (MOST + w) * 64, new Uint32Array(16)); } while (this.wires.length && this.wires.at(-1) === null) this.wires.pop(); }
 
   /** Takes single things away. */
   remove(list) {
@@ -395,6 +428,7 @@ export class Smash {
     u.set(room, AT.room);
     f.set([later.rub * Math.min(1, late), Math.max(0, late - 1), this.sea ?? 0, this.sea === null ? 0 : 1], AT.late);
     f[AT.base] = this.low - 200;
+    f[AT.base + 1] = this.wires.length;
     f.set([tune.start, tune.top, tune.hold, to('learn'), tune.apart, tune.firm, tune.quick, tune.touch], AT.tune);
     this.device.queue.writeBuffer(this.b.now, 0, this.#now);
   }
@@ -422,7 +456,7 @@ export class Smash {
       e.copyBufferToBuffer(b.out, 96, b.args, 32, 12);
       pass((go) => { go('meet').dispatchWorkgroupsIndirect(b.args, 32); go('meetBig', all); go('argsPairs', 1); });
       e.copyBufferToBuffer(b.out, 64, b.args, 0, 12);
-      pass((go) => { go('touch').dispatchWorkgroupsIndirect(b.args, 0); go('stand', all); if (this.rope) go('hang', 1); if (glue) go('bind', glue); go('argsContacts', 1); });
+      pass((go) => { go('touch').dispatchWorkgroupsIndirect(b.args, 0); go('stand', all); if (this.rope) go('hang', 1); if (this.wires.length) go('guys', Math.ceil(this.wires.length / 16)); if (glue) go('bind', glue); go('argsContacts', 1); });
       e.copyBufferToBuffer(b.out, 80, b.args, 16, 12);
       pass((go, p) => {
         for (let i = 0; i < (dry ? 40 : this.tune.colors); i++) go('color', all);

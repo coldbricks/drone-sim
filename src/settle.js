@@ -13,9 +13,9 @@ const SAFE = 2; // whoever plans a building makes every joint so many times as s
  *  rest: how many steps it gets to find its rest, least: how many it gets in any case. breathe: asked between the bites, may take its time, and says how many steps the next one has. Gives back what Smash.add wants: the things, their bonds with the force each one carries, and the colors; and at: where everything ended up, still: how fast it was at the end, steps: how many it took. */
 export async function settle(stage, blocks, { firm = 1, loose = false, wheels = false, sound = false, rest = sound ? 300 : 600, least = 60, breathe = null } = {}) {
   const bonds = glueUp(blocks, loose ? () => null : (a, b) => (wheels && !b ? null : hold(a, b)?.map((x) => x * (a.ride && b?.ride ? 1 : firm)) ?? null), blocks.links, sound), n = blocks.length;
-  const list = blocks.map((b) => ({ p: b.p, s: core(b), q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart, leafy: b.leafy, wild: b.wild, airy: b.airy }));
+  const list = blocks.map((b) => ({ p: b.p, s: core(b), q: b.q, mass: weight(b), made: b.boom ? MADE.plaster : b.m, boom: b.boom, grip: GRIP[b.m], group: 1, apart: b.apart, leafy: b.leafy, wild: b.wild, airy: b.airy, sways: b.sways }));
   stage.clear();
-  stage.add(list, sound ? bonds.map((b) => ({ ...b, pull: 40 * b.pull, shear: 40 * b.shear })) : bonds);
+  stage.add(list, sound ? bonds.map((b) => ({ ...b, pull: 40 * b.pull, shear: 40 * b.shear })) : bonds, null, blocks.guys);
   stage.steps(1, { dry: true });
   let r = await stage.report(); // now it knows how many colors it needs
   let steps = 0;
@@ -38,5 +38,6 @@ export async function settle(stage, blocks, { firm = 1, loose = false, wheels = 
       }
     });
   }
-  return { n, list, bonds, at, colors, still: r.fast, steps };
+  const wires = blocks.guys?.length ? await stage.read('marks', 5 * SIZES.things * 4, blocks.guys.length * 4).then((load) => blocks.guys.map((q, k) => ({ ...q, force: load[k] }))) : []; // and what each wire carries by now
+  return { n, list, bonds, wires, at, colors, still: r.fast, steps };
 }

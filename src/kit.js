@@ -63,6 +63,7 @@ const grown = []; // the trees somebody has asked for already
 export class Kit {
   list = [];
   joints = []; // where the pieces of a tree hold on to each other, see grow.js
+  guys = []; // wires that hold it up: { i: which block, la: where on it, to: the spot in the ground, long: in meters, pull: how many newtons it holds }
   links = []; // pairs of blocks that hold on to each other over the ones in between: what sticks out far is stiffer like that
 
   /** One piece. What has no thickness is none: the physics would divide by its mass. */
@@ -225,6 +226,6 @@ export class Kit {
 /** Many trees, all of them on level ground: up is how much higher each one really stands. trees: see plant() in grove.js. */
 export const grove = (trees) => { const k = new Kit(), from = []; for (const t of trees) { from.push(k.list.length); k.tree(t.n, [t.x, 0, t.z], t.turn, t); for (let i = from.at(-1); i < k.list.length; i++) Object.assign(k.list[i], { up: t.y, wild: true }); } return Object.assign(k.list, { links: [], joints: k.joints, from }); }; // from: the first piece of each tree
 
-export const kit = (f) => () => { const k = new Kit(); f(k); return Object.assign(k.list, { links: k.links, joints: k.joints }); };
+export const kit = (f) => () => { const k = new Kit(); f(k); return Object.assign(k.list, { links: k.links, joints: k.joints, guys: k.guys }); };
 /** Windows in a row: [where, how wide, how many panes] each. */
 export const windows = (list, y, h, more = {}) => list.map(([at, w, pane = 2]) => ({ at, w, y, h, pane, ...more }));

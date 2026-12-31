@@ -1,5 +1,6 @@
 // Runs inside Chrome for smash_in_chrome.py: puts up one building after the other, hits it, and puts it back up.
 import { MADE, weight } from '../src/kit.js';
+import { steel } from '../src/masts.js';
 import { PLANS } from '../src/plans.js';
 import { settle } from '../src/settle.js';
 import { Smash } from '../src/smash.js';
@@ -206,4 +207,40 @@ window.later = async (kind, low) => {
   }
   S.late = 0;
   return { kind, n, before, after, took, falls, starts: Math.sqrt(2 * falls[0] / 9.81) - Math.sqrt(2 * Math.max(0, falls[1]) / 9.81), sound: r.pose.subarray(0, 8 * r.n).every(Number.isFinite) };
+};
+
+/** A mast on wires: it stands perfectly still, one wire less only makes it sway, and without all of one side it comes down toward the others. One that is pulled too hard snaps, and only that one. slope: how much higher the ground is where they end. */
+window.wired = async (name, slope = 0) => {
+  const plan = steel(name), blocks = plan.blocks(), n = blocks.length, peak = blocks.reduce((k, b, i) => (b.p[1] > blocks[k].p[1] ? i : k), 0), { list, bonds, wires, at, colors } = await settle(stage, blocks, plan), pack = Smash.pack(list.map((t, i) => ({ ...t, p: [...at.subarray(8 * i, 8 * i + 3)], q: [...at.subarray(8 * i + 4, 8 * i + 8)] })), bonds, colors, wires), wrong = [];
+  const put = () => { S.clear(); S.late = 0; const first = S.place(pack, { at: [4, slope, -3], turn: 0.8, group: 1 }); S.steps(1, { dry: true }); return first; }, top = (r, first) => [0, 1, 2].map((k) => r.pose[8 * (first + peak) + k] - [4, slope, -3][k]);
+  const run = async (sec, first) => { let broken = 0; const snapped = []; let r; for (let k = 0; k < sec * 10; k++) { S.steps(12); r = await S.report(); broken += r.broken; snapped.push(...S.snapped(r.hits)); } return { r, broken, snapped, top: top(r, first) }; };
+  let first = put();
+  const high = blocks[peak].p[1], still = await run(6, first), load = await S.read('marks', 5 * 32768 * 4, 4 * S.wires.length);
+  if (Math.hypot(still.top[0], still.top[2]) > 0.05 || Math.abs(still.top[1] - high) > 0.1 || still.broken || still.snapped.length) wrong.push(`does not stand still: ${still.top.map((v) => v.toFixed(2))}, ${still.broken} joints, ${still.snapped.length} wires`);
+  if (load.some((v, k) => !(v > 0.01 * wires[k].pull && v < 0.2 * wires[k].pull))) wrong.push(`its wires carry ${[...load].map((v) => Math.round(v / 1000))} kN`);
+  first = put();
+  S.cut([wires.length - 1]);
+  const one = await run(5, first);
+  if (one.top[1] < 0.97 * high) wrong.push(`falls without one wire: ${one.top.map((v) => v.toFixed(1))}`);
+  first = put();
+  const side = wires.filter((w) => Math.abs(Math.atan2(w.to[0], w.to[2])) < 0.1).map((w) => w.k); // all that go to one anchor
+  S.cut(side);
+  const all = await run(18, first), way = [Math.sin(0.8), Math.cos(0.8)], toward = all.top[0] * way[0] + all.top[2] * way[1];
+  if (all.top[1] > 0.7 * high || toward > -0.2 * high) wrong.push(`without one side it only leans: ${all.top.map((v) => v.toFixed(1))}`);
+  first = put(); // something heavy hangs on to it
+  S.device.queue.writeBuffer(S.b.motion, (first + wires[0].i) * 32, new Float32Array([-90 * way[0], 0, -90 * way[1], 0, 0, 0, 0, 0]));
+  const hard = await run(1.5, first);
+  if (!hard.snapped.length || hard.snapped.some(([f, k]) => f !== first || !(k >= 0 && k < wires.length)) || S.wires.filter(Boolean).length !== wires.length - hard.snapped.length) wrong.push(`told ${JSON.stringify(hard.snapped)}, left ${S.wires.filter(Boolean).length} of ${wires.length}`);
+  first = put(); // it is laid aside with a wire gone, and comes back like that
+  S.cut([1]);
+  await run(1, first);
+  const kept = await S.lift(first, pack);
+  S.drop(first);
+  const none = S.wires.filter(Boolean).length;
+  const back = S.place(kept);
+  S.steps(1, { dry: true });
+  const later = await run(2, back), ties = S.wires.filter(Boolean);
+  if (none || ties.length !== wires.length - 1 || ties.some((w) => w.k === 1 || w.first !== back) || later.top[1] < 0.97 * high) wrong.push(`comes back with ${ties.map((w) => w.k)}, ${later.top.map((v) => v.toFixed(1))}, ${none} were left over`);
+  S.clear();
+  return { name, n, wires: wires.length, wrong, fell: all.top.map(Math.round), snapped: hard.snapped.length };
 };

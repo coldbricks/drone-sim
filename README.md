@@ -102,6 +102,10 @@ goes for ten miles in every direction. A strong graphics card keeps some sixty h
 **Steel bends.** A stop sign folds over at its foot and stays bent, a lamp post kinks where the ball hit it, and a steel mast lies down in one piece. Concrete cracks first and then hangs on its reinforcing bars, until those give, too: slabs dangle from the
 floor above, and stubs of rusty steel stick out of what is left.
 
+**The FAA's towers.** The FAA keeps a list of everything that stands in the way of airplanes: every radio mast, cell tower and smokestack, how high it is, how it is painted and which lights it carries. The sim puts them up. The slim ones, which Google's picture leaves out, and
+the stout ones in place of the lump Google shows. At night their red lights blink all along the horizon, thirty times a minute, for fifteen miles. A slim mast stands on a point, and nothing but wires keeps it up. Cut one, and it sways. Bomb an anchor, a hundred yards away from it, and 370 feet of steel lean over,
+slowly, and come down. Put a bomb at the foot of a smokestack, and it goes like a tree. And watch out for those wires yourself: from the air nobody sees them until it is too late.
+
 **Bombs fall from any height**, through the same air as everything else: from 3,800 feet that takes 11 seconds, and four in a row end up in the same crater. Every one of them digs it deeper. Drop as many as you like: each one goes off when it gets there, also ninety in nine
 seconds. And no two in a row sound alike, because what you hear are 22 real explosions, recorded on film for the movies long ago.
 
@@ -440,6 +444,7 @@ No game engine. A page in [three.js](https://threejs.org), a small Python server
   [Augmented Vertex Block Descent](https://graphics.cs.utah.edu/research/projects/avbd/). Two balls of 36 tons that meet head-on stop each other, and nothing of what they brought gets lost. A blast is pressure on every
   square meter, so a sheet of drywall is gone long before a pillar moves, and then the air slows it down again, while a brick hardly notices. Three things are not real: the drone hits like something thousands of times
   heavier, it carries balls of any weight, and the buildings are weaker than real ones, or they would not fall.
+- **The wires.** A guy wire is a spring that only pulls. Each is as strong as a real one for a mast of that height, tightened to a tenth of what it holds or less, and three quarters of a percent longer when it snaps. The mast itself only stands on its foot. Nothing in there says how it falls.
 - **The clouds.** For every pixel the graphics card walks along the line of sight through hills of cloud, with long steps outside of them and short ones inside, and asks at each how much sun still gets there. Half a millisecond per picture.
   What lies under them is not drawn at all
 - **The dust and fire.** Air in a box of a million cells. It flows, swirls and rises where it is hot, and the sun shines into it. Embers, burning pieces and the
@@ -497,6 +502,7 @@ smaller shadow maps.
 | The street | `street.js` the houses around the one that breaks, `front.js` what one sees of them from outside, `hues.js` the color of their walls, `doors.js` driveways, garages, front doors and steps |
 | Along the street | `curb.py` what stands where, `curb.js` holds it together, `props.js` what each thing is made of, `posts.js` signs and traffic lights, `stands.js` draws them, `glow.js` the light of lamps and headlights, `gush.js` and `spray.js` water and sparks. `tools/street.mjs` makes the models |
 | A map without Google | Still being built, at <http://127.0.0.1:8107/?open>, for the United States: `openmap.py` gets public photos and heights, `open.js` and `open-worker.js` make a map of them, `plot.js` the ground, `shells.js` and `facade.js` the buildings |
+| Towers | `towers.py` asks the FAA, `aerials.js` puts them where they belong, `masts.js` what they are built of, their wires and lights, `lattice.js` draws them |
 | Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
 
 Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, camera range and sensor ranges of the MINI 4 PRO. How hard they accelerate and turn is set by feel, DJI does not publish it.
@@ -512,7 +518,7 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and [USA Structures](https://gis-fema.hub.arcgis.com/pages/usa-structures) by Oak Ridge National Laboratory and FEMA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), moved to where the laser sees the walls), laser scans by the U.S. Geological Survey (3DEP), aerial
 photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18.
-**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL) or [adsb.fi](https://adsb.fi), airspace, runways, charts, the drone grid, and what towers are called on the radio (NASR, December 24, 2026) from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
+**The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL) or [adsb.fi](https://adsb.fi), airspace, runways, charts, the drone grid, radio masts and smokestacks (Digital Obstacle File), and what towers are called on the radio (NASR, December 24, 2026) from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
 mgg8, helijah, car66254, CityJet Training, Teemu_D, Artyotrix, Henry Chi, hakai315 and hikami3150: [who made which](web/planes/CREDITS.txt).
 **Explosions:** [Red Library: Explosions](https://archive.org/details/Red_Library_Explosions), from the optical sound effects of the University of Southern California's film school, saved by Craig Smith (CC0).
 **Surfaces, leaves and bark:** photographs from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com) (CC0; the leaves are LeafSet010, 016, 019 and 024, the bark is Bark001). The shingles and the pink insulation are worked out by `tools/own_skins.py`. **The RC 2's language and the recording:**

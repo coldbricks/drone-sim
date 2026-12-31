@@ -1,5 +1,6 @@
 // Watching it again. The tape (tape.js) says what happened, wreck.js shows any moment of it, and this here says which moment and from where: the way the director cut it (shots.js), or from wherever one flies the camera.
 // Nothing on the page is touched here, see main.js.
+import { mast } from './masts.js';
 import { called, headline, spent } from './newscast.js';
 import { PLANS } from './plans.js';
 import { Vector3 } from 'three';
@@ -46,9 +47,12 @@ export class Replay {
     this.view = 'director';
     this.speed = null;
     this.#hand = null;
-    this.choose(this.tape.takes.length - 1);
+    this.choose(this.#latest());
     return true;
   }
+
+  /** The last one that is about something: when a last stone slips a minute later that is a scene of its own, but nobody asks for it. */
+  #latest() { const { tape } = this, { takes } = tape, n = takes.findLastIndex((t) => t.name || tape.about(t).hit !== null); return n < 0 ? takes.length - 1 : n; }
 
   close() { if (!this.on) return; this.on = this.playing = false; this.film = this.making = this.#now = null; this.#log = []; this.#let?.(); this.#let = null; this.wreck.leave(); }
 
@@ -132,8 +136,8 @@ export class Replay {
       })) return false;
       return !others.some((o) => { const y = inside(e, f, { x: o.at[0], z: o.at[2] }, 0.8 * o.size); return y !== null && y < o.at[1] + o.tall; });
     };
-    const from = tape.where(take.from, take);
-    return { what: own ? called(own.home ? { name: own.home.b?.name, kind: own.home.b?.kind, plan: own.home.plan?.kind } : own.car ? { kind: 'parked car' } : { kind: PLANS[own.kind]?.name }) : 'QUIET STREET', star: take.star === undefined || take.to === Infinity ? (take.star = star(tape, take)) : take.star, from: take.from, lead: take.lead, hit, calm: Math.max(take.from + 1, Math.min(about.calm, (hit ?? take.from) + 14)), spot, mid, size, tall, hero: hero?.at ?? null, drone, meteor, boom, eye: from ? from.slice(EYE, EYE + 3) : null, floor, free };
+    const from = tape.where(take.from, take), tower = own?.prop ? mast(own.name) : null, falls = tower ? tape.stops(take, tape.cast.find((c) => c.item === own).first + own.peak) : null;
+    return { what: own ? called(own.home ? { name: own.home.b?.name, kind: own.home.b?.kind, plan: own.home.plan?.kind } : tower ? { kind: { pole: 'cell tower', stack: 'smokestack' }[tower.kind] ?? 'radio tower' } : own.prop ? { kind: 'street corner' } : own.car ? { kind: 'parked car' } : { kind: PLANS[own.kind]?.name }) : 'QUIET STREET', star: take.star === undefined || take.to === Infinity ? (take.star = star(tape, take)) : take.star, from: take.from, lead: take.lead, hit, calm: Math.max(take.from + 1, Math.min(Math.max(about.calm, falls === null ? 0 : falls + 1.8), (hit ?? take.from) + (tower ? 24 : 14))), spot, mid, size, tall, hero: hero?.at ?? null, drone, meteor, boom, eye: from ? from.slice(EYE, EYE + 3) : null, floor, free };
   }
 
   /** How long this shot goes on, in seconds. */

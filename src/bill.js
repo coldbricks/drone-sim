@@ -1,5 +1,6 @@
 // What it costs. Every piece of a building has a price: what it takes to have it back new, with the work, in the United States of 2026. Wires, pipes, paint, permits and the contractor hide in there, too: together the pieces of a house cost what such a house costs.
 import { GOODS, MADE, PIECES } from './kit.js';
+import { mast, price as steel } from './masts.js';
 import { PROPS } from './props.js';
 
 /** In dollars: for a cubic meter of it, and for a square meter of its largest side. In the order of MADE. */
@@ -89,7 +90,7 @@ export class Bill {
       if (look[16 * (b.first + k) + 3] === MADE.glass && style < PIECES) { pane[k] = 1; panes++; }
     }
     if (WORTH[b.kind]) { const s = WORTH[b.kind] / cost.reduce((sum, v) => sum + v, 0); for (let k = 0; k < b.n; k++) cost[k] *= s; }
-    const it = { first: b.first, stars, cost, pane, panes, burst: 0, down: 0, lost: new Uint8Array(b.n), worth: b.prop ? PROPS[b.name].price : b.car ? PRICE[b.name] ?? 32000 : cost.reduce((s, v) => s + v, 0), spent: 0 };
+    const it = { first: b.first, stars, cost, pane, panes, burst: 0, down: 0, lost: new Uint8Array(b.n), worth: b.prop ? PROPS[b.name]?.price ?? steel(mast(b.name)) : b.car ? PRICE[b.name] ?? 32000 : cost.reduce((s, v) => s + v, 0), spent: 0 };
     this.#items.set(b, it);
     return it;
   }

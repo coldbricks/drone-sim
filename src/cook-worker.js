@@ -6,6 +6,7 @@ import { kin } from './kin.js';
 import { MADE, PIECES, WALL, form, grove } from './kit.js';
 import { LATER, Line } from './line.js';
 import { PLANS, RIDES } from './plans.js';
+import { steel } from './masts.js';
 import { measured, openings, outer, raise } from './real.js';
 import { settle } from './settle.js';
 import { Smash } from './smash.js';
@@ -44,12 +45,12 @@ async function breathe() {
 
 /** real: { plan, part } of one that stands on the map (town.js), or one of the plans. */
 async function cook(kind, real = null) {
-  const t0 = performance.now(), plan = PLANS[kind] ?? RIDES[kind], shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), t1 = performance.now(), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true, least: Math.min(60, 18 + 6 * shape.floors) } : {})), breathe }), { at, n } = c, t2 = performance.now();
+  const t0 = performance.now(), plan = PLANS[kind] ?? RIDES[kind] ?? steel(kind), shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), t1 = performance.now(), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true, least: Math.min(60, 18 + 6 * shape.floors) } : {})), breathe }), { at, n } = c, t2 = performance.now();
   if (real?.trees) { // they found their rest on level ground, each of them stands as high as the ground is there
     blocks.forEach((b, i) => { at[8 * i + 1] += b.up; });
     for (const b of c.bonds) if (b.b < 0) b.lb = b.lb.map(([x, y, z]) => [x, y + blocks[b.a].up, z]);
   }
-  const pack = Smash.pack(c.list.map((t, i) => ({ ...t, p: at.subarray(8 * i, 8 * i + 3), q: at.subarray(8 * i + 4, 8 * i + 8) })), c.bonds, c.colors), box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  const pack = Smash.pack(c.list.map((t, i) => ({ ...t, p: at.subarray(8 * i, 8 * i + 3), q: at.subarray(8 * i + 4, 8 * i + 8) })), c.bonds, c.colors, c.wires), box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { const x = at[8 * i + k]; if (x < box[k]) box[k] = x; if (x > box[k + 3]) box[k + 3] = x; }
   const crowns = blocks.from?.map((a, t) => { // each tree has a box of its own, or a drone between two of them would touch both
     const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -59,7 +60,8 @@ async function cook(kind, real = null) {
   if (stage.lost) throw new Error(stage.lost);
   there.postMessage({ kind, made: ++made, pack, box, crowns, from: blocks.from, glass: blocks.flatMap((b, i) => (b.m === MADE.glass ? [i] : [])), booms: blocks.flatMap((b, i) => (b.boom ? [i] : [])) }, Smash.parts(pack));
   const look = looks(blocks, at, shape);
-  return { kind, made, n, look, kin: kin(look), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from, took: { plan: t1 - t0, rest: t2 - t1, steps: c.steps } };
+  return { kind, made, n, look, guys: blocks.guys, peak: blocks.reduce((best, b, i) => (b.p[1] > blocks[best].p[1] ? i : best), 0), // its highest piece
+     kin: kin(look), opens: shape && openings(shape, blocks), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2 + (b.up ?? 0))), still: c.still, shape, from: blocks.from, took: { plan: t1 - t0, rest: t2 - t1, steps: c.steps } };
 }
 
 const jobs = {

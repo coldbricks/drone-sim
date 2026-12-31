@@ -31,7 +31,8 @@ def main(only, plain):
         bad += bool(lost)
         print("BAD" if lost else "ok ", "balls where nothing stands", *lost, sep="  ")
         print("     two of 36 tons", *page.evaluate("()=>met"), sep="  ")
-        for kind in only or page.evaluate("()=>kinds"):
+        only, masts = [k for k in only if not k.startswith("mast.")], only
+        for kind in only or ([] if masts else page.evaluate("()=>kinds")):
             r = page.evaluate("(k)=>check(k)", kind)
             wrong = [w for w, ok in {"does not come to rest": r["fast"] < .1, "breaks by itself": r["broke"] <= .002 * r["blocks"], "moves by itself": r["moved"] < .15 + .002 * r["tall"] + .15 * (kind == "woods"),  # what is tall gives a little under its own weight, and branches hang down
                                      "nothing breaks": r["down"] > 0 or r["cracks"] > .1 * r["blocks"],  # what is full of steel bars cracks and sags, and hangs on
@@ -43,7 +44,7 @@ def main(only, plain):
             r = page.evaluate("([k,at])=>aside(k,at)", [kind, at])
             return r, [w for w, ok in {"does not come back where it was": r["same"] < (2e-3 if at[0] else 1e-4), "same place in the memory": r["moved"] != 0, "nothing broke": r["broke"] > 0 or not r["of"], "jumps": r["jump"] < (8 if r["tipped"] else 3), "breaks when it is back": r["more"] <= 3 + .01 * r["broke"] + 1.5 * r["goes"] + 10 * min(r["tipped"], 6),  # some of it may have been falling anyway
                                      "numbers went bad": r["sound"], "forgets what is down": abs(r["down"] - r["downs"]) <= 3 + .02 * r["down"] + .25 * r["alone"]}.items() if not ok]
-        for kind in only or page.evaluate("()=>kinds"):
+        for kind in only or ([] if masts else page.evaluate("()=>kinds")):
             r, wrong = back(kind)
             if wrong:  # no heap falls like the one before, and some stop just before another stone would have come loose: what is really wrong shows in two of three
                 more = [back(kind)[1] for _ in range(2)]
@@ -51,12 +52,16 @@ def main(only, plain):
                 wrong = [w for w in {*wrong, *more[0], *more[1]} if sum(w in m for m in (wrong, *more)) > 1]
             bad += bool(wrong)
             print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} set aside at {r['still']:.2f} m/s and back: {r['broke']:>5} broke, {r['held']:>6} of {r['of']} joints hold, {r['same'] * 1000:.3f} mm off, {r['jump']:.2f} m/s more than from falling, {r['tipped']} fell, {r['more']} more broke (alone {r['goes']}), {r['down']} down and then {r['downs']}", *wrong, sep="  ")
-        for kind in only or ("house", "tower", "castle"):  # miles from the middle of the frame, where the graphics card's numbers would be a millimeter coarse
+        for kind in only or (() if masts else ("house", "tower", "castle")):  # miles from the middle of the frame, where the graphics card's numbers would be a millimeter coarse
             r, wrong = back(kind, (12000, -9000))
             bad += bool(wrong)
             print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} nine miles away: {r['broke']:>5} broke, {r['held']:>6} of {r['of']} joints hold, {r['same'] * 1000:.3f} mm off, {r['jump']:.2f} m/s", *wrong, sep="  ")
         page.evaluate("()=>{ S.clear(); S.ground(new Float32Array(1024 * 1024), -128, -128, .25); }")
-        for kind, low in ([(k, 3) for k in only] if only else [("house", 3), ("tower", 3), ("barn", 2.6)]):
+        for kind in [k for k in masts if k.startswith("mast.")] if masts else ("mast.guyed.48.g", "mast.guyed.90.b", "mast.guyed.210.b"):
+            r = page.evaluate("([k,up])=>wired(k,up)", [kind, 2])
+            bad += bool(r["wrong"])
+            print(f"{'ok ' if not r['wrong'] else 'BAD'} {kind:<17} {r['n']:>4} pieces on {r['wires']:>2} wires: stands, without one side its top lies at {r['fell']}, pulled hard {r['snapped']} snap", *r["wrong"], sep="  ")
+        for kind, low in ([(k, 3) for k in only] if masts else [("house", 3), ("tower", 3), ("barn", 2.6)]):
             r = page.evaluate("([k,low])=>later(k,low)", [kind, low])
             wrong = [w for w, ok in {"never comes to rest": r["took"] <= 10, "does not fall": r["falls"][0] > .8 and r["starts"] < .13, "numbers went bad": r["sound"]}.items() if not ok]
             bad += bool(wrong)

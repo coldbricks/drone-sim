@@ -5,7 +5,7 @@
 
 import { AIR } from './fall.js';
 
-export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 64, colors: 16, grid: 1024, cell: 1.5, near: 32 };
+export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 64, colors: 16, grid: 1024, cell: 1.5, near: 32, wires: 192 };
 const S = SIZES;
 
 const HEAD = /* wgsl */`
@@ -25,7 +25,7 @@ struct Now { // the same for all steps of one go
   apart: vec4f, // of an overlap: which part of it goes in one step, how stiff, how fast at most, how much may stay
   room: array<vec4u, 4>, // for how many things of each color there is time
   late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that. z: how high the water stands, if w is above 0
-  base: vec4f, // x: how low the cells begin: the land may lie anywhere, from the bottom of a canyon to its rim
+  base: vec4f, // x: how low the cells begin: the land may lie anywhere, from the bottom of a canyon to its rim. y: how many wires hold something up, see guys()
   tears: vec4f, // x: within which part of its reach a blast tears every joint, y: only what is at least so high above it gets thrown up. z, w: how much of what a joint of concrete held its bars hold, pulled and sideways
 }
 struct Pose { p: vec4f, q: vec4f }
@@ -134,7 +134,7 @@ fn front(t: Thing, a: mat3x3f, way: vec3f) -> f32 { if (t.ball > 0.) { return 3.
   if (now.blast[0].w > 0. && i > 1u) { // something burst here: it throws everything around it out of the way
     let d = x.p.xyz - now.blast[0].xyz; let far = length(d); let k = 1. - far / now.blast[0].w;
     if (k > 0.) { // pressure is a force for every square meter: a sheet of drywall is gone long before a pillar moves
-      let light = sqrt(150. * front(t, a, d / max(far, 1e-3)) / t.mass); let gets = select(clamp(light, .8, 2.6), clamp(light, .08, 1.), t.ball > 0.);
+      let light = sqrt(150. * front(t, a, d / max(far, 1e-3)) / t.mass); let gets = select(clamp(light, .8, 2.6), clamp(light, .08, 1.), t.ball > 0.) * select(1., .6, (t.kind & 0x800000u) != 0u); // the wind goes through a mast
       m.l = vec4f(m.l.xyz + k * gets * (now.blast[1].xyz * select(0., 1., d.y >= now.tears.y) + now.blast[1].w * d / (far + .2)), m.l.w); motion[i] = m;
     }
   }
@@ -327,7 +327,7 @@ fn touching(a: u32, b: u32, n: vec3f) {
 
 fn face(h: vec3f) -> f32 { return max(h.x * h.y, max(h.y * h.z, h.x * h.z)); } // the largest side of a box, as a part of the same for all
 
-/** For the ears, and for dust. what: the material, 0x100: a joint broke, 0x200: the whole thing went to pieces, 0x400: it fell into the water; then energy is its mass. */
+/** For the ears, and for dust. what: the material, 0x100: a joint broke, 0x200: the whole thing went to pieces, 0x400: it fell into the water; then energy is its mass. 0x800: a wire snapped, who: THINGS and its number. */
 fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
   let k = atomicAdd(&out[C_HITS], 1u); let o = HIT0 + 8u * (k % HITS);
   atomicStore(&out[o], bitcast<u32>(p.x)); atomicStore(&out[o + 1u], bitcast<u32>(p.y)); atomicStore(&out[o + 2u], bitcast<u32>(p.z)); atomicStore(&out[o + 3u], bitcast<u32>(energy)); atomicStore(&out[o + 4u], what); atomicStore(&out[o + 5u], bitcast<u32>(speed)); atomicStore(&out[o + 6u], who);
@@ -402,6 +402,21 @@ fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
 
 fn rank(i: u32) -> u32 { return i * 0x9E3779B1u; } // who gives way: mixed up, or it would take one round per thing in a row
 fn colorAt(i: u32) -> u32 { return atomicLoad(&marks[THINGS + i]); }
+/** The wires that hold up a mast. Each is a contact turned around: a spring that pulls as soon as it is tight, and never pushes. They stand behind the things: half is where it is fixed to its thing, inertia the spot in the ground, kind the thing, ball how long it is when nothing pulls, mass how many newtons it holds: by then a strand of steel is three quarters of a percent longer.
+ *  Behind the marks of the things is what each of them carried a step ago, or SNAPPED. */
+const SNAPPED = 0xffffffffu;
+@compute @workgroup_size(16) fn guys(@builtin(global_invocation_id) id: vec3u) {
+  let w = id.x; if (f32(w) >= now.base.y) { return; }
+  let t = things[THINGS + w]; let i = t.kind; let was = atomicLoad(&marks[5u * THINGS + w]);
+  if (i < 2u || was == SNAPPED || !alive(i)) { return; }
+  let ra = turn(pose[i].q, t.half); let d = t.inertia - pose[i].p.xyz - ra; let l = length(d);
+  if (l < .98 * t.ball || l < 1e-3) { atomicStore(&marks[5u * THINGS + w], 0u); return; } // it hangs loose
+  let c = atomicAdd(&out[C_CONTACTS], 1u); if (c >= CONTACTS) { return; }
+  let k = BONDS + c; let stiff = 130. * t.mass / t.ball;
+  var H: Hold; H.a = i; H.b = 0u; H.n = 1u; H.normal = d / l; H.unit = stiff; H.pull = -3. * t.mass; H.fresh = 4.; H.at[0].gap = t.ball - l; H.at[0].kn = stiff; H.at[0].force = vec3f(max(0., stiff * (l - t.ball)), 0., 0.); H.at[0].ra = ra; H.at[0].rb = t.inertia; H.at[1].ra = vec3f(f32(w), 0., 0.);
+  holds[k] = H; links[2u * k] = vec2u(atomicExchange(&marks[i], 2u * k), 0u);
+}
+
 @compute @workgroup_size(64) fn color(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x;
   if (i < 2u || i >= now.n) { return; }
@@ -473,6 +488,11 @@ fn shatter(i: u32) { if (atomicExchange(&marks[2u * THINGS + i], 1u) == 0u) { hi
   let c = id.x;
   if (c >= min(atomicLoad(&out[C_CONTACTS]), CONTACTS)) { return; }
   let H = holds[BONDS + c]; let key = H.a * THINGS + H.b;
+  if (H.fresh == 4.) { // a wire: it keeps its own books
+    let w = u32(H.at[1].ra.x); let at = 5u * THINGS + w; let g = go[H.a]; let pulls = max(0., H.at[0].force.x - H.at[0].kn * (max(H.at[0].gap, 0.) + dot(H.normal, g.l.xyz + cross(g.a.xyz, H.at[0].ra))));
+    if (now.settle == 0u && pulls > things[THINGS + w].mass) { atomicStore(&marks[at], SNAPPED); hit(H.at[0].rb, 900., 0x803u, 9., THINGS + w); } else { atomicStore(&marks[at], bitcast<u32>(pulls)); }
+    return;
+  }
   if (now.settle == 0u && (brittle(H.a) || brittle(H.b))) { var f = 0.; for (var x = 0u; x < H.n; x++) { f += length(H.at[x].force); } for (var s = 0; s < 2; s++) { let i = select(H.a, H.b, s == 1); if (brittle(i) && f > 25. * 9.81 * things[i].mass + 400.) { shatter(i); } } }
   let gone = u32(H.fresh); if ((gone & 1u) != 0u) { shatter(H.a); } if ((gone & 2u) != 0u) { shatter(H.b); } // crushed, but only after it held against the blow for a step
   // The force of a blow is over with this step. Whoever begins the next one with it throws light things into the sky, so only what still leans on something counts
@@ -514,7 +534,8 @@ fn shatter(i: u32) { if (atomicExchange(&marks[2u * THINGS + i], 1u) == 0u) { hi
       let v = length(m.l.xyz); if (v > 1.) { m.l = vec4f(m.l.xyz / (1. + h * v * .66 * front(t, axes(pose[i].q), m.l.xyz / v) / t.mass), m.l.w); }
     }
     if (g.l.w > 0.) { let falls = select(smoothstep(.5, .9, (m.l.y - m.l.w) / (now.push.y * h)), 0., now.settle > 0u); // two boards that are nailed together touch something, too, and still nothing holds them in the air
-      let k = 1. - (1. - falls) * max(now.push.w, .35 * now.late.y) * (1. - smoothstep(.05 + .5 * now.late.y, .6 + 3.4 * now.late.y, length(m.l.xyz) + length(m.a.xyz) * length(t.half))); m.l = vec4f(m.l.xyz * k, m.l.w); m.a *= k * exp(-h * now.late.x); } // what touches something swings itself to rest, like every real building
+      let sways = (t.kind & 0x800000u) != 0u && now.settle == 0u && pose[i].p.y > height(pose[i].p.x, pose[i].p.z) + 4.; // a mast on a point: held back like a house, it would never tip over
+      let k = 1. - (1. - falls) * select(max(now.push.w, .35 * now.late.y), .002, sways) * (1. - smoothstep(.05 + .5 * now.late.y, .6 + 3.4 * now.late.y, length(m.l.xyz) + length(m.a.xyz) * length(t.half))); m.l = vec4f(m.l.xyz * k, m.l.w); m.a *= k * select(exp(-h * now.late.x), 1., sways); } // what touches something swings itself to rest, like every real building
     motion[i] = m;
   }
   pose[i].p = vec4f(pose[i].p.xyz + g.l.xyz, min(.5, .125 * f32(atomicLoad(&marks[3u * THINGS + i])))); // the picture wants to know how broken it is
@@ -610,7 +631,7 @@ ${PRESS}
 @compute @workgroup_size(64) fn learn(@builtin(global_invocation_id) id: vec3u) {
   var k = id.x >> 2u; let x = id.x & 3u;
   if (k >= now.bonds) { k -= now.bonds; if (k >= links[TOTAL].x) { return; } k += BONDS; }
-  if (x >= holds[k].n) { return; }
+  if (x >= holds[k].n || (k >= BONDS && holds[k].fresh == 4.)) { return; } // a wire is a spring: how hard it pulls is known already
   let a = go[holds[k].a]; let b = go[holds[k].b]; let n = holds[k].normal; let t1 = side1(n); let t2 = cross(n, t1); let unit = holds[k].unit; let top = unit * now.tune.y;
   let p = holds[k].at[x]; let u = a.l.xyz + cross(a.a.xyz, p.ra) - b.l.xyz - cross(b.a.xyz, p.rb); let f = press(p, n, t1, t2, u, holds[k].grip, holds[k].pull, holds[k].shear, 0.);
   holds[k].at[x].force = mix(p.force, f.f, now.tune.w);

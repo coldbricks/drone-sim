@@ -18,6 +18,7 @@ import openmap
 import overpass
 import roads
 import sky
+import towers
 from outlines import across, area_of, inside, merge
 
 HERE = Path(__file__).resolve().parent
@@ -1085,6 +1086,8 @@ class Page(BaseHTTPRequestHandler):
                 return (roads.square(int(ask["row"]), int(ask["col"]), get, load, save),)
             case "GET", "/api/curb":
                 return (along(int(ask["row"]), int(ask["col"])),)
+            case "GET", "/api/towers":
+                return (towers.square(int(ask["row"]), int(ask["col"]), get, DATA / "towers"),)
             case "GET", "/api/spans":
                 return ([w for w in roads.square(int(ask["row"]), int(ask["col"]), get, load, save)["ways"] if w.get("bridge") and not w.get("tunnel")],)
             case "GET", "/api/ground":
