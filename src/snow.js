@@ -31,15 +31,15 @@ export class Flakes {
     g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute('dice', new InstancedBufferAttribute(a, 4));
     g.instanceCount = 0;
-    const l = light.uniforms, u = this.u = { eye: { value: new Vector3() }, drift: { value: new Vector3() }, go: { value: new Vector3() }, thick: { value: 0 }, bright: { value: new Vector3() }, raw: l.raw, lampAt: l.lampAt, lampWay: l.lampWay, lampLight: l.lampLight, heatOn: l.heatOn, warmth: l.warmth };
+    const l = light.uniforms, u = this.u = { eye: { value: new Vector3() }, drift: { value: new Vector3() }, go: { value: new Vector3() }, thick: { value: 0 }, wet: { value: 0 }, bright: { value: new Vector3() }, raw: l.raw, lampAt: l.lampAt, lampWay: l.lampWay, lampLight: l.lampLight, heatOn: l.heatOn, warmth: l.warmth };
     this.mesh = new Mesh(g, new ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false,
-      vertexShader: /* glsl */`attribute vec4 dice; uniform vec3 eye, drift, go; uniform float thick; varying vec2 at; varying float shine; varying vec3 there;
+      vertexShader: /* glsl */`attribute vec4 dice; uniform vec3 eye, drift, go; uniform float thick, wet; varying vec2 at; varying float shine; varying vec3 there;
         void main() {
           vec3 p = mod(dice.xyz * ${WIDE}. + drift * (.75 + .5 * dice.w) - eye, ${WIDE}.) - ${WIDE / 2}.; // around the eye
-          float far = length(p), size = (.0035 + .006 * dice.w * dice.w); at = position.xy; there = eye + p;
+          float far = length(p), size = (.0035 + .006 * dice.w * dice.w) * mix(1., .42, wet); at = position.xy; there = eye + p;
           vec4 v = viewMatrix * vec4(there, 1.); vec3 run = mat3(viewMatrix) * go; vec2 way = run.xy - v.xy / v.z * run.z; float l = length(way); // while the picture is taken it moves, so it draws a streak
           size = max(size, -v.z * .00085); vec2 a = l > 1e-4 ? way / l : vec2(0., 1.), b = vec2(a.y, -a.x);
-          v.xy += b * position.x * size + a * position.y * (size + l * .5); shine = size0(size, l) * smoothstep(${WIDE / 2}., ${WIDE / 2 - 5}., far) * smoothstep(.5, 1.4, far);
+          v.xy += b * position.x * size + a * position.y * (size + l * .5); shine = mix(size0(size, l), .3, wet) * smoothstep(${WIDE / 2}., ${WIDE / 2 - 5}., far) * smoothstep(.5, 1.4, far);
           gl_Position = -v.z < .3 ? vec4(2., 2., 2., 1.) : projectionMatrix * v;
         }`.replace('void main()', 'float size0(float s, float l) { return s / (s + .35 * l) * min(1., .011 / s); }\n        void main()'),
       fragmentShader: /* glsl */`varying vec2 at; varying float shine; varying vec3 there; uniform vec3 bright, lampWay, lampLight; uniform vec4 lampAt, warmth; uniform float heatOn; ${DEVELOP}
@@ -57,16 +57,18 @@ export class Flakes {
     this.light = light;
   }
 
-  /** thick: 0 to 1, how much of it falls. eye: where one looks from, and v how fast that moves. */
-  tick(dt, thick, eye, v) {
+  /** thick: 0 to 1, how much of it falls. eye: where one looks from, and v how fast that moves. rain: then it is rain: thinner, darker, and six times as fast. wind: [x, z] in m/s. */
+  tick(dt, thick, eye, v, rain = false, wind = [0, 0]) {
     this.mesh.visible = thick > 0;
     if (!thick) return;
     const { u } = this, sky = this.light.uniforms.skyLight.value[0], l = this.light.uniforms.lift.value;
-    u.drift.value.add(_w.set(1.7, -1.25, 0.6).multiplyScalar(dt));
+    const way = rain ? [0.7 * wind[0], -7.4, 0.7 * wind[1]] : [1.7, -1.25, 0.6];
+    u.wet.value = rain ? 1 : 0;
+    u.drift.value.add(_w.set(...way).multiplyScalar(dt));
     for (const k of 'xyz') { u.drift.value[k] %= WIDE * 400; }
     u.eye.value.copy(eye);
-    u.go.value.set(1.7, -1.25, 0.6).sub(v).multiplyScalar(1 / 90);
-    u.bright.value.set(Math.max(0, sky.x), Math.max(0, sky.y), Math.max(0, sky.z)).multiplyScalar(0.32 * l);
+    u.go.value.set(...way).sub(v).multiplyScalar(rain ? 1 / 45 : 1 / 90);
+    u.bright.value.set(Math.max(0, sky.x), Math.max(0, sky.y), Math.max(0, sky.z)).multiplyScalar((rain ? 0.6 : 0.32) * l);
     this.mesh.geometry.instanceCount = Math.round(FLAKES * thick);
   }
 

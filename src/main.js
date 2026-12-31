@@ -36,6 +36,8 @@ import { Talk } from './tracon.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
 import { DEEP as TALL_STRIP, strip } from './newscast.js';
+import { lane } from './lane.js';
+import { NOTHING, Storms, falls } from './storms.js';
 import { END as SHOW_ENDS, Fireworks, newYear, season } from './fireworks.js';
 import { TORN, above, blast, hearths, shoved } from './gusts.js';
 import { wash } from './wash.js';
@@ -129,11 +131,27 @@ const mode = (m) => {
 const quick = (v, more = false) => `${Math.round(v * hud.u.speed[0]).toLocaleString('en-US')}${more ? '+' : ''} ${hud.u.speed[1]}`;
 /** How warm everything is follows from the hour, the day of the year, the sun and the snow. */
 const climate = { snow: 0, falling: 0 };
+/** With the light of NOW it is the weather of now, too: what falls over the drone as NOAA's radars see it (storms.js), and from the closest airport's report whether that is rain, how far one sees, and whether it is gray. */
+const outside = { falling: 0, rain: false, murk: 0, gray: false }, falling = () => Math.max(climate.falling, outside.falling);
+let storms = null;
+function outdoors() {
+  if (busy || !skies || !storms || document.hidden) return;
+  const live = shown === 'now' && play !== 'rescue' && !climate.falling, { lat, lon } = world.toEarth(drone.pos), at = skies.weather, was = { ...outside };
+  if (live || (scoped && radar?.wx)) storms.near(lat, lon, Math.max(40, scoped ? radar.range : 0));
+  const t = new Date(), warm = (at?.temp ?? airAt(t.getHours() * 60, (t - Date.UTC(t.getUTCFullYear(), 0, 0)) / 86400000, lat)) > 1, f = live ? falls(storms.at(lat, lon) ?? NOTHING, !warm) : 0, rain = f > 0 && warm, sees = parseFloat(at?.sees);
+  Object.assign(outside, { falling: Math.round(20 * f) / 20, rain, murk: live ? Math.max(f * (rain ? 0.0016 : 0.0055), sees < 6 ? 2.6 / (Math.max(0.2, sees) * 1609) : 0) : 0, gray: live && (f > 0 || (at?.clouds ?? []).some(([c, base]) => (c === 'OVC' || c === 'BKN') && (base ?? 0) < 12000)) });
+  if (Object.keys(was).every((k) => was[k] === outside[k])) return;
+  if (outside.falling && !was.falling) say(rain ? 'IT IS RAINING HERE RIGHT NOW' : 'IT IS SNOWING HERE RIGHT NOW', '', 6);
+  if (shown === 'now' || was.murk || was.gray || was.falling) sim.setLight(shown, { quiet: true, live: true });
+}
+setInterval(outdoors, 3000);
+/** What the air is like with all of that. */
+const murky = (gray) => ({ clouds: falling() || outside.gray || gray ? 1 : 0, murk: Math.max(0.0055 * climate.falling, outside.murk) });
 function weather() {
   const p = sim.place, winter = climate.snow > 0.5, minutes = shown === 'night' ? 90 : shown === 'now' ? new Date().getHours() * 60 + new Date().getMinutes() : typeof shown === 'number' ? shown : photoTime(p), date = shown === 'now' ? new Date() : photoDay(p.photo, p.lat);
   const day = winter ? (p.lat < 0 ? 200 : 18) : (date - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000, high = Math.max(0, Math.sin(sunNow.height * RAD));
   light.uniforms.snow.value = climate.snow;
-  heat.weather({ air: airAt(minutes, day, p.lat), sun: Math.min(1, high * 1.15) * (climate.falling ? 0.15 : 1), clear: climate.falling ? 0.25 : 1, snow: climate.snow, thick: climate.falling });
+  heat.weather({ air: airAt(minutes, day, p.lat), sun: Math.min(1, high * 1.15) * (falling() ? 0.15 : 1), clear: falling() ? 0.25 : 1, snow: climate.snow, thick: falling() });
 }
 /** Through which camera one looks: the one that sees heat, or the normal one. */
 function lens(on) { heat.switch(on); body.heat = on; }
@@ -161,6 +179,7 @@ function scope4(t) {
   radar.draw(c.getContext('2d'), w, t / 1000);
   if ($('scopeRange').textContent !== `${radar.range} NM`) $('scopeRange').textContent = `${radar.range} NM`;
   for (const k of ['vfr', 'ifr']) $(k).setAttribute('aria-pressed', radar.chart === k);
+  $('wx').setAttribute('aria-pressed', radar.wx);
 }
 /** Newton's page, thirty times a second. */
 function physics(t) {
@@ -345,7 +364,7 @@ const actions = {
     learn('shutter');
   },
   // the sky: a window with everybody who flies here, and its switches
-  radar: () => { scoped = !scoped; localStorage.setItem('drone_radar', scoped ? 'on' : 'off'); $('radar').hidden = !scoped; $('radarOn').setAttribute('aria-pressed', scoped); scopeDue = 0; }, scopeNear: () => { radar.zoom(-1); scopeDue = 0; }, scopeFar: () => { radar.zoom(1); scopeDue = 0; }, vfr: () => { radar.under('vfr'); scopeDue = 0; }, ifr: () => { radar.under('ifr'); scopeDue = 0; },
+  wx: () => { radar.weather(); scopeDue = 0; outdoors(); }, radar: () => { scoped = !scoped; localStorage.setItem('drone_radar', scoped ? 'on' : 'off'); $('radar').hidden = !scoped; $('radarOn').setAttribute('aria-pressed', scoped); scopeDue = 0; }, scopeNear: () => { radar.zoom(-1); scopeDue = 0; }, scopeFar: () => { radar.zoom(1); scopeDue = 0; }, vfr: () => { radar.under('vfr'); scopeDue = 0; }, ifr: () => { radar.under('ifr'); scopeDue = 0; },
   newton: () => { paged = !paged; localStorage.setItem('drone_newton', paged ? 'on' : 'off'); $('newton').hidden = !paged; $('newtonOn').setAttribute('aria-pressed', paged); pageDue = 0; }, newtonFlight: () => { newton.page = 'flight'; pageDue = 0; }, newtonHit: () => { newton.page = 'hit'; pageDue = 0; },
   road: () => { desked = !desked; localStorage.setItem('drone_desk', desked ? 'on' : 'off'); $('traffic').hidden = !desked; $('trafficOn').setAttribute('aria-pressed', desked); deskDue = 0; watchedAt = null; if (desked && roadway.mode === 'off') drive('clock'); }, roadOff: () => drive('off'), roadClock: () => drive('clock'), roadRush: () => drive('rush'), roadNext: () => drive({ off: 'clock', clock: 'rush', rush: 'off' }[roadway.mode]),
   approach: () => { if (landing.on) toStart(); else landing.start(); }, lowClouds: () => { landing.turn('clouds'); skyList.draw(); }, autoland: () => { landing.turn('auto'); skyList.draw(); say(landing.auto ? 'AUTOLAND: hands off. Any stick takes over.' : 'You fly it.', '', 3); },
@@ -521,7 +540,7 @@ function tools() {
 
 const sim = {
   drone, input, hud, cam,
-  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get radar() { return radar; }, get newton() { return newton; }, get roadway() { return roadway; }, get crash() { return crash; }, get curb() { return curb; }, get aerials() { return aerials; }, get gala() { return gala; }, get radio() { return radio; }, get operator() { return operator; }, get landing() { return landing; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
+  get course() { return course; }, get wreck() { return wreck; }, get skies() { return skies; }, get radar() { return radar; }, get storms() { return storms; }, get newton() { return newton; }, get roadway() { return roadway; }, get crash() { return crash; }, get curb() { return curb; }, get aerials() { return aerials; }, get gala() { return gala; }, get radio() { return radio; }, get operator() { return operator; }, get landing() { return landing; }, get replay() { return replay; }, ears, awake, vr: () => ({ vr, seat, cabin, pages, wishes }), body, get hangar() { return hangar; }, get strain() { return strain; }, get trail() { return trail; }, get models() { return models; }, get world() { return world; }, get shown() { return shown; }, get sunNow() { return sunNow; }, get photo() { return area?.photo ?? PHOTO; }, light, air, sky, get scopeOn() { return scopeOn; }, get env() { return env; }, get busy() { return busy; },
   get area() { return area; },
   near: () => { const e = world.toEarth(drone.pos); return [e.lat, e.lon]; },
   get trip() { return going; }, // another number whenever one goes somewhere else
@@ -555,7 +574,7 @@ const sim = {
     shown = how;
     sunNow = sunFor(how, sim.place);
     hourIs = typeof how === 'number' ? how / 60 : how === 'night' ? 22 : how === 'photo' ? photoTime(sim.place) / 60 : (Date.now() / 60000 + zone(sim.place.lon, new Date())) / 60 % 24; // so many cars there are
-    Object.assign(air, { moon: play === 'rescue' ? 0.2 : climate.falling ? 1.3 : 1, clouds: climate.falling || landing?.soup.gray ? 1 : 0, murk: 0.0055 * climate.falling }); // nobody would need a heat camera with a full moon on snow
+    Object.assign(air, { moon: play === 'rescue' ? 0.2 : climate.falling ? 1.3 : 1, ...murky(landing?.soup.gray) }); // nobody would need a heat camera with a full moon on snow
     weather();
     air.set(sunNow, { mirror: !live });
     sky.follow(sim.photo.expose);
@@ -1173,7 +1192,7 @@ function onward(t) {
     search.tick(dt, t, { drone, above: env.ground === null ? 100 : drone.pos.y - env.ground, camera: sight(), sight: !vr.on && cam.view === 2 ? 0 : heat.on ? 75 * drone.zoom : lampOn ? 26 : 0, lamp: glow, waits: !$('lost').hidden || (vr.on && cabin.page !== null), sharp: 2 * Math.tan(camera.fov * RAD / 2) / size.y });
   }
   taste();
-  if (climate.falling || flakes.mesh.visible) flakes.tick(dt, climate.falling, camera.position, drone.vel);
+  if (falling() || flakes.mesh.visible) flakes.tick(dt, falling(), camera.position, drone.vel, !climate.falling && outside.rain, wreck?.wind);
   meet();
   if (!vr.on) timer.begin();
   if (!busy) {
@@ -1667,7 +1686,7 @@ const pages = {
   ] }),
   sky: () => ({ title: 'SKY', items: [
     { name: 'PLANES', value: skies.set.planes ? 'ON' : 'OFF', act: actions.traffic }, { name: 'WHERE THEY ARE FROM', value: skies.set.from === 'sim' ? 'SIMULATED' : skies.invents ? 'SIMULATED FOR NOW' : 'THE REAL SKY', off: !skies.set.planes, act: () => skies.turn('from', skies.set.from === 'sim' ? 'lol' : 'sim') }, { name: 'ATC RADIO', value: LISTEN[skies.set.listen], act: actions.listen }, { name: 'LABELS', value: { radar: 'LIKE ON RADAR', plain: 'IN PLAIN WORDS', off: 'OFF' }[skies.set.tags], act: actions.tags }, { name: 'AIRSPACE', value: skies.set.space ? 'ON' : 'OFF', act: actions.airspace },
-    { name: 'DRONE GRID', value: skies.set.grid ? 'ON' : 'OFF', act: actions.grid }, { name: 'A CONTROLLER WATCHES', value: skies.set.watch ? 'YES' : 'NO', act: actions.watched }, { name: 'RADAR', value: scoped ? 'ON YOUR LEFT' : 'OFF', act: actions.radar }, { name: 'RADAR SHOWS', value: `${radar.range} MILES`, off: !scoped, act: () => { if (radar.range === 40) radar.zoom(-9); else radar.zoom(1); } }, { name: 'CHART UNDER IT', value: { vfr: 'VFR', ifr: 'IFR LOW' }[radar.chart] ?? 'NONE', off: !scoped, act: () => radar.under({ vfr: 'ifr', ifr: 'ifr' }[radar.chart] ?? 'vfr') },
+    { name: 'DRONE GRID', value: skies.set.grid ? 'ON' : 'OFF', act: actions.grid }, { name: 'A CONTROLLER WATCHES', value: skies.set.watch ? 'YES' : 'NO', act: actions.watched }, { name: 'RADAR', value: scoped ? 'ON YOUR LEFT' : 'OFF', act: actions.radar }, { name: 'RADAR SHOWS', value: `${radar.range} MILES`, off: !scoped, act: () => { if (radar.range === 40) radar.zoom(-9); else radar.zoom(1); } }, { name: 'STORMS ON IT', value: radar.wx ? 'AS THEY ARE NOW' : 'OFF', off: !scoped, act: actions.wx }, { name: 'CHART UNDER IT', value: { vfr: 'VFR', ifr: 'IFR LOW' }[radar.chart] ?? 'NONE', off: !scoped, act: () => radar.under({ vfr: 'ifr', ifr: 'ifr' }[radar.chart] ?? 'vfr') },
     { name: 'TRAFFIC', value: { off: 'NONE', clock: 'AS MUCH AS THERE IS', rush: 'RUSH HOUR' }[roadway.mode], act: actions.roadNext }, { name: 'THE ROAD\'S PAGE', value: desked ? 'ON YOUR RIGHT' : 'OFF', act: actions.road },
     { name: 'FIREWORKS', value: gala.on ? 'ENOUGH' : season() ? `HAPPY ${newYear()}` : 'START THE SHOW', on: gala.on, act: then(actions.show) }, { name: 'SNOW', value: !climate.snow ? 'NONE' : climate.falling ? 'FALLING' : 'ON THE GROUND', act: actions.winter },
     { name: 'LAND ON THE NEEDLES', value: landing.on ? 'ONCE MORE' : (([e]) => (e ? `${e.field.id} ${e.name}` : 'NO RUNWAY HERE'))(landing.choices(world.toEarth(drone.pos))), act: then(actions.approach) }, { name: 'LOW CLOUDS', value: landing.clouds ? 'DOWN TO 200 FT' : 'NONE', act: actions.lowClouds }, { name: 'AUTOLAND', value: landing.auto ? 'IT FLIES' : 'YOU FLY', act: actions.autoland }, BACK,
@@ -1737,7 +1756,7 @@ function show(dt, how) {
     if (l > 8) now.tag = { way: room, text: `${Math.round(l * hud.u.height[0])} ${hud.u.height[1]}` };
     if (Math.abs(a) > 50 && !now.tip) now.tip = `IT IS TO YOUR ${a > 0 ? 'RIGHT' : 'LEFT'}`;
   }
-  if (scoped && !busy) now.radar = { key: `${Math.floor(performance.now() / 500)} ${radar.range} ${radar.chart}`, draw: (pen, w) => radar.draw(pen, w) };
+  if (scoped && !busy) now.radar = { key: `${Math.floor(performance.now() / 500)} ${radar.range} ${radar.chart} ${radar.wx}`, draw: (pen, w) => radar.draw(pen, w) };
   if (landing?.on && !busy) now.needles = { key: landing.key, draw: (pen, w) => landing.draw(pen, w, { look: skies.look, high: tall, above: true }) };
   if (desked && !busy) now.newton = { key: `road ${Math.floor(performance.now() / 500)}`, draw: (pen, w) => operator.draw(pen, w) };
   else if (paged && !busy) now.newton = { key: `${Math.floor(performance.now() / 250)}`, draw: (pen, w) => newton.draw(pen, w) };
@@ -1836,12 +1855,13 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     skies.colors(css);
     scene.add(skies.planes.group);
     landing = new Landing({ world, scene, light, air, skies, drone, call: CALL, go, speak: (text, who) => radio.say(text, who === 'plane', who), nice: () => aside2('landed', 2500), tell: say, free: () => sim.setPlay('free', true), sport: () => mode('S'), relight: (gray, quick) => {
-      Object.assign(air, { clouds: gray || climate.falling ? 1 : 0, murk: 0.0055 * climate.falling });
+      Object.assign(air, murky(gray));
       air.set(sunNow, { mirror: !quick });
       sky.follow(sim.photo.expose);
     } });
     skyList = new SkyList({ skies, landing, here: () => world.toEarth(drone.pos), look: (p) => { if (p?.spot) face(p.spot, Math.max(1, Math.min(6, 0.09 * p.far / p.long))); } });
-    radar = new Radar({ skies, here: () => world.toEarth(drone.pos), own: () => ({ ft: (world.toEarth(drone.pos).h - (skies.sky.sea ?? 0)) / 0.3048, kt: drone.vel.length() / 0.514444, way: (drone.yaw / RAD % 360 + 360) % 360 }), square: async (kind, z, x, y) => {
+    storms = new Storms({ ask: async (row, col) => { const r = await fetch(`/api/storms?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `${r.status}`); const pic = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }), c = new OffscreenCanvas(pic.width, pic.height).getContext('2d', { willReadFrequently: true }); c.drawImage(pic, 0, 0); return c.getImageData(0, 0, pic.width, pic.height); } });
+    radar = new Radar({ storms, skies, here: () => world.toEarth(drone.pos), own: () => ({ ft: (world.toEarth(drone.pos).h - (skies.sky.sea ?? 0)) / 0.3048, kt: drone.vel.length() / 0.514444, way: (drone.yaw / RAD % 360 + 360) % 360 }), square: async (kind, z, x, y) => {
       const r = await fetch(`/api/chart?kind=${kind}&z=${z}&x=${x}&y=${y}`, { headers: { 'X-Drone-Sim': '1' } });
       if (!r.ok) throw new Error(`Chart: ${r.status}`);
       return createImageBitmap(await r.blob());
@@ -1857,7 +1877,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     $('newtonOn').setAttribute('aria-pressed', paged);
     roadway = new Roadway({ world, light, terrain, renderer, hour: () => hourIs });
     crash = new Crash({ wreck, roadway, told: { took: (n, kind) => aside2(/truck|tractor|trailer|garbage/.test(kind) ? 'truck' : /bus/.test(kind) ? 'bus' : 'car', 2200), struck: (car, speed) => { if (drone.crashed) return; drone.crashed = { vel: drone.vel.clone() }; drone.vel.lerp(_v.copy(car.v), 0.7); ears.hit(0.7, 6, 1); input.rumble(320, 1, 0.8); jolt = 1; breakUp(Math.max(9, speed)); } } });
-    curb = new Curb({ world, light, wreck, roadway, ask: (row, col) => api(`curb?row=${row}&col=${col}`) });
+    curb = new Curb({ world, light, wreck, roadway, ask: (row, col) => lane('maps', () => api(`curb?row=${row}&col=${col}`)) });
     gala = new Fireworks({ light, told: { zero: () => { if (season()) { say(`HAPPY NEW YEAR ${newYear()}`, 'good', 7); setTimeout(() => radio?.moment('year', 0, /YEAR FROM THE TOWER|YEAR\.$/), 6500); } }, count: (n) => { if (n > 0) ears.chime(n > 3 ? 'near' : 'ring'); }, burst: (at, inch) => { const far = at.distanceTo(drone.pos); if (far < 60) waves.push({ at, reach: 0.14 * inch, gas: false, due: performance.now() + 1000 * far / 343 / Math.max(0.1, slowly()) }); } } });
     scene.add(gala.group);
     setTimeout(() => finish.prepare(() => renderer.compileAsync(gala.group, camera, scene)).catch(() => {}), 15000); // so that nothing stops when somebody starts it
@@ -1883,7 +1903,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     light.warm(scene, finish); // once more: now it knows of the holes, and that makes it another shader
     wreck.warm(scene, camera, finish);
     finish.warm(wreck.smoke, camera);
-    setInterval(() => { const at = skies?.weather, w = at ? windOf(at, 12) : { x: 0, z: 0 }; wreck.wind = [w.x, w.z]; wreck.wet = climate.falling; }, 2000);
+    setInterval(() => { const at = skies?.weather, w = at ? windOf(at, 12) : { x: 0, z: 0 }; wreck.wind = [w.x, w.z]; wreck.wet = falling(); ears.rain(outside.rain && !climate.falling ? outside.falling : 0); }, 2000);
     wreck.colors(css);
     wreck.hot = localStorage.getItem('drone_hot') !== 'off'; // everything explodes unless somebody said no
     tools();

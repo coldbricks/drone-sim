@@ -421,6 +421,25 @@ export class Ears {
     this.rush.g.gain.setTargetAtTime(this.on ? 0.34 * full * full : 0, this.#now, 0.12);
   }
 
+  /** Rain on everything around, 0 to 1. */
+  rain(full) {
+    const c = this.ctx;
+    if (!this.#plays || (!full && !this.drops)) return;
+    if (!this.drops) {
+      const n = c.createBufferSource(), high = c.createBiquadFilter(), g = c.createGain();
+      Object.assign(n, { buffer: this.noise, loop: true });
+      high.type = 'highpass';
+      g.gain.value = 0;
+      n.connect(high).connect(g).connect(this.bus.crash);
+      n.start();
+      this.drops = { high, g };
+    }
+    if (full === this.drops.was && this.on === this.drops.on) return;
+    Object.assign(this.drops, { was: full, on: this.on });
+    this.drops.high.frequency.setTargetAtTime(3400 - 1700 * full, this.#now, 0.5);
+    this.drops.g.gain.setTargetAtTime(this.on ? 0.05 + 0.1 * full - (full ? 0 : 0.05) : 0, this.#now, 0.8);
+  }
+
   /** The shutter button: it opens and closes. */
   shutter() {
     const c = this.ctx;

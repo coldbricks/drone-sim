@@ -4,6 +4,7 @@ import { outside } from './front.js';
 import { TREES, grow, packed } from './grow.js';
 import { kin } from './kin.js';
 import { MADE, PIECES, WALL, form, grove } from './kit.js';
+import { lane } from './lane.js';
 import { LATER, Line } from './line.js';
 import { PLANS, RIDES } from './plans.js';
 import { steel } from './masts.js';
@@ -20,7 +21,7 @@ let gone = false; // there is no graphics card for this, and never will be
 const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
 begin.catch(() => { gone = true; });
 
-const spans = new Spans(async (row, col) => { const r = await fetch(`/api/spans?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`The bridges: ${r.status}`); return r.json(); });
+const spans = new Spans((row, col) => lane('maps', async () => { const r = await fetch(`/api/spans?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`The bridges: ${r.status}`); return r.json(); }));
 
 const plain = (shape) => shape?.kind === 'house' || shape?.kind === 'shed';
 

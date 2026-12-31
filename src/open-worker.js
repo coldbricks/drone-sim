@@ -4,6 +4,7 @@ import { measured, survey, within } from './real.js';
 import { spots } from './roof.js';
 import { Facades, leaves } from './facade.js';
 import { LAST, ROOM, SHARP, SIZE, ground, latOf, lonOf, packed, tileOf, town, tree } from './plot.js';
+import { lane } from './lane.js';
 import { NEAR, loose, treeOf } from './search-tree.js';
 import { Sheet } from './shells.js';
 import { KINDS } from './canopy.js';
@@ -33,7 +34,7 @@ function keep(many, get) {
 const ask = async (what) => { const r = await fetch(`api/${what}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`${r.status} for ${what}`); return r; };
 const picture = async (what) => createImageBitmap(await (await ask(what)).blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 
-const sharp = keep(6, (row, col) => picture(`aerial?row=${row}&col=${col}`)), soft = keep(60, (z, x, y) => picture(`open/photo?z=${z}&x=${x}&y=${y}`));
+const sharp = keep(6, (row, col) => lane('photos', () => picture(`aerial?row=${row}&col=${col}`))), soft = keep(60, (z, x, y) => picture(`open/photo?z=${z}&x=${x}&y=${y}`));
 const rough = keep(40, async (z, x, y) => { // heights as colors: 256 times red, and green, and a 256th of blue, less 32,768
   const b = await picture(`open/high?z=${z}&x=${x}&y=${y}`), c = new OffscreenCanvas(256, 256), g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(b, 0, 0); b.close();
@@ -42,7 +43,7 @@ const rough = keep(40, async (z, x, y) => { // heights as colors: 256 times red,
   return out;
 });
 const seas = keep(9, async (row, col) => (await (await ask(`open/sea?lat=${row + 0.5}&lon=${col + 0.5}`)).json()).sea);
-const lists = keep(12, async (row, col) => { const l = await (await ask(`open/homes?row=${row}&col=${col}`)).json(); return { homes: l.buildings, trees: l.trees }; });
+const lists = keep(12, async (row, col) => { const l = await lane('maps', async () => (await ask(`open/homes?row=${row}&col=${col}`)).json()); return { homes: l.buildings, trees: l.trees }; });
 const skyline = keep(30, async (squares) => (await ask(`open/skyline?squares=${squares}`)).json());
 
 const plans = new Map(); // what a building looks like: that takes a few milliseconds, and it is on several pieces

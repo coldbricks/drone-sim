@@ -1,5 +1,6 @@
 """The lists of buildings, the laser scans and the photos, without the net: what the public services answer is made up here."""
-import base64, json, math, os, struct, sys, tempfile, time, unittest, urllib.error, urllib.parse
+import base64, json, math, os, struct, sys, tempfile, threading, time, unittest, urllib.error, urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TMP = tempfile.TemporaryDirectory()
@@ -72,6 +73,19 @@ class Lists(unittest.TestCase):
             server.square(ROW, COL + 3)
         self.answers[first] = house  # and when both are resting they are asked all the same
         self.assertEqual([b["id"] for b in server.square(ROW, COL + 3)], ["w1"])
+
+    def test_when_nobody_answers_the_next_one_hears_so_at_once(self):
+        asked = []
+
+        def get(url, *_, **__):
+            asked.append(url)
+            raise OSError("handshake")
+        for _ in range(3):
+            with self.assertRaises(OSError):
+                overpass.ask(get, "?")
+        self.assertEqual(asked, overpass.HOSTS, "and nobody waits for them again")
+        overpass._down["all"] = time.time() - 1
+        self.assertEqual(overpass.ask(lambda *_, **__: (None, b'{"elements": [1]}', None), "?"), [1])
 
     def test_who_has_too_much_to_do_is_left_in_peace(self):
         self.addCleanup(overpass._busy.clear)
@@ -210,6 +224,7 @@ class Lists(unittest.TestCase):
         settled()
         self.assertEqual(len(self.asked), asked, "not again right away")
         server.WAIT.clear()
+        overpass._down.clear()
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), ring(7, box(LON + .001, LAT, .0008, .0008), building="hospital")]}, server.FEMA: {"features": []}}
         self.assertEqual(server.square(ROW, COL), old, "nobody waits for the new one")
         settled()
@@ -270,6 +285,31 @@ class Lists(unittest.TestCase):
         before = len(self.asked)
         self.assertEqual(server.aerial(ROW, COL)[:2], b"\xff\xd8")
         self.assertEqual(len(self.asked), before)  # it is kept
+
+    def test_a_slow_photo_does_not_hold_up_the_others_and_comes_only_once(self):
+        now, most, asked, door = [0], [0], [], threading.Lock()
+
+        def slow(row, col):
+            with door:
+                asked.append((row, col)); now[0] += 1; most[0] = max(most[0], now[0])
+            time.sleep(0.05)
+            with door:
+                now[0] -= 1
+            if col == COL + 9:
+                raise server.Refused(502, "down")
+            return b"\xff\xd8" + bytes(9)
+        real, server.from_above = server.from_above, slow
+        self.addCleanup(setattr, server, "from_above", real)
+        self.addCleanup(server.LOST.clear)
+        with ThreadPoolExecutor(12) as pool:
+            got = list(pool.map(lambda c: server.aerial(ROW + 5, c), [COL + k % 6 for k in range(12)]))
+        self.assertEqual({g[:2] for g in got}, {b"\xff\xd8"})
+        self.assertEqual(sorted(asked), [(ROW + 5, COL + k) for k in range(6)], "each of them once")
+        self.assertEqual(most[0], 3, "three at a time")
+        for _ in range(3):
+            with self.assertRaises(server.Refused):
+                server.aerial(ROW + 5, COL + 9)
+        self.assertEqual(asked.count((ROW + 5, COL + 9)), 1, "one that did not come is left alone for a moment")
 
     def test_the_ground_around_a_house_is_checked_and_what_was_read_before_that_is_read_again(self):
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house"), way(2, box(LON + .0004, LAT), building="house")]}, server.FEMA: {"features": []}}

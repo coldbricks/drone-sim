@@ -23,22 +23,26 @@ export const block = (ft, kt, down) => `${down ? 'GND' : ft === null ? 'XXX' : S
 export class Radar {
   range = 12; // nautical miles from the middle to the edge
   chart = null; // 'vfr', 'ifr' or none
+  wx = true; // rain and storms
   ahead = true; // lines to where they are in a minute
   spots = []; // where the planes are on the picture, for a click: [{ hex, x, y }]
   #blips = new Map();
+  #looked = ''; // for which picture the strongest level was looked up
+  #most = null;
   #antenna = null;
   #tiles = new Map();
   #maps = new Map(); // per size: what does not move, drawn once
   #places = new Places();
 
-  /** skies: who flies there and whose air it is, here(): { lat, lon, h }, own(): { ft, agl, kt, way } of the drone, square(kind, z, x, y): one square of a chart as a picture. */
-  constructor({ skies, here, own, square, store = globalThis.localStorage }) {
-    Object.assign(this, { skies, here, own, square, store });
-    try { const k = JSON.parse(store?.getItem('drone_scope') ?? '{}'); if (RANGES.includes(k.range)) this.range = k.range; if (k.chart in CHARTS) this.chart = k.chart; } catch { /* then as usual */ }
+  /** skies: who flies there and whose air it is, here(): { lat, lon, h }, own(): { ft, agl, kt, way } of the drone, square(kind, z, x, y): one square of a chart as a picture, storms: see storms.js. */
+  constructor({ skies, here, own, square, storms = null, store = globalThis.localStorage }) {
+    Object.assign(this, { skies, here, own, square, storms, store });
+    try { const k = JSON.parse(store?.getItem('drone_scope') ?? '{}'); if (RANGES.includes(k.range)) this.range = k.range; if (k.chart in CHARTS) this.chart = k.chart; if (k.wx === false) this.wx = false; } catch { /* then as usual */ }
   }
 
-  #keep() { this.store?.setItem('drone_scope', JSON.stringify({ range: this.range, chart: this.chart })); }
+  #keep() { this.store?.setItem('drone_scope', JSON.stringify({ range: this.range, chart: this.chart, wx: this.wx })); }
   zoom(by) { this.range = RANGES[Math.max(0, Math.min(RANGES.length - 1, RANGES.indexOf(this.range) + by))]; this.#keep(); }
+  weather() { this.wx = !this.wx; this.#keep(); }
   under(kind) { this.chart = this.chart === kind ? null : kind; this.#keep(); }
 
   /** The antenna turns on. now: in seconds. */
@@ -70,7 +74,7 @@ export class Radar {
 
   /** Everything that stays where it is: chart, rings, airspace, runways, fixes. */
   #map(w, look) {
-    const { range, chart, skies: { sky } } = this, here = this.here(), R = w / 2, k = R / (range * MILE), step = 1.2 / k / 111000, key = [w, range, chart, sky.version, this.fresh, Math.round(this.skies.east ?? 0), look.field, look.text, Math.round(here.lat / step), Math.round(here.lon / step)].join();
+    const { range, chart, skies: { sky } } = this, here = this.here(), R = w / 2, k = R / (range * MILE), step = 1.2 / k / 111000, key = [w, range, chart, this.wx && this.storms?.version, sky.version, this.fresh, Math.round(this.skies.east ?? 0), look.field, look.text, Math.round(here.lat / step), Math.round(here.lon / step)].join();
     let m = this.#maps.get(w);
     if (m?.key === key) return m.canvas;
     if (!m) this.#maps.set(w, m = { canvas: Object.assign(document.createElement('canvas'), { width: w, height: w }) });
@@ -87,6 +91,7 @@ export class Radar {
       for (const [x, y, x0] of list) { const pic = this.#tile(chart, z, x, y); if (pic) c.drawImage(pic, X(x0), Y(y), X(x0 + 1) - X(x0), Y(y + 1) - Y(y)); }
       c.globalAlpha = 1;
     }
+    if (this.wx && this.storms) { c.globalAlpha = chart ? 0.62 : 1; this.storms.paint(c, at); c.globalAlpha = 1; }
     c.lineWidth = px;
     c.strokeStyle = look.line;
     for (let r = RINGS[range]; r <= range; r += RINGS[range]) { c.beginPath(); c.arc(R, R, r * MILE * k, 0, 7); c.stroke(); }
@@ -176,6 +181,7 @@ export class Radar {
 
     const z = new Date(), two = (n) => String(n).padStart(2, '0'), inches = weather?.pressure ? (weather.pressure * 0.02953).toFixed(2) : '--.--', { space, over } = skies.watch.now; // what stands in the corner
     const corner = [`${two(z.getUTCHours())}${two(z.getUTCMinutes())}/${two(z.getUTCSeconds())} ${inches}`, weather ? `${weather.id?.slice(1) ?? ''} ${weather.from === null ? 'VRB' : String(weather.from).padStart(3, '0')}${two(Math.round(weather.wind / KNOT))}KT` : '', `RNG ${range} RR ${RINGS[range]}${this.by ? ` ${this.by}` : ''}`, !set.planes && !skies.wants ? 'NO PLANES' : skies.invents ? `SIMULATED${skies.made.name ? ` ${skies.made.name}` : ''}` : skies.lost ? 'NO DATA' : ''];
+    if (this.wx && this.storms) { const step = `${this.storms.version} ${range} ${Math.round(here.lat * 60)} ${Math.round(here.lon * 45)}`; if (step !== this.#looked) { this.#looked = step; this.#most = this.storms.knows(here.lat, here.lon) ? this.storms.most(here.lat, here.lon, range) : null; } corner.splice(3, 0, this.#most === null ? '' : this.#most ? `WX ${['', 'LIGHT', 'MODERATE', 'HEAVY', 'HEAVY', 'EXTREME', 'EXTREME'][this.#most]} ${this.#most}` : 'WX CLEAR'); }
     corner.filter(Boolean).forEach((l, i) => say(l, 8 * px, (12 + 13 * i) * px, l.startsWith('NO ') ? look.near : l.startsWith('SIM') ? look.dim : look.ok));
     if (space && over && blink) say('DEVIATION', 8 * px, w - 14 * px, look.near, true);
   }

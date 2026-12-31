@@ -18,6 +18,7 @@ import openmap
 import overpass
 import roads
 import sky
+import storms
 import towers
 from outlines import across, area_of, inside, merge
 
@@ -410,7 +411,7 @@ KINDS = {"house": "house detached residential semidetached_house terrace bungalo
          "shop": "retail supermarket kiosk shop", "works": "industrial warehouse manufacture hangar storage_tank service", "parking": "parking"}
 KIND = {word: kind for kind, words in KINDS.items() for word in words.split()}
 SQUARES, SCANNING = threading.Lock(), threading.Lock()
-TAKING = threading.Lock()  # one photo at a time
+TAKING, FRAMES, LATCH, LOST = threading.BoundedSemaphore(3), {}, threading.Lock(), {}  # so many photos from above at once: some take half a minute. One lock for each square, several may ask for the same one, and those that did not come
 
 
 def number(v):
@@ -779,13 +780,24 @@ def aerial(row, col):
     if not (17 * 100 <= row < 72 * 100 and -180 * 100 <= col < -64 * 100):
         raise Refused(404, "There are only aerial photos of the United States")
     kept = DATA / f"buildings/{row}_{col}.jpg"
-    with TAKING:
-        if not kept.exists():
-            tmp = kept.with_suffix(".tmp")
-            tmp.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_bytes(from_above(row, col))
-            tmp.replace(kept)
-        return kept.read_bytes()
+    if not kept.exists():
+        with LATCH:
+            one = FRAMES.setdefault((row, col), threading.Lock())
+        with one:
+            if not kept.exists():
+                if time.time() < LOST.get((row, col), 0):
+                    raise Refused(502, "That photo did not come a moment ago")
+                try:
+                    with TAKING:
+                        picture = from_above(row, col)
+                except Refused:
+                    LOST[row, col] = time.time() + 50
+                    raise
+                tmp = kept.with_suffix(".tmp")
+                tmp.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_bytes(picture)
+                tmp.replace(kept)
+    return kept.read_bytes()
 
 
 def from_above(row, col):
@@ -1078,6 +1090,8 @@ class Page(BaseHTTPRequestHandler):
                 return (sky.around(float(ask["lat"]), float(ask["lon"]), get, load, save),)
             case "GET", "/api/weather":
                 return (sky.weather(float(ask["lat"]), float(ask["lon"]), get),)
+            case "GET", "/api/storms":
+                return storms.picture(int(ask["row"]), int(ask["col"]), get), "image/png", "max-age=60"
             case "GET", "/api/planes":
                 return (sky.planes(float(ask["lat"]), float(ask["lon"]), get, ask.get("from"), own=line("planes.url"), key=line("adsb.key")),)
             case "GET", "/api/chart":
