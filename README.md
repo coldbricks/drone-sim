@@ -11,7 +11,7 @@
 ![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
 [![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
 
-[Start](#start) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Real sky](#the-real-sky) · [Landing](#land-on-the-needles) · [Rush hour](#rush-hour) · [New Year's Eve](#new-years-eve) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
+[Start](#start) · [Without a key](#no-key-fly-anyway) · [Drones](#eight-drones) · [Animal rescue](#animal-rescue) · [Wreck](#wreck) · [Real sky](#the-real-sky) · [Landing](#land-on-the-needles) · [Rush hour](#rush-hour) · [New Year's Eve](#new-years-eve) · [VR](#in-vr) · [Controls](#controls) · [How it works](#how-it-works) · [Credits](#whose-work-is-in-here)
 
 <img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
@@ -23,7 +23,7 @@ Any place on Earth that Google has in 3D, with the sun where it really is at tha
 bursts windows. Real buildings that come apart stud by stud. The real planes overhead, the real roads with as many cars as really drive there, and a controller who has seen it all. And five lost
 animals to find in the dark with a heat camera.
 
-It runs in Chrome or Edge, from a small server on your own computer, and in a VR headset if you have one. Nothing to sign up for except your own Google key.
+It runs in Chrome or Edge, from a small server on your own computer, and in a VR headset if you have one. Nothing to sign up for: without a Google key you fly over a map of public data, all over the United States. With your own key it is Google's world.
 
 ## Start
 
@@ -36,7 +36,7 @@ npm start
 It needs [Node](https://nodejs.org) 22 or newer, [Python](https://www.python.org/downloads/) 3.10 or newer, Chrome or Edge, and a graphics card that can handle a current game. Built and
 flown on Windows 11, the tests run on Linux, too.
 
-The first time it asks for a Google key, and says how to get one: a project in the [Google Cloud console](https://console.cloud.google.com/projectcreate) with billing,
+The first time it asks how you want to fly: **FLY WITHOUT A KEY**, and you are over Chicago half a minute later. Or in Google's 3D world, with your own key, and it says how to get one: a project in the [Google Cloud console](https://console.cloud.google.com/projectcreate) with billing,
 the [Map Tiles API](https://console.cloud.google.com/apis/library/tile.googleapis.com) switched on, and an [API key](https://console.cloud.google.com/apis/credentials) limited to it.
 The key stays on your computer.
 
@@ -46,6 +46,22 @@ since July 2025, and the world can stay empty.
 
 **Sharper rubble:** what breaks wears photographed brick, wood, concrete and so on. A small set is in here. `python tools/skins.py` gets the same surfaces twice as sharp, once,
 about 290 MB, all public domain (it needs `pip install pillow numpy`).
+
+## No key? Fly anyway
+
+<img src="docs/seattle.jpg" width="100%" alt="Seattle at night from 450 feet: every office tower with its own pattern of lit windows, the red lights of three TV masts on the hill, Lake Union behind">
+
+<sub>Seattle, without Google. Every house stands where a real one stands, as high as it really is. Who is still at the office is made up.</sub>
+
+Everything in this picture is public: aerial photos of the U.S. Geological Survey, New York State and the Department of Agriculture, the height of the ground, the outline and height of every building that OpenStreetMap or FEMA knows, the FAA's towers.
+The sim makes a map of it while you fly. A city you have never been to stands there after 20 to 30 seconds, the next time after six. No key, no account, no limit, and nothing that stops at the end of the month. Up close it is plainer than Google's world: the walls are made up, bridges are flat,
+and what a building looks like in real life nobody has told it. But all of it breaks.
+
+<img src="docs/blackout.avif" width="100%" alt="A neighborhood at night. The street lamps and windows of one block flicker and go dark, the skyline behind it stays lit">
+
+**The lights go out.** At night people are at home. Not everybody, and fewer after midnight. Blow up a transformer, and the block flickers and goes dark, windows and street lamps, while the skyline behind it stays lit. A house that was hit hard has no power anymore, either.
+
+It works in the lower 48, Hawaii, Puerto Rico and Alaska. In Alaska the public heights have mistakes, though: near Anchorage a few rocks stand in the bay that are not there. Switch between both worlds any time under **AREAS**, **THE MAP**.
 
 ## Eight drones
 
@@ -518,7 +534,7 @@ smaller shadow maps.
 | Real buildings | `town.js` what stands around, `scan.js` and `scan-worker.js` read laser scans and photos, `footprint.js` draws outlines from the laser points, `roof.js` finds the roof, `real.js` plans the building, `house.js` frames it, `yard.js` the ground around it, `gap.js` the holes in Google's picture |
 | The street | `street.js` the houses around the one that breaks, `front.js` what one sees of them from outside, `hues.js` the color of their walls, `doors.js` driveways, garages, front doors and steps |
 | Along the street | `curb.py` what stands where, `curb.js` holds it together, `props.js` what each thing is made of, `posts.js` signs and traffic lights, `stands.js` draws them, `glow.js` the light of lamps and headlights, `gush.js` and `spray.js` water and sparks. `tools/street.mjs` makes the models |
-| A map without Google | Still being built, at <http://127.0.0.1:8107/?open>, for the United States: `openmap.py` gets public photos and heights, `open.js` and `open-worker.js` make a map of them, `plot.js` the ground, `shells.js` and `facade.js` the buildings |
+| The map without Google | Straight there: <http://127.0.0.1:8107/?open>. `openmap.py` gets public photos and heights, `open.js` and `open-worker.js` make a map of them, `plot.js` the ground, `shells.js` and `facade.js` the buildings, `light.js` who is at home, `lane.js` keeps slow map services from holding up everything else |
 | New Year's Eve | `fireworks.js`: where every star of every shell is at any moment, in one formula, the swarm and what it writes, and the order of the show |
 | Towers | `towers.py` asks the FAA, `aerials.js` puts them where they belong, `masts.js` what they are built of, their wires and lights, `lattice.js` draws them |
 | Trees | `canopy.js` finds them in the laser scan, `grove.js` plants them and clears Google's away, `grow.js` grows them. `tools/leaves.py` makes the picture of the leaves |
@@ -535,7 +551,7 @@ Top speeds of the MINI 4 PRO and the MAVIC 3 PRO are DJI's, and so are tilt, cam
 **Sky:** after S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020). **Smoke:** after J. Stam, R. Fedkiw and A. Selle. **Sun:** NOAA's formulas.
 
 **Real buildings:** outlines © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) and [USA Structures](https://gis-fema.hub.arcgis.com/pages/usa-structures) by Oak Ridge National Laboratory and FEMA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), moved to where the laser sees the walls), laser scans by the U.S. Geological Survey (3DEP), aerial
-photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18. **Storms:** NOAA's MRMS, all weather radars of the country put together.
+photos by the New York State ITS Geospatial Services and the Department of Agriculture (NAIP). **The map without Google:** aerial photos from The National Map (U.S. Geological Survey), heights from [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, ETOPO1 by NOAA). **Place search:** OpenStreetMap's Nominatim. **Sea level:** NOAA GEOID18, GEOID12B in Alaska and Hawaii. **Storms:** NOAA's MRMS, all weather radars of the country put together.
 **The real sky:** who flies where from [adsb.lol](https://adsb.lol) (open data, ODbL) or [adsb.fi](https://adsb.fi), airspace, runways, charts, the drone grid, radio masts and smokestacks (Digital Obstacle File), and what towers are called on the radio (NASR, December 24, 2026) from the FAA, weather reports from the National Weather Service, the magnetic field from NOAA's [World Magnetic Model](https://www.ncei.noaa.gov/products/world-magnetic-model) 2025. The planes themselves were made and given away (CC BY 4.0) by
 mgg8, helijah, car66254, CityJet Training, Teemu_D, Artyotrix, Henry Chi, hakai315 and hikami3150: [who made which](web/planes/CREDITS.txt).
 **Explosions:** [Red Library: Explosions](https://archive.org/details/Red_Library_Explosions), from the optical sound effects of the University of Southern California's film school, saved by Craig Smith (CC0).

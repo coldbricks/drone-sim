@@ -167,10 +167,13 @@ class Server(unittest.TestCase):
         try:
             server.show(vr=True)
             server.show()
+            server.show(vr=True, plain=True)
         finally:
             server.subprocess.Popen = was
-        if len(opened) == 2:  # else there is neither Chrome nor Edge on this computer
-            vr, plain = opened
+        if len(opened) == 3:  # else there is neither Chrome nor Edge on this computer
+            vr, plain, free = opened
+            self.assertIn("--app=http://127.0.0.1:8107/?vr", [re.sub(r":\d+/", ":8107/", a) for a in vr])
+            self.assertIn("--app=http://127.0.0.1:8107/?vr&open", [re.sub(r":\d+/", ":8107/", a) for a in free])  # whoever flies without Google does so in there, too
             self.assertIn("--no-sandbox", vr)
             rule = next(a for a in vr if a.startswith("--host-resolver-rules="))
             self.assertTrue(rule.startswith("--host-resolver-rules=MAP * ~NOTFOUND"), "it finds no other computer")

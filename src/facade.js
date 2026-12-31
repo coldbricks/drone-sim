@@ -17,6 +17,9 @@ const LOOKS = {
 
 const mix = (hex, k, add = 0) => { const n = parseInt(hex.slice(1), 16), f = (s) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k + add))); return `rgb(${f(16)},${f(8)},${f(0)})`; };
 
+/** The shader takes the blue haze out of every photo (light.js), and out of these painted ones, too: without this a brick wall would be orange. */
+const hazed = (hex) => { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255], l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]; return `#${c.map((v, k) => Math.max(0, Math.min(255, Math.round(v + (l - v) * 0.32 + [-1, 2, 2][k]))).toString(16).padStart(2, '0')).join('')}`; };
+
 /** Which strip a building gets: { kind, color }. */
 export function looks({ kind, seed = 0, made = '', floors = 1 }) {
   let k = LOOKS[kind] ? kind : 'office';
@@ -25,9 +28,18 @@ export function looks({ kind, seed = 0, made = '', floors = 1 }) {
   return { kind: k, color: brick ?? ((/stone|concrete/.test(made) && !stone ? 2 : seed >>> 3) % wall.length), gap: LOOKS[k].gap };
 }
 
-/** Paints one floor of a building, `long` meters of it, into a box of the picture. */
-function strip(g, x0, y0, w, h, { kind, color }, long, roll) {
-  const { gap, wall, made, w: wide, h: [lo, hi], trim, few = 1, dark, round } = LOOKS[kind], m = w / long, base = wall[color % wall.length], brick = made === 'brick' || (kind === 'house' && color === 6);
+/** Panes: which dots of the picture are glass, and of which window: that is what shines at night (light.js). 0: none, otherwise FIRST + STEP times its number, 0 to 11. */
+export const PANE = { FIRST: 100, STEP: 12, MOST: 12 };
+/** Fills them in: boxes [x, y, wide, high, value] in dots, later ones over earlier ones. */
+export function panes(boxes, size) {
+  const out = new Uint8Array(size * size);
+  for (const [x, y, w, h, v] of boxes) for (let j = Math.max(0, Math.round(y)), y1 = Math.min(size, Math.round(y + h)); j < y1; j++) out.fill(v, j * size + Math.max(0, Math.round(x)), j * size + Math.min(size, Math.max(Math.round(x), Math.round(x + w))));
+  return out;
+}
+
+/** Paints one floor of a building, `long` meters of it, into a box of the picture. glass: a list the panes are added to. */
+function strip(g, x0, y0, w, h, { kind, color }, long, roll, glass, from = 0) {
+  const { gap, wall, made, w: wide, h: [lo, hi], trim, few = 1, dark, round } = LOOKS[kind], m = w / long, base = hazed(wall[color % wall.length]), brick = made === 'brick' || (kind === 'house' && color === 6);
   g.save();
   g.beginPath(); g.rect(x0, y0, w, h); g.clip();
   g.fillStyle = base; g.fillRect(x0, y0, w, h);
@@ -36,7 +48,7 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll) {
   if (made === 'sheet') for (let x = 0; x < w; x += Math.max(2, 0.35 * m)) { g.fillStyle = 'rgba(0,0,0,.07)'; g.fillRect(x0 + x, y0, Math.max(0.7, 0.05 * m), h); }
   if (made === 'slabs' || made === 'glass') { g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(x0, y0, w, Math.max(1, h * 0.03)); for (let x = 0; x < long; x += gap) g.fillRect(x0 + x * m, y0, Math.max(0.7, 0.05 * m), h); }
   g.fillStyle = 'rgba(0,0,0,.05)'; for (let k = 0; k < 5; k++) g.fillRect(x0 + roll() * w, y0, roll() * 0.6 * m, h); // where rain ran down
-  for (let c = gap / 2; c < long; c += gap) {
+  for (let c = gap / 2, k = 0; c < long; c += gap, k++) {
     const seen = roll() < few, lit = roll();
     if (!seen) continue;
     const a = x0 + (c - wide / 2) * m, b = y0 + (1 - hi) * h, ww = wide * m, hh = (hi - lo) * h, t = Math.max(1, 0.09 * m);
@@ -45,9 +57,10 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll) {
     if (dark) { sky.addColorStop(0, '#15171a'); sky.addColorStop(1, '#2a2c2e'); } else if (made === 'glass') { sky.addColorStop(0, mix('#9db7c6', 0.72 + 0.3 * lit)); sky.addColorStop(1, mix('#3f535e', 0.8 + 0.3 * lit)); } else { sky.addColorStop(0, mix('#5e6f79', 0.55 + 0.5 * lit)); sky.addColorStop(0.55, mix('#2b343a', 0.8 + 0.3 * lit)); sky.addColorStop(1, '#1d2326'); }
     g.fillStyle = sky;
     if (round) { g.beginPath(); g.moveTo(a, b + hh); g.lineTo(a, b + ww / 2); g.arc(a + ww / 2, b + ww / 2, ww / 2, Math.PI, 0); g.lineTo(a + ww, b + hh); g.fill(); } else g.fillRect(a, b, ww, hh);
+    if (!dark && glass && a + ww > x0 && a < x0 + w) glass.push([Math.max(x0, a), b, Math.min(a + ww, x0 + w) - Math.max(x0, a), hh, PANE.FIRST + PANE.STEP * ((k + from) % PANE.MOST)]);
     if (!dark && made !== 'glass' && lit > 0.62) { g.fillStyle = `rgba(226,220,204,${0.35 + 0.4 * (lit - 0.62)})`; const d = (0.25 + 0.5 * roll()) * hh; g.fillRect(a, b, ww, d); } // a blind
     g.fillStyle = trim;
-    if (deep > 0.5) { const n = Math.max(1, Math.round(wide / 1.1)); for (let i = 1; i < n; i++) g.fillRect(a + ww * i / n - t / 3, b, Math.max(0.8, t * 0.66), hh); if (kind === 'house' || kind === 'flats') g.fillRect(a, b + hh * 0.5 - t / 3, ww, Math.max(0.8, t * 0.66)); }
+    if (deep > 0.5) { const n = Math.max(1, Math.round(wide / 1.1)); for (let i = 1; i < n; i++) { g.fillRect(a + ww * i / n - t / 3, b, Math.max(0.8, t * 0.66), hh); if (glass && m > 6) glass.push([a + ww * i / n - t / 3, b, Math.max(1, t * 0.66), hh, 0]); } if (kind === 'house' || kind === 'flats') g.fillRect(a, b + hh * 0.5 - t / 3, ww, Math.max(0.8, t * 0.66)); }
     if (kind === 'house' && color % 3 === 0) { g.fillStyle = mix(base, 0.45); g.fillRect(a - t - 0.34 * m, b, 0.3 * m, hh); g.fillRect(a + ww + t + 0.04 * m, b, 0.3 * m, hh); } // shutters
     g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(a, b, ww, Math.max(1, hh * 0.05));
   }
@@ -58,13 +71,14 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll) {
 /** A picture full of strips: `rows` of them, one over the other, in the box [x, y, wide, high] of a canvas of `size`. For every building there is one like it, as long as there is room. */
 export class Facades {
   #rows = []; // the look of each
+  glass = []; // see panes()
   constructor(g, [x, y, w, h], { rows, long, size, floors = 1, roll }) { Object.assign(this, { g, x, y, w, h, rows, long, size, floors, roll }); }
 
   /** How the walls of a building are painted: see `style` in shells.js. */
   style(plan) {
     const want = looks(plan), same = (r) => r.kind === want.kind && r.color === want.color;
     let i = this.#rows.findIndex(same);
-    if (i < 0 && this.#rows.length < this.rows) { i = this.#rows.push(want) - 1; const high = this.h / this.rows; for (let f = 0; f < this.floors; f++) strip(this.g, this.x, this.y + i * high + f * high / this.floors, this.w, high / this.floors, want, this.long, this.roll); }
+    if (i < 0 && this.#rows.length < this.rows) { i = this.#rows.push(want) - 1; const high = this.h / this.rows; for (let f = 0; f < this.floors; f++) strip(this.g, this.x, this.y + i * high + f * high / this.floors, this.w, high / this.floors, want, this.long, this.roll, this.glass, 5 * f); }
     if (i < 0) i = this.#rows.findIndex((r) => r.kind === want.kind);
     if (i < 0) i = plan.seed % this.rows;
     const { x, y, w, h, rows, long, size } = this, high = h / rows, { gap } = LOOKS[this.#rows[i].kind], inset = 0.5;

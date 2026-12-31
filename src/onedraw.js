@@ -1,7 +1,7 @@
 // All map tiles in one draw call instead of hundreds: their corners in one big picture (corners.js), their photos in a stack of pictures. Each photo gets its own small
 // copies as it arrives, so distant buildings stay calm instead of shimmering. And when a finer tile takes the place of a coarse one, they change grain by grain within a
 // third of a second instead of all at once.
-import { BufferAttribute, BufferGeometry, DataTexture, FloatType, Frustum, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, RGBAFormat, RGBAIntegerFormat, RedFormat, ShaderMaterial, Sphere, UnsignedIntType, Vector2, Vector3, WebGLArrayRenderTarget } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, FloatType, Frustum, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, NoBlending, RGBAFormat, RGBAIntegerFormat, RedFormat, ShaderMaterial, Sphere, UnsignedByteType, UnsignedIntType, Vector2, Vector3, WebGLArrayRenderTarget } from 'three';
 import { Swaps } from './swaps.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { HIGH, ROW, Rows, loosen, mark } from './corners.js';
@@ -19,7 +19,7 @@ export function fit(gl, roomy = true) {
 // Most of Google's pictures are 256 wide and get twice as big here. A curve through the pixels instead of straight lines, then a little
 // sharper, but never beyond what the pixels around it have, so no edge gets a halo. Done once per tile.
 const COPY = /* glsl */`
-  precision highp float; varying vec2 at; uniform sampler2D pic; uniform vec2 grid; uniform float sharp;
+  precision highp float; varying vec2 at; uniform sampler2D pic, panes; uniform vec2 grid; uniform float sharp, paned;
   float curve(float x) { x = abs(x); return x < 1. ? 1. + x * x * (-2.5 + 1.5 * x) : x < 2. ? 2. + x * (-4. + x * (2.5 - .5 * x)) : 0.; }
   void main() {
     vec2 p = at * grid - .5, f = fract(p); ivec2 i = ivec2(floor(p)), end = ivec2(grid) - 1;
@@ -32,7 +32,7 @@ const COPY = /* glsl */`
     }
     vec3 c = sum / w, room = (high - low) * .12;
     c = clamp(c + (c - soft / s) * sharp, low - room, high + room);
-    gl_FragColor = vec4(c * c, 1.);
+    gl_FragColor = vec4(c * c, paned > 0. ? 1. - texelFetch(panes, ivec2(at * vec2(textureSize(panes, 0))), 0).r : 1.); // the fourth one says what is a window, see facade.js
   }`;
 
 const NONE = [], _m = new Matrix4(), _f = new Frustum(), _s = new Sphere(), _v = new Vector3(), _at = new Vector2();
@@ -67,6 +67,7 @@ export class OneDraw {
   #key = new Float64Array(ROOM);
   #order = [];
   #coming = new Set(); // loaded, but not on the graphics card yet
+  #better = new Set(); // got better photos than the ones on the graphics card
   #late = new Set(); // the same, and they should be in the picture already
   #grade = new Float32Array(ROOM).fill(1); // per slot: 1 it is all there, below 1 how much of it already is, 1 to 2: how much of it is gone
 
@@ -89,7 +90,7 @@ export class OneDraw {
     m._indirectTexture.source.dataReady = false; // empty at first
     renderer.initTexture(m._indirectTexture);
     m.onBeforeRender = (r, scene, camera, geometry, material, group) => this.#list(camera, material, group?.materialIndex ?? 0);
-    this.copy = new FullScreenQuad(new ShaderMaterial({ uniforms: { pic: { value: null }, grid: { value: new Vector2() }, sharp: { value: 0.25 } }, vertexShader: 'varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: COPY, depthTest: false, depthWrite: false, blending: NoBlending }));
+    this.copy = new FullScreenQuad(new ShaderMaterial({ uniforms: { pic: { value: null }, panes: { value: null }, paned: { value: 0 }, grid: { value: new Vector2() }, sharp: { value: 0.25 } }, vertexShader: 'varying vec2 at;void main(){at=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: COPY, depthTest: false, depthWrite: false, blending: NoBlending }));
     this.from = gl.createFramebuffer();
     this.to = gl.createFramebuffer();
   }
@@ -220,7 +221,7 @@ export class OneDraw {
       mark(packed, id);
       this.renderer.copyTextureToTexture(pic, this.mesh._indirectTexture, null, _at.set(0, at));
       this.#place(id);
-      if (map) { if (!this.arrayTarget) this.#stack(map); this.#photo(map, id); }
+      if (map) { if (!this.arrayTarget) this.#stack(map); this.#photo(map, id, m.userData.panes); }
     }
     return true;
   }
@@ -284,6 +285,14 @@ export class OneDraw {
   /** A tile has loaded and will soon be in the picture. */
   expect(tile) { this.#coming.add(tile); }
 
+  /** A tile that is there got better photos. */
+  renew(tile) { this.#better.add(tile); }
+  #photos(tile) {
+    const all = [];
+    tile.engineData?.scene?.traverse((m) => { if (m.isMesh) all.push([(m.userData.google ?? m.material).map, m.userData.panes]); });
+    this.#slots.get(tile)?.forEach((id, i) => { if (all[i]?.[0]) this.#photo(all[i][0], id, all[i][1]); });
+  }
+
   /** Before every picture: puts on the graphics card what this camera sees and is not there yet, then as much as there is time for (ms) of what will soon be in the picture. */
   serve(camera, ms) {
     const many = this.#late.size > RUSH, end = performance.now() + (many ? 2.5 : 1) * ms, { visibleTiles, group } = this.tiles;
@@ -309,6 +318,7 @@ export class OneDraw {
       if (!tile.engineData?.scene || !tile.traversal?.used || visibleTiles.has(tile) || this.#slots.has(tile) || this.taken > ROOM - 60) continue;
       if (this.#put(tile)) { this.hidden.add(tile); left--; }
     }
+    for (const tile of this.#better) { if (left-- <= 0 || performance.now() > end) return; this.#better.delete(tile); this.#photos(tile); }
   }
 
   /** The camera is somewhere else all of a sudden, or tumbles: hundreds of tiles are needed in one picture, and that would make it stand still. So coarse ones stand in for them, each for many, wherever
@@ -331,21 +341,24 @@ export class OneDraw {
   /** How many slots are in the picture. */
   get used() { return this.taken - this.hidden.size + this.#late.size; }
 
-  disposeTile(tile) { this.#coming.delete(tile); this.#late.delete(tile); tile.engineData.scene?.traverse((m) => m.isMesh && this.#google(m)); this.swaps.drop(tile); this.#drop(tile); }
+  disposeTile(tile) { this.#coming.delete(tile); this.#better.delete(tile); this.#late.delete(tile); tile.engineData.scene?.traverse((m) => m.isMesh && this.#google(m)); this.swaps.drop(tile); this.#drop(tile); }
 
   /** Keeps some slots free for what comes into view next. The others stay filled: a quick look back costs nothing then. */
   tidy(free = 160) { for (const tile of this.hidden) { if (this.taken <= ROOM - free) return; if (!this.swaps.there.has(tile)) this.#drop(tile); } }
 
   #google(m) { if (m.userData.google) { m.material.dispose(); m.material = m.userData.google; m.userData.google = null; } }
 
-  #photo(texture, layer) {
-    const { gl, renderer, copy } = this, was = renderer.getRenderTarget(), u = copy.material.uniforms;
+  #photo(texture, layer, panes = null) {
+    const { gl, renderer, copy } = this, was = renderer.getRenderTarget(), u = copy.material.uniforms, glass = panes && data(panes, SIZE, SIZE, RedFormat, UnsignedByteType);
     u.pic.value = texture;
+    u.panes.value = glass;
+    u.paned.value = glass ? 1 : 0;
     u.grid.value.set(texture.image.width, texture.image.height);
     renderer.setRenderTarget(this.arrayTarget, layer);
     copy.render(renderer);
     renderer.setRenderTarget(was);
-    u.pic.value = null;
+    u.pic.value = u.panes.value = null;
+    glass?.dispose();
     texture.dispose(); // only the copy is used from here on
     const stack = renderer.properties.get(this.arrayTarget.texture).__webglTexture;
     for (let level = 1; level < LEVELS; level++) {

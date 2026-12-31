@@ -93,6 +93,9 @@ export class Aerials {
   /** Everything stands again. */
   clear() { this.#off.clear(); for (const t of this.towers) t.off = t.item = t.lost = t.fell = undefined; this.#due = 0; }
 
+  /** Somewhere else: nothing is shown until all of them are put where they belong there. */
+  leave() { this.#frame = null; this.#near = []; this.#due = this.#looked = 0; }
+
   #into(v) { return _v.copy(v).applyMatrix4(_m.copy(this.group.matrixWorld).invert()); }
 
   #put(t) {

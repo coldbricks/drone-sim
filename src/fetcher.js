@@ -45,13 +45,14 @@ export class Fetcher {
     const { got } = buffer;
     if (!got) return this.other().parseAsync(buffer, path);
     const scene = new Group();
-    for (const { matrix, position, index, ball, packed, photo, tree } of got.parts) {
+    for (const { matrix, position, index, ball, packed, photo, tree, panes = null } of got.parts) {
       const g = new BufferGeometry(), map = new Texture(photo), m = new Mesh(g, new MeshBasicMaterial({ map }));
       g.setAttribute('position', new BufferAttribute(position, 3));
       g.setIndex(new BufferAttribute(index, 1));
       g.boundingSphere = new Sphere(new Vector3(ball[0], ball[1], ball[2]), ball[3]);
       g.userData.packed = packed;
       g.userData.tree = tree;
+      m.userData.panes = panes; // which dots of the photo are windows, see facade.js
       map.colorSpace = SRGBColorSpace;
       map.flipY = map.generateMipmaps = false;
       map.minFilter = LinearFilter; // it is only copied from

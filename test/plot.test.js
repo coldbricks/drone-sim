@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LAST, frame, ground, latOf, lonOf, packed, tileOf, town } from '../src/plot.js';
+import { LAST, ROOM, SIZE, cover, frame, ground, latOf, lonOf, packed, tileOf, town } from '../src/plot.js';
 import { Sheet, humps, shell, tree } from '../src/shells.js';
 
 const style = { long: 32, gap: 3, at: (row, m, v) => [m / 32, v] }, how = { put: (u, v) => [u, v], y: 0, low: 1, style, roof: (x, z) => [0.5 + x / 200, 0.5 + z / 200], plain: [0, 0] };
@@ -71,4 +71,15 @@ test('a house stands on the piece its middle is in, once', () => {
   const z = LAST, [x, y] = tileOf(42.7352, -73.7489, z), lat = latOf(y + 0.5, z), lon = lonOf(x + 0.98, z), home = { id: 'w1', ring: [[lon, lat], [lon + 0.0002, lat], [lon + 0.0002, lat - 0.0001], [lon, lat - 0.0001]] }, r = { turn: 0, at: [8.2, 5.5], poly: [[-8, -5], [-8, 5], [8, 5], [8, -5]], kind: 'office', H: 3, floors: 2, base: 0.25, rise: 0, tall: 7 };
   const many = [x, x + 1].map((i) => { const land = ground({ z, x: i, y, high: () => 50 }), walls = new Sheet(); town({ z, x: i, y }, land, [home], { plan: () => r, style: () => style, walls, plain: [0, 0] }); return walls.ix.length; });
   assert.deepEqual(many.map((n) => n > 0), [false, true]);
+});
+
+test('a roof that reaches over the edge of its photo is covered with what there is of it', () => {
+  const z = LAST, [x, y] = tileOf(42.7352, -73.7489, z), land = ground({ z, x, y, high: () => 50 }), on = ([u, v]) => u * SIZE >= ROOM.edge - 0.01 && v * SIZE >= ROOM.edge - 0.01 && u * SIZE <= ROOM.edge + ROOM.ground + 0.01 && v * SIZE <= ROOM.edge + ROOM.ground + 0.01, near = (a, b) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9, `${a} ${b}`);
+  const inside = [[-10, -10], [10, -10], [10, 10], [-10, 10]], over = [[30, -10], [90, -10], [90, 10], [30, 10]];
+  assert.equal(cover(land, inside), land.pic);
+  assert.ok(!on(land.pic(90, 0)), 'there it ends');
+  const roof = cover(land, over);
+  assert.ok(over.every((c) => on(roof(...c))));
+  near(roof(30, 5), land.pic(30, 5)); // on the inner side it is right where it was
+  assert.ok(Math.abs(roof(90, 0)[0] * SIZE - (ROOM.edge + ROOM.ground)) < 0.01, 'and the far end of the house has the last of it');
 });

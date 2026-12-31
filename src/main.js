@@ -71,8 +71,9 @@ const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // me
 const LAMP = Math.cos(23 * RAD), BRIGHT = 1.7; // how wide its light is, and how bright
 const SLEW = { C: 0.25, N: 1, S: 3 }, TOP = 30000 * 0.3048, DOWN = new Vector3(0, -1, 0); // how fast slewing goes, and how high up one can send it
 
-const OPEN = new URLSearchParams(location.search).has('open'); // the map without Google, see open.js
+const WISH = new URLSearchParams(location.search), OPEN = WISH.has('open') || (!WISH.has('google') && localStorage.getItem('drone_map') === 'open'); // the map without Google, see open.js. Whoever picked it once gets it the next time, too
 document.body.classList.toggle('openmap', OPEN);
+for (const b of document.querySelectorAll('[data-map]')) { b.setAttribute('aria-pressed', (b.dataset.map === 'open') === OPEN); b.onclick = () => { if ((b.dataset.map === 'open') !== OPEN) maps(b.dataset.map); }; }
 if (location.search.includes('vr')) for (const a of document.querySelectorAll('a[href^="http"]')) a.replaceWith(...a.childNodes); // this window runs without the browser's sandbox: no other website is ever opened in it, see show() in server.py
 const canvas = $('view'), AGAIN = 'drone_vr', second = sessionStorage.getItem(AGAIN); // set when the headset hangs on the other graphics card of this computer, see putOn()
 const plain = { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }; // the scene is drawn into a picture of its own, see finish.js
@@ -152,6 +153,15 @@ function weather() {
   const day = winter ? (p.lat < 0 ? 200 : 18) : (date - Date.UTC(date.getUTCFullYear(), 0, 0)) / 86400000, high = Math.max(0, Math.sin(sunNow.height * RAD));
   light.uniforms.snow.value = climate.snow;
   heat.weather({ air: airAt(minutes, day, p.lat), sun: Math.min(1, high * 1.15) * (falling() ? 0.15 : 1), clear: falling() ? 0.25 : 1, snow: climate.snow, thick: falling() });
+}
+/** What share of the windows is lit so many minutes after midnight: most of them in the evening, hardly any at four. */
+const HOME = [[0, 0.24], [60, 0.14], [150, 0.07], [270, 0.06], [330, 0.13], [400, 0.32], [480, 0.3], [960, 0.34], [1060, 0.46], [1290, 0.46], [1380, 0.34], [1440, 0.24]];
+const atHome = (m) => { const i = HOME.findIndex(([t]) => t > m), [a, x] = HOME[i - 1] ?? HOME[0], [b, y] = HOME[i] ?? HOME.at(-1); return b > a ? x + (y - x) * (m - a) / (b - a) : x; };
+function windows(now) {
+  const u = light.uniforms, dark = Math.min(1, Math.max(0, ((air.night ?? 0) - 0.15) / 0.5)), share = dark * (shown === 'night' ? 0.36 : atHome(sunNow.minutes ?? 1260));
+  if (world.open) u.windows.value = share; // Google's pictures say nothing about windows
+  curb?.outages(u.outages.value, now);
+  wreck.lights(share, u.outages.value);
 }
 /** Through which camera one looks: the one that sees heat, or the normal one. */
 function lens(on) { heat.switch(on); body.heat = on; }
@@ -637,9 +647,12 @@ function pointing(middle) {
 function curtain(title, note = '', story = '') { $('curtain').hidden = !title; if (title) { $('where2').textContent = title; $('how').textContent = note; $('story').textContent = story; } }
 
 /** The very first start: a key is pasted, and our own little server keeps it on this computer. */
+/** The other map: that is a new page, everything on this one belongs to the one that is shown. */
+function maps(which) { localStorage.setItem('drone_map', which); location.href = `${location.pathname}${WISH.has('vr') ? '?vr' : ''}`; }
 function askKey(why) {
   curtain('DRONE SIM', '', why);
   $('keyform').hidden = false;
+  $('noKey').onclick = () => maps('open');
   $('keyform').onsubmit = async (e) => { e.preventDefault(); try { await api('key', { method: 'POST', body: { key: $('key').value } }); location.reload(); } catch (no) { $('keysay').textContent = no.message; } };
 }
 
@@ -873,6 +886,8 @@ function face(p, zoom = null) {
 }
 
 /** Fly somewhere: a saved area, or a new spot { name, spot: { lat, lon } }. Gives whether it got there. */
+/** The map without Google ends where the public photos of the United States do. */
+const covered = ({ lat, lon }) => lat > 17 && lat < 72 && lon > -180 && lon < -64;
 async function go(a) {
   const run = ++going, late = () => run !== going; // another area was picked while this one was loading
   if (play === 'rescue' && !a.ready) sim.setPlay('free', true);
@@ -894,6 +909,7 @@ async function go(a) {
   if (again || !wreck.travel(at.lat, at.lon)) { wreck.clear(); crash?.clear(); curb?.clear(); aerials?.clear(); ruined.clear(); toppled = false; }
   let there = false; // did it get there? Not when another place was picked meanwhile, or when Google has no picture of it
   try {
+    if (OPEN && !covered(at)) throw new Error('Without Google there is only the United States. To go there, switch to Google\'s 3D world: AREAS, THE MAP.');
     await world.session.check(); // after a long sleep Google wants to be asked anew
     if (late()) return;
     world.setOrigin(at.lat, at.lon, a.start?.h ?? 0);
@@ -904,7 +920,7 @@ async function go(a) {
     if (late()) return;
     if (top === null) {
       const no = String(world.error?.message ?? ''), refused = world.lost && !/fetch|network/i.test(no);
-      throw Object.assign(new Error(refused ? 'Google does not take this key. Is the Map Tiles API switched on, and billing? After switching it on it can take a few minutes.' : no ? 'Google does not answer. A VPN can be the reason.' : 'Google has no 3D picture there'), { need: refused ? 'key' : undefined });
+      throw Object.assign(new Error(OPEN ? `The map of that place does not come.${no ? ` ${no}` : ''}` : refused ? 'Google does not take this key. Is the Map Tiles API switched on, and billing? After switching it on it can take a few minutes.' : no ? 'Google does not answer. A VPN can be the reason.' : 'Google has no 3D picture there'), { need: refused && !OPEN ? 'key' : undefined });
     }
     area.ground = top;
     // a new spot starts 100 feet over whatever stands there; a saved one where it was saved, but never inside something
@@ -927,6 +943,7 @@ async function go(a) {
     await world.settled(20000, () => world.ready && world.calm >= 2);
     if (late()) return;
     toStart();
+    aerials?.leave();
     aim(0.01);
     light.update(scene, camera.position, noShadow(), true);
     there = true;
@@ -1222,6 +1239,7 @@ function onward(t) {
     if (watched) roadway.film(wreck.clock, view); else roadway.tick(dt * slowly(), view);
     curb.tick(t, dt, view, watched ? wreck.clock : null);
     aerials.tick(t, dt, view, watched ? wreck.clock : null);
+    windows(t);
     light.glow.draw(camera.position, view.dark);
   }
   if (crash && !busy && !watched) { crash.tick(t, drone); curb.meet(t, drone); aerials.meet(t, drone); bump(); }
@@ -1437,7 +1455,7 @@ $('skyBusy').onchange = (e) => { skies.turn('busy', e.target.value); e.target.bl
 const breath = new MessageChannel(), waiting = [];
 breath.port1.onmessage = () => waiting.shift()?.();
 const pause = () => new Promise((ok) => { waiting.push(ok); breath.port2.postMessage(0); }); // lets the page do something else, also when nobody looks at it
-const OURS = "What breaks is our own, not Google's: © OpenStreetMap contributors, FEMA, USGS, USDA, NYS ITS";
+const OURS = `What breaks is our own${OPEN ? '' : ", not Google's"}: © OpenStreetMap contributors, FEMA, USGS, USDA, NYS ITS`;
 
 /** A clip of what was just watched, to keep: 1920 x 1080, 60 pictures a second, drawn one by one. Who made the world stands in it, Google wants that. */
 async function clip([width, height] = [1920, 1080]) {
@@ -1532,7 +1550,7 @@ let knock = 0;
 async function apart() {
   if (performance.now() > knock && !localStorage.getItem(APART)) { knock = performance.now() + 45000; return say("NO HEADSET. Put it on and connect it to this computer. Is it on Virtual Desktop? Its driver gets stuck in Chrome's sandbox. Press VR again, and a window without one opens, only for Drone Sim.", 'warn', 30); }
   knock = 0;
-  try { const r = await fetch('api/vr', { method: 'POST', headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error((await r.json()).error); localStorage.setItem(APART, 'yes'); say('A WINDOW FOR VR OPENS. PRESS VR IN THERE. YOU CAN CLOSE THIS ONE.', 'good', 0); } catch (err) { say(err.message, 'warn', 12); }
+  try { const r = await fetch('api/vr', { method: 'POST', headers: { 'X-Drone-Sim': '1' }, body: JSON.stringify({ open: OPEN }) }); if (!r.ok) throw new Error((await r.json()).error); localStorage.setItem(APART, 'yes'); say('A WINDOW FOR VR OPENS. PRESS VR IN THERE. YOU CAN CLOSE THIS ONE.', 'good', 0); } catch (err) { say(err.message, 'warn', 12); }
 }
 
 /** The button on the page. The browser only lets one in right after a click. When the headset hangs on another graphics card than the page, the browser starts its graphics over on that one, and all pictures
@@ -1922,7 +1940,8 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     requestAnimationFrame(frame);
     await areas.load();
     const want = new URLSearchParams(location.search).get('area');
-    await Promise.all([drones, go(areas.list.find((a) => a.id === want) ?? areas.list[0])]);
+    const first = areas.list[0], here = !OPEN || !first || covered(first.start ?? first.spot) ? first : areas.list.find((a) => a.id === 'chicago-river') ?? areas.list.find((a) => covered(a.start ?? a.spot)) ?? first; // without Google the first flight is not over Paris
+    await Promise.all([drones, go(areas.list.find((a) => a.id === want) ?? here)]);
     setTimeout(() => wreck.prime(scene, camera, finish), 1500);
   } catch (err) {
     if (err.need === 'key') askKey(err.message); else curtain('DRONE SIM', err.message);

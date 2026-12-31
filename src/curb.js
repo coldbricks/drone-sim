@@ -190,6 +190,9 @@ export class Curb {
   /** How much power there is: when a transformer goes, everything around it flickers and is dark. */
   #outage(t, now) { let k = 1; for (const o of this.#dark) if (Math.hypot(t.x - o.x, t.z - o.z) < BLOCK) { const s = (now - o.at) / 1000 - 0.25 * luck(t.n, 2); k = Math.min(k, s > 0.7 ? 0 : s < 0 ? 1 : Math.sin(s * 61 + t.n) > 0.1 ? 0.7 : 0); } return k; }
 
+  /** Where the power is gone, for the windows: fills in [x and z in the scene, how far around it, for how many seconds], the latest first, and 0 for how far when there are no more. */
+  outages(list, now) { const l = this.on ? this.#dark : []; list.forEach((v, i) => { const o = l[l.length - 1 - i]; if (!o) { v.set(0, 0, 0, 0); return; } _v.set(o.x, 0, o.z).applyMatrix4(this.group.matrixWorld); v.set(_v.x, _v.z, BLOCK, (now - o.at) / 1000); }); }
+
   /** The wires between two poles. When one of the poles goes, they come down on that side and hang from the other one. */
   #wire(w, eye, film) {
     if (!w.a || !w.b) { if (w.tried === this.#squares.size) return; w.tried = this.#squares.size; w.a ??= this.#pole(w.at[0], w.at[1]); w.b ??= this.#pole(w.at[2], w.at[3]); if (!w.a || !w.b) return; }

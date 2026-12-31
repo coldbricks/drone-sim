@@ -80,7 +80,7 @@ const PLACE = /* glsl */`
   float chance(float n) { return fract(sin(mod(n, 6283.) * 1.371) * 4375.85); }
   float mist(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r - .5; }
   int slot(float code) { int c = int(code); return (c & 15) | ((c >> 23) & 1) << 4; } // which of the sites, see slot() below
-  struct Placed { vec3 at, local, plain; vec4 q, size, rest, restQ, paint; float hurt, veil, bent; vec3 mid; vec4 kin; }; // veil: 1 as long as it stands behind Google's picture of the same building
+  struct Placed { vec3 at, local, plain; vec4 q, size, rest, restQ, paint; float hurt, veil, bent, away; vec3 mid; vec4 kin; }; // veil: 1 as long as it stands behind Google's picture of the same building
   /** A box can also be a drum (narrower at the top), a piece of a ring (n of them all around, leaning in), or have slanted ends: see form() in kit.js. p: a point of the plain box, h: half its size. */
   vec3 mold(vec3 p, vec3 h, int code) {
     int what = (code >> 5) & 3; float a = float((code >> 7) & 255), b = float((code >> 15) & 255);
@@ -106,6 +106,7 @@ const PLACE = /* glsl */`
     vec3 p = mix(a.xyz, c.xyz, between); b.q = normalize(mix(qa, dot(qa, qc) < 0. ? -qc : qc, between));
     int s = slot(b.paint.x); vec4 site = sites[s]; vec3 r = b.rest.xyz, home = site.xyz + vec3(r.x * cos(site.w) + r.z * sin(site.w), r.y, r.z * cos(site.w) - r.x * sin(site.w));
     b.hurt = b.size.w == 3. || b.size.w == 5. || b.size.w == 8. ? 0. : smoothstep(0., .3, max(a.w, c.w)) * smoothstep(.01, .16, distance(p, home));
+    b.away = distance(p, home);
     b.bent = b.size.w == 8. ? smoothstep(0., .38, max(a.w, c.w)) : 0.; // sheet metal does not break, it crumples
     bool hidden = false; b.veil = 0.;
     if (veiled[s] != 0. && i < ${PAD0} && (int(b.rest.w) & 512) != 0) { // it stands close behind the picture, or a bit in front of it, as the two never fit to the centimeter
@@ -157,7 +158,7 @@ const PLACE = /* glsl */`
 
 const PAINT = /* glsl */`
   uniform sampler2D signs; uniform highp sampler3D chances;
-  varying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent;
+  varying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent, vPower; uniform float atHome; vec3 ownGlow = vec3(0.); // light of its own
   vec3 spinF(vec4 q, vec3 v) { vec3 t = 2. * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
   float dice2(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
   float grain(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.).r; }
@@ -170,6 +171,8 @@ const PAINT = /* glsl */`
     return e;
   }
   ${PHOTO}
+  /** The color of the light in a room, and how bright it is: one: of this one, all: of the whole house. */
+  vec3 lamplight(float one, float all) { float t = mix(one, all, .5); return mix(vec3(1., .57, .24), mix(vec3(1., .74, .43), vec3(.92, .96, 1.), smoothstep(.72, .95, t)), smoothstep(.15, .7, t)) * (.35 + .65 * fract(one * 17.3)); }
   /** The windows of a tall house, one storey of it: x and y from the lower left corner of the piece, eye: the way to the eye as the piece sees it. Behind the glass there are rooms, as deep as they look. style: 0 between fins, 1 in rows, 2 one by one, 3 all glass. */
   Skin windows(Skin s, inout vec3 lean, bool out0, int style, float x, float y, vec3 eye, float px, vec3 P, float hurt) {
     float bay = style == 2 ? 2.8 : 1.5, n = max(1., floor(vSize.x / bay + .5)), w = vSize.x / n, i = min(floor(x / w), n - 1.), u = x - i * w, high = vSize.y;
@@ -188,6 +191,7 @@ const PAINT = /* glsl */`
       in0 *= .34 * exp(-.32 * far) + .035;
       if (k1 > .62) { float low = high - head - (high - head - foot) * (.25 + .75 * dice2(id + 13.)); if (y > low && style != 0) in0 = vec3(.36, .35, .32) * (.86 + .14 * smoothstep(.3, .5, abs(fract(y / .05) - .5) + px * 6.)); } // blinds
     }
+    if (out0 && atHome > 0. && vPower > 0. && dice2(id + 29.) < atHome) ownGlow = pane * lamplight(dice2(id + 43.), dice2(floor(vRest.xz / 9.) + 3.)) * in0 * 6.5 * vPower; // somebody is at home
     s.color = mix(mix(s.color, vec3(.045, .048, .052) * (rail < 0. ? .8 : 1.), hole), in0 * .8, pane); s.rough = mix(mix(s.rough, .5, hole), .05, pane); s.metal = mix(s.metal, 0., hole); s.lit = mix(s.lit, 1., hole); s.shut = mix(s.shut, mix(.55, 1., smoothstep(0., deep, d)), hole);
     lean = normalize(mix(lean, vec3((k1 - .5) * .012, (k0 - .5) * .012, 1.), hole));
     return s;
@@ -227,7 +231,7 @@ export class Blocks {
     this.kin = numbers(1);
     this.signs = lettering();
     this.chances = chances;
-    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, kin: { value: this.kin }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, paints: { value: new Array(SITES).fill(-1) }, hues: { value: null }, veiled: { value: new Array(SITES).fill(0) }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
+    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, kin: { value: this.kin }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, paints: { value: new Array(SITES).fill(-1) }, hues: { value: null }, veiled: { value: new Array(SITES).fill(0) }, homes: { value: new Array(SITES).fill(1) }, atHome: { value: 0 }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
     this.painted = { ...u, ...skins.uniforms, signs: { value: this.signs } };
     // boxes that are whole, torn ones from close by, from the middle and from far away, round ones, glass, the concrete under it all, and the steel in what broke
     const who = (n, from = null) => { const a = new InstancedBufferAttribute(from ?? new Float32Array(n), 1); a.setUsage(DynamicDrawUsage); return a; }, some = (shape, list) => { const g = new InstancedBufferGeometry().copy(shape); g.setAttribute('who', list); g.instanceCount = 0; return g; };
@@ -281,8 +285,8 @@ export class Blocks {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.painted);
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent; uniform float paints[${SITES}]; uniform sampler2D hues;`)
-        .replace('#include <beginnormal_vertex>', 'Placed it = bowed(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vBent = it.bent; vWho = who; vWall = vec4(0.);
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent, vPower; uniform float paints[${SITES}], homes[${SITES}]; uniform sampler2D hues;`)
+        .replace('#include <beginnormal_vertex>', 'Placed it = bowed(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vBent = it.bent; vWho = who; vPower = homes[slot(it.paint.x)] * (1. - smoothstep(.1, .4, it.away));vWall = vec4(0.);
           if ((int(it.rest.w) & ${WALL}) != 0) { float hue0 = paints[slot(it.paint.x)]; if (hue0 >= 0.) vWall = texelFetch(hues, ivec2(int(hue0), 0), 0); } // the color it has in Google's picture, see hues.js
           mat3 seen = mat3(viewMatrix) * mat3(modelMatrix); axisX = seen * spin(it.q, vec3(1., 0., 0.)); axisY = seen * spin(it.q, vec3(0., 1., 0.)); axisZ = seen * spin(it.q, vec3(0., 0., 1.));`).replace('#include <project_vertex>', '#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, it.veil);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PAINT}`)
@@ -340,7 +344,7 @@ export class Blocks {
           else if (made0 == 6) { k = P_ROCK; much = .85; tint = tint.r > 0. ? tint * 1.1 : vec3(.30, .285, .25); deep = 1.5; glossy = 1.6; }
           else if (made0 == 7) { k = P_PLASTER; much = 1.; tint = vec3(.60, .585, .55) * (.86 + .2 * mid); deep = 3.; }
           else { k = P_PLASTER; much = 1.; if (tint.r + tint.g + tint.b <= 0.) tint = vec3(.4); }
-          if (made0 == 5) worn = Skin(vec3(.010, .016, .019), .045, 0., 1., 1., vec3(0., 0., 1.));
+          if (made0 == 5) { worn = Skin(vec3(.010, .016, .019), .045, 0., 1., 1., vec3(0., 0., 1.)); vec2 room0 = floor(vRest.xz / 3.4 + .5) * 1.7 + floor(vRest.y / 2.8) * 5.3; if (atHome > 0. && vPower > 0. && vPaint.z <= 0. && dice2(room0 + 61.) < atHome) ownGlow = lamplight(dice2(room0 + 11.), dice2(room0 * 0. + vPaint.x)) * .95 * vPower; }
           else { worn = photo(k, uv, dx, dy, eyeT, sunT, deep); if (much > 0.) worn.color = dye(worn.color, k, tint, much);  worn.rough = clamp(worn.rough * glossy, .12, 1.); if (k == P_METAL && much >= 1.) { float far0 = .92 * smoothstep(.005, .025, px); worn.color = mix(worn.color, tint, far0); worn.rough = mix(worn.rough, .5, far0); worn.shut = mix(worn.shut, 1., far0); worn.lit = mix(worn.lit, 1., far0); worn.lean = mix(worn.lean, vec3(0., 0., 1.), far0); } worn.color *= k == P_BRICK ? vec3(.66, .72, .76) : vec3(.80); } // from far away the same sheet over and over is a grid
           if (whole && made0 != 5) { // years of weather: large soft stains, streaks that run down
             worn.color *= (.84 + .30 * wide0) * (1. - .16 * smoothstep(.55, .85, old) * step(abs(N.y), .5));
@@ -380,6 +384,7 @@ export class Blocks {
           diffuseColor.rgb = worn.color;`)
         .replace('#include <normal_fragment_maps>', 'normal = normalize(axisX * bent.x + axisY * bent.y + axisZ * bent.z);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = worn.rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = worn.metal;');
+      s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += ownGlow;\n#include <opaque_fragment>');
       if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge0 = 1. - abs(dot(normal, normalize(vViewPosition))); gl_FragColor = vec4(outgoingLight, mix(vPaint.z > 0. ? .84 : .34, .97, edge0 * edge0 * edge0 * edge0 * edge0));');
     };
     m.customProgramCacheKey = () => (glass ? 'panes' : holes ? 'fronts' : 'blocks');

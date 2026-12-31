@@ -18,13 +18,13 @@ export function zone(lon, date) {
 
 export const clock = (minutes) => { const m = ((Math.round(minutes) % 1440) + 1440) % 1440, h = Math.floor(m / 60); return `${h % 12 || 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
-/** how: 'photo', 'now', 'night' or minutes after midnight on the day of the pictures. */
+/** how: 'photo', 'now', 'night' or minutes after midnight on the day of the pictures. minutes: what the clocks there say, where that matters. */
 export function sunFor(how, { lat, lon, photo, now = new Date() }) {
   if (how === 'night') return { azimuth: 0, height: -40, label: 'NIGHT' };
-  if (how === 'now') return { ...sunAt(now, lat, lon), label: clock(now.getTime() / 60000 + zone(lon, now)) };
+  if (how === 'now') { const m = now.getTime() / 60000 + zone(lon, now); return { ...sunAt(now, lat, lon), label: clock(m), minutes: (m % 1440 + 1440) % 1440 }; }
   if (typeof how !== 'number') return { azimuth: photo.azimuth, height: photo.height, label: 'PHOTO' };
   const day = photoDay(photo, lat, now.getUTCFullYear()), ahead = zone(lon, day), start = Math.floor((day.getTime() / 60000 + ahead) / 1440) * 1440 - ahead;
-  return { ...sunAt(new Date((start + how) * 60000), lat, lon), label: clock(how) };
+  return { ...sunAt(new Date((start + how) * 60000), lat, lon), label: clock(how), minutes: how };
 }
 
 /** The clock when Google's pictures were taken. */

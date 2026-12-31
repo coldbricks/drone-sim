@@ -49,6 +49,7 @@ class Lists(unittest.TestCase):
         server.get = get
         overpass._down.clear()
         overpass._busy.clear()
+        server.HALF.clear()
         for f in Path(TMP.name).rglob("*.j*"):
             f.unlink()
 
@@ -177,6 +178,8 @@ class Lists(unittest.TestCase):
         self.assertEqual(len(server.square(ROW, COL)), 1)
         self.assertFalse((Path(TMP.name) / f"buildings/{ROW}_{COL}.json").exists())
         self.answers = {}
+        self.assertEqual(len(server.square(ROW, COL)), 1, "for a moment it is remembered")
+        server.HALF[ROW, COL] = server.HALF[ROW, COL][0] - 91, "[]"
         with self.assertRaises(server.Refused):
             server.square(ROW, COL)
 

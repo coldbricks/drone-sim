@@ -38,7 +38,15 @@ export function ground({ z, x, y, high, size = SIZE, part = z >= SHARP ? ROOM.gr
   for (const [i, j] of rim) { const k = 3 * (j * W + i), n = norm(i, j); sheet.corner(P[k], P[k + 1], P[k + 2], ...uv(i / N, j / N), ...n); sheet.corner(P[k], P[k + 1] - deep, P[k + 2], ...uv(i / N, j / N), ...n); }
   rim.forEach((_, k) => { const p = first + 2 * k, q = first + 2 * ((k + 1) % rim.length); sheet.ix.push(p, q, p + 1, q, q + 1, p + 1); });
   const floor = (px, pz) => { const u = Math.max(0, Math.min(N - 1e-6, (px - a[0]) / wide[0] * N)), v = Math.max(0, Math.min(N - 1e-6, (pz - a[2]) / wide[1] * N)), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, y1 = (i1, j1) => P[3 * (j1 * W + i1) + 1]; return (y1(i, j) * (1 - f) + y1(i + 1, j) * f) * (1 - g) + (y1(i, j + 1) * (1 - f) + y1(i + 1, j + 1) * f) * g; };
-  return { sheet, at, lat0, lon0, low, top, pic: (px, pz) => uv((px - a[0]) / wide[0], (pz - a[2]) / wide[1]), floor };
+  const share = (px, pz) => [(px - a[0]) / wide[0], (pz - a[2]) / wide[1]];
+  return { sheet, at, lat0, lon0, low, top, share, spot: uv, pic: (px, pz) => uv(...share(px, pz)), floor };
+}
+
+/** Where a roof takes its picture from: from the photo right under it. A house at the edge reaches out of the photo: then what there is of it is stretched over the whole house, or its roof would be black, or full of leaves. corners: of the house, [x, z]. */
+export function cover(land, corners) {
+  const at = corners.map((c) => land.share(...c)), sides = [0, 1].map((k) => { const l = at.map((q) => q[k]), lo = Math.min(...l), hi = Math.max(...l), from = Math.max(0, lo); return { lo, hi, from, by: (Math.min(1, hi) - from) / (hi - lo || 1) }; });
+  if (sides.every(({ lo, hi }) => lo >= 0 && hi <= 1)) return land.pic;
+  return (x, z) => land.spot(...land.share(x, z).map((v, k) => sides[k].from + (v - sides[k].lo) * sides[k].by));
 }
 
 /** Puts the houses on it whose middle is in this piece. homes: from the server, plan(b): the plan of one, or nothing. style(plan): how its walls are painted. walls: the sheet for the walls. Gives how high the highest one reaches. */
@@ -57,7 +65,7 @@ export function town({ z, x, y }, land, homes, { plan, style, walls, plain }) {
     if (few && r.wings && r.wings.length > 3) r.few ??= { ...r, wings: r.wings.toSorted((p, q) => (q.box[2] - q.box[0]) * (q.box[3] - q.box[1]) - (p.box[2] - p.box[0]) * (p.box[3] - p.box[1])).slice(0, 3) };
     const part = few && r.few ? r.few : r, out = walls ?? land.sheet;
     if (!few && !part.humps && part.seen2) part.humps = humps(part.poly, part.seen2, part.step || 0.6, (part.base ?? 0) + part.floors * part.H);
-    shell({ walls: out, roofs: land.sheet }, part, { put, y: foot, low, style: style(part), roof: land.pic, plain, few });
+    shell({ walls: out, roofs: land.sheet }, part, { put, y: foot, low, style: style(part), roof: cover(land, r.poly.map((q) => put(...q))), plain, few });
     top = Math.max(top, land.low + foot + (r.tall ?? 6) - land.at.local(land.lat0, land.lon0, land.low)[1]);
   }
   return top;

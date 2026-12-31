@@ -53,8 +53,9 @@ export class Rows {
 /** The same in the shader: corner number gl_VertexID, in the scene. */
 export const CORNER = /* glsl */`
   uniform highp usampler2D batchingIdTexture; uniform highp sampler2D batchingTexture; // all corners, and where every tile stands: three rows of a matrix each
+  uvec2 cornerRaw; // where it is in its tile, in the small steps of the tile: that stays the same wherever the tile stands
   int corner(out vec3 p, out vec2 at, out vec4 face) {
-    uvec4 b = texelFetch(batchingIdTexture, ivec2(gl_VertexID & ${ROW - 1}, gl_VertexID >> ${Math.log2(ROW)}), 0); int id = int(b.y >> 16);
+    uvec4 b = texelFetch(batchingIdTexture, ivec2(gl_VertexID & ${ROW - 1}, gl_VertexID >> ${Math.log2(ROW)}), 0); int id = int(b.y >> 16); cornerRaw = uvec2(b.x, b.y & 65535u);
     vec4 q = vec4(b.x & 65535u, b.x >> 16, b.y & 65535u, 1), x = texelFetch(batchingTexture, ivec2(0, id), 0), y = texelFetch(batchingTexture, ivec2(1, id), 0), z = texelFetch(batchingTexture, ivec2(2, id), 0);
     vec4 f = vec4(ivec4(b.w << 24, b.w << 16, b.w << 8, b.w) >> 24) / 127.;
     p = vec3(dot(x, q), dot(y, q), dot(z, q));

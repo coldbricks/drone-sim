@@ -906,6 +906,16 @@ export class Wreck {
   /** All that burns right now, in the frame of the smashing, see hearths() in gusts.js. */
   flames() { const P = this.newer, t = this.clock; return this.#fires.filter((f) => P[8 * f.i + 1] > -4000 && P[8 * f.i + 3] < 0.95).map((f) => ({ x: P[8 * f.i] + (f.off?.[0] ?? 0), y: P[8 * f.i + 1] + (f.off?.[1] ?? f.up ?? 0), z: P[8 * f.i + 2] + (f.off?.[2] ?? 0), r: f.r, oil: Boolean(f.oil), k: Math.max(0, Math.min(1, (t - f.from) * 0.4, (f.until - t) * 0.35)) })); }
 
+  /** Light in the windows of all that can break. share: of them, outages: where the power is gone, [x, z, how far around it, for how many seconds] in the scene. A house that was hit hard loses it, too. */
+  lights(share, outages) {
+    const time = this.clock, flick = (s) => (s < 0 ? 1 : s > 0.9 ? 0 : Math.sin(s * 61) > 0.1 ? 0.7 : 0), gone = share > 0 ? outages.filter((o) => o.z > 0).map((o) => { const p = this.#in(_v.set(o.x, 0, o.y)); return [p.x, p.z, o.z, o.w]; }) : [];
+    for (const { uniforms: u } of [this.blocks, this.street.blocks, ...this.aside.shelves]) {
+      u.atHome.value = share;
+      if (share > 0) u.sites.value.forEach((at, s) => { let k = 1; for (const [x, z, far, for0] of gone) if (Math.hypot(at.x - x, at.z - z) < far) k = Math.min(k, flick(for0 - 0.02 * s)); u.homes.value[s] = k; });
+    }
+    if (share > 0) for (const b of this.built) if (b.hurt >= 3) this.blocks.uniforms.homes.value[b.slot] *= flick(time - (b.dark ??= time));
+  }
+
   get newer() { return this.blocks.newer.image.data; }
   get older() { return this.blocks.older.image.data; }
 

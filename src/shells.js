@@ -7,16 +7,18 @@ import { over } from './roof.js';
 export class Sheet {
   p = []; t = []; n = []; ix = [];
   corner(x, y, z, u, v, nx, ny, nz, rough = 0) { this.p.push(x, y, z); this.t.push(u, v); this.n.push(Math.round(nx * 127), Math.round(ny * 127), Math.round(nz * 127), Math.round(rough * 127)); return this.p.length / 3 - 1; }
-  /** A flat piece with three or four corners, seen from where they go around to the left. at: [x, y, z] each, pic: [u, v] each. */
-  face(at, pic) {
+  /** A flat piece with three or four corners, seen from where they go around to the left. at: [x, y, z] each, pic: [u, v] each. rough: see WALL. Both halves end with the same corner: the shader takes a number from that one (light.js). */
+  face(at, pic, rough = 0) {
     const [a, b, c] = at, x = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], y = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], l = Math.hypot(...n);
     if (!(l > 1e-6)) return;
-    const i = at.map((q, k) => this.corner(...q, ...pic[k], n[0] / l, n[1] / l, n[2] / l));
+    const i = at.map((q, k) => this.corner(...q, ...pic[k], n[0] / l, n[1] / l, n[2] / l, rough));
     this.ix.push(i[0], i[1], i[2]);
-    if (at.length > 3) this.ix.push(i[0], i[2], i[3]);
+    if (at.length > 3) this.ix.push(i[3], i[0], i[2]);
   }
 }
 
+/** A wall with windows says so where others say how rough they are. */
+export const WALL = 5 / 127;
 const OUT = 0.35; // how far a roof goes over the wall
 
 /** One wall from a to b, the outside to the left of the way, from y0 up to y1. style: { row(floor): which strip of the picture, long: how many meters a strip shows, gap, at(row, meters, 0 to 1 from the bottom): the spot in the picture }. H: how high a floor is, foot: where the lowest one begins. */
@@ -30,11 +32,11 @@ export function wall(out, [ax, az], [bx, bz], y0, y1, { foot = 0, H = 3, style, 
   const floors = []; // from the lowest, and what sticks out of the ground under it
   if (y0 < foot - 0.01) floors.push([y0, Math.min(foot, y1), -1]);
   for (let f = 0, y = foot; y < y1 - 0.05 && f < 140; f++, y += H) floors.push([Math.max(y, y0), Math.min(y + H, y1), f, y]);
-  if (few && floors.length > 3) { const low = floors[0], top = floors.at(-1); floors.length = 0; floors.push([low[0], top[1], 1, low[0], true]); }
+  if (few && floors.length > 3) { const low = floors[0][0], n = Math.min(6, Math.ceil(floors.length / 2)), step = (floors.at(-1)[1] - low) / n; floors.length = 0; for (let i = 0; i < n; i++) floors.push([low + i * step, low + (i + 1) * step, 1, low + i * step, true]); } // from afar: a few bands, each with the two floors the picture has
   for (const [lo, hi, f, base = lo, all] of floors) for (let k = 0; k + 1 < cuts.length; k++) {
     if (cuts[k + 1] - cuts[k] < 1e-6) continue;
     const [x0, z0] = at(cuts[k]), [x1, z1] = at(cuts[k + 1]), m0 = k ? 0 : u0, m1 = m0 + (cuts[k + 1] - cuts[k]) * long, plain = f < 0 || (hi - lo < 0.72 * H && !all), a = plain ? 0.02 : (lo - base) / H, b = plain ? 0.07 : all ? 1 : Math.min(1, (hi - base) / H), row = Math.max(0, f);
-    out.face([[x0, lo, z0], [x1, lo, z1], [x1, hi, z1], [x0, hi, z0]], [style.at(row, m0, a), style.at(row, m1, a), style.at(row, m1, b), style.at(row, m0, b)]);
+    out.face([[x0, lo, z0], [x1, lo, z1], [x1, hi, z1], [x0, hi, z0]], [style.at(row, m0, a), style.at(row, m1, a), style.at(row, m1, b), style.at(row, m0, b)], plain ? 0 : WALL);
   }
 }
 

@@ -180,7 +180,7 @@ tr+tr td{border-top:1px solid var(--border)}td:first-child{color:var(--muted)}
 #curtain h2,#worn h2{margin:0;font-size:32px;color:var(--bright);letter-spacing:0;text-align:center}
 #worn,.worn>:not(#worn){display:none}/* with the headset on nobody looks at the page, and whatever changes on it would cost the headset pictures */
 #curtain p{margin:0;max-width:640px;text-align:center;color:var(--caution);font-size:15px}
-#keyform{width:min(560px,92vw);user-select:text}#keyform ol{margin:0;padding-left:20px}#keyform li{padding:4px 0}#keyform a{color:var(--info)}#keyform p{margin:8px 0 0;text-align:left}#keyform .small{color:var(--muted)}#curtain:has(#keyform:not([hidden])) .load{display:none}
+#keyform{width:min(560px,92vw);user-select:text}#keyform ol{margin:0;padding-left:20px}#keyform li{padding:4px 0}#keyform a{color:var(--info)}#keyform p{margin:8px 0 0;text-align:left}#keyform .small{color:var(--muted)}#keyform h2{margin:26px 0 6px;font-size:1rem;text-align:left}#noKey{padding:10px 20px;font-size:1.05rem;border-color:var(--info);color:var(--info)}#curtain:has(#keyform:not([hidden])) .load{display:none}
 .load{width:320px;height:6px;background:var(--recess);border:1px solid var(--borderHi)}
 .load i{display:block;height:100%;width:0;background:var(--info)}
 #how:not(:empty)~*,.load:has(+#how:not(:empty)){display:none}
@@ -382,6 +382,9 @@ const coldbricksThemes = (() => {
  <div class="row"><button id="here">START HERE</button><button id="model">ADD 3D MODEL</button><input id="file" type="file" accept=".glb" hidden></div>
  <ul id="models"></ul>
  <div class="row"><button id="scope">MY ALBANY MAP</button></div>
+ <h2>THE MAP</h2>
+ <div class="row"><button data-map="google">GOOGLE'S 3D WORLD</button><button data-map="open">WITHOUT GOOGLE</button></div>
+ <p class="small">Without Google there is no key and no limit: public photos, heights and lists of buildings, all over the United States.</p>
  <h2>LIGHT</h2>
  <div class="row"><button data-light="photo" title="N">AS PHOTOGRAPHED</button><button data-light="now">NOW</button><button data-light="night">NIGHT</button><button data-act="winter" id="winter" aria-pressed="false" title="7">SNOW</button><button data-act="show" id="show" aria-pressed="false" title="F3">FIREWORKS</button></div>
  <div class="row"><input id="hour" type="range" min="300" max="1260" step="5" value="780" aria-label="Time of day"></div>
@@ -570,6 +573,9 @@ const coldbricksThemes = (() => {
 <div id="worn"><h2>IN THE HEADSET</h2><button data-act="vr">LEAVE VR</button></div>
 <div id="curtain"><h2 id="where2">DRONE SIM</h2><div class="load"><i id="bar"></i></div><p id="how"></p><p id="story"></p>
 <form id="keyform" hidden autocomplete="off">
+ <div class="row"><button type="button" id="noKey">FLY WITHOUT A KEY</button></div>
+ <p class="small">All of the United States from public photos, heights and lists of buildings. Free, and everything in it breaks.</p>
+ <h2>OR IN GOOGLE'S 3D WORLD</h2>
  <ol><li>Make a project in the <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud console</a>, with billing switched on. The first 1,000 page loads a month are free, and this program stops at 900.</li>
  <li>Switch on the <a href="https://console.cloud.google.com/apis/library/tile.googleapis.com" target="_blank" rel="noreferrer">Map Tiles API</a>.</li>
  <li>Make an <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">API key</a>, and restrict it to the Map Tiles API.</li></ol>

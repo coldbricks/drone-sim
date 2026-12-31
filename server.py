@@ -75,7 +75,7 @@ def read_key():
     text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").strip()
     if not text:
         named = named_key()
-        raise Refused(503, f"DRONE_SIM_KEY names a file that is not there: {named}. A key pasted here is used until it is." if named and not named.is_file() else "It needs your own Google key to show the real world.", need="key")
+        raise Refused(503, f"DRONE_SIM_KEY names a file that is not there: {named}. A key pasted here is used until it is." if named and not named.is_file() else "Fly right away, or bring your own Google key for Google's 3D world.", need="key")
     return text
 
 
@@ -410,8 +410,9 @@ KINDS = {"house": "house detached residential semidetached_house terrace bungalo
          "school": "school university college kindergarten", "church": "church cathedral chapel mosque synagogue temple religious", "office": "office commercial government public civic hospital fire_station train_station library",
          "shop": "retail supermarket kiosk shop", "works": "industrial warehouse manufacture hangar storage_tank service", "parking": "parking"}
 KIND = {word: kind for kind, words in KINDS.items() for word in words.split()}
-SQUARES, SCANNING = threading.Lock(), threading.Lock()
-TAKING, FRAMES, LATCH, LOST = threading.BoundedSemaphore(3), {}, threading.Lock(), {}  # so many photos from above at once: some take half a minute. One lock for each square, several may ask for the same one, and those that did not come
+SCANNING, LATCH, LOCKS = threading.Lock(), threading.Lock(), {}
+HALF = {}  # squares of which only one of the two lists answered: when, and what it said
+TAKING, LOST = threading.BoundedSemaphore(3), {}  # so many photos from above at once: some take long. And those that did not come
 
 
 def number(v):
@@ -598,6 +599,12 @@ LIST_VERSION = 3  # goes up when more is found in the public lists: then every s
 WAIT = {}  # squares that did not answer a moment ago
 
 
+def turn(*what):
+    """The lock for one thing: several may ask for the same one, and only the first has to fetch it."""
+    with LATCH:
+        return LOCKS.setdefault(what, threading.Lock())
+
+
 def listed(row, col):
     """What is known of a square, and whether that is all of it."""
     known = load(f"buildings/{row}_{col}.json", None)
@@ -701,9 +708,18 @@ def square(row, col):
                     _renewing = threading.Thread(target=renew, daemon=True)
                     _renewing.start()
         return known
-    with SQUARES:
+    with turn("list", row, col):
         known, whole = listed(row, col)  # somebody else may have asked for it meanwhile
-        return known if known is not None else fetched(row, col, None, 25)
+        if known is not None:
+            return known
+        when, said = HALF.get((row, col), (0, ""))
+        if time.time() - when > 90:
+            homes = fetched(row, col, None, 25)
+            if not homes or listed(row, col)[0] is not None:
+                return homes
+            said = json.dumps(homes)
+            HALF[row, col] = time.time(), said
+        return json.loads(said)
 
 
 # ---------------------------------------------------------------- how high they are, and the color of their roofs
@@ -781,9 +797,7 @@ def aerial(row, col):
         raise Refused(404, "There are only aerial photos of the United States")
     kept = DATA / f"buildings/{row}_{col}.jpg"
     if not kept.exists():
-        with LATCH:
-            one = FRAMES.setdefault((row, col), threading.Lock())
-        with one:
+        with turn("photo", row, col):
             if not kept.exists():
                 if time.time() < LOST.get((row, col), 0):
                     raise Refused(502, "That photo did not come a moment ago")
@@ -1057,7 +1071,7 @@ class Page(BaseHTTPRequestHandler):
             case "POST", "/api/vr":
                 if sys.platform != "win32":
                     raise Refused(501, "Only Windows needs that")
-                show(vr=True)
+                show(vr=True, plain=json.loads(body or b"{}").get("open") is True)
                 return ({"ok": True},)
             case "POST", "/api/key":
                 return (put_key(json.loads(body)),)
@@ -1120,9 +1134,15 @@ class Page(BaseHTTPRequestHandler):
                 return (among(row / 100 + 0.005, col / 100 + 0.005, 0.00499, 0.00499),)
             case "GET", "/api/open/skyline":
                 return ([b for s in ask["squares"].split(",")[:80] for b in skyline(*map(int, s.split("_")))],)
+            case "GET", "/api/open/ahead":
+                lat, lon = float(ask["lat"]), float(ask["lon"])
+                if not (-85 < lat < 85 and -180 <= lon < 180):
+                    raise ValueError("That is not on Earth")
+                near = sorted(((row, col) for row in range(int(lat * 100 // 1) - 2, int(lat * 100 // 1) + 3) for col in range(int(lon * 100 // 1) - 2, int(lon * 100 // 1) + 3)), key=lambda q: math.hypot(q[0] + .5 - lat * 100, q[1] + .5 - lon * 100))
+                return ({"squares": openmap.ahead(lat, lon, get, DATA / "open", [(square, *q) for q in near] + [(aerial, *q) for q in near[:9]])},)
             case "GET", "/api/open/sea":
                 return (openmap.sea(float(ask["lat"]), float(ask["lon"]), get, load, save),)
-            case "GET", ("/api/open/photo" | "/api/open/high"):
+            case "GET", ("/api/open/photos" | "/api/open/high"):
                 return *openmap.square(path.rsplit("/", 1)[1], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "open"), "max-age=864000"
             case "GET", "/api/aerial":
                 return aerial(int(ask["row"]), int(ask["col"])), "image/jpeg"
@@ -1145,11 +1165,11 @@ def running():
 ALONE = "MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost, EXCLUDE tile.googleapis.com"  # whom the window without the sandbox can find
 
 
-def show(vr=False):
+def show(vr=False, plain=False):
     """Chrome, or else Edge, in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it.
-    vr: for headsets on Virtual Desktop. Its driver does not work inside of the sandbox where Chrome keeps such drivers, so this window has none. It has a profile of its own, without passwords and without other pages, and the
+    plain: over the map without Google. vr: for headsets on Virtual Desktop. Its driver does not work inside of the sandbox where Chrome keeps such drivers, so this window has none. It has a profile of its own, without passwords and without other pages, and the
     rules of our page (CSP) let it talk to nobody but this server and Google's tiles. It finds no other computer either: every other name leads nowhere, whatever somebody clicks on or types in."""
-    url, more = f"http://127.0.0.1:{PORT}/{'?vr' if vr else ''}", ["--no-sandbox", f"--user-data-dir={DATA / 'chrome-vr'}", f"--host-resolver-rules={ALONE}", "--no-first-run", "--no-default-browser-check"] if vr else []
+    url, more = f"http://127.0.0.1:{PORT}/{('?vr&open' if plain else '?vr') if vr else ''}", ["--no-sandbox", f"--user-data-dir={DATA / 'chrome-vr'}", f"--host-resolver-rules={ALONE}", "--no-first-run", "--no-default-browser-check"] if vr else []
     if sys.platform != "win32":
         return webbrowser.open(url)
     import winreg

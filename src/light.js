@@ -15,12 +15,41 @@ const VEIL = [0.0072, 0.0148, 0.0375]; // the blue haze between the airplane and
 const TOP = 1024, HALF = [64, 240, 1000, 5000], WAIT = [90, 160, 400, 900], UP = 3500; // four maps of the shadows, fine near the drone, coarse far away
 const _v = new Vector3(), _x = new Vector3(), _y = new Vector3(), _z = new Vector3(), _m = new Matrix4();
 
+/** So many places at once can be without power. */
+export const OUTAGES = 8;
+/** Windows with somebody at home, on the map without Google (Google's pictures say nothing about windows). `windows`: what share of them is lit, or less than 0 where there are none. Which dots of a wall are a window, and
+ *  which one, stands in the fourth channel of its picture (facade.js). pane.x: 1 on such a wall, pane.y: a number of its own for every piece of it. */
+const SHINING = /* glsl */`
+  flat varying vec2 pane; uniform float windows; uniform vec4 outages[${OUTAGES}]; // x, z and how far around it the power is gone, and for how many seconds
+  float paneDice(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+  /** at a distance nobody can tell one window from the next: then fields of them, and the farther away the larger they are, or it would flicker */
+  float paneField(vec2 cell, float size) { float h = paneDice(vec3(floor(cell / size) + 211.3, size * 3.7)), many = size * size; return mix(step(h, windows), windows * (.35 + 1.3 * h), clamp((many - 1.) / 12., 0., 1.)); }
+  vec3 shining(vec3 p, vec3 n, float foot, float meters) {
+    float power = 1.;
+    for (int i = 0; i < ${OUTAGES}; i++) { vec4 o = outages[i]; if (o.z <= 0.) break; if (distance(p.xz, o.xy) < o.z) { float s = o.w - .25 * pane.y; power = min(power, s > .7 ? 0. : s < 0. ? 1. : .7 * step(.1, sin(s * 61. + pane.y * 40.))); } }
+    if (power <= 0.) return vec3(0.);
+    float close = 1. - smoothstep(.7, 1.8, foot), got = 0., tone = paneDice(vec3(floor(p.xz / 41.) + 90.5, 3.)), high = p.y / 3.3;
+    if (close > 0.) {
+      float v = (1. - texelFetch(map, ivec3(clamp(ivec2(at * 512.), 0, 511), int(layer)), 0).a) * 255.;
+      if (v > 94.) {
+        float h = paneDice(vec3(floor((v - 100.) / 12. + .5) * 17.3 + 3.1, 1.3, pane.y * 733.1));
+        got += close * step(h, windows) * (.3 + .7 * fract(h * 91.7)) * (.5 + 1.5 * sqrt(dot(PIC(at).rgb, vec3(.3, .5, .2)))); /* a blind glows, behind clear glass there is a room */ tone = mix(tone, fract(h * 37.9), .55);
+      }
+    }
+    if (close < 1.) {
+      vec2 way0 = normalize(vec2(-n.z, n.x) + 1e-5), cell = vec2(dot(p.xz, way0) / 3.2, high); float l = max(0., log2(max(meters * 1.7 / 3.2, 1e-3))), k = floor(l);
+      got += (1. - close) * min(1., (1. - PIC(at).a) * 1.55) * mix(paneField(cell, exp2(k)), paneField(cell, exp2(k + 1.)), l - k) * .75;
+    }
+    return got * power * mix(vec3(1., .57, .24), mix(vec3(1., .74, .43), vec3(.92, .96, 1.), smoothstep(.72, .95, tone)), smoothstep(.15, .7, tone));
+  }`;
+
 export const VERTEX = /* glsl */`
   #include <common>
   attribute vec4 facing; // which way it faces, and how crumpled it is
   varying vec2 at; varying vec3 way; varying vec4 face;
   #ifdef STACK
   flat varying float layer; // which one of the stack, or -1
+  flat varying vec2 pane; uniform float windows;
   #endif
   #ifdef FADE
   flat varying float fade; uniform highp sampler2D fades;
@@ -40,7 +69,10 @@ export const VERTEX = /* glsl */`
       p = (m * vec4(position, 1.)).xyz; at = uv; f = vec4(mat3(m) * facing.xyz, facing.w);
     #endif
     #ifdef STACK
-    layer = float(id);
+    layer = float(id); pane = vec2(0.);
+    #ifdef USE_BATCHING
+    if (windows >= 0. && f.w > .02 && f.w < .1) { pane = vec2(1., float((cornerRaw.x * 1664525u ^ cornerRaw.y * 1013904223u) >> 12 & 65535u) / 65536.); f.w = 0.; } // a wall with windows
+    #endif
     #endif
     #ifdef FADE
     fade = id < 0 ? 1. : texelFetch(fades, ivec2(id, 0), 0).r;
@@ -155,6 +187,7 @@ const FRAGMENT = /* glsl */`
   flat varying float layer; uniform sampler2DArray map;
   #define PIC(uv) texture(map, vec3(uv, layer))
   #define SOFT(uv, b) texture(map, vec3(uv, layer), b)
+  ${SHINING}
   #else
   uniform sampler2D map;
   #define PIC(uv) texture(map, uv)
@@ -263,6 +296,9 @@ const FRAGMENT = /* glsl */`
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
     now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n) + glowing(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose * mix(vec3(1.), vec3(.95, .93, 1.2), calm);
+    #ifdef STACK
+    { float foot9 = max(length(dx), length(dy)), meters9 = length(fwidth(p)); if (windows > 0. && pane.x > 0.) c += shining(p, face.xyz, foot9, meters9) * 1.35; }
+    #endif
     c = airBetween(c, way);
     float grain = 0.;
     #ifdef FADE
@@ -436,7 +472,7 @@ export class Light {
   constructor(renderer, air, size = 2048) {
     this.renderer = renderer;
     this.air = air;
-    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 }, lake: { value: new Vector4(0, 0, 0, 1e9) } };
+    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, windows: { value: -1 }, outages: { value: Array.from({ length: OUTAGES }, () => new Vector4()) }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 }, lake: { value: new Vector4(0, 0, 0, 1e9) } };
     this.glow = new Glow(renderer); // of lamps and headlights
     Object.assign(u, this.glow.uniforms);
     this.sun = new Shade(renderer, 'sun', u, size);

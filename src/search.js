@@ -43,7 +43,7 @@ export class Search {
     this.stop();
     const { world, frame } = this, { at: { lat, lon }, reach } = mission, half = reach + ROOM, h = await world.surface(lat, lon);
     if (late()) return;
-    if (h === null) throw new Error('Google has no 3D picture there');
+    if (h === null) throw new Error(world.open ? 'The map of that place does not come' : 'Google has no 3D picture there');
     world.frame(lat, lon, h, 0, frame.matrix);
     frame.matrixWorldNeedsUpdate = true;
     frame.updateMatrixWorld(true);
