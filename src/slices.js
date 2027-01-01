@@ -13,11 +13,11 @@ export function rest() {
 /** A headset asks for its pictures by a clock of its own, and the screen may ask 240 times a second at the same time. on: from now on there is only time for work on the side when give() says so. */
 export function byHand(on) { if (hand === on) return; hand = on; if (!on && waiting.length) soon(); }
 
-/** There are so many milliseconds left right now. Is there less than half of one, it waits, but not for longer than three pictures: whoever pulled the trigger waits for it. */
+/** There are so many milliseconds left right now. Is there less than half of one, it waits, but not for longer than three pictures: whoever pulled the trigger waits for it. haste: a house was hit, and the physics does not have it yet. Then some of every picture goes there: one that comes late is hardly seen in a headset, a bomb without damage is. */
 let hungry = 0;
-export function give(ms) {
+export function give(ms, haste = false) {
   if (!waiting.length) { hungry = 0; return; }
-  if (ms < 0.5 && ++hungry < 3) return;
+  if (ms < 0.5 && !haste && ++hungry < 3) return;
   hungry = 0;
-  go(Math.max(0.8, Math.min(6, ms)));
+  go(haste ? Math.max(3, Math.min(9, ms)) : Math.max(0.8, Math.min(3, ms)));
 }

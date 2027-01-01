@@ -1218,7 +1218,7 @@ def show(vr=False, plain=False):
     """Chrome, or else Edge, in a window of its own. The DJI controller needs Chrome or Edge, other browsers cannot read it.
     plain: over the map without Google. vr: for headsets on Virtual Desktop. Its driver does not work inside of the sandbox where Chrome keeps such drivers, so this window has none. It has a profile of its own, without passwords and without other pages, and the
     rules of our page (CSP) let it talk to nobody but this server and Google's tiles. It finds no other computer either: every other name leads nowhere, whatever somebody clicks on or types in."""
-    url, more = f"http://127.0.0.1:{PORT}/{('?vr&open' if plain else '?vr') if vr else ''}", ["--no-sandbox", f"--user-data-dir={DATA / 'chrome-vr'}", f"--host-resolver-rules={ALONE}", "--no-first-run", "--no-default-browser-check"] if vr else []
+    url, more = f"http://127.0.0.1:{PORT}/{('?vr&open' if plain else '?vr') if vr else ''}", ["--no-sandbox", f"--user-data-dir={DATA / 'chrome-vr'}", f"--host-resolver-rules={ALONE}", "--no-first-run", "--no-default-browser-check", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] if vr else []
     if sys.platform != "win32":
         return webbrowser.open(url)
     import winreg

@@ -146,7 +146,8 @@ export class Vr {
   stop() { this.#session?.end().catch(() => {}); }
 
   /** Milliseconds until the next picture begins, a little less to be sure. */
-  get spare() { return this.beat - 1 - (performance.now() - this.#begin); }
+  get spare() { return Math.max(this.beat, this.#real) - 1 - (performance.now() - this.#begin); }
+  #real = 0; // how far apart they come right now. When the card cannot keep up the headset leaves every other one out, and then there is twice the time in between
 
   /** on: the physics needs the graphics card as well for a while. Two steps coarser at once, and as fine as before when that is over. True when it changed. */
   brace(on) {
@@ -202,7 +203,7 @@ export class Vr {
     const pose = f.getViewerPose(this.#space);
     if (!pose) return;
     this.gap = this.#last ? t - this.#last : 0;
-    if (this.gap > 0) this.#gaps.push(this.gap);
+    if (this.gap > 0) { this.#gaps.push(this.gap); this.#real += 0.15 * (Math.min(this.gap, 3 * this.beat) - this.#real); }
     if (this.#gaps.length >= 60) {
       const b = beatOf(this.#gaps) ?? this.beat;
       if (!this.#half && (b === this.#maybe || !this.#maybe)) { this.beat = b; this.asks = Math.round(1000 / b); }

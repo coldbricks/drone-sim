@@ -254,7 +254,7 @@ export class World extends Touch {
     while (!enough()) {
       if (this.lost || performance.now() - t0 > patience) return false;
       this.#changed = true; // look again even when nothing moves
-      await new Promise(requestAnimationFrame);
+      await shown();
     }
     return true;
   }
@@ -310,7 +310,7 @@ export class World extends Touch {
     this.calm = 0;
     while (performance.now() - t0 < patience) {
       this.#changed = true;
-      await new Promise(requestAnimationFrame);
+      await shown();
       const is = this.around([[at, radius]]).map((m) => m.id).join();
       if (is !== was) { was = is; same = performance.now(); }
       if (is && (this.calm > 1 || performance.now() - same > 600)) return true;
@@ -380,6 +380,10 @@ export class World extends Touch {
     return d < Infinity ? d : null;
   }
 }
+
+/** The next picture, or a moment: the window on the screen has no pictures while it is covered or minimized, but whoever flies in a headset goes on. */
+const shown = () => new Promise((ok) => { const t = setTimeout(ok, 100); requestAnimationFrame(() => { clearTimeout(t); ok(); }); });
+
 
 /** Positions as plain numbers, also when the file packs them together with other data. */
 export function plain(a, size = 3) {

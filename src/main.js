@@ -1078,7 +1078,7 @@ after.port1.onmessage = () => {
   if (vr.on) wreck?.push();
   if (due !== null) ahead(due);
   world?.update(camera, size, area?.ground === undefined ? null : drone);
-  if (vr.on) { renderer.getContext().flush(); give(vr.spare); wreck?.go(); } // so the card is through with it before the next picture begins
+  if (vr.on) { renderer.getContext().flush(); give(vr.spare, Boolean(wreck?.owes)); wreck?.go(); } // so the card is through with it before the next picture begins
 };
 
 setInterval(() => { if (shown === 'now' && !busy) sim.setLight('now', { quiet: true, live: true }); }, 60000); // the real sun moves on

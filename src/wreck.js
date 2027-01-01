@@ -3468,6 +3468,9 @@ export class Wreck {
     if (n) this.cook?.postMessage({ do: 'go', n });
   }
 
+  /** Is a house hit that the physics does not have yet, or is something on its way to one? */
+  get owes() { return this.on && !this.film && (this.#owed.size > 0 || this.#held > 0 || this.#waking.size > 0 || this.#jobs.some((j) => j.rank < 2)); }
+
   /** Is something on its way, or falling right now? */
   get tense() { return this.on && !this.film && (performance.now() < this.#tense || (this.#awake && this.calm < 1.5)); }
 
