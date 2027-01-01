@@ -22,6 +22,16 @@ test('a brown lawn gets green and keeps its pattern', () => {
   assert.ok(pairs > 300 && same === pairs, `${same} of ${pairs}`);
 });
 
+test('a black roof stays black, also when there was a lawn that summer', () => {
+  const roofs = new Uint8Array(N * N), look = (x, y) => (x > 24 && x < 50 && y > 20 ? [38, 42, 50] : dry(x, y));
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const [x, y] = [EDGE + K * i + 1, EDGE + K * j + 1]; if (x > 23 && x < 51 && y > 19) roofs[j * N + i] = 1; }
+  const a = spot(look, () => GREEN), b = spot(look, () => GREEN), q = at(36, 44);
+  assert.ok(summer(a.d, ALL, EDGE, a.c, N, 1, roofs) && summer(b.d, ALL, EDGE, b.c, N, 1));
+  assert.deepEqual([...a.d.slice(q, q + 3)], [38, 42, 50]);
+  assert.ok(b.d[q + 1] > 48, 'without the outlines it would be grass');
+  assert.ok(a.d[at(12, 44) + 1] > 1.2 * a.d[at(12, 44)], 'and the lawn beside it is green all the same');
+});
+
 test('a street stays gray, also under the trees of summer', () => {
   const { d, c, was } = spot((x, y) => (x > 30 && x < 42 ? road : dry(x, y)), () => GREEN);
   summer(d, ALL, EDGE, c, N, 1);

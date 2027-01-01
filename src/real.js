@@ -11,6 +11,7 @@ import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } fr
 import { Kit, MADE, SKIN, kit } from './kit.js';
 import { joined, level, shaded, over, paints, roofs, spots, strips } from './roof.js';
 import { span } from './spans.js';
+import { tiers } from './tiers.js';
 
 const { concrete, wood, steel, glass, brick, plaster, sheet, stone } = MADE;
 const BUDGET = 9000; // so many pieces at most per part of a building
@@ -25,6 +26,17 @@ export const areaOf = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.len
 export const within = (p, x, z) => { let hit = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[i], [c, d] = p[j]; if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) hit = !hit; } return hit; };
 /** How far a spot is from the line of an outline. */
 export const beside = (p, x, z) => { let best = Infinity; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], [c, d] = p[i], l = (c - a) ** 2 + (d - b) ** 2, t = l ? Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / l)) : 0, u = x - a - t * (c - a), v = z - b - t * (d - b); best = Math.min(best, u * u + v * v); } return Math.sqrt(best); };
+/** within() for many spots, of which whole rows have the same z: it goes along the walls only once for each row. A school has a hundred corners. */
+export function rows(p) {
+  const known = new Map();
+  return (x, z) => {
+    let l = known.get(z);
+    if (!l) { l = []; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[i], [c, d] = p[j]; if ((b > z) !== (d > z)) l.push((c - a) * (z - b) / (d - b) + a); } known.set(z, l); }
+    let hit = false;
+    for (const v of l) if (x < v) hit = !hit;
+    return hit;
+  };
+}
 /** The spot on an outline that is closest to another spot. */
 export const onto = (p, x, z) => { let best = Infinity, at = [x, z]; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [a, b] = p[j], [c, d] = p[i], l = (c - a) ** 2 + (d - b) ** 2, t = l ? Math.max(0, Math.min(1, ((x - a) * (c - a) + (z - b) * (d - b)) / l)) : 0, u = a + t * (c - a), v = b + t * (d - b), far = Math.hypot(x - u, z - v); if (far < best) { best = far; at = [u, v]; } } return at; };
 /** How far apart two outlines are, if neither lies in the other: where they are closest one of them always has a corner. */
@@ -192,14 +204,15 @@ function rectangles(p, most = 4, least = 7, thin = 2, box = null) { // box: only
 /** Pieces of a floor that fill an outline: [x, z, w, d], none larger than c. What sticks out over a slanted wall is cut shorter. box: only what lies in there. */
 function tiles(p, c, box = null) {
   const lines = (k) => { const v = [...new Set(p.map((a) => Math.round(a[k] * 50) / 50)), ...(box ? [box[k], box[k + 2]] : [])].sort((a, b) => a - b), out = [v[0]]; for (const x of v.slice(1)) { if (x - out.at(-1) < Math.max(0.5, 0.3 * c) && x !== v.at(-1)) continue; const from = out.at(-1), n = Math.max(1, Math.ceil((x - from) / c - 0.02)); for (let i = 1; i <= n; i++) out.push(from + (x - from) * i / n); } return out; }, X = lines(0), Z = lines(1), out = [];
-  const at = new Map(), cells = [], W = X.length; // which piece lies in which field of the grid, and the other way round
-  for (let j = 1; j < Z.length; j++) for (let i = 1; i < X.length; i++) {
-    let [a, b, d, e] = [X[i - 1], Z[j - 1], X[i], Z[j]];
+  const at = new Map(), cells = [], W = X.length, has = rows(p); // which piece lies in which field of the grid, and the other way round
+  let i0 = 1, i1 = W;
+  if (box) { while (i0 < W && (X[i0 - 1] + X[i0]) / 2 < box[0]) i0++; while (i1 > i0 && (X[i1 - 2] + X[i1 - 1]) / 2 > box[2]) i1--; } // only these lie in the box
+  for (let j = 1; j < Z.length; j++) if (!box || ((Z[j - 1] + Z[j]) / 2 >= box[1] && (Z[j - 1] + Z[j]) / 2 <= box[3])) for (let i = i0; i < i1; i++) {
+    let a = X[i - 1], b = Z[j - 1], d = X[i], e = Z[j];
     const x = (a + d) / 2, z = (b + e) / 2;
-    if (box && (x < box[0] || x > box[2] || z < box[1] || z > box[3])) continue;
-    if (!within(p, x, z)) continue;
+    if (!has(x, z)) continue;
     for (let k = 0; k < 6 && Math.min(d - a, e - b) > 0.35; k++) { // corners that lie outside
-      const bad = [[a, b], [d, b], [d, e], [a, e]].map(([u, v]) => !within(p, u + 0.02 * Math.sign(x - u), v + 0.02 * Math.sign(z - v)));
+      const bad = [[a, b], [d, b], [d, e], [a, e]].map(([u, v]) => !has(u + 0.02 * Math.sign(x - u), v + 0.02 * Math.sign(z - v)));
       if (!bad.some(Boolean)) break;
       const s = 0.15 * (d - a), t = 0.15 * (e - b);
       if (bad[0] || bad[3]) a += s;
@@ -271,10 +284,20 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
   if (pieces.length && !['house', 'shed', 'church', 'works', ...(yard ? [] : ['parking'])].includes(kind) && (yard || top - base > 7)) {
     layers = pieces.map((q) => { let o = tidy(q.ring); if (areaOf(o) > 0) o.reverse(); o = tidy(square(o.map(own)), 0.5, 0.12); return { poly: inset(o, 0.12), y0: Math.max(0, q.from - base), y1: q.to - base, a: Math.abs(areaOf(o)) }; }).filter((q) => q.poly.length > 2 && q.a > 40).sort((x, y) => y.a - x.a);
     layers = layers.filter((q, i) => !layers.some((o, j) => j < i && o.y0 <= q.y0 + 1 && o.y1 >= q.y1 - 1 && q.poly.every(([x, z]) => within(o.poly, x, z) || beside(o.poly, x, z) < 0.5))); // none inside of another
-    if (tiles(p, 4).reduce((sum, [x, z, w, d]) => sum + (layers.some((q) => within(q.poly, x, z)) ? w * d : 0), 0) < 0.55 * (size - (b.open ?? 0))) layers = null; // they do not make up the whole of it
+    const has = layers.map((q) => rows(q.poly));
+    if (tiles(p, 4).reduce((sum, [x, z, w, d]) => sum + (has.some((f) => f(x, z)) ? w * d : 0), 0) < 0.55 * (size - (b.open ?? 0))) layers = null; // they do not make up the whole of it
     else { floors = Math.max(1, Math.round((top - base) / H)); H = (top - base) / floors; layers = stacked(layers, H, floors); }
   }
-  if (floors > 8) { p = plainer(p, floors > 24 ? 26 : 36); if (layers) layers = layers.map((q) => (q.poly.length > 26 ? { ...q, poly: plainer(q.poly, 26) } : q)); }
+  const halls = yard && layers ? pieces.map((q) => { const o = q.ring.map(own).filter((a, i, l) => Math.hypot(a[0] - l.at(i - 1)[0], a[1] - l.at(i - 1)[1]) > 1e-4); return areaOf(o) > 0 ? o.reverse() : o; }) : null, high = { step: b.scan?.s, high: STOREY[kind], said: b.floors > 5 ? b.floors : 0 };
+  const sorted = seen && (halls || !pieces.length) && !b.from && size > 250 && ['office', 'flats', 'school', 'shop'].includes(kind) ? (q) => (halls ? tiers(q, seen, { ...high, wings: halls, inside: ((has) => (x, z) => has.some((f) => f(x, z)))(halls.map(rows)) }) : tiers(inset(q, 0.12), seen, { ...high, inside: rows(q) })) : null;
+  let parted = sorted?.(p); // not as high all over
+  if (parted && !halls && p.length > 36 && parted.floors > 8) parted = sorted(p = plainer(p, parted.floors > 24 ? 26 : 36)) ?? null;
+  if (parted) {
+    ({ H, floors } = parted);
+    const [low, ...rest] = parted.layers, flush = (o) => { const q = inset(tidy(square(o), 0.5, 0.12), 0.12); return q.length > 2 && areaOf(q) < 0 && Math.abs(areaOf(q)) > 0.7 * Math.abs(areaOf(o)) ? q : o; };
+    layers = stacked(halls ? [...layers.map((q) => ({ poly: q.poly, a: q.a, y0: 0, y1: low.y1 })), ...rest.map((q) => ({ ...q, poly: flush(q.poly) }))] : parted.layers, H, floors); // around a courtyard every wing begins at the ground
+  }
+  if (floors > 8 && !parted) { p = plainer(p, floors > 24 ? 26 : 36); if (layers) layers = layers.map((q) => (q.poly.length > 26 ? { ...q, poly: plainer(q.poly, 26) } : q)); }
   p = inset(p, kind === 'house' ? 0.4 : kind === 'shed' ? 0.25 : 0.12); // outlines are drawn along the roof
   return { id: b.id, name: b.name, kind, at: mid, turn: -a, poly: p, floors, H, rise, tall: floors * H + rise + (rise ? 0.4 : 0.8), base: 0.25, dye: b.scan?.p ? { x: b.scan.x, z: b.scan.z, s: b.scan.s, nx: b.scan.nx, nz: b.scan.nz, p: b.scan.p } : null, seen: seen && ['house', 'shed', 'church'].includes(kind) ? seen : null, step: b.scan?.s ?? 0, size, seed, made: b.made ?? '', old: Boolean(b.old), layers, firm: kind === 'house' || kind === 'shed' ? 2 : 1, parts: parts(p, kind, floors, size) };
 }
@@ -377,13 +400,13 @@ function outlines(boxes) {
 
 /** The parts of a tall house in storeys, `from` up to `to`, each carried by what is under it. What hangs over an open space gets a hall of glass under it, a few steps back. */
 function stacked(list, H, floors) {
-  const out = list.map((q) => { const from = Math.min(floors - 1, Math.round(q.y0 / H)); return { ...q, from, to: Math.min(floors, Math.max(from + 1, Math.round(q.y1 / H))) }; });
+  const has = new Map(list.map((q) => [q.poly, rows(q.poly)])), out = list.map((q) => { const from = Math.min(floors - 1, Math.round(q.y0 / H)); return { ...q, from, to: Math.min(floors, Math.max(from + 1, Math.round(q.y1 / H))) }; });
   for (const q of [...out]) if (q.from) {
-    const spots = tiles(q.poly, 3), held = (f) => (f ? spots.filter(([x, z]) => out.some((o) => o !== q && o.from < f && o.to >= f && within(o.poly, x, z))).length / spots.length : 1);
+    const spots = tiles(q.poly, 3), held = (f) => (f ? spots.filter(([x, z]) => out.some((o) => o !== q && o.from < f && o.to >= f && has.get(o.poly)(x, z))).length / spots.length : 1);
     let f = q.from;
     while (held(f) <= 0.35) f--;
     for (let g = f - 1; g >= Math.max(0, q.from - 2); g--) if (held(g) > held(f) + 0.2) f = g; // right on top of what is under it
-    if (q.from - f > 2) { const less = inset(q.poly, 1.4), a = Math.abs(areaOf(less)); if (areaOf(less) < 0 && a > 0.3 * q.a && a < q.a) { out.push({ poly: less, a, from: f, to: q.from, hall: true }); continue; } }
+    if (q.from - f > 2) { const less = inset(q.poly, 1.4); has.set(less, rows(less)); const a = Math.abs(areaOf(less)); if (areaOf(less) < 0 && a > 0.3 * q.a && a < q.a) { out.push({ poly: less, a, from: f, to: q.from, hall: true }); continue; } }
     q.from = f;
   }
   return out.sort((x, y) => y.a - x.a).map((q) => ({ ...q, y0: q.from * H, y1: q.to * H }));

@@ -2521,8 +2521,11 @@ export class Wreck {
       if (b.trees || b.car || b.blew || b.first === undefined || !b.n) continue;
       let n = 0, off = 0;
       for (let i = b.first; i < b.first + b.n; i += Math.ceil(b.n / (b.n > 4000 ? 600 : 150))) { const o = 8 * i; n++; if (P[o + 3] > 0.75 || Math.hypot(P[o] - B[o], P[o + 1] - B[o + 1], P[o + 2] - B[o + 2]) > 0.8) off++; }
-      if (off < (b.shape?.oil ? 0.012 : b.n > 4000 ? 0.015 : 0.06) * n) continue; // a hundred pieces of a tower are a big hole, too
+      if (off < (b.shape?.oil ? 0.012 : b.n > 4000 ? 0.015 : 0.06) * n + (b.spared ?? 0)) continue; // a hundred pieces of a tower are a big hole, too
+      const { home } = b, now = performance.now(), chain = home && now - (home.went ?? -1e9) < 6000 ? home.chain : 0;
+      if (chain && Math.random() > 0.4 ** chain) { b.spared = off; continue; } // a large building has a dozen wings, and each one that goes takes fewer of the others along. The next bomb may
       b.blew = true;
+      if (home) { home.chain = chain + 1; home.went = now; }
       if (b.shape?.oil) { this.#oil(b, 0); continue; }
       const { n: count, reach, out } = load(b.size ?? 8, b.tall ?? 6);
       this.#fuse(spread(P, b.first, b.n, count).map((c, k) => ({ ...c, reach, out, ...(k % 3 ? { tnt: Math.round((reach / 3.5) ** 3) } : {}) }))); // gas burns only here and there in a tower, the others are short and dark as in a real demolition

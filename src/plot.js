@@ -2,7 +2,8 @@
 // photos of the State of New York or the Department of Agriculture, outlines out of OpenStreetMap and from FEMA. The pieces are the squares of all web maps: z how fine, x and y which one.
 // Knows nothing of the network and nothing of the screen.
 import { pack } from './corners.js';
-import { Sheet, humps, shell, tree } from './shells.js';
+import { beside, within } from './real.js';
+import { Sheet, humps, shell, tree, trim } from './shells.js';
 
 const RAD = Math.PI / 180, A = 6378137, E2 = 0.0066943799901413165, N = 32; // N: into how many cells the ground is cut along a side
 export const LAST = 18, SHARP = 16, SIZE = 512, ROUGH = (z) => (z >= LAST ? 0 : 5 * 2 ** (LAST - 1 - z)); // the finest ones, from where on the sharp photos are used, how large the pictures are, and how far off a piece is, in meters
@@ -39,7 +40,7 @@ export function ground({ z, x, y, high, size = SIZE, part = z >= SHARP ? ROOM.gr
   rim.forEach((_, k) => { const p = first + 2 * k, q = first + 2 * ((k + 1) % rim.length); sheet.ix.push(p, q, p + 1, q, q + 1, p + 1); });
   const floor = (px, pz) => { const u = Math.max(0, Math.min(N - 1e-6, (px - a[0]) / wide[0] * N)), v = Math.max(0, Math.min(N - 1e-6, (pz - a[2]) / wide[1] * N)), i = Math.floor(u), j = Math.floor(v), f = u - i, g = v - j, y1 = (i1, j1) => P[3 * (j1 * W + i1) + 1]; return (y1(i, j) * (1 - f) + y1(i + 1, j) * f) * (1 - g) + (y1(i, j + 1) * (1 - f) + y1(i + 1, j + 1) * f) * g; };
   const share = (px, pz) => [(px - a[0]) / wide[0], (pz - a[2]) / wide[1]];
-  return { sheet, at, lat0, lon0, low, top, share, spot: uv, pic: (px, pz) => uv(...share(px, pz)), floor };
+  return { sheet, at, lat0, lon0, low, top, share, high, spot: uv, pic: (px, pz) => uv(...share(px, pz)), floor };
 }
 
 /** Where a roof takes its picture from: from the photo right under it. A house at the edge reaches out of the photo: then what there is of it is stretched over the whole house, or its roof would be black, or full of leaves. corners: of the house, [x, z]. */
@@ -49,23 +50,45 @@ export function cover(land, corners) {
   return (x, z) => land.spot(...land.share(x, z).map((v, k) => sides[k].from + (v - sides[k].lo) * sides[k].by));
 }
 
-/** Puts the houses on it whose middle is in this piece. homes: from the server, plan(b): the plan of one, or nothing. style(plan): how its walls are painted. walls: the sheet for the walls. Gives how high the highest one reaches. */
+const SHARED = 700; // square meters
+/** Does a house reach over several pieces, and is large enough that each of them has to show its own share of it? A roof takes its picture from the photo right under it, and that ends at the edge of the piece: a school got the lawn beside it instead. Gives the first and the last of them,
+ *  [x0, y0, x1, y1], or null: then it belongs to the piece its middle is in. */
+export function reach(b, z) {
+  const { w, e, s, n, size } = b.edge ??= edge(b.ring);
+  if (size < SHARED) return null;
+  const [x0, y0] = tileOf(n, w, z), [x1, y1] = tileOf(s, e, z);
+  return x0 === x1 && y0 === y1 ? null : [x0, y0, x1, y1];
+}
+/** What counts of an outline for every piece that asks whether the house is on it: how far it goes to every side, its middle, and how many square meters it has. */
+function edge(ring) {
+  const o = { w: Infinity, e: -Infinity, s: Infinity, n: -Infinity, lat: 0, lon: 0, size: 0 }, [a0, b0] = ring[0];
+  ring.forEach(([a, b], i) => {
+    const [c, d] = ring[(i + 1) % ring.length];
+    o.w = Math.min(o.w, a); o.e = Math.max(o.e, a); o.s = Math.min(o.s, b); o.n = Math.max(o.n, b);
+    o.lon += a / ring.length; o.lat += b / ring.length;
+    o.size += ((a - a0) * (d - b0) - (c - a0) * (b - b0)) / 2;
+  });
+  o.size = Math.abs(o.size) * 111320 * Math.cos(o.lat * RAD) * 110950;
+  return o;
+}
+
+/** Puts the houses on it whose middle is in this piece, and its share of the large ones that reach over its edge. homes: from the server, plan(b): the plan of one, or nothing. style(plan): how its walls are painted. walls: the sheet for the walls. Gives how high the highest one reaches. */
 export function town({ z, x, y }, land, homes, { plan, style, walls, plain }) {
   const few = z < LAST;
   let top = land.top;
   for (const b of homes) {
-    let lon = 0, lat = 0;
-    for (const q of b.ring) { lon += q[0] / b.ring.length; lat += q[1] / b.ring.length; }
-    const [i, j] = tileOf(lat, lon, z);
-    if (i !== x || j !== y) continue;
+    const { lon, lat } = b.edge ??= edge(b.ring), [i, j] = tileOf(lat, lon, z), all = reach(b, z);
+    if (all ? x < all[0] || x > all[2] || y < all[1] || y > all[3] : i !== x || j !== y) continue;
     const r = plan(b);
     if (!r || (z < SHARP && (r.tall ?? 0) < (z < 15 ? 25 : 7) && (r.size ?? 0) < 700)) continue;
     const [lon0, lat0] = b.ring[0], [ox, , oz] = land.at.local(lat0, lon0, land.low), c = Math.cos(r.turn), s = Math.sin(r.turn), put = (u, v) => [ox + r.at[0] + u * c + v * s, oz + r.at[1] + v * c - u * s];
-    const feet = r.poly.map((q) => land.floor(...put(...q))).sort((p, q) => p - q), foot = feet[feet.length >> 1], low = Math.min(12, Math.max(0.8, foot - feet[0] + 0.7));
+    const feet = (all ? b.ring.map((q) => land.at.local(q[1], q[0], land.high(q[1], q[0]))[1]) : r.poly.map((q) => land.floor(...put(...q)))).sort((p, q) => p - q), foot = feet[feet.length >> 1], low = Math.min(12, Math.max(0.8, foot - feet[0] + 0.7));
     if (few && r.wings && r.wings.length > 3) r.few ??= { ...r, wings: r.wings.toSorted((p, q) => (q.box[2] - q.box[0]) * (q.box[3] - q.box[1]) - (p.box[2] - p.box[0]) * (p.box[3] - p.box[1])).slice(0, 3) };
     const part = few && r.few ? r.few : r, out = walls ?? land.sheet;
-    if (!few && !part.humps && part.seen2) part.humps = humps(part.poly, part.seen2, part.step || 0.6, (part.base ?? 0) + part.floors * part.H);
-    shell({ walls: out, roofs: land.sheet }, part, { put, y: foot, low, style: style(part), roof: cover(land, r.poly.map((q) => put(...q))), plain, few });
+    if (!few && !part.humps && part.seen2) part.humps = (part.layers ?? [{ poly: part.poly, y1: part.floors * part.H }]).flatMap((q) => { const roof = (part.base ?? 0) + q.y1, higher = part.layers?.filter((o) => o.y1 > q.y1) ?? []; return humps(q.poly, higher.length ? part.seen2.filter(([u, v]) => !higher.some((o) => within(o.poly, u, v) || beside(o.poly, u, v) < 1.5)) : part.seen2, part.step || 0.6, roof).map((o) => [...o, roof]); }).slice(0, 24); // on every roof of it
+    const to = all ? { walls: new Sheet(), roofs: new Sheet() } : { walls: out, roofs: land.sheet };
+    shell(to, part, { put, y: foot, low, style: style(part), roof: all ? land.pic : cover(land, r.poly.map((q) => put(...q))), plain, few });
+    if (all) { trim(to.walls, out, land.share); trim(to.roofs, land.sheet, land.share); }
     top = Math.max(top, land.low + foot + (r.tall ?? 6) - land.at.local(land.lat0, land.lon0, land.low)[1]);
   }
   return top;

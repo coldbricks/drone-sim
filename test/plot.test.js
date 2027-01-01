@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LAST, ROOM, SIZE, cover, frame, ground, latOf, lonOf, packed, tileOf, town } from '../src/plot.js';
+import { LAST, ROOM, SIZE, cover, frame, ground, latOf, lonOf, packed, reach, tileOf, town } from '../src/plot.js';
 import { Sheet, humps, shell, tree } from '../src/shells.js';
 
 const style = { long: 32, gap: 3, at: (row, m, v) => [m / 32, v] }, how = { put: (u, v) => [u, v], y: 0, low: 1, style, roof: (x, z) => [0.5 + x / 200, 0.5 + z / 200], plain: [0, 0] };
@@ -71,6 +71,31 @@ test('a house stands on the piece its middle is in, once', () => {
   const z = LAST, [x, y] = tileOf(42.7352, -73.7489, z), lat = latOf(y + 0.5, z), lon = lonOf(x + 0.98, z), home = { id: 'w1', ring: [[lon, lat], [lon + 0.0002, lat], [lon + 0.0002, lat - 0.0001], [lon, lat - 0.0001]] }, r = { turn: 0, at: [8.2, 5.5], poly: [[-8, -5], [-8, 5], [8, 5], [8, -5]], kind: 'office', H: 3, floors: 2, base: 0.25, rise: 0, tall: 7 };
   const many = [x, x + 1].map((i) => { const land = ground({ z, x: i, y, high: () => 50 }), walls = new Sheet(); town({ z, x: i, y }, land, [home], { plan: () => r, style: () => style, walls, plain: [0, 0] }); return walls.ix.length; });
   assert.deepEqual(many.map((n) => n > 0), [false, true]);
+});
+
+test('of a school every piece it reaches over shows its own share, under its own photo, and together they are all of it', () => {
+  const z = LAST, [x, y] = tileOf(42.7352, -73.7489, z), lat0 = latOf(y + 0.7, z), lon0 = lonOf(x + 0.6, z), E = 111320 * Math.cos(lat0 * Math.PI / 180), N = 110950, W = 260, D = 90, high = (lat, lon) => 50 + 2000 * (lat - lat0) + 800 * (lon - lon0);
+  const home = { id: 'w2', ring: [[0, 0], [W, 0], [W, D], [0, D]].map(([u, v]) => [lon0 + u / E, lat0 - v / N]) }, r = { turn: 0, at: [W / 2, D / 2], size: W * D, poly: [[-W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2], [W / 2, -D / 2]], kind: 'school', H: 4, floors: 2, base: 0.25, rise: 0, tall: 9 };
+  const [x0, y0, x1, y1] = reach(home, z);
+  assert.ok(x1 - x0 >= 2 && y1 > y0);
+  assert.equal(reach({ ring: home.ring.map(([a, b]) => [lon0 + (a - lon0) / 12, lat0 + (b - lat0) / 6]) }, z), null, 'a house is too small for that');
+  let all = 0;
+  const tops = [], share = new Set();
+  for (let j = y0 - 1; j <= y1 + 1; j++) for (let i = x0 - 1; i <= x1 + 1; i++) {
+    const land = ground({ z, x: i, y: j, high }), before = land.sheet.ix.length, first = land.sheet.p.length / 3, walls = new Sheet();
+    town({ z, x: i, y: j }, land, [home], { plan: () => r, style: () => style, walls, plain: [0, 0] });
+    const here = i >= x0 && i <= x1 && j >= y0 && j <= y1, roof = { ...land.sheet, ix: land.sheet.ix.slice(before) };
+    assert.equal(roof.ix.length > 0, here, `${i - x0} ${j - y0}`);
+    if (!here) continue;
+    share.add(`${i} ${j}`);
+    all += faces(roof).reduce((sum, f) => sum + f.area, 0);
+    for (let k = first; k < land.sheet.p.length / 3; k++) { const [px, py, pz] = land.sheet.p.slice(3 * k, 3 * k + 3), [u, v] = land.share(px, pz), t = land.sheet.t.slice(2 * k, 2 * k + 2), want = land.pic(px, pz); assert.ok(u > -1e-6 && u < 1 + 1e-6 && v > -1e-6 && v < 1 + 1e-6, `${u} ${v}`); assert.ok(Math.hypot(t[0] - want[0], t[1] - want[1]) < 1e-6, 'right over its photo'); tops.push(py + high(land.lat0, land.lon0)); }
+    for (let k = 0; k < walls.p.length; k += 3) { const [u, v] = land.share(walls.p[k], walls.p[k + 2]); assert.ok(u > -1e-6 && u < 1 + 1e-6 && v > -1e-6 && v < 1 + 1e-6); }
+    for (const f of faces(walls)) assert.ok(f.way.every((v, k) => Math.abs(v - f.says[k]) < 0.02), 'what was cut still looks the same way');
+  }
+  assert.ok(Math.abs(all / (W * D) - 1) < 0.003, `${all.toFixed(0)} of ${W * D} square meters`);
+  assert.ok(Math.max(...tops) - Math.min(...tops) < 0.05, 'and it has one roof, not one per piece');
+  assert.equal(share.size, (x1 - x0 + 1) * (y1 - y0 + 1));
 });
 
 test('a roof that reaches over the edge of its photo is covered with what there is of it', () => {

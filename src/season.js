@@ -15,8 +15,9 @@ function along(v, out, n, r, by, next) {
 }
 const mean = (v, n, r) => along(along(v, new Float32Array(n * n), n, r, 1, n), new Float32Array(n * n), n, r, n, 1);
 
-/** Changes the sharp photo, and says whether it did. d: its colors, RGBA, `all` by `all` pixels, `edge` of them on every side a rim. c: the coarse one right inside the rim, RGBA, n by n cells. wide: how many meters a cell is. */
-export function summer(d, all, edge, c, n, wide) {
+/** Changes the sharp photo, and says whether it did. d: its colors, RGBA, `all` by `all` pixels, `edge` of them on every side a rim. c: the coarse one right inside the rim, RGBA, n by n cells. wide: how many meters a cell is.
+ *  roofs: which cells a house stands on, or null: nothing is green there, whatever the coarse one shows. It may be older than the house. */
+export function summer(d, all, edge, c, n, wide, roofs = null) {
   const k = Math.round((all - 2 * edge) / n), m = n * n, [R, G, B, L, L2, lush] = Array.from({ length: 6 }, () => new Float32Array(m)), bare = new Uint8Array(m);
   let some = false;
   for (let o = 0; o < m; o++) { lush[o] = step(1, 1.16, c[4 * o + 1] / Math.max(1, c[4 * o], c[4 * o + 2])) * (c[4 * o + 3] > 250); some ||= lush[o] > 0.05; }
@@ -27,7 +28,7 @@ export function summer(d, all, edge, c, n, wide) {
   }
   const cells = (meters) => Math.max(1, Math.round(meters / wide)), near = mean(L, n, cells(1.25)), near2 = mean(L2, n, cells(1.25)), light = mean(L, n, cells(3.5)), woods = mean(lush, n, cells(10)), much = new Float32Array(m), seen = Math.min(1, Math.sqrt(0.25 * k / wide)); // seen: how much of the texture is left when a pixel is a meter wide
   for (let o = 0; o < m; o++) {
-    if (bare[o] || lush[o] < 0.01) continue;
+    if (bare[o] || roofs?.[o] || lush[o] < 0.01) continue;
     const l = L[o], rough = Math.sqrt(Math.max(0, near2[o] - near[o] ** 2)) / Math.max(20, near[o]), wood = step(0.72, 0.93, woods[o]) * (1 - step(150, 190, l)); // where everything around is green in summer only what is very smooth is a street
     const hard = step(70, 105, l) * (1 - step(1, 1.1, R[o] / Math.max(1, B[o]))) * (1 - step((0.1 - 0.05 * wood) * seen, (0.17 - 0.07 * wood) * seen, rough)); // a street, a roof: gray, smooth, and not in the shade
     much[o] = lush[o] * (1 - hard) * (1 - 0.6 * step(1.03, 1.15, G[o] / Math.max(1, R[o], B[o])));

@@ -19,6 +19,26 @@ export class Sheet {
   }
 }
 
+/** Puts what of a sheet lies within a square into another one: what reaches over its edge is cut off there. share(x, z): where in the square that is, 0 to 1 each. */
+export function trim(from, to, share) {
+  const n = from.p.length / 3, at = new Int32Array(n).fill(-1), S = Array.from({ length: n }, (_, i) => share(from.p[3 * i], from.p[3 * i + 2]));
+  const corner = (i) => ({ s: S[i], v: [...from.p.slice(3 * i, 3 * i + 3), ...from.t.slice(2 * i, 2 * i + 2)], n: from.n.slice(4 * i, 4 * i + 4) }), add = ({ v, n: w }) => { to.p.push(v[0], v[1], v[2]); to.t.push(v[3], v[4]); to.n.push(...w); return to.p.length / 3 - 1; };
+  const keep = (i) => (at[i] < 0 ? (at[i] = add(corner(i))) : at[i]), sides = [[0, 1, 0], [0, -1, 1], [1, 1, 0], [1, -1, 1]]; // which of the two, and way * (s - edge) is above zero inside
+  for (let k = 0; k < from.ix.length; k += 3) {
+    const t = from.ix.slice(k, k + 3);
+    if (t.every((i) => S[i].every((v) => v >= 0 && v <= 1))) { to.ix.push(...t.map(keep)); continue; }
+    if (sides.some(([a, way, edge]) => t.every((i) => way * (S[i][a] - edge) <= 0))) continue;
+    let list = t.map(corner);
+    for (const [a, way, edge] of sides) list = list.flatMap((p, i) => {
+      const q = list[(i + 1) % list.length], dp = way * (p.s[a] - edge), dq = way * (q.s[a] - edge), f = dp / (dp - dq);
+      return [...(dp >= 0 ? [p] : []), ...(dp * dq < 0 ? [{ s: p.s.map((v, c) => v + (q.s[c] - v) * f), v: p.v.map((v, c) => v + (q.v[c] - v) * f), n: p.n }] : [])];
+    });
+    if (list.length < 3) continue;
+    const ids = list.map(add);
+    for (let i = 2; i < ids.length; i++) to.ix.push(ids[0], ids[i - 1], ids[i]);
+  }
+}
+
 /** What the program painted itself says so where others say how rough they are: its colors are those of the thing, without any light, not like in a photo (light.js). WALL: there may be windows in it, PLAIN: there are none. */
 export const WALL = 5 / 127, PLAIN = 3 / 127, TRUNK = 8 / 127; // TRUNK: goes with the trees when only the ground counts
 const OUT = 0.35; // how far a roof goes over the wall
@@ -112,11 +132,11 @@ export function shell({ walls, roofs }, plan, { put, y, low = 1.5, style, roof, 
     return;
   }
   if (plan.wings) { for (const w of plan.wings) wing({ ...w, eave: base + w.floors * H }); if (!few) for (const s of plan.stacks ?? []) box(s.x - s.wide / 2, s.z - 0.3, s.x + s.wide / 2, s.z + 0.3, s.y - 0.6, s.y + s.up + 0.4); return; }
-  if (plan.layers) { for (const q of plan.layers) block(q.poly, q.from ? base + q.y0 - 0.2 : -low, base + q.y1); return; }
+  const gear = () => { if (!few) for (const [x0, z0, x1, z1, h, roof = base + floors * H] of plan.humps ?? []) box(x0, z0, x1, z1, roof - 0.3, h); }; // what stands on the roofs
+  if (plan.layers) { for (const q of plan.layers) block(q.poly, q.from ? base + q.y0 - 0.2 : -low, base + q.y1); gear(); return; }
   if ((kind === 'house' || kind === 'shed' || kind === 'church') && plan.rise > 0.3) { const [x0, z0, x1, z1] = [Math.min, Math.min, Math.max, Math.max].map((f, i) => f(...p.map((q) => q[i % 2]))); return wing({ box: [x0, z0, x1, z1], kind: 'gable', way: x1 - x0 >= z1 - z0 ? 0 : 1, eave: base + floors * H, rise: plan.rise }); }
   block(p, -low, base + floors * H);
-  if (few || !plan.humps) return;
-  for (const [x0, z0, x1, z1, h] of plan.humps) box(x0, z0, x1, z1, base + floors * H - 0.3, h);
+  gear();
 }
 
 /** What stands on a flat roof, as far as the laser saw it: boxes [x0, z0, x1, z1, how high over the ground]. seen: [x, z, height] in the building's own measure, step: how far they are apart, over2: how much higher than the roof something has to be. */

@@ -3,7 +3,7 @@
 import { measured, survey, within } from './real.js';
 import { spots } from './roof.js';
 import { Facades, leaves, panes } from './facade.js';
-import { LAST, ROOM, SHARP, SIZE, ground, latOf, lonOf, packed, tileOf, town, tree } from './plot.js';
+import { LAST, ROOM, SHARP, SIZE, ground, latOf, lonOf, packed, reach, tileOf, town, tree } from './plot.js';
 import { whole } from './fromabove.js';
 import { dry, mend } from './heights.js';
 import { lane } from './lane.js';
@@ -75,7 +75,7 @@ function plan(b) {
   const [lon, lat] = b.ring[0], flat = (ring) => ring.map(([a, c]) => [(a - lon) * 111320 * Math.cos(lat * RAD), -(c - lat) * 110950]);
   let r = null;
   try { const s = survey(b, flat(b.ring), b.parts?.map((q) => ({ ...q, ring: flat(q.ring) }))); r = s && measured(s); } catch (err) { console.warn('no plan for', b.id, err.message); }
-  if (r && b.scan?.h && !r.wings && !r.holy && !r.layers) { const c = Math.cos(-r.turn), s = Math.sin(-r.turn); r.seen2 = spots(b.scan).map(([x, z, h]) => { const u = x - r.at[0], v = z - r.at[1]; return [u * c + v * s, v * c - u * s, h]; }); }
+  if (r && b.scan?.h && !r.wings && !r.holy && !(r.layers && b.parts)) { const c = Math.cos(-r.turn), s = Math.sin(-r.turn); r.seen2 = spots(b.scan).map(([x, z, h]) => { const u = x - r.at[0], v = z - r.at[1]; return [u * c + v * s, v * c - u * s, h]; }); }
   if (plans.size > 9000) plans.clear();
   plans.set(id, r);
   return r;
@@ -88,15 +88,18 @@ const squares = ([w, s, e, n]) => { const out = []; for (let row = Math.floor(s 
 
 async function heights(z, x, y, box) {
   const row = Math.floor((box[1] + box[3]) / 2), col = Math.floor((box[0] + box[2]) / 2), four = await seas(row, col), sea = (lat, lon) => { const f = lon - col, g = lat - row; return (four[0] * (1 - f) + four[1] * f) * (1 - g) + (four[2] * (1 - f) + four[3] * f) * g; };
-  const k = Math.max(0, z - 15), tile = await rough(z - k, x >> k, y >> k), n = 2 ** (z - k); // no finer than that
-  return (lat, lon) => between(tile, 256, ((lon + 180) / 360 * n - (x >> k)) * 256 - 0.5, ((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n - (y >> k)) * 256 - 0.5) + sea(lat, lon);
+  const k = Math.max(0, z - 15), X = x >> k, Y = y >> k, tile = await rough(z - k, X, Y), n = 2 ** (z - k), more = new Map(); // no finer than that
+  const spot = (lat, lon) => [(lon + 180) / 360 * n, (1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n], at = (lat, lon) => { const [u, v] = spot(lat, lon), i = Math.floor(u), j = Math.floor(v), o = i === X && j === Y ? null : more.get(`${i},${j}`); return between(o ?? tile, 256, (u - (o ? i : X)) * 256 - 0.5, (v - (o ? j : Y)) * 256 - 0.5) + sea(lat, lon); };
+  /** What lies beside it, too, for a house that reaches over there: all of its pieces have to agree on how high it stands. */
+  at.reach = async (ring) => { for (const [lon, lat] of ring) { const [i, j] = spot(lat, lon).map(Math.floor), id = `${i},${j}`; if ((i === X && j === Y) || more.has(id)) continue; more.set(id, null); more.set(id, await rough(z - k, i, j).catch(() => null)); } };
+  return at;
 }
 
 const PATIENCE = 700; // ms: so long a piece waits for its sharp photos. After that it goes out with the coarse one, and they are sent after it
 
 /** The photo of a piece, into the canvas: `part` pixels of it and a little more all around. late: { waits } if the sharp ones are still on their way, or nothing if it has to wait for them. */
 const photo = (...what) => drawn(() => paint(...what));
-async function paint(g, z, x, y, box, part, late) {
+async function paint(g, z, x, y, box, part, late, about) {
   const e = ROOM.edge, all = part + 2 * e, lay = (b, x0, y0, w) => { g.drawImage(b, x0, y0, w, w, 0, 0, all, all); g.drawImage(b, x0, y0, w, w, e, e, part, part); return 1; }; // once for the rim, and then right where it belongs
   const coarse = async () => { const up = Math.max(0, z - 16), q = await soft(z - up, x >> up, y >> up), s = TILE / 2 ** up; return lay(q.b, q.x + (x & (2 ** up - 1)) * s, q.y + (y & (2 ** up - 1)) * s, s); }; // a part of a coarser one
   Object.assign(g, { imageSmoothingEnabled: true, imageSmoothingQuality: 'high', fillStyle: '#2c4450' });
@@ -113,7 +116,7 @@ async function paint(g, z, x, y, box, part, late) {
         const a = (col / 100 - MARGIN - X0) / pw, c = (Y0 - merc(row / 100 + 0.01 + MARGIN)) / pn, wide = (0.01 + 2 * MARGIN) / pw, high = (merc(row / 100 + 0.01 + MARGIN) - merc(row / 100 - MARGIN)) / pn, x0 = Math.max(0, a), y0 = Math.max(0, c), x1 = Math.min(all, a + wide), y1 = Math.min(all, c + high);
         if (x1 > x0 && y1 > y0) fine.drawImage(b, (x0 - a) / wide * b.width, (y0 - c) / high * b.height, (x1 - x0) / wide * b.width, (y1 - y0) / high * b.height, x0, y0, x1 - x0, y1 - y0);
       }
-      await green(fine, z, x, y, { all, edge: e, part, wide: pw * 111320 * Math.cos((s + n) / 2 * RAD) }).catch(() => {}); // without the coarse one it stays brown
+      await green(fine, z, x, y, { all, edge: e, part, wide: pw * 111320 * Math.cos((s + n) / 2 * RAD), roofs: (await about)?.homes, to: ([lon, lat]) => [(lon - w) / (ea - w), (merc(n) - merc(lat)) / (merc(n) - merc(s))] }).catch(() => {}); // without the coarse one it stays brown
       g.drawImage(fine.canvas, 0, 0);
       return got.length;
     }
@@ -123,20 +126,28 @@ async function paint(g, z, x, y, box, part, late) {
   return lay(q.b, q.x, q.y, w);
 }
 
-/** The sharp photos are from spring, the coarse ones from summer: see season.js. wide: how many meters a pixel is. */
-async function green(g, z, x, y, { all, edge, part, wide }) {
+/** The sharp photos are from spring, the coarse ones from summer: see season.js. wide: how many meters a pixel is. roofs: the houses, to(corner): where that is in the piece, 0 to 1 from the west and the north. */
+async function green(g, z, x, y, { all, edge, part, wide, roofs, to }) {
   const k = 2 ** Math.max(0, Math.min(3, Math.round(-Math.log2(wide)))), n = part / k, up = Math.max(0, z - 16), q = await soft(z - up, x >> up, y >> up), s = TILE / 2 ** up, c = new OffscreenCanvas(n, n).getContext('2d', { willReadFrequently: true });
   Object.assign(c, { imageSmoothingEnabled: true, imageSmoothingQuality: 'high' });
   c.drawImage(q.b, q.x + (x & (2 ** up - 1)) * s, q.y + (y & (2 ** up - 1)) * s, s, s, 0, 0, n, n);
-  const pic = g.getImageData(0, 0, all, all);
-  if (summer(pic.data, all, edge, c.getImageData(0, 0, n, n).data, n, k * wide)) g.putImageData(pic, 0, 0);
+  const coarse = c.getImageData(0, 0, n, n).data, pic = g.getImageData(0, 0, all, all);
+  let held = null;
+  if (roofs?.length) {
+    c.globalCompositeOperation = 'copy'; c.fillStyle = '#000'; c.fillRect(0, 0, n, n); c.globalCompositeOperation = 'source-over'; c.fillStyle = '#fff';
+    for (const { ring } of roofs) { c.beginPath(); for (const q of ring) { const [u, v] = to(q); c.lineTo(u * n, v * n); } c.fill(); } // one by one, or where two lie over each other there would be none
+    const m = c.getImageData(0, 0, n, n).data;
+    held = new Uint8Array(n * n);
+    for (let o = 0; o < n * n; o++) held[o] = m[4 * o] > 90 ? 1 : 0;
+  }
+  if (summer(pic.data, all, edge, coarse, n, k * wide, held)) g.putImageData(pic, 0, 0);
 }
 
 /** One piece. known: what stands there, if it is made once more for its sharp photos: then only the pictures come back. */
 async function piece({ z, x, y, turn, deep }, was = null) {
   const box = [lonOf(x, z), latOf(y + 1, z), lonOf(x + 1, z), latOf(y, z)], near = z >= SHARP, some = z >= 14, part = some ? ROOM.ground : SIZE - 2 * ROOM.edge, canvas = new OffscreenCanvas(SIZE, SIZE), g = canvas.getContext('2d'), roll = dice(x * 73856093 ^ y * 19349663), late = was ? null : { waits: null };
   const about = was ? was.known : near ? Promise.all(squares(box).map(([r, c]) => lists(r, c).catch(() => null))).then((l) => { const homes = new Map(l.flatMap((q) => q?.homes ?? []).map((b) => [b.id, b])); return { homes: [...homes.values()], trees: l.flatMap((q) => q?.trees ?? []) }; }) : some ? skyline(squares(box).map((q) => q.join('_')).join()).then((homes) => ({ homes, trees: [] }), () => null) : null;
-  const [high, known] = await Promise.all([heights(z, x, y, box), about, photo(g, z, x, y, box, part, late)]), land = ground({ z, x, y, high, part }), parts = [], { side, leaf } = ROOM;
+  const [high, known] = await Promise.all([heights(z, x, y, box), about, photo(g, z, x, y, box, part, late, about)]), land = ground({ z, x, y, high, part }), parts = [], { side, leaf } = ROOM;
   let top = land.top, walls = null, paint = null, fronts = null;
   if (some) {
     GREENS.forEach((c, i) => leaves(g, i * leaf, side, leaf, c, roll));
@@ -144,6 +155,7 @@ async function piece({ z, x, y, turn, deep }, was = null) {
   }
   const spot = (px, py) => [px / SIZE, py / SIZE], bark = spot(4 * leaf + 8, side + 28), plain = spot(4 * leaf + 28, side + 28);
   if (known?.homes.length) {
+    for (const b of known.homes) { const all = reach(b, z); if (all && x >= all[0] && x <= all[2] && y >= all[1] && y <= all[3]) await high.reach(b.ring); }
     let style;
     if (z === LAST) {
       paint = new OffscreenCanvas(SIZE, SIZE);
