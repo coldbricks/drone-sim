@@ -628,15 +628,15 @@ export class Drivers {
   }
   take(id) { const c = this.cars.find((x) => x.id === id || x.tow === id); if (c) this.#drop(c); return c ?? null; }
 
-  /** What lies on the road: at(x, z) says if there is something. box: [x0, z0, x1, z1], where that is known. Lanes that lead through it end there. */
-  walls(at, boxes) {
+  /** What lies on the road: at(x, z) says if there is something. near(x, z): is there anything around there, null: nowhere. Lanes that lead through it end there. */
+  walls(at, near) {
     const { flip } = this.net;
     let n = 0;
     for (const t of this.net.tracks) {
       let list = null;
-      for (let i = 0; i < t.n; i++) {
+      if (near) for (let i = 0; i < t.n; i++) {
         const x = t.x[i] * flip, z = t.z[i];
-        if (!boxes.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1)) continue;
+        if (!near(x, z)) continue;
         const j = Math.min(t.n - 1, i + 1), dx = (t.x[j] - t.x[i]) * flip, dz = t.z[j] - t.z[i], l = Math.hypot(dx, dz) || 1, ux = -dz / l, uz = dx / l, parts = Math.max(1, Math.ceil(l / 1.4));
         for (let k = 0; k < parts; k++) { const u = k / parts, p = x + dx * u, q = z + dz * u; if (at(p, q) || at(p + ux * 0.75, q + uz * 0.75) || at(p - ux * 0.75, q - uz * 0.75)) { (list ??= []).push((i + u) * t.step); break; } }
       }

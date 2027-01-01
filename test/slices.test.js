@@ -35,3 +35,17 @@ test('a picture with a lot of time left: somebody in a hurry gets most of it, al
   assert.ok(calm >= 176 && calm <= 194, `${calm}`);
   assert.ok(hasty >= 530 && hasty <= 556, `${hasty}`);
 });
+
+test('whoever somebody waits for goes first, and nobody waits forever', async () => {
+  const did = [0, 0, 0];
+  let on = true;
+  const work = [2, 1, 0].map(async (rank) => { while (on) { const r = rest(rank); if (r) await r; clock++; did[rank]++; } });
+  for (let k = 0; k < 60; k++) { clock += 10; give(5, true); await new Promise(setImmediate); }
+  const [hit, yard, tree] = did;
+  on = false;
+  for (let k = 0; k < 9; k++) { clock += 10; give(9, true); await new Promise(setImmediate); }
+  await Promise.all(work);
+  assert.ok(hit > 200, `the house ${hit}`);
+  assert.ok(tree > 20 && tree < 0.35 * hit, `the tree ${tree}`);
+  assert.ok(hit + yard + tree < 330, `all of them together ${hit + yard + tree}: not more than there is time for`);
+});

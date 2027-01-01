@@ -373,7 +373,7 @@ const jobs = {
       notice = [...single.values()].filter(there).map((i) => boxed([spot(i)]));
       for (const b of built) { const all = []; for (let i = b.first; i < b.first + b.n; i++) if (there(i) && !(b.crowns && stands(i))) all.push(spot(i)); if (all.length) notice.push(boxed(all)); }
     }
-    return { time: r.time, seen, snapped, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bang, did };
+    return { time: r.time, steps, took: now - began, seen, snapped, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bang, did };
   },
 };
 

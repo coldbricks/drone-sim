@@ -14,6 +14,7 @@ export class Roadway {
   trouble = null;
   busy = 1;
   walled = 0; // how many lanes something lies on
+  run = 0; // goes up when the drivers begin anew and know nothing
   shut = 0; // on how many lanes of one road nobody gets through anymore
   crashed = []; // who could not stop anymore, until somebody asks
   rescue = []; // who was called, see call(): [number, kind, is its siren on]
@@ -51,6 +52,7 @@ export class Roadway {
     if (mode === 'off') { this.group.visible = false; this.#worker?.terminate(); this.#worker = null; this.#queue = []; this.#asked = 0; this.#frame = null; this.about = this.lights = null; this.drove = this.walled = 0; this.crashed = []; this.rescue = []; this.cars.gone.fill(0); this.#gone.clear(); this.#log = []; this.#taken = []; this.#film = null; for (const ok of this.#paves.values()) ok(null); this.#paves.clear(); this.watched = null; return; }
     if (!this.#worker) {
       this.#worker = new Worker('roads-worker.js', { type: 'module' });
+      this.run++;
       this.#worker.onmessage = ({ data }) => this.#hear(data);
       this.#worker.onerror = (e) => { this.trouble = e.message; };
       this.#told = this.#looked = 0;
@@ -237,7 +239,7 @@ export class Roadway {
   leave(site = null) { this.#worker?.postMessage({ do: 'leave', site }); }
 
   /** What lies on the road: see walls() in commute.js, in the frame of the group. */
-  walls(m, move = []) { if (!m.grids) this.walled = this.shut = 0; this.#worker?.postMessage({ do: 'walls', ...m }, move); }
+  walls(m, move = []) { if (m.grids === null) this.walled = this.shut = 0; this.#worker?.postMessage({ do: 'walls', ...m }, move); }
 
   #gone = new Map(); // id -> the last moment that still has them
   /** One of them is not a driver anymore, and from now on not on the picture either. */

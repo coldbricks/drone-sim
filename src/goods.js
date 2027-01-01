@@ -5,11 +5,13 @@ import { HIGH, LESS, SEEN, TREES, WIDE } from './grow.js';
 import { GOODS, PIECES, SKIN } from './kit.js';
 import { PROPS, pictureOf } from './props.js';
 import { shape } from './scans.js';
+import { SIZES } from './smash.wgsl.js';
 import { VEHICLES } from './vehicles.js';
 import { picture } from './pictures.js';
 
 const MOST = 256; // so many of each kind at most
 const FAR = [0.022, 0.065]; // from where on a tree is one with fewer twigs: when a dot of the picture covers so many meters there
+const BOXY = { inside: 0.12, prop: 0.25, vehicle: 0.3 }; // the same for everything else: from there on the few boxes the physics knows look just like it, and a television of ten thousand triangles is two dots wide
 
 /** What color one of our trees gets: the one Google's tree has there in the picture from above, as bright as leaves are. at: x and z in the frame. */
 export const DYED = /* glsl */`uniform sampler2D crowns; uniform vec4 crownBox; uniform vec3 crownTone;
@@ -22,6 +24,8 @@ export class Goods {
   crowns = { crowns: { value: null }, crownBox: { value: new Vector4() }, crownTone: { value: new Vector3(1, 1, 1) }, dyes: { value: null } }; // dyes: see dyes.js; the picture from above that the trees have their colors from: its corner in the northwest, one over how wide it is, and 1 if there is one
   ready = false; // not before the graphics card has translated them
   #kinds = []; // what of each kind there is: { first: the numbers of their first boxes, g }
+  plain = new Uint8Array(SIZES.things + 4096); // by the number of its first box: 1 if that one is so far away that its boxes are drawn instead, see blocks.js
+  #other = false; // is it another one now
 
   /** place: the shader code that finds where a box is (blocks.js). behind: what keeps it behind Google's picture. */
   constructor(light, uniforms, place) { Object.assign(this, { light, uniforms, place: place.replace('int(who)', `int(who) + int(part) % ${PIECES}`).replace('attribute float who;', 'attribute float who, part;'), woody: place.replace('int(who)', 'int(who) + int(more.y)').replace('attribute float who;', 'attribute float who; attribute vec4 more;') }); }
@@ -141,7 +145,7 @@ export class Goods {
     seen.renderOrder = -2;
     this.things.add(seen);
     this.shade.add(dark);
-    return { g, drawn: [seen, dark], first: [], of };
+    return { g, drawn: [seen, dark], first: [], of, far: VEHICLES[what] || what === 'car' ? BOXY.vehicle : PROPS[what] ? BOXY.prop : BOXY.inside };
   }
 
   /** Where a corner is: gone and hidden boxes have no size, see place(). */
@@ -206,23 +210,28 @@ export class Goods {
   /** Has the one drawn whose first box is number i. */
   add(kind, i) { const k = this.#kinds[kind]; k.first.push(i); this.#count(k, k.first); }
 
-  drop(first, n) { for (const k of this.#kinds) if (k) k.first = k.first.filter((i) => i < first || i >= first + n); this.flush(); }
+  drop(first, n) { this.plain.fill(0, first, first + n); for (const k of this.#kinds) if (k) k.first = k.first.filter((i) => i < first || i >= first + n); this.flush(); }
 
-  clear() { for (const k of this.#kinds) if (k) k.first = []; this.flush(); }
+  clear() { this.plain.fill(0); for (const k of this.#kinds) if (k) k.first = []; this.flush(); }
 
   flush() { for (const k of this.#kinds) if (k) this.#count(k, k.first); }
 
   /** One of each, so that the graphics card translates everything before it is needed. */
   sample() { for (const k of this.#kinds) for (const l of k?.levels ?? [k]) if (l) this.#put(l, [0]); }
 
-  /** Which trees are close and which are far away. pose: where everything is, eye: in the same frame, dot: how many meters a dot of the picture covers a meter away. */
-  look(pose, eye, dot) { Object.assign(this, { pose, eye, dot }); for (const k of this.#kinds) if (k?.levels && k.first.length) this.#count(k, k.first); }
+  /** Which of them are close and which are far away. pose: where everything is, eye: in the same frame, dot: how many meters a dot of the picture covers a meter away. True if some of them are boxes from now on, or not anymore. */
+  look(pose, eye, dot) { Object.assign(this, { pose, eye, dot }); this.#other = false; for (const k of this.#kinds) if (k?.first.length) this.#count(k, k.first); return this.#other; }
 
   #count(k, list) {
-    if (!k.levels) return this.#put(k, list);
-    const { pose, eye, dot = 5e-4 } = this, lists = k.levels.map(() => []), at = new Map();
+    const { pose, eye, dot = 5e-4, plain } = this, off = (i) => (pose ? Math.hypot(pose[8 * i] - eye[0], pose[8 * i + 1] - eye[1], pose[8 * i + 2] - eye[2]) * dot : 0);
+    if (!k.levels) {
+      const near = list.filter((i) => { const is = off(i) > k.far * (plain[i] ? 0.93 : 1.07) ? 1 : 0; if (is !== plain[i]) { plain[i] = is; this.#other = true; } return !is; }), { array } = k.g.attributes.who;
+      if (k.g.instanceCount !== near.length || near.some((i, q) => array[q] !== i)) this.#put(k, near);
+      return;
+    }
+    const lists = k.levels.map(() => []), at = new Map();
     for (const i of list) {
-      const d = pose ? Math.hypot(pose[8 * i] - eye[0], pose[8 * i + 1] - eye[1], pose[8 * i + 2] - eye[2]) * dot : 0, was = k.at.get(i) ?? 0;
+      const d = off(i), was = k.at.get(i) ?? 0;
       let l = 0;
       while (l < FAR.length && d > FAR[l] * (was > l ? 0.93 : 1.07)) l++; // one right at the limit does not go to and fro
       at.set(i, l);

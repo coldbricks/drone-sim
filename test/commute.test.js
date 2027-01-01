@@ -189,3 +189,18 @@ test('what lies on the road stops everybody, and when it is gone they go on', as
   assert.equal(c.walls({ grids: null }).reply.walled, 0);
   assert.ok(c.net.tracks.every((t) => !t.walls));
 });
+
+test('craters and ruins are only told once, each by itself, and stay there until somebody says that they are gone', async () => {
+  const { c, lane, x, z } = await driven(), pit = (id, at, r = 4) => { const n = 12, on = new Uint8Array(n * n).fill(1); return { id, box: [at[0] - 6, at[1] - 6, at[0] + 6, at[1] + 6], cell: 1, n, on, r }; };
+  const first = c.walls({ put: [pit(1, [x, z])], drop: [] }).reply;
+  assert.ok(first.walled >= 1 && lane.walls?.length, 'a hole in the road');
+  const k = lane.walls.length, far = c.net.tracks.find((t) => t.edge && lane.x.every((u, q) => Math.hypot(t.x[2] - u, t.z[2] - lane.z[q]) > 60));
+  c.walls({ put: [pit(2, [far.x[2] * c.net.flip, far.z[2]])] });
+  assert.ok(far.walls?.length, 'one more somewhere else');
+  assert.equal(lane.walls?.length, k, 'and the first one is still there');
+  c.walls({ put: [], drop: [1] });
+  assert.ok(far.walls?.length && !lane.walls);
+  c.set({ fill: true }); // everybody begins anew, on new lanes
+  assert.ok(c.net.tracks.some((t) => t.walls), 'and the hole is still there');
+  assert.equal(c.walls({ drop: [2] }).reply.walled, 0);
+});

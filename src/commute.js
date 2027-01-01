@@ -106,6 +106,7 @@ export class Commute {
     this.drivers = new Drivers(fresh, { ...this.#set, seed: this.#run + 7, keep: was, covered });
     if (this.drivers.lost.length) this.told?.({ lost: this.drivers.lost });
     if (was) { const old = new Map(was.cars.map((c) => [c.born, c.was])); for (const c of this.drivers.cars) { const d = (old.get(c.born) ?? NaN) - this.drivers.high(c); if (Math.abs(d) < 6) c.dy = (c.dy ?? 0) + d; } }
+    this.#block(this.drivers); // the new ones do not know yet what lies on the road
     if (!was) this.#born = 0; // whoever was put on the road since the last step has not been told to anybody yet
     this.drivers.eye = mid;
     this.#had = { mid, half, keys: new Set(keys) };
@@ -168,8 +169,22 @@ export class Commute {
     }
     return { reply: { paved: out, id }, move: [out.buffer] };
   }
-  /** What lies on the road: { box, cell, n, on: 1 for every cell something lies in }. */
-  walls({ grids }) { const walled = this.drivers?.walls((x, z) => Boolean(grids?.some(({ box, cell, n, on }) => { const i = Math.floor((x - box[0]) / cell), j = Math.floor((z - box[1]) / cell); return i >= 0 && j >= 0 && i < n && j < n && on[j * n + i] > 0; })), grids?.map((g) => g.box) ?? []) ?? 0; return { reply: { walled, closed: this.drivers?.closed ?? 0 } }; }
+  #lying = new Map(); // id -> what lies there
+  #where = new Map(); // and in which squares of 32 m: "i,j" -> those
+
+  /** What lies on the road: { id, box, cell, n, on: 1 for every cell something lies in }. put: these are new or changed, drop: the ids of those that are gone, grids: all there is, null: nothing. */
+  walls({ grids, put = grids ?? [], drop = [] }) {
+    const { drivers } = this, all = this.#lying, where = this.#where, squares = ({ box: [x0, z0, x1, z1] }, f) => { for (let i = Math.floor((x0 - 8) / 32); i <= Math.floor((x1 + 8) / 32); i++) for (let j = Math.floor((z0 - 8) / 32); j <= Math.floor((z1 + 8) / 32); j++) f(`${i},${j}`); }; // a bit more, or a road would only be looked at from its next corner on
+    if (grids !== undefined) { all.clear(); where.clear(); }
+    const out = (id) => { const g = all.get(id); if (!g) return; all.delete(id); squares(g, (k) => { const l = where.get(k); l.splice(l.indexOf(g), 1); if (!l.length) where.delete(k); }); };
+    for (const id of drop) out(id);
+    put.forEach((g, i) => { const id = g.id ?? `-${i}`; out(id); all.set(id, g); squares(g, (k) => { const l = where.get(k); if (l) l.push(g); else where.set(k, [g]); }); });
+    return { reply: { walled: this.#block(drivers), closed: drivers?.closed ?? 0 } };
+  }
+  #block(drivers) {
+    const here = (x, z) => this.#where.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`);
+    return drivers?.walls((x, z) => Boolean(here(x, z)?.some(({ box, cell, n, on }) => { const i = Math.floor((x - box[0]) / cell), j = Math.floor((z - box[1]) / cell); return i >= 0 && j >= 0 && i < n && j < n && on[j * n + i] > 0; })), this.#where.size ? here : null) ?? 0;
+  }
 
   /** Which road an operator looks at: the busiest one close to a spot. null: none. */
   watch({ x, z } = {}) {

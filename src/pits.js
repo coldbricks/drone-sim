@@ -28,7 +28,7 @@ export function fallen(joules) {
 /** The same where there is asphalt or concrete on the ground: that holds a lot back. About half to two thirds as wide as in a lawn. */
 export const paved = (size) => (size && 0.65 * size.r > 0.5 ? { r: 0.65 * size.r, deep: 0.6 * size.deep } : null);
 
-const THIN = 0.16; // from there on the dirt is drawn as crumbs, see the soil in wreck.js
+const ROUND = 720, THIN = 0.16; // so many steps the table of its rim has. And from there on the dirt is drawn as crumbs, see the soil in wreck.js
 export class Pit {
   from = 0; // since when it is there
   on = true;
@@ -87,31 +87,52 @@ export class Pit {
 
   /** No crater is round: how far out its rim is in this direction. */
   wide(a) { const [p, q, s, t] = this.waves; return 1 + 0.055 * Math.sin(2 * a + p) + 0.04 * Math.sin(3 * a + q) + 0.03 * Math.sin(5 * a + s) + 0.02 * Math.sin(9 * a + t); }
+  #rims = null;
+  /** The same out of a table: a large crater is asked for it a hundred thousand times. */
+  #wide(a) { const w = this.#rims ??= Float32Array.from({ length: ROUND + 1 }, (_, i) => this.wide(i / ROUND * TAU)), b = ((a / TAU + 1) % 1) * ROUND, i = Math.floor(b); return w[i] + (w[i + 1] - w[i]) * (b - i); }
 
   /** How far it reaches at most, in meters. */
   get wide1() { return 1.15 * this.out * this.r; }
 
   /** How far from the middle a spot is, 1 is the rim. */
-  far(u, v) { const x = u - this.x, z = v - this.z; return Math.hypot(x, z) / (this.r * this.wide(Math.atan2(z, x))); }
+  far(u, v) { const x = u - this.x, z = v - this.z; return Math.sqrt(x * x + z * z) / (this.r * this.#wide(Math.atan2(z, x))); }
 
   /** How high the ground is there now, or null where it is as before. */
   at(u, v) {
-    const x = u - this.x, z = v - this.z, d = Math.hypot(x, z);
-    if (d > this.wide1) return null;
-    const a = Math.atan2(z, x), s = d / (this.r * this.wide(a));
-    if (!(s < this.out)) return null;
+    const x = u - this.x, z = v - this.z, d = x * x + z * z, far = this.wide1;
+    if (d > far * far) return null;
+    const a = Math.atan2(z, x), s = Math.sqrt(d) / (this.r * this.#wide(a));
+    return s < this.out ? this.#high(s, a) : null;
+  }
+  #high(s, a) {
     const { n, m } = this, y = this.position.array, f = s / this.out * m, k = Math.min(m - 1, Math.floor(f)), t = f - k, b = ((a / TAU + 1) % 1) * n, j = Math.floor(b), q = b - j, i = j % n, e = (j + 1) % n;
     const p0 = k ? 3 * (1 + (k - 1) * n) + 1 : 1, p1 = 3 * (1 + k * n) + 1, near = k ? y[p0 + 3 * i] * (1 - q) + y[p0 + 3 * e] * q : y[1];
     return near * (1 - t) + (y[p1 + 3 * i] * (1 - q) + y[p1 + 3 * e] * q) * t;
   }
 
-  /** The same for a whole piece of a grid: x0, z0: its corner, cell: how wide one of its cells is, n: how many there are. Gives { i, j, w, h, y: NaN where the ground is as before, inside: 1 up to its rim }, and remembers it until its shape changes. */
+  #maps = new Map();
+  /** Which piece of a grid it lies in: x0, z0: the corner of that, cell: how wide one of its cells is, n: how many there are. */
+  box(x0, z0, cell, n) { const far = this.wide1, col = (v) => Math.max(0, Math.min(n - 1, Math.floor(v / cell))), i = col(this.x - far - x0), j = col(this.z - far - z0); return { i, j, w: col(this.x + far - x0) - i + 1, h: col(this.z + far - z0) - j + 1 }; }
+  /** How high the ground is now in a whole piece of a grid. Gives { i, j, w, h, y: NaN where the ground is as before, inside: 1 up to its rim }, and remembers it until its shape changes, for each of the places it lies in. */
   map(x0, z0, cell, n) {
-    const key = `${x0},${z0},${cell},${this.position.version}`;
-    if (this.known?.key === key) return this.known;
-    const far = this.wide1, col = (v) => Math.max(0, Math.min(n - 1, Math.floor(v / cell))), i = col(this.x - far - x0), j = col(this.z - far - z0), w = col(this.x + far - x0) - i + 1, h = col(this.z + far - z0) - j + 1, y = new Float32Array(w * h), inside = new Uint8Array(w * h);
-    for (let b = 0, o = 0; b < h; b++) for (let a = 0; a < w; a++, o++) { const u = x0 + (i + a + 0.5) * cell, v = z0 + (j + b + 0.5) * cell; y[o] = this.at(u, v) ?? NaN; if (y[o] === y[o] && this.far(u, v) < 1.05) inside[o] = 1; }
-    return this.known = { key, i, j, w, h, y, inside };
+    const key = `${x0},${z0},${cell}`, { version } = this.position, had = this.#maps.get(key);
+    if (had?.version === version) return had;
+    const { i, j, w, h } = this.box(x0, z0, cell, n), { out, r } = this, most = this.wide1 ** 2, y = new Float32Array(w * h).fill(NaN), inside = new Uint8Array(w * h);
+    for (let b = 0, o = 0; b < h; b++) {
+      const v = z0 + (j + b + 0.5) * cell - this.z;
+      for (let a = 0; a < w; a++, o++) {
+        const u = x0 + (i + a + 0.5) * cell - this.x, d = u * u + v * v;
+        if (d > most) continue;
+        const way = Math.atan2(v, u), s = Math.sqrt(d) / (r * this.#wide(way));
+        if (!(s < out)) continue;
+        y[o] = this.#high(s, way);
+        if (s < 1.05) inside[o] = 1;
+      }
+    }
+    const now = { version, i, j, w, h, y, inside };
+    if (this.#maps.size > 5) this.#maps.clear();
+    this.#maps.set(key, now);
+    return now;
   }
 
   /** Other ground in the hole goes below this one. at: its corners, three numbers each, high: how high each of them is in a list of its own, or null. done(): called whenever something changed. */

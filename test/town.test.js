@@ -46,7 +46,7 @@ test('a hundred places later the oldest are forgotten, but not what is broken', 
   const t = new Town(async (lat, lon) => ({ buildings: [house(`h${Math.round((lon - LON) * east / 500)}`, Math.round((lon - LON) * east), 0)] }));
   settled(t);
   for (let i = 0; i < 100; i++) { await t.look({ lat: LAT, lon: LON + 500 * i / east }, undefined, true); if (i === 3) t.homes.get('h3').busy = true; }
-  assert.ok(t.homes.size < 30 && t.homes.has('h3') && t.homes.has('h99') && !t.homes.has('h4'), `${t.homes.size}`);
+  assert.ok(t.homes.size < 46 && t.homes.has('h3') && t.homes.has('h99') && !t.homes.has('h4'), `${t.homes.size}`);
   assert.equal(t.near(1506, 4, 3).length, 1);
 });
 
@@ -159,4 +159,40 @@ test('the strip along the walls of a house: the same squares as one by one, howe
     if (is) { n++; assert.ok(Math.abs(had - far) < 2e-3, `${i}, ${j}: ${had} instead of ${far}`); } else if (far > rim + 1e-4 || within(ring, x, z)) assert.equal(had, undefined);
   }
   assert.ok(n > 5000);
+});
+
+test('questions that hang do not keep anybody from asking where something is about to hit', async () => {
+  const t = new Town((lat, lon) => (lon > LON + 2000 / east ? new Promise(() => {}) : Promise.resolve({ buildings: [house('downtown', 0, 0)] })));
+  settled(t);
+  for (let i = 0; i < 9; i++) t.look({ lat: LAT, lon: LON + (3000 + 500 * i) / east }); // the morning of January 1: new ground, and the public map service takes minutes
+  assert.equal(t.look({ lat: LAT, lon: LON }), null, 'whoever only flies by waits for a free line');
+  assert.equal(t.knows(6, 4), false);
+  await t.look({ lat: LAT, lon: LON }, undefined, true);
+  assert.deepEqual(t.near(6, 4, 3).map((n) => n.home.id), ['downtown']);
+  assert.ok(t.knows(6, 4) && t.knows(100, -100, 60) && !t.knows(170, 0, 12));
+});
+
+test('where nobody answers it is quiet for a while, everywhere else it goes on', async () => {
+  const asked = [];
+  let works = false;
+  const t = new Town(async (lat, lon) => { const x = Math.round((lon - LON) * east); asked.push(x); if (x === 0 && !works) throw new Error('503'); return { buildings: [house(`h${x}`, x, 0)] }; });
+  settled(t);
+  await t.look({ lat: LAT, lon: LON });
+  assert.equal(t.lost, '503');
+  assert.equal(t.look({ lat: LAT, lon: LON }), null);
+  await t.look({ lat: LAT, lon: LON + 400 / east });
+  assert.deepEqual([asked, t.lost, t.near(406, 4, 3).length], [[0, 400], null, 1]);
+  const now = performance.now.bind(performance);
+  performance.now = () => now() + 2100;
+  works = true;
+  try { assert.equal(t.look({ lat: LAT, lon: LON }), null); await t.look({ lat: LAT, lon: LON }, undefined, true); } finally { performance.now = now; }
+  assert.equal(t.near(6, 4, 3).length, 1, 'two seconds later something is about to hit there');
+});
+
+test('a part of it that nobody knows yet: what is known counts, and that the rest is not', async () => {
+  const t = new Town(async () => ({ buildings: [house('a', 0, 0)], later: true, missing: [[4266, -7379]] }));
+  settled(t);
+  await t.look({ lat: LAT, lon: LON });
+  assert.equal(t.near(6, 4, 3).length, 1);
+  assert.equal(t.knows(6, 4), false);
 });

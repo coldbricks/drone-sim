@@ -9,7 +9,8 @@ import { ground } from './yard.js';
 
 const TILE = 60; // meters: a large parking lot is done piece by piece
 const FAR = 110; // meters: once a spot is that far from all that was asked for, it is asked for as well
-const REACH = 180, MOST = 24, ASKS = 4; // meters: so far a list goes from its spot, see buildings() in server.py. So many of them are kept, and so many are asked for at the same time
+const REACH = 180, MOST = 40, ASKS = 4; // meters: so far a list goes from its spot, see buildings() in server.py. So many of them are kept, and so many are asked for at the same time
+const REST = 15000, AGAIN = 2000, LONG = 45000; // milliseconds: where nobody answered it is asked for again after that, sooner when something is about to hit there. And longer than that nobody waits for an answer
 const CELL = 64, square = (i, j) => (i + 32768) * 65536 + j + 32768; // meters: houses are looked up in squares that wide, and that is the number of one
 const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
 
@@ -17,8 +18,10 @@ export class Town {
   lots = []; // parking lots: { ring, aisles }, [lon, lat] each
   trees = []; // [lon, lat, how high, how wide, where the crown begins, which kind] each, from the laser scan
   homes = new Map(); // id -> { id, lat, lon, shape, x, z, out }: out is the outline as it lies in the frame
-  #lists = []; // what is known so far, around several spots: { number, lat, lon, homes, trees, lots, box, squares, stale: it is asked for once more, used }
+  #lists = []; // what is known so far, around several spots: { number, lat, lon, homes, trees, lots, box, squares, stale: it is asked for once more, blind: nobody knows yet who stands in a part of it, used }
   #asks = []; // what is being asked for right now: { lat, lon, done }
+  #fails = []; // where nobody answered a moment ago: { lat, lon, t }. Everywhere else it goes on
+  #bad = 0; // so many times in a row
   #count = 0;
   #frame = 0;
 
@@ -28,21 +31,27 @@ export class Town {
   /** ask(lat, lon): the list around a spot. read(row, col): has the laser scan of a square read (scan.js). changed(ids): what is known about these houses is better now. over(lat, lon): the bridges around it, see spans.js. */
   constructor(ask, { read = async () => false, changed = () => {}, over = async () => [] } = {}) { this.ask = ask; this.read = read; this.changed = changed; this.over = over; }
 
-  /** Finds out what stands around a spot on Earth, unless that is known. What was found out about other spots stays: something may be on its way there. near: so close to it, in meters, an older list has to begin. sure: if there is a lot to ask it waits for its turn, or else it leaves it at that. */
+  /** Finds out what stands around a spot on Earth, unless that is known. What was found out about other spots stays: something may be on its way there. near: so close to it, in meters, an older list has to begin.
+   *  sure: something is about to hit there, so no other question holds this one up. Or else, if there is a lot to ask, it leaves it at that. */
   look({ lat, lon }, near = FAR, sure = false) {
-    const away = (s) => Math.hypot((lat - s.lat) * north, (lon - s.lon) * east(lat)), closest = (list) => list.reduce((a, s) => (away(s) < near && (!a || away(s) < away(a)) ? s : a), null), known = closest(this.#lists.filter((l) => !l.stale)), asked = known ? null : closest(this.#asks);
-    if (known) { known.used = performance.now(); return null; }
+    const now = performance.now(), away = (s) => Math.hypot((lat - s.lat) * north, (lon - s.lon) * east(lat)), closest = (list) => list.reduce((a, s) => (away(s) < near && (!a || away(s) < away(a)) ? s : a), null), known = closest(this.#lists.filter((l) => !l.stale)), asked = known ? null : closest(this.#asks);
+    if (known) { known.used = now; return null; }
     if (asked) return asked.done;
-    if (performance.now() < (this.again ?? 0)) return null;
-    if (this.#asks.length >= ASKS) return sure ? Promise.race(this.#asks.map((a) => a.done)).then(() => this.look({ lat, lon }, near, sure)) : null;
-    const over = this.over(lat, lon).catch(() => []), soon = Promise.race([over, new Promise((ok) => { setTimeout(ok, 1500, null); })]), one = { lat, lon, done: null }; // the houses do not wait for the bridges
-    one.done = Promise.all([this.ask(lat, lon), soon]).then(([list, bridges]) => this.#learn(one, list, bridges, over), (err) => { this.lost = err.message; this.again = performance.now() + 15000; }).finally(() => { this.#asks = this.#asks.filter((a) => a !== one); });
+    this.#fails = this.#fails.filter((f) => now - f.t < REST);
+    if (this.#fails.some((f) => away(f) < near && now - f.t < (sure ? AGAIN : REST)) || (!sure && now < this.again)) return null;
+    if (this.#asks.length >= (sure ? 2 * ASKS : ASKS)) return sure ? Promise.race(this.#asks.map((a) => a.done)).then(() => this.look({ lat, lon }, near, sure)) : null;
+    const over = this.over(lat, lon).catch(() => []), nap = (ms, say) => new Promise((ok) => { setTimeout(ok, ms, say); }), soon = Promise.race([over, nap(sure ? 250 : 1500, null)]), one = { lat, lon, done: null }; // the houses do not wait for the bridges
+    one.done = Promise.all([Promise.race([this.ask(lat, lon), nap(LONG, null)]), soon]).then(([list, bridges]) => { if (!list) throw new Error('The lists of buildings do not answer'); this.#bad = 0; this.#learn(one, list, bridges, over); }).catch((err) => { this.lost = err.message; this.#fails.push({ lat, lon, t: performance.now() }); if (++this.#bad > 2) this.again = performance.now() + Math.min(REST, 1000 * this.#bad); }).finally(() => { this.#asks = this.#asks.filter((a) => a !== one); });
     this.#asks.push(one);
     return one.done;
   }
+  again = 0; // nobody answers anywhere: until then only those are asked for that something is about to hit
+
+  /** Does a list say who stands at a spot of the frame, and that far around it? One that is being renewed counts, too. */
+  knows(x, z, reach = 0) { return this.#lists.some((l) => { const [a, b] = this.#spot(l); return !l.blind && Math.max(Math.abs(a - x), Math.abs(b - z)) < REACH - 4 - reach; }); } // the frame may lie a little turned there
 
   /** A list came. The newest one knows best what stands where it looked. */
-  #learn({ lat, lon }, { buildings, trees = [], lots = [], new: squares = [], later = false }, bridges, over) {
+  #learn({ lat, lon }, { buildings, trees = [], lots = [], new: squares = [], later = false, missing = [] }, bridges, over) {
     const dy = REACH / north, dx = REACH / east(lat), inside = ([x, y]) => Math.abs(y - lat) < dy && Math.abs(x - lon) < dx, better = [], homes = new Map();
     const broken = [...this.homes.values()].filter((h) => h.busy && h.b.kind !== 'bridge'), there = (b) => { if (!broken.length || this.homes.has(b.id)) return false; const n = b.ring.length, x = b.ring.reduce((s, p) => s + p[0], 0) / n, y = b.ring.reduce((s, p) => s + p[1], 0) / n; return broken.some((h) => Math.abs(h.b.ring[0][1] - y) < 0.004 && within(h.b.ring, x, y)); }; // the other list calls the same house something else, and it lies in ruins already
     for (const b of buildings) { if (there(b)) continue; const old = this.homes.get(b.id), now = old && !old.busy && ((b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g))) || (b.moved && !old.b.moved) || (b.kind === 'canopy' && old.b.kind !== 'canopy')); if (now) better.push(b.id); homes.set(b.id, old && !now ? old : this.#home(b)); } // what stands open already stays as it is
@@ -52,10 +61,10 @@ export class Town {
       l.trees = l.trees.filter((t) => !inside(t));
       l.lots = l.lots.filter((o) => !inside(o.ring[0]));
     }
-    const list = { number: ++this.#count, lat, lon, homes, trees, lots, box: trees.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]), squares, stale: false, used: performance.now() };
+    const list = { number: ++this.#count, lat, lon, homes, trees, lots, box: trees.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]), squares, stale: false, blind: missing.length > 0, used: performance.now() };
     this.#lists = [...this.#lists.filter((l) => Math.hypot((l.lat - lat) * north, (l.lon - lon) * east(lat)) > 25 && (l.homes.size || l.trees.length || l.lots.length)), list];
     while (this.#lists.length > MOST) { const old = this.#lists.slice(0, -1).reduce((a, l) => (l.used < a.used ? l : a)); this.#lists = this.#lists.filter((l) => l !== old); }
-    if (later) setTimeout(() => { list.stale = true; }, 12000); // a better one is on its way
+    if (later) setTimeout(() => { list.stale = true; }, list.blind ? 3000 : 12000); // a better one is on its way, or about a part of it nobody knows anything yet
     if (!bridges) over.then((l) => { if (l.length) list.stale = true; }); // and are asked for again once they are there
     this.lost = null;
     this.#join();

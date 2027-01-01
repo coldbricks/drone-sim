@@ -92,7 +92,7 @@ export class Curb {
   }
 
   /** Everything stands again. */
-  clear() { this.#off.clear(); this.#dark = []; this.#blasts = []; for (const t of this.things) t.off = undefined; this.#due = 0; }
+  clear() { this.#off.clear(); this.#dark = []; this.#blasts = []; for (const t of this.things) t.off = undefined; this.#due = this.#strung = 0; }
 
   /** Something blew up. at: a spot in the scene. */
   boom(at, reach, out) { if (this.on) this.#blasts.push({ at: at.clone(), reach, out }); }
@@ -151,11 +151,12 @@ export class Curb {
   #ground(t) {
     const { world, wreck, group } = this, spot = (x, y, z) => _v.set(x, y, z).applyMatrix4(group.matrixWorld), here = wreck.on ? wreck.groundAt(spot(t.x, t.y, t.z)) : null;
     const lift = this.#lift.length > 6 ? this.#lift.toSorted((a, b) => a - b)[this.#lift.length >> 1] : 0, from = t.base === null ? 400 : t.base + lift + 2.6;
-    const high = (x, z) => { const h = world.hit(spot(x, from, z).clone(), DOWN, t.base === null ? 1500 : 9); return h ? this.#into(h).y : null; };
+    const high = (x, z) => { const h = world.hit(spot(x, from, z).clone(), DOWN, t.base === null ? 1500 : 9, true); return h ? this.#into(h).y : h; };
     let y = here === null ? high(t.x, t.z) : this.#into(_w.copy(_v).setY(here)).y;
+    if (y === undefined) { t.soon = true; return; }
     if (y === null) return;
     if (t.base !== null && here === null) { const off = y - t.base; if (Math.abs(off) < 2.2) { this.#lift.push(off); if (this.#lift.length > 60) this.#lift.shift(); } if (off - lift > 0.8) y = t.base + lift; }
-    if (!t.sloped && (PROPS[t.name].tall > 2 || PROPS[t.name].lamp)) { const e = high(t.x + 3, t.z), s = high(t.x, t.z + 3), flat = (h) => (h === null || Math.abs(h - y) > 0.5 ? 0 : (h - y) / 3); t.lean = [flat(e), flat(s)]; t.sloped = true; }
+    if (!t.sloped && (PROPS[t.name].tall > 2 || PROPS[t.name].lamp)) { const e = high(t.x + 3, t.z), s = high(t.x, t.z + 3), flat = (h) => (h === null || h === undefined || Math.abs(h - y) > 0.5 ? 0 : (h - y) / 3); t.lean = [flat(e), flat(s)]; t.sloped = true; }
     t.to = y;
     if (!t.ok) { t.y = y; t.ok = true; }
   }
@@ -174,7 +175,7 @@ export class Curb {
     const near = this.#near, new1 = near.findIndex((t) => !t.ok && !(t.wait > now) && t.d < PROPS[t.name].far * 1.1);
     const again = () => { for (let k = 0; k < 24; k++) { const t = near[this.#turn++ % near.length]; if (t?.ok && t.off === undefined && t.d < PROPS[t.name].far * 1.1) return t; } return null; };
     const due = now > this.#check; if (due) this.#check = now + 60; // a look at the ground takes a tenth of a millisecond, and most things need three
-    for (const t of [near[new1], due ? again() : null]) if (t) { this.#ground(t); if (!t.ok) t.wait = now + 1500; } // one that is new, and one that has been looked at before: finer pictures may have come
+    for (const t of [near[new1], due ? again() : null]) if (t) { this.#ground(t); if (!t.ok) t.wait = now + (t.soon ? 250 : 1500); t.soon = false; } // one that is new, and one that has been looked at before: finer pictures may have come
     const { lights } = this.roadway ?? {}, brains = lights?.made === this.#posts.made ? lights.state : null, wink = now % 1000 < 520 ? 0 : 4, step = 1 - Math.exp(-6 * dt);
     this.#dark = this.#dark.filter((o) => now - o.at < 600_000);
     draw.begin({ dark, pixel, clock: now / 1000 });
@@ -186,7 +187,12 @@ export class Curb {
       const out = lamp || t.light >= 0 ? this.#outage(t, now) : 1, there = Math.min(1, (far - d) / (0.14 * far));
       draw.put(t.i, [t.x, t.y, t.z], t.turn, { tall: tall / (d * pixel), there, lit: lamp ? out * Math.max(0, Math.min(1, (dark - 0.1 - 0.12 * luck(t.n, 1)) * 6)) : 0, dye: t.dye, lean: t.lean, shows: t.light >= 0 ? (out < 0.5 ? 4 : brains ? (brains[t.light] >> (2 * t.phase)) & 3 : wink) : -1 });
     }
-    for (const s of this.#squares.values()) for (const w of s.wires) this.#wire(w, eye, film);
+    if (film !== null || this.#loose || now > this.#strung) { // the wires hang there as they are, until one of them comes down
+      this.#strung = now + 250;
+      this.#loose = false;
+      draw.string();
+      for (const s of this.#squares.values()) for (const w of s.wires) this.#wire(w, eye, film);
+    }
     for (const c of courts) { // under them it is as bright as day
       const { x, z } = this.#into(_v.copy(c.lamps[0])), lit = Math.min(1, (dark - 0.1) * 6) * c.whole * this.#outage({ x, z, n: c.n }, now);
       if (lit > 0.01 && Math.hypot(x - eye.x, z - eye.z) < SEEN) for (const l of c.lamps) { const q = this.#into(_v.copy(l)); draw.shine([q.x, q.y, q.z], q.y - c.high, c.wide, 2.4 * lit); }
@@ -201,6 +207,8 @@ export class Curb {
   /** Where the power is gone, for the windows: fills in [x and z in the scene, how far around it, for how many seconds], the latest first, and 0 for how far when there are no more. */
   outages(list, now) { const l = this.on ? this.#dark : []; list.forEach((v, i) => { const o = l[l.length - 1 - i]; if (!o) { v.set(0, 0, 0, 0); return; } _v.set(o.x, 0, o.z).applyMatrix4(this.group.matrixWorld); v.set(_v.x, _v.z, BLOCK, (now - o.at) / 1000); }); }
 
+  #strung = 0; // when they are looked at again
+  #loose = false; // one of them is on its way down
   /** The wires between two poles. When one of the poles goes, they come down on that side and hang from the other one. */
   #wire(w, eye, film) {
     if (!w.a || !w.b) { if (w.tried === this.#squares.size) return; w.tried = this.#squares.size; w.a ??= this.#pole(w.at[0], w.at[1]); w.b ??= this.#pole(w.at[2], w.at[3]); if (!w.a || !w.b) return; }
@@ -213,7 +221,7 @@ export class Curb {
       const thick = v < 9 ? 0.032 : 0.014, from = [a.x + u * ca + q * sa, a.y + v, a.z - u * sa + q * ca], to = [b.x + side * u * cb + q * sb, b.y + v, b.z - side * u * sb + q * cb];
       if (fell === null) { this.draw.wire(from, to, v < 9 ? 1.4 * sag : sag, thick); return; }
       const k = Math.min(1, fell * fell * 1.15), far = Math.min(0.62 * long, 5 + 2.6 * i), end = [a.x + dx / long * far + 0.9 * (i - 1.5) * dz / long, a.y + (b.y - a.y) * far / long + 0.05, a.z + dz / long * far - 0.9 * (i - 1.5) * dx / long], foot = [from[0] + (end[0] - from[0]) * 0.16, end[1] + 0.02, from[2] + (end[2] - from[2]) * 0.16], at = (p) => p.map((x, j) => to[j] + (x - to[j]) * k);
-      if (k < 1) this.draw.wire(from, at(end), sag * (1 - k), thick); else { this.draw.wire(from, foot, -0.12, thick); this.draw.wire(foot, end, 0, thick); } // it hangs down from the pole and lies on the ground from there on
+      if (k < 1) { this.#loose = true; this.draw.wire(from, at(end), sag * (1 - k), thick); } else { this.draw.wire(from, foot, -0.12, thick); this.draw.wire(foot, end, 0, thick); } // it hangs down from the pole and lies on the ground from there on
     });
   }
   #pole(lon, lat) { for (const [u, v] of AROUND) { const t = this.#poles.get(foot(lon + u, lat + v)); if (t && Math.hypot(t.lon - lon, t.lat - lat) < 1e-6) return t; } return null; }
@@ -272,6 +280,6 @@ export class Curb {
     t.asked = now + 1200;
     if (!wreck.garaged(t.name)) return;
     const at = new Vector3(t.x, t.y, t.z).applyMatrix4(group.matrixWorld), q = new Quaternion().setFromRotationMatrix(group.matrixWorld).multiply(_q.setFromAxisAngle(UP, t.turn)), v = hit ? new Vector3(...hit.v).applyQuaternion(wreck.turned) : STILL;
-    wreck.ride({ kind: t.name, prop: true, at, q, v, w: hit?.w, paint: t.dye || undefined }, () => { t.off = wreck.clock; this.#off.set(t.key, wreck.clock); }).then((there) => { if (there) this.told.took?.(t.name, ++this.#took); }).catch((err) => console.warn('That one stays where it is:', err.message));
+    wreck.ride({ kind: t.name, prop: true, at, q, v, w: hit?.w, paint: t.dye || undefined }, () => { t.off = wreck.clock; this.#off.set(t.key, wreck.clock); this.#strung = 0; }).then((there) => { if (there) this.told.took?.(t.name, ++this.#took); }).catch((err) => console.warn('That one stays where it is:', err.message));
   }
 }

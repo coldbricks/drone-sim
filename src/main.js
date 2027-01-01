@@ -1069,16 +1069,22 @@ function warn() {
   return above;
 }
 
+/** For tests: how long each part of a picture takes with a headset on, in milliseconds on average, and how often. */
+const laps = typeof DEV === 'undefined' ? null : globalThis.LAPS = { last: 0, of: {} };
+const stage = (name) => { if (!laps) return; const now = performance.now(), o = laps.of[name] ??= { ms: 0, n: 0 }; o.ms += now - laps.last; o.n++; laps.last = now; };
+
 // Loading and sorting run right after a picture is out, not while one is being made.
 const after = new MessageChannel(), later = [];
 /** With a headset on the next moment is worked out while the card still draws the last one. What the card has to do for that comes after the picture is handed over, or the headset would wait for it, too. */
 function late() { while (later.length) later.shift()(); }
 after.port1.onmessage = () => {
+  stage('handed over');
   late();
+  stage('uploads');
   if (vr.on) wreck?.push();
   if (due !== null) ahead(due);
   world?.update(camera, size, area?.ground === undefined ? null : drone);
-  if (vr.on) { renderer.getContext().flush(); give(vr.spare, Boolean(wreck?.owes)); wreck?.go(); } // so the card is through with it before the next picture begins
+  if (vr.on) { renderer.getContext().flush(); stage('map'); give(vr.spare, Boolean(wreck?.owes)); wreck?.go(); stage('slices'); } // so the card is through with it before the next picture begins
 };
 
 setInterval(() => { if (shown === 'now' && !busy) sim.setLight('now', { quiet: true, live: true }); }, 60000); // the real sun moves on
@@ -1108,12 +1114,15 @@ let ready = null, due = null; // what the next picture in the headset shows, and
 /** One picture for the headset, the other way around: both eyes are drawn at once, with the head and the hands as they are right now, and only then, while the headset shows them, everything moves on for the next one.
  *  Chrome does not hand a picture over before this function is through, and the physics would take the graphics card away from the eyes in the middle of it. */
 function both(t) {
+  stage('between');
   if (due !== null || !ready) ahead(due ?? t); // there was no time for it in between
   late();
+  stage('late');
   timer.begin();
   show(ready.dt, ready.how);
+  stage('show');
   due = t;
-  if (vr.waits) { ahead(t); vr.wait(); } // the card draws both eyes, and there is nothing to do but wait for it: so what comes next is worked out meanwhile. The physics still starts when the picture is through: see push()
+  if (vr.waits) { ahead(t); stage('ahead'); vr.wait(); stage('wait'); } // the card draws both eyes, and there is nothing to do but wait for it: so what comes next is worked out meanwhile. The physics still starts when the picture is through: see push()
   if (vr.brace(Boolean(wreck?.tense)) || vr.spent(timer.last, t)) finish.size = vr.size;
   if (vr.strained && !hinted) { hinted = true; say(`THE HEADSET IS SET TO ${vr.asks} HZ. 90 WOULD BE SHARPER HERE.`, '', 12); }
   after.port2.postMessage(0);

@@ -23,7 +23,7 @@ export async function lined(trees, x, z, { raw, bare }) {
     for (const t of trees) for (const [a, b] of SPOTS) { const h = over(t.x + u + a * t.r, t.z + v + b * t.r); if (h !== null) { sum += between(h / t.h, 0, 1.1); n++; } }
     const good = n ? sum / n - 0.006 * (u * u + v * v) : -Infinity;
     if (good > best) { best = good; dx = u; dz = v; }
-    const r = rest();
+    const r = rest(2);
     if (r) await r;
   }
   return trees.map((t) => ({ ...t, x: t.x + dx, z: t.z + dz, far: Math.hypot(t.x + dx - x, t.z + dz - z) })).sort((a, b) => a.far - b.far);
@@ -34,7 +34,7 @@ export async function plant(near, { raw, bare, house, reach = REACH, most = MOST
   const over = (u, v) => { const a = raw(u, v), b = a === null ? null : bare(u, v); return b === null ? null : a - b; }, out = [];
   for (const t of near) {
     if (out.length >= most || t.far > reach) break;
-    const r0 = rest();
+    const r0 = rest(2);
     if (r0) await r0;
     let { x: px, z: pz } = t;
     const leaves = (x, z) => SPOTS.reduce((n, [c, d]) => n + ((over(x + 0.6 * c * t.r, z + 0.6 * d * t.r) ?? 0) > Math.max(1.2, 0.3 * t.h)), 0), slim = t.r < 2.6, far = slim ? 1.5 : leaves(px, pz) < 4 ? 3 : 0; // under how much of its crown there is one in the picture
@@ -65,7 +65,7 @@ export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees
   const tips = new Uint8Array(n * n); // the tops of the crowns: they are flat as well
   for (const { x, z, r } of trees) { const R = 0.55 * r; for (let j = col(z - R, z0); j <= col(z + R, z0); j++) for (let i = col(x - R, x0); i <= col(x + R, x0); i++) if (Math.hypot(x0 - half + (i + 0.5) * cell - x, z0 - half + (j + 0.5) * cell - z) < R) tips[(n - 1 - j) * n + i] = 1; }
   const lies = (o, R, floor, [h, a, b]) => { for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const q = o + v * n + u; if (raw[q] > floor && Math.abs(raw[q] - h - a * u - b * v) < 0.3) mask[q] = 2; } };
-  const over = async (x1, z1, x2, z2, step, f) => { let k = 0; for (let j = col(z1, z0); j <= col(z2, z0); j += step) for (let i = col(x1, x0); i <= col(x2, x0); i += step) { if (k++ % 64 === 0) { const r = rest(); if (r) await r; } f((n - 1 - j) * n + i, x0 - half + (i + 0.5) * cell, z0 - half + (j + 0.5) * cell, i, j); } };
+  const over = async (x1, z1, x2, z2, step, f) => { let k = 0; for (let j = col(z1, z0); j <= col(z2, z0); j += step) for (let i = col(x1, x0); i <= col(x2, x0); i += step) { if (k++ % 64 === 0) { const r = rest(2); if (r) await r; } f((n - 1 - j) * n + i, x0 - half + (i + 0.5) * cell, z0 - half + (j + 0.5) * cell, i, j); } };
   for (const out of homes) {
     const X = out.map((p) => p[0]), Z = out.map((p) => p[1]), inside = [], next = [], low = [];
     await over(Math.min(...X) - ROOM, Math.min(...Z) - ROOM, Math.max(...X) + ROOM, Math.max(...Z) + ROOM, 1, (o, x, z, i, j) => {
@@ -76,9 +76,9 @@ export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees
     });
     if (inside.length < 40) continue;
     const high = some(inside, (o) => raw[o]), ridge = high[Math.floor(0.85 * high.length)] + 1.2, ground = some(low), floor = (low.length ? ground[ground.length >> 1] : high[0]) + 1.8;
-    for (const [k, o] of inside.entries()) { if (k % 2048 === 2047) { const r = rest(); if (r) await r; } if (!mask[o] && raw[o] > floor && raw[o] < ridge) mask[o] = 1; }
+    for (const [k, o] of inside.entries()) { if (k % 2048 === 2047) { const r = rest(2); if (r) await r; } if (!mask[o] && raw[o] > floor && raw[o] < ridge) mask[o] = 1; }
     for (const [k, [o]] of next.entries()) {
-      if (k % 32 === 0) { const r = rest(); if (r) await r; }
+      if (k % 32 === 0) { const r = rest(2); if (r) await r; }
       const p = raw[o] > floor && raw[o] < ridge && !tips[o] && plane(raw, n, o, SMALL, 0.14, cell);
       if (p) lies(o, SMALL, floor, p);
     }
@@ -124,7 +124,7 @@ export function deck(raw, n, at, { x, z, r }, ground) {
 export async function holes(cells, { raw, bare, house, foreign = () => false, own = false }) { // own: this map has a ground of its own under its trees, and that stays
   const list = [], at = new Map(cells.map((c) => [`${c.i},${c.k}`, c])), queue = cells.filter((c) => c.far < 0.7), known = new Set(queue);
   for (let q = 0; q < queue.length; q++) {
-    if (q % 16 === 0) { const r = rest(); if (r) await r; }
+    if (q % 16 === 0) { const r = rest(2); if (r) await r; }
     if (queue[q].far > 0.3 && foreign(queue[q].x, queue[q].z)) continue;
     if (queue[q].far > 0.7 && house.top(queue[q].x, queue[q].z, Math.min(RIM, queue[q].far + 0.4)) !== null) continue; // a bush that has grown together with a wall: behind it Google has none, and one would look into the house
     const { i, k, x, z, far } = queue[q], high = Math.max(...EDGE.map(([a, b]) => raw(x + a, z + b) ?? -Infinity)), y = bare(x, z), h = raw(x, z), roof = house.top(x, z, 1.05); // half a cell and the soft rim of the hole: the wall next to it stays whole
@@ -197,7 +197,7 @@ export async function bed(cells, { raw, bare, house = null }, under = 0) {
         next.push([x + a, z + b]);
       }
       edge = next;
-      const r = rest(); if (r) await r;
+      const r = rest(2); if (r) await r;
     }
   }
   const corner = (x, z) => { const k = `${x},${z}`; let i = at.get(k); if (i === undefined) { at.set(k, i = spots.length); spots.push([x, z]); } return i; };
@@ -207,7 +207,7 @@ export async function bed(cells, { raw, bare, house = null }, under = 0) {
     let sum = 0, n = 0;
     for (const [a, b] of [[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]]) { const y = low(x + a, z + b); if (y !== null) { sum += y; n++; } }
     high[i] = n ? sum / n : NaN;
-    if (i % 32 === 0) { const r = rest(); if (r) await r; }
+    if (i % 32 === 0) { const r = rest(2); if (r) await r; }
   }
   for (let round = 0; round < 14 && high.some(Number.isNaN); round++) { // under a wall it goes on as it was next to it
     const was = high.slice();
@@ -232,7 +232,7 @@ export async function floor(spots, home, trees, reach = REACH, like = home) {
       z = t.z + a[1] * (t.r + 0.9 + 0.8 * k);
     }
     seen.push(patch(look, x - u, z - v));
-    if (i % 24 === 0) { const r = rest(); if (r) await r; }
+    if (i % 24 === 0) { const r = rest(2); if (r) await r; }
   }
   const LITTER = [0.098, 0.074, 0.045], all = surfaces(seen, k, like === home ? 0.5 : 1), yard = new Float32Array(3 * spots.length), cover = new Float32Array(2 * spots.length);
   spots.forEach(([x, z], i) => { let stem = 9, dark = 0; for (const t of trees) { const d = Math.hypot(x - t.x, z - t.z); stem = Math.min(stem, d - 0.05 * t.h); if (d < 1.15 * t.r) dark++; }

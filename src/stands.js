@@ -151,7 +151,7 @@ export class Stands {
   }
 
   /** Begins a new picture. */
-  begin({ dark, pixel, clock }) { const { u } = this; u.dark.value = dark; u.pixel.value = pixel; u.clock.value = clock; for (const l of this.#lists) l.n = 0; this.seen = 0; }
+  begin({ dark, pixel, clock }) { const { u } = this; u.dark.value = dark; u.pixel.value = pixel; u.clock.value = clock; for (const l of this.#lists) if (l !== this.wires) l.n = 0; this.seen = 0; }
 
   static #put(l, values) { if (l.n >= l.room) return false; for (const [name, v] of Object.entries(values)) { const { array, itemSize } = l.a[name]; for (let k = 0; k < itemSize; k++) array[itemSize * l.n + k] = v[k]; } l.n++; return true; }
 
@@ -184,9 +184,11 @@ export class Stands {
     heads2(long, name === 'signal2' ? 3 : 2).forEach((u, i) => { const is = shows === 3 ? (i ? 0 : 2) : shows, v = 6.1 - 0.035 * u - 0.76 + 0.36 - 0.36 * is, w = 0.33; Stands.#put(this.glows, { spot: [x + u * c + w * s, y + v, z - u * s + w * c, 0.15], ink: [...INK[is], 1.5 + 0.7 * this.u.dark.value], way }); });
   }
 
+  /** All the wires anew. Until then they stay as they are. */
+  string() { this.wires.n = 0; this.wires.old = false; }
   /** A wire from one spot to another. */
   wire(a, b, sag, thick) { Stands.#put(this.wires, { a: [...a, sag], b: [...b, thick] }); }
 
   /** Everything is told: onto the graphics card. */
-  end() { for (const l of this.#lists) { l.g.instanceCount = l.n; shown(l); if (l.n) for (const a of Object.values(l.a)) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } } }
+  end() { for (const l of this.#lists) { l.g.instanceCount = l.n; shown(l); if (l.old) continue; if (l === this.wires) l.old = true; if (l.n) for (const a of Object.values(l.a)) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } } }
 }

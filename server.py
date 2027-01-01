@@ -39,16 +39,29 @@ WHICH = re.compile(r"[a-z]{2,12}")
 
 
 def load(name, default):
+    """What was kept under a name. When the computer went dark while that was written there are only zeros in it: that is put aside, and it counts as if it was not there. Or else the place it is about would be dead for good."""
     try:
         return json.loads((DATA / name).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return default
+    except ValueError:
+        try:
+            if (DATA / name).read_bytes()[:1] in (b"", b"\0"):
+                os.replace(DATA / name, DATA / (name + ".broken"))
+                print("a file without anything in it:", name, file=sys.stderr)
+                return default
+        except OSError:
+            pass
+        raise
 
 
 def save(name, value, indent=1):
     tmp = DATA / (name + ".tmp")
     tmp.parent.mkdir(parents=True, exist_ok=True)
-    tmp.write_text(json.dumps(value, indent=indent, ensure_ascii=False), encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(value, indent=indent, ensure_ascii=False))
+        f.flush()
+        os.fsync(f.fileno())  # it lies on the disk before it takes the place of the old one
     os.replace(tmp, DATA / name)
 
 
@@ -624,8 +637,10 @@ def from_fema(south, west, north, east, patience=25):
     return out
 
 
+OVERPASS, GOVERNMENT, ASKED = ThreadPoolExecutor(4), ThreadPoolExecutor(6), {}  # who waits for the two lists, and the squares OpenStreetMap is still thinking about
 LIST_VERSION = 3  # goes up when more is found in the public lists: then every square is asked for again when somebody comes by
 WAIT = {}  # squares that did not answer a moment ago
+QUICK = 3  # seconds: so much longer than the government's list may OpenStreetMap's take where nobody has been yet
 STAR = {"f7263582": {"id": "w1298617146", "kind": "office", "floors": 44, "h": 181, "name": "Erastus Corning Tower"}}  # the tower in front of the first flight: as long as OpenStreetMap does not answer there is only the government's list, and that has its outline, but not what it is
 
 
@@ -665,15 +680,20 @@ def over_there(boxes, row, col):
 
 def fetched(row, col, known, patience):
     """Asks both lists for a square, and keeps the answer when it is all of it. Returns the buildings, or the ones that are known when something is missing."""
-    name, box = f"buildings/{row}_{col}.json", (row / 100, col / 100, (row + 1) / 100, (col + 1) / 100)
-    with ThreadPoolExecutor(2) as pool:
-        jobs, found, lost = [pool.submit(f, *box, patience) for f in (from_osm, from_fema)], [], []
-        for job in jobs:
-            try:
-                found.append(job.result())
-            except (OSError, ValueError, KeyError) as e:
-                found.append([])
-                lost.append(e)
+    name, box, found, lost = f"buildings/{row}_{col}.json", (row / 100, col / 100, (row + 1) / 100, (col + 1) / 100), [], []
+    jobs = [ASKED.pop((row, col), None) or OVERPASS.submit(from_osm, *box, patience), GOVERNMENT.submit(from_fema, *box, patience)]
+    if known is None:  # somebody is there right now. The government's list takes a second or two and is good enough to begin with, OpenStreetMap's may take minutes: that one comes later, see renew()
+        wait(jobs[1:], patience)
+        if not wait(jobs[:1], QUICK).done:
+            ASKED[row, col] = jobs[0]
+    for job in jobs:
+        try:
+            if known is None and not job.done():
+                raise OSError("They are still looking")
+            found.append(job.result())
+        except (OSError, ValueError, KeyError) as e:
+            found.append([])
+            lost.append(e)
     if lost and known is not None and not (found[1] and any(b["id"][0] != "f" for b in known)):  # better the old one than half a new one
         return known
     if len(lost) == 2:
@@ -725,7 +745,7 @@ def renew():
         LATER.pop((row, col), None)
 
 
-def square(row, col):
+def square(row, col, patience=4):
     """All buildings of one square, from both lists: an outline from OpenStreetMap where there is one, with what FEMA knows about it. An old list is good enough to begin with: the new one is
     fetched in the background."""
     global _renewing
@@ -740,18 +760,16 @@ def square(row, col):
                     _renewing = threading.Thread(target=renew, daemon=True)
                     _renewing.start()
         return known
-    with turn("list", row, col):
-        known, whole = listed(row, col)  # somebody else may have asked for it meanwhile
-        if known is not None:
-            return known
-        when, said = HALF.get((row, col), (0, ""))
-        if time.time() - when > 90:
-            homes = fetched(row, col, None, 25)
-            if not homes or listed(row, col)[0] is not None:
-                return homes
-            said = json.dumps(homes)
-            HALF[row, col] = time.time(), said
-        return json.loads(said)
+    when, said = HALF.get((row, col), (0, None))
+    return json.loads(said) if said and time.time() - when < 90 else soon(("list", row, col), lambda: first(row, col), patience)
+
+
+def first(row, col):
+    """A square nobody has been to. Whoever waits for it only does so for a moment, see soon()."""
+    homes = fetched(row, col, None, 25)
+    if homes and listed(row, col)[0] is None:
+        HALF[row, col] = time.time(), json.dumps(homes)
+    return homes
 
 
 # ---------------------------------------------------------------- how high they are, and the color of their roofs
@@ -952,13 +970,24 @@ def buildings(lat, lon, reach=180):
     return among(lat, lon, reach / 110_950, reach / 111_320 / math.cos(math.radians(lat)))
 
 
-def among(lat, lon, dy, dx, wait=fuel.SOON):
+def among(lat, lon, dy, dx, wait=fuel.SOON, patience=4):
     """The same within so many degrees to the north and south, and to the east and west. wait: so many seconds for the list of the gas stations."""
-    out, new, wood, lots, things = {}, [], [], {}, {}
+    out, new, wood, lots, things, missing, late = {}, [], [], {}, {}, [], False
     near = lambda x, y: abs(x - lon) < dx and abs(y - lat) < dy
-    for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1):
-        for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1):
-            homes, scans, about = square(row, col), load(f"buildings/{row}_{col}.scan.json", None), load(f"buildings/{row}_{col}.json", None)
+    squares = [(row, col) for row in range(math.floor((lat - dy) * 100), math.floor((lat + dy) * 100) + 1) for col in range(math.floor((lon - dx) * 100), math.floor((lon + dx) * 100) + 1)]
+    for row, col in squares:
+        name = f"buildings/{row}_{col}.json"
+        about = load(name, None)
+        try:
+            homes = square(row, col, patience)
+        except Refused as no:  # nobody knows yet who stands there. The houses next to it do not wait for that, and whoever asked hears that there is something missing
+            missing.append([row, col])
+            if len(missing) == len(squares) and no.status != 503:
+                raise
+        else:
+            about, scans = about or load(name, None), load(f"buildings/{row}_{col}.scan.json", None)
+            whole = isinstance(about, dict) and about.get("version") == LIST_VERSION
+            late = late or (not whole and time.time() >= WAIT.get((row, col), 0))  # it is asked for again right now, or that has just been done
             if isinstance(about, dict):
                 lots.update((str(x["ring"][0]), x) for x in about.get("lots", []) if crosses(x["ring"], lon, lat, dx, dy))
                 things.update((str(x["at"]), x) for x in about.get("things", []) if near(*x["at"]))
@@ -986,7 +1015,7 @@ def among(lat, lon, dy, dx, wait=fuel.SOON):
     spots, more = fuel.around(lat, lon, dy, dx, get, load, save, wait)
     for id, name in fuel.mark(out.values(), spots).items() if spots else ():  # the roof over the pumps is no house
         out[id] = {**out[id], "kind": "canopy", "fuel": name}
-    return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "later": bool(LATER) or more, "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
+    return {"buildings": list(out.values()), "trees": wood, "lots": list(lots.values()), "things": list(things.values()), "later": late or more or bool(missing), **({"missing": missing} if missing else {}), "new": sorted(new, key=lambda s: abs(s[0] + 0.5 - lat * 100) + abs(s[1] + 0.5 - lon * 100))}
 
 
 _skylines = {}
@@ -1180,7 +1209,7 @@ class Page(BaseHTTPRequestHandler):
                 return (about(),)
             case "GET", "/api/open/homes":
                 row, col = int(ask["row"]), int(ask["col"])
-                return (among(row / 100 + 0.005, col / 100 + 0.005, 0.00499, 0.00499, wait=5),)  # this map is drawn once, so better a moment later
+                return (among(row / 100 + 0.005, col / 100 + 0.005, 0.00499, 0.00499, wait=5, patience=12),)  # this map is drawn once, so better a moment later
             case "GET", "/api/open/skyline":
                 return ([b for s in ask["squares"].split(",")[:80] for b in skyline(*map(int, s.split("_")))],)
             case "GET", "/api/open/ahead":

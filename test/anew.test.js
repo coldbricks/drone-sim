@@ -63,6 +63,6 @@ test('a second scan while the first one is still being worked in', async () => {
   const { map, taken } = await made();
   map.anew(ROW, COL);
   map.anew(ROW + 3, COL);
-  await nap(80);
+  for (let k = 0; k < 200 && new Set(taken.map(([name]) => name)).size < 4; k++) await nap(15);
   assert.deepEqual([...new Set(taken.map(([name]) => name))].sort(), ['another square', 'fine', 'fine beside', 'middle']);
 });

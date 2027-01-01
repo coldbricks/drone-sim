@@ -68,10 +68,10 @@ export async function flat(ring, raw) {
   if (!ground) return null;
   const STEP = 0.5, X = ring.map((p) => p[0]), Z = ring.map((p) => p[1]), x0 = Math.min(...X) - 2, z0 = Math.min(...Z) - 2, nx = Math.ceil((Math.max(...X) + 2 - x0) / STEP), nz = Math.ceil((Math.max(...Z) + 2 - z0) / STEP), at = (i, j) => [x0 + (i + 0.5) * STEP, z0 + (j + 0.5) * STEP];
   const high = new Float32Array(nx * nz), clear = new Uint8Array(nx * nz);
-  for (let j = 0; j < nz; j++) { for (let i = 0; i < nx; i++) { const h = raw(...at(i, j)); high[j * nx + i] = h ?? NaN; } const r = rest(); if (r) await r; }
+  for (let j = 0; j < nz; j++) { for (let i = 0; i < nx; i++) { const h = raw(...at(i, j)); high[j * nx + i] = h ?? NaN; } const r = rest(2); if (r) await r; }
   for (const near of [0.45, 0.2]) { // once more when it is known better
     clear.fill(1);
-    for (let j = 0; j < nz; j++) { const r = rest(); if (r) await r; for (let i = 0; i < nx; i++) { // not where something stands, and not right beside it: it has melted into the ground
+    for (let j = 0; j < nz; j++) { const r = rest(2); if (r) await r; for (let i = 0; i < nx; i++) { // not where something stands, and not right beside it: it has melted into the ground
       const h = high[j * nx + i], off = h - ground(...at(i, j)), far = h !== h ? 0 : Math.abs(off) < near ? -1 : off > 0 ? 2 : 0;
       for (let b = -far; b <= far; b++) for (let a = -far; a <= far; a++) if (i + a >= 0 && j + b >= 0 && i + a < nx && j + b < nz) clear[(j + b) * nx + i + a] = 0;
     } }
@@ -81,13 +81,13 @@ export async function flat(ring, raw) {
       for (let j = 0; j < a.m; j++) for (let i = 0; i < a.n; i++) { const o = j * a.n + i, q = (j >> 1) * n + (i >> 1); v[q] += a.v[o] * a.w[o]; w[q] += a.w[o]; }
       for (let q = 0; q < v.length; q++) { if (w[q]) v[q] /= w[q]; w[q] = Math.min(1, w[q]); }
       levels.push({ n, m, v, w });
-      const r = rest();
+      const r = rest(2);
       if (r) await r;
     }
     for (let l = levels.length - 2; l >= 0; l--) {
       const a = levels[l], b = levels[l + 1], pick = (i, j) => { const o = Math.max(0, Math.min(b.m - 1, j)) * b.n + Math.max(0, Math.min(b.n - 1, i)); return b.v[o]; };
       for (let j = 0; j < a.m; j++) for (let i = 0; i < a.n; i++) {
-        const o = j * a.n + i, r = i ? null : rest();
+        const o = j * a.n + i, r = i ? null : rest(2);
         if (r) await r;
         if (a.w[o] >= 1) continue;
         const p = (i + 0.5) / 2 - 0.5, q = (j + 0.5) / 2 - 0.5, u = Math.floor(p), v = Math.floor(q), f = p - u, g = q - v, up = (pick(u, v) * (1 - f) + pick(u + 1, v) * f) * (1 - g) + (pick(u, v + 1) * (1 - f) + pick(u + 1, v + 1) * f) * g;
@@ -118,12 +118,12 @@ function under(all, firm = 0) {
 /** About where it lies: a plane, and for every piece of it a small one of its own beside that. */
 async function rough(ring, raw) {
   const X = ring.map((p) => p[0]), Z = ring.map((p) => p[1]), x0 = Math.min(...X), z0 = Math.min(...Z), CELL = 5, nx = Math.max(1, Math.ceil((Math.max(...X) - x0) / CELL)), nz = Math.max(1, Math.ceil((Math.max(...Z) - z0) / CELL)), all = [], lies = Array.from({ length: nx * nz }, () => []), low = new Float32Array(nx * nz).fill(NaN);
-  for (let z = z0 + 0.5; z < z0 + nz * CELL; z++) { for (let x = x0 + 0.5; x < x0 + nx * CELL; x++) if (within(ring, x, z)) { const h = raw(x, z); if (h !== null) all.push([x - x0, z - z0, h]); } const r = rest(); if (r) await r; }
+  for (let z = z0 + 0.5; z < z0 + nz * CELL; z++) { for (let x = x0 + 0.5; x < x0 + nx * CELL; x++) if (within(ring, x, z)) { const h = raw(x, z); if (h !== null) all.push([x - x0, z - z0, h]); } const r = rest(2); if (r) await r; }
   const whole = all.length < 30 ? null : under(all);
   if (!whole) return null;
   const [a, b, c] = whole;
   for (const [x, z, h] of all) { const off = h - a * x - b * z - c; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const u = Math.floor(x / CELL) + i, v = Math.floor(z / CELL) + j; if (u >= 0 && v >= 0 && u < nx && v < nz && Math.abs(off) < 6) lies[v * nx + u].push([x - (u + 0.5) * CELL, z - (v + 0.5) * CELL, off]); } }
-  for (const [k, l] of lies.entries()) { if (l.length > 24) low[k] = under(l, 14)?.[2] ?? NaN; const r = rest(); if (r) await r; }
+  for (const [k, l] of lies.entries()) { if (l.length > 24) low[k] = under(l, 14)?.[2] ?? NaN; const r = rest(2); if (r) await r; }
   const at = (u, v) => { const o = low[Math.max(0, Math.min(nz - 1, v)) * nx + Math.max(0, Math.min(nx - 1, u))]; return o === o ? o : 0; };
   return (x, z) => { const p = (x - x0) / CELL - 0.5, q = (z - z0) / CELL - 0.5, i = Math.floor(p), j = Math.floor(q), f = p - i, g = q - j; return a * (x - x0) + b * (z - z0) + c + (at(i, j) * (1 - f) + at(i + 1, j) * f) * (1 - g) + (at(i, j + 1) * (1 - f) + at(i + 1, j + 1) * f) * g; };
 }
@@ -150,7 +150,7 @@ export async function parked(lot, raw, closed = () => false) {
   for (const l of all) for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
     const good = fits(l, 0.65 * i, 0.65 * j, Math.max(1, Math.floor(l.length / 70))) * Math.sqrt(l.length) - 0.004 * (i * i + j * j) * Math.sqrt(l.length);
     if (!best || good > best.good) best = { good, l, dx: 0.65 * i, dz: 0.65 * j };
-    const r = rest();
+    const r = rest(2);
     if (r) await r;
   }
   /** How far the middle of what sticks out in a stall lies from the stall's own: [along the row, in from the lane], or null when there is hardly anything. */
@@ -168,7 +168,7 @@ export async function parked(lot, raw, closed = () => false) {
     let good = -Infinity, by = 0, to = 0;
     for (let j = -4; j <= 4; j++) {
       for (let k = -5; k <= 5; k++) { const a = 0.26 * k, b = 0.4 * j, g = fits(row, best.dx + u[0] * a + v[0] * b, best.dz + u[1] * a + v[1] * b) - 0.003 * k * k - 0.004 * j * j; if (g > good) { good = g; by = a; to = b; } }
-      const r = rest();
+      const r = rest(2);
       if (r) await r;
     }
     const all1 = row.map((s) => middle(s.x + best.dx + u[0] * by + v[0] * to, s.z + best.dz + u[1] * by + v[1] * to, u, s.n)).filter(Boolean); // a car is longer than the search is fine: so the row goes where its cars have their middles
@@ -212,7 +212,7 @@ export async function tarmac([x0, z0, x1, z1], color, clear) {
     all.sort((p, q) => lum(p) - lum(q));
     const some = all.slice(Math.floor(0.35 * all.length), Math.ceil(0.65 * all.length));
     now.push(all.length > 7 ? [0, 1, 2].map((k) => some.reduce((s, c) => s + c[k], 0) / some.length) : null);
-    const r = rest();
+    const r = rest(2);
     if (r) await r;
   }
   if (!now.some(Boolean)) return null;

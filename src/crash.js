@@ -34,7 +34,7 @@ export function push(c, { p, reach, out }) {
   return { v, w: a.map((e, i) => Math.max(-5, Math.min(5, i === 1 ? (long * e + wide * o[i]) / (long + wide) : e + o[i]))) };
 }
 
-/** What a sign calls it. what: the kinds of things that lie there, see rubble() in wreck.js. */
+/** What a sign calls it. what: the kinds of things that lie there, see litter() in wreck.js. */
 export function called(what) {
   const own = [...what].find((k) => PLANS[k] && k !== 'house');
   return what.has('bridge') ? 'BRIDGE' : what.has('building') ? 'BUILDING' : what.has('house') ? 'HOUSE' : own ? PLANS[own].name : what.has('crater') ? 'CRATER' : what.has('tree') ? 'TREE' : [...what].some((k) => k !== 'car') ? 'DEBRIS' : null;
@@ -51,7 +51,9 @@ export class Crash {
   #asked = new Map(); // id -> until when nobody asks again
   #blasts = [];
   #ready = false;
-  #walled = false;
+  #lying = new Map(); // what the drivers know about: where it comes from -> { id, l: what was said, sum }
+  #count = 0;
+  #where = ''; // how the two frames lay to each other when it was said
   #due = 0;
   #struck = 0;
 
@@ -69,7 +71,7 @@ export class Crash {
     const { wreck, roadway } = this, runs = roadway.mode !== 'off' && roadway.cars.ready && roadway.placed;
     if (runs && now > this.#struck) this.#touch(drone, now);
     this.on = Boolean(runs && wreck.on && !wreck.failed);
-    if (!this.on) { this.#blasts = []; if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ grids: null }); } return; }
+    if (!this.on) { this.#blasts = []; if (this.#lying.size) { this.#lying.clear(); this.what = null; roadway.walls({ grids: null }); } return; }
     if (!this.#ready) { this.#ready = true; wreck.garage(); }
     this.#look();
     const { balls, bits } = wreck.threats(), tough = drone.kind.tough && !drone.crashed;
@@ -87,7 +89,7 @@ export class Crash {
       for (const id of roadway.crashed.splice(0)) { const c = this.near.find((o) => o.id === id); if (c) this.#over(c, now); }
     }
     this.#blasts = [];
-    if (now > this.#due) { this.#due = now + 260; this.#walls(); }
+    if (now > this.#due) { this.#due = now + 22; this.#walls(); }
   }
 
   /** From the frame of the traffic to that of the smashing. */
@@ -135,14 +137,25 @@ export class Crash {
     this.#asked.delete(id);
   }
 
-  /** What lies on the road goes to the drivers. */
+  /** What lies on the road goes to the drivers: one of the places the physics knows at a time, and what stays there, ruins and craters, only when it is new. */
   #walls() {
-    const { wreck, roadway } = this, here = wreck.rubble(1), far = wreck.left?.() ?? [];
-    if (!here.length && !far.length) { if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ grids: null }); } return; }
-    this.#walled = true;
-    this.what = new Set([...here.flatMap((r) => [...r.what]), ...far.map((r) => r.what)]);
-    const back = _m.copy(roadway.group.matrixWorld).invert().multiply(wreck.group.matrixWorld), grids = [...here, ...far.map((r) => ({ ...r, on: r.on.slice() }))].map(({ box, cell, n, on }) => { const mid = _o.set((box[0] + box[2]) / 2, 0, (box[1] + box[3]) / 2).applyMatrix4(back), h = (box[2] - box[0]) / 2; return { box: [mid.x - h, mid.z - h, mid.x + h, mid.z + h], cell, n, on }; }); // from the frame of the smashing to that of the traffic
-    roadway.walls({ grids }, grids.map((g) => g.on.buffer));
+    const { wreck, roadway } = this, had = this.#lying, back = _m.copy(roadway.group.matrixWorld).invert().multiply(wreck.group.matrixWorld), where = `${roadway.run} ${back.elements.slice(12).map((v) => v.toFixed(1))}`, put = [], drop = [];
+    if (where !== this.#where) { if (had.size) roadway.walls({ grids: null }); had.clear(); this.#where = where; } // somebody else drives there now, or everything is counted from another spot
+    const say = (from, l, sum = 0) => {
+      const old = had.get(from);
+      if (!l) { if (old) { drop.push(old.id); had.delete(from); } return; }
+      if (old?.l === l || (old && sum && old.sum === sum)) { old.l = l; return; }
+      const { box, cell, n, on } = l, mid = _o.set((box[0] + box[2]) / 2, 0, (box[1] + box[3]) / 2).applyMatrix4(back), h = (box[2] - box[0]) / 2, id = old?.id ?? ++this.#count; // from the frame of the smashing into that of the roads
+      had.set(from, { id, l, sum });
+      put.push({ id, box: [mid.x - h, mid.z - h, mid.x + h, mid.z + h], cell, n, on: on.slice() });
+    };
+    const still = [...(wreck.left?.() ?? []), ...(wreck.holes?.() ?? [])], now = wreck.litter?.();
+    for (const l of still) say(l, l);
+    if (now) { let sum = 1; if (now.lies) { const all = new Uint32Array(now.lies.on.buffer); for (let i = 0; i < all.length; i++) if (all[i]) sum = (Math.imul(sum, 31) + all[i] + i) | 0; } say(now.of, now.lies, sum || 1); }
+    if (had.size > still.length) { const here = new Set(still); for (const from of had.keys()) if (!here.has(from) && !wreck.keeps?.(from)) say(from, null); }
+    this.what = had.size ? new Set([...had.values()].flatMap(({ l }) => (l.what ? typeof l.what === 'string' ? [l.what] : [...l.what] : []))) : null;
+    if (!had.size) { if (drop.length) roadway.walls({ grids: null }); return; }
+    if (put.length || drop.length) roadway.walls({ put, drop }, put.map((g) => g.on.buffer));
   }
 
   /** What is written over the road: what lies on it, and how many lanes are closed by cars. */

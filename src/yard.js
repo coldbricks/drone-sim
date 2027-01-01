@@ -60,7 +60,10 @@ export function photo(row, col) {
 }
 
 /** The part of it around a house, some meters more on every side. Gives [red, green, blue] from 0 to 255 for a spot in meters from its first corner. */
-export async function above({ lat, lon, b }, room) {
+export async function above(home, room) { const p = await piece(home, room); return p && seen(p); }
+
+/** The same, still as plain numbers, for somebody who works in the background. */
+export async function piece({ lat, lon, b }, room) {
   const kx = 111320 * Math.cos(lat * RAD), X = b.ring.map((p) => (p[0] - lon) * kx), Z = b.ring.map((p) => (lat - p[1]) * NORTH), x0 = Math.min(...X) - room, x1 = Math.max(...X) + room, z0 = Math.min(...Z) - room, z1 = Math.max(...Z) + room;
   const row = Math.floor((lat - (z0 + z1) / 2 / NORTH) * 100), col = Math.floor((lon + (x0 + x1) / 2 / kx) * 100), all = await photo(row, col);
   if (!all) return null;
@@ -68,7 +71,12 @@ export async function above({ lat, lon, b }, room) {
   const i0 = Math.floor(between(px(x0), 0, all.width - 2)), j0 = Math.floor(between(py(z0), 0, all.height - 2)), w = Math.ceil(between(px(x1), i0 + 1, all.width)) - i0, h = Math.ceil(between(py(z1), j0 + 1, all.height)) - j0;
   const c = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
   c.drawImage(all, i0, j0, w, h, 0, 0, w, h);
-  const { data } = c.getImageData(0, 0, w, h);
+  return { data: c.getImageData(0, 0, w, h).data, w, h, i0, j0, lat, lon, kx, west, low, top, wide: all.width, high: all.height };
+}
+
+/** What color such a piece has at a spot. */
+export function seen({ data, w, h, i0, j0, lat, lon, kx, west, low, top, wide, high }) {
+  const px = (x) => (lon + x / kx - west) / (0.01 + 2 * ROOM) * wide, py = (z) => (top - yOf(lat - z / NORTH)) / (top - low) * high;
   return (x, z) => { const u = between(px(x) - i0 - 0.5, 0, w - 1.001), v = between(py(z) - j0 - 0.5, 0, h - 1.001), i = Math.floor(u), j = Math.floor(v), a = u - i, d = v - j, o = 4 * (j * w + i), e = w > 1 ? 4 : 0, f = h > 1 ? 4 * w : 0; const p = (1 - a) * (1 - d), q = a * (1 - d), r = (1 - a) * d, s = a * d, at = (k) => data[k] * p + data[k + e] * q + data[k + f] * r + data[k + e + f] * s; return [at(o), at(o + 1), at(o + 2)]; };
 }
 
@@ -118,3 +126,17 @@ export function surfaces(seen, k = [1, 1, 1], wild = 0) {
   });
 }
 const GRASS = 0.085, HARD = 1.05; // how bright a lawn in the sun is, and pavement compared with the photo
+
+/** Lawn, driveway, walks: what color the ground around an open house has in the photo. position: three numbers per spot, out: its outline, both in the frame, corner: where its first corner is there, lean: the photo sees a tall wall a little from the side, so much of it is left out.
+ *  Gives the same numbers the mesh of wreck.js wants, three and two per spot. For a school that is twenty thousand spots against a hundred walls, so it is done in the background (bvh-worker.js). */
+export function garden({ position: p, out, corner, lean, scan, photo }) {
+  const look = seen(photo), n = p.length / 3, yard = new Float32Array(3 * n), cover = new Float32Array(2 * n), spots = [];
+  for (let i = 0; i < n; i++) {
+    const x = p[3 * i], z = p[3 * i + 2];
+    if (within(out, x, z)) continue;
+    const [u, v] = outward(out, x, z, lean);
+    spots.push({ i, far: beside(out, x, z), seen: patch(look, u - corner[0], v - corner[1]) });
+  }
+  surfaces(spots.map((s) => s.seen), gain(scan, look)).forEach((s, k) => { const { i, far } = spots[k]; yard.set(s.rgb, 3 * i); cover.set([between((far - 0.12) / 0.5, 0, 1), s.grass], 2 * i); });
+  return { yard, cover };
+}

@@ -238,6 +238,67 @@ class Lists(unittest.TestCase):
         self.assertEqual(len(two), 3)
         self.assertAlmostEqual(sum(map(server.area_of, two)), server.area_of(house) - 200 * server.area_of([[x(0), y(0)], [x(1), y(0)], [x(1), y(1)], [x(0), y(1)]]) - 337.5 * server.area_of([[x(0), y(0)], [x(1), y(0)], [x(1), y(1)], [x(0), y(1)]]), delta=5)
 
+    def test_nobody_waits_for_a_map_service_that_hangs(self):
+        """The morning of January 1: OpenStreetMap took minutes, all connections of the page waited for that, and nobody could even ask who stands downtown."""
+        door, quick = threading.Event(), server.QUICK
+        self.addCleanup(setattr, server, "QUICK", quick)
+        server.QUICK = .05
+        server.WAIT.clear()
+        server.ASKED.clear()
+        fast = server.get
+
+        def get(url, *more, **how):
+            if url in overpass.HOSTS:
+                door.wait(10)
+            return fast(url, *more, **how)
+        server.get = get
+        server.save(f"buildings/{ROW}_{COL + 1}.json", {"homes": [{"id": "w9", "ring": box(LON + .01, LAT), "kind": "house", "h": None}], "version": server.LIST_VERSION})
+        self.answers = {**{h: {"elements": [way(1, box(LON, LAT), building="house"), way(2, box(LON + .001, LAT), building="house")]} for h in overpass.HOSTS}, server.FEMA: {"features": [structure("a", box(LON, LAT), "Residential", "Single Family Dwelling", 7.5)]}}
+        t = time.time()
+        there = server.buildings(LAT, LON, 100)
+        self.assertLess(time.time() - t, 2)
+        self.assertEqual([[b["id"] for b in there["buildings"]], "missing" in there], [["fa"], False], "what the government knows is good enough to begin with")
+        self.assertFalse(server.listed(ROW, COL)[1])
+        self.assertTrue(server.buildings(LAT, LON, 100)["later"], "a better one is on its way")
+        self.assertFalse(server.buildings(LAT, LON + .01, 100)["later"], "but not for the square next to it")
+        door.set()
+        settled()
+        self.assertEqual(sorted(b["id"] for b in server.buildings(LAT, LON, 100)["buildings"]), ["w1", "w2"])
+
+    def test_a_square_nobody_knows_yet_does_not_hide_the_one_next_to_it(self):
+        door = threading.Event()
+        self.addCleanup(door.set)
+        server.ASKED.clear()
+        fast = server.get
+
+        def get(url, *more, **how):
+            door.wait(10)
+            return fast(url, *more, **how)
+        server.get = get
+        self.answers = {**{h: {"elements": [way(3, box(LON, LAT + .01), building="house")]} for h in overpass.HOSTS}, server.FEMA: {"features": []}}
+        server.save(f"buildings/{ROW}_{COL}.json", {"homes": [{"id": "w1", "ring": box(LON, LAT + .0047), "kind": "house", "h": None}], "version": server.LIST_VERSION})
+        t = time.time()
+        there = server.among(LAT + .005, LON, .001, .001, patience=.1)  # right at the border to the next one
+        self.assertLess(time.time() - t, 1)
+        self.assertEqual([[b["id"] for b in there["buildings"]], there["missing"], there["later"]], [["w1"], [[ROW + 1, COL]], True])
+        door.set()
+        for _ in range(300):
+            if not server.ONWAY:
+                break
+            time.sleep(.01)
+        self.assertNotIn("missing", server.among(LAT + .005, LON, .001, .001))
+
+    def test_a_file_full_of_zeros_counts_as_none(self):
+        """That is what is left of it when the computer goes dark right after it was written."""
+        name = f"buildings/{ROW}_{COL}.json"
+        server.save(name, {"homes": [], "version": 3})
+        (server.DATA / name).write_bytes(b"\0" * 300)
+        self.assertEqual(server.load(name, "nothing"), "nothing")
+        self.assertFalse((server.DATA / name).exists())
+        (server.DATA / name).write_text("{ half of it", encoding="utf-8")
+        with self.assertRaises(ValueError):  # somebody wrote in there by hand: that is not thrown away
+            server.load(name, None)
+
     def test_a_list_from_before_is_completed_and_kept_when_nobody_answers(self):
         name, old = f"buildings/{ROW}_{COL}.json", [{"id": "w1", "ring": box(LON, LAT)[:-1], "kind": "house", "h": None, "floors": None, "from": 0}]
         server.save(name, old)

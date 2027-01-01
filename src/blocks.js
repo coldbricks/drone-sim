@@ -115,11 +115,16 @@ const PLACE = /* glsl */`
       vec3 way = normalize(eyeAt - home); int side = (int(b.rest.w) >> 10) & 31; float a = float(side) * .39269908;
       if (dot(side == 17 ? vec3(0., 1., 0.) : vec3(cos(a), 0., sin(a)), way) > 0.) { // on the side one looks at: nobody sees it before there is a hole on the way to it
         float hole = 0., still = 1. - smoothstep(.02, .2, distance(p, home)); const vec3 T[4] = vec3[4](vec3(1., 1., 1.), vec3(1., -1., -1.), vec3(-1., 1., -1.), vec3(-1., -1., 1.));
+        #ifdef AFAR
+        for (int k = 0; k < 2; k++) { vec3 at = home + spin(b.q, T[k] * b.size.xyz * .6); for (int t = -2; t < 4; t += 2) hole = max(hole, gapAt(at + way * float(t))); }
+        #else
         for (int k = 0; k < 4; k++) { vec3 at = home + spin(b.q, T[k] * b.size.xyz * .6); for (int t = -2; t < 4; t++) hole = max(hole, gapAt(at + way * float(t))); }
+        #endif
         b.veil = still * (1. - smoothstep(.15, .6, gapAt(home))); hidden = still > .5 && hole < .05;
       }
     }
-    vec3 cut = vec3(0.);
+    vec3 cut = vec3(0.), soft = vec3(0.); // soft: wool gives way, only its shape, or its surface would count as broken
+    #ifndef AFAR
     if (b.hurt > 0.) { // where it was joined to something it is torn, what one could see before stays as it was
       int bare = int(b.rest.w), made = int(b.size.w + .5); vec3 plain = corner * b.size.xyz * .5, w = abs(corner), sheet = step(.06, b.size.xyz); // both sides of a thin sheet tear along the same line
       for (int k = 0; k < 3; k++) {
@@ -129,15 +134,17 @@ const PLACE = /* glsl */`
         cut[k] = clamp(rip(b.rest.xyz + spin(b.restQ, f), D * sg, made, along) * sg, -most, most) * smoothstep(.2, 1., w[k]) * b.hurt;
       }
     }
-    vec3 soft = vec3(0.); // wool gives way: only its shape, or its surface would count as broken
     if ((int(b.paint.y) & 31) == 26 && i < ${PAD0}) { vec3 at = b.rest.xyz + spin(b.restQ, corner * b.size.xyz * .5); soft = (vec3(mist(at * 23.), mist(at * 23. + 31.), mist(at * 23. + 67.)) * .045 - corner * .006) * step(.99, max(abs(corner.x), max(abs(corner.y), abs(corner.z)))); }
+    #endif
     // a hair larger the farther away it is, so nothing shines through between two of them
     b.plain = corner * (b.size.xyz * .5 + (b.hurt > 0. || i >= ${PAD0} ? 0. : min(.02, .0004 * length((modelViewMatrix * vec4(p, 1.)).xyz)))) + cut; b.local = mold(b.plain, b.size.xyz * .5, int(b.paint.x)) + soft;
+    #ifndef AFAR
     if (b.bent > 0. && ((int(b.paint.x) >> 5) & 3) == 2) { // a plate that was torn off curls up and gets dents
       vec2 e = corner.xy; vec3 f = b.rest.xyz + spin(b.restQ, vec3(corner.xy, 0.) * b.size.xyz * .5); // the dents go on from plate to plate, so what still hangs together looks like one sheet, and each has some of its own
       float own = min(b.size.x, b.size.y) * (.55 * mist(vec3(who * .731, 3.3, 7.7)) * (e.x * e.x - .4) + .5 * mist(vec3(who * .619, 21.4, 5.1)) * (e.y * e.y - .4) + .5 * mist(vec3(who * .877, 47.9, 31.6)) * e.x * e.y), fold = own + min(1., .5 * min(b.size.x, b.size.y)) * (1.3 * mist(f * .31) + .5 * mist(f * .8 + 5.) + .16 * mist(f * 2.3 + 7.));
       b.local += b.bent * vec3(-.2 * abs(own) * e.x, -.2 * abs(own) * e.y, fold);
     }
+    #endif
     float t = (clock - births[s].x - births[s].y * r.y - .1 * chance(who)) / .17; // while it is put up they come down into their places
     if (t < 1. && i < ${PAD0}) { if (t <= 0.) b.local = vec3(0.); else p.y += 2.2 * (1. - t) * (1. - t); }
     if (hidden || max(a.w, c.w) > .75 || (b.veil > .5 && (int(b.paint.x) & 16) != 0)) b.local = vec3(0.); // gone, or it would stick out of the picture
@@ -221,10 +228,12 @@ const SHAPES = [
   { name: 'front', cuts: [[12, 9, 2], [6, 5, 1], [2, 2, 1]], far: [16, 80], fits: (s, skin) => skin === SKIN.front }, // with holes where the windows were
 ];
 const MOSTNEAR = 600; // so many of each at most get the finest cuts
+const PLAIN = 6, SPECK = 1.1; // where a meter is not even so many dots wide a torn one is a plain box as well, and what is smaller than that many dots is not drawn at all. With a hundred ruins around it is the corners that take the time
 
 /** The pictures with the numbers, and everything that draws from them. */
 export class Blocks {
   eye = [0, 0, 0]; // where one looks from, in the frame of the smashing
+  dot = 5e-4; // how many meters one dot of the picture covers a meter away
 
   constructor(light, skins, chances, gap) { // gap: the uniforms of gap.js
     this.older = numbers(2);
@@ -237,19 +246,20 @@ export class Blocks {
     this.painted = { ...u, ...skins.uniforms, signs: { value: this.signs } };
     // boxes that are whole, torn ones from close by, from the middle and from far away, round ones, glass, the concrete under it all, and the steel in what broke
     const who = (n, from = null) => { const a = new InstancedBufferAttribute(from ?? new Float32Array(n), 1); a.setUsage(DynamicDrawUsage); return a; }, some = (shape, list) => { const g = new InstancedBufferGeometry().copy(shape); g.setAttribute('who', list); g.instanceCount = 0; return g; };
-    const box = chunk(1, 1, 1), lists = { whole: who(PAD0), round: who(PAD0), panes: who(PAD0), pads: who(PADS, Float32Array.from({ length: PADS }, (_, i) => PAD0 + i)), bars: who(4096) }, fine = this.fine = {}, rough = this.rough = {}; // fine: to look at, rough: for their shadows
-    for (const [k, shape, shadow] of [['whole', box, box], ['round', chunk(6, 3, 6), chunk(2, 1, 2)], ['panes', box], ['pads', box, box], ['bars', bars()]]) { fine[k] = some(shape, lists[k]); if (shadow) rough[k] = some(shadow, lists[k]); }
+    const box = chunk(1, 1, 1), lists = { whole: who(PAD0), plain: who(PAD0), round: who(PAD0), panes: who(PAD0), pads: who(PADS, Float32Array.from({ length: PADS }, (_, i) => PAD0 + i)), bars: who(4096) }, fine = this.fine = {}, rough = this.rough = {}; // fine: to look at, rough: for their shadows
+    for (const [k, shape, shadow] of [['whole', box, box], ['plain', box, box], ['round', chunk(6, 3, 6), chunk(2, 1, 2)], ['panes', box], ['pads', box, box], ['bars', bars()]]) { fine[k] = some(shape, lists[k]); if (shadow) rough[k] = some(shadow, lists[k]); }
     for (const { name, cuts } of SHAPES) cuts.forEach((n, l) => { const list = who(l ? PAD0 : MOSTNEAR); fine[name + l] = some(chunk(...n), list); rough[name + l] = some(!l && name === 'chunk' ? chunk(3, 3, 3) : box, list); });
     this.goods = new Goods(light, u, PLACE);
     this.torn = Object.keys(fine).filter((k) => /\d$/.test(k));
     this.shape = new Uint8Array(MOST);
-    this.boxes = [];
-    const lit = this.#lit(light), clear = this.#lit(light, true), open = this.#lit(light, false, true), steel = this.#steel(light), only = (fragmentShader, more, last = 'if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.);') => new ShaderMaterial({ vertexShader: `${PLACE}\nvarying float y;\nvoid main() { Placed it = bowed(position); vec4 p = vec4(it.at, 1.), e = modelViewMatrix * p; y = (modelMatrix * p).y; gl_Position = projectionMatrix * e; ${last} }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...u, ...more.uniforms } });
+    this.sets = new Map(); // what was added together, by the number of its first piece: { first, n, boxes, parts: the boxes of what there is a real model of, which are only drawn when that is far away, see goods.js, still, see add(), plain, every: what is drawn of it from afar, and for its shadow, d, dot: for how far away that is }
+    this.lead = new Int32Array(MOST); // the first box of each model
+    const lit = this.#lit(light), clear = this.#lit(light, true), open = this.#lit(light, false, true), afar = this.#lit(light, false, false, true), steel = this.#steel(light), only = (fragmentShader, more, last = 'if (it.veil > .5) gl_Position = vec4(2., 2., 2., 1.);') => new ShaderMaterial({ vertexShader: `${PLACE}\nvarying float y;\nvoid main() { Placed it = bowed(position); vec4 p = vec4(it.at, 1.), e = modelViewMatrix * p; y = (modelMatrix * p).y; gl_Position = projectionMatrix * e; ${last} }`, fragmentShader, side: DoubleSide, ...more, uniforms: { ...u, ...more.uniforms } });
     const shade = only('void main() { gl_FragColor = vec4(1.); }', { polygonOffset: true, polygonOffsetFactor: 1.2, polygonOffsetUnits: 2, colorWrite: false }), high = only('uniform vec4 blockPlan; varying float y; void main() { gl_FragColor = vec4(max(0., y - blockPlan.w), 0., 0., 1.); }', { uniforms: { blockPlan: light.uniforms.blockPlan } });
     const front = only('void main() { gl_FragColor = vec4(1.); }', { colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }, 'behind(gl_Position, e.xyz, it.veil); if (it.bent > 0. || it.kin.w > 0.) gl_Position = vec4(2., 2., 2., 1.);'); // crumpled sheet metal and bent steel come out a hair different in every shader: there each of them has to see for itself what is in front
     const mesh = (g, m, order) => { const x = new Mesh(g, m); x.frustumCulled = x.visible = false; x.renderOrder = order; (g.drawn ??= []).push(x); return x; };
-    // what only says how far away everything is comes first, so that nothing hidden has to be painted
-    this.meshes = [...['whole', ...this.torn, 'round'].flatMap((k) => (k.startsWith('front') ? [mesh(fine[k], open, -2)] : [mesh(fine[k], front, -3), mesh(fine[k], lit, -2)])), mesh(fine.pads, lit, -1), mesh(fine.bars, steel, -1), mesh(fine.panes, clear, 4)];
+    // what only says how far away everything is comes first, so that nothing hidden has to be painted. Far away that takes longer than it saves
+    this.meshes = [...['whole', ...this.torn, 'plain', 'round'].flatMap((k) => (k.startsWith('front') ? [mesh(fine[k], open, -2)] : k === 'plain' ? [mesh(fine[k], afar, -2)] : [mesh(fine[k], front, -3), mesh(fine[k], lit, -2)])), mesh(fine.pads, lit, -1), mesh(fine.bars, steel, -1), mesh(fine.panes, clear, 4)];
     this.shades = Object.values(rough).map((g) => { const x = mesh(g, shade, 0); x.userData = { shade, high }; return x; }); // the same once more, for their shadows and for how high they stand
   }
 
@@ -279,9 +289,10 @@ export class Blocks {
     return m;
   }
 
-  #lit(light, glass = false, holes = false) {
+  #lit(light, glass = false, holes = false, afar = false) { // afar: for plain boxes that are so small that nobody sees their ragged edges
     const m = new MeshStandardMaterial({ roughness: 1, metalness: glass ? 0 : 1, transparent: glass, depthWrite: !glass, premultipliedAlpha: glass });
     if (holes) { m.defines.HOLES = 1; m.side = DoubleSide; }
+    if (afar) m.defines.AFAR = 1;
     light.dress(m);
     const dressed = m.onBeforeCompile;
     m.onBeforeCompile = (s) => {
@@ -390,22 +401,23 @@ export class Blocks {
       s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += ownGlow;\n#include <opaque_fragment>');
       if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge0 = 1. - abs(dot(normal, normalize(vViewPosition))); gl_FragColor = vec4(outgoingLight, mix(vPaint.z > 0. ? .84 : .34, .97, edge0 * edge0 * edge0 * edge0 * edge0));');
     };
-    m.customProgramCacheKey = () => (glass ? 'panes' : holes ? 'fronts' : 'blocks');
+    m.customProgramCacheKey = () => (glass ? 'panes' : holes ? 'fronts' : afar ? 'afar' : 'blocks');
     return m;
   }
 
   #count(k, n) { for (const g of [this.fine[k], this.rough[k]]) if (g && g.instanceCount !== n) { g.instanceCount = n; for (const x of g.drawn) x.visible = n > 0; } }
 
-  /** Has these things drawn. */
-  add(first, n) {
-    const { fine } = this, look = this.look.image.data;
+  /** Has these things drawn. still: { at, r }, a ball around all of them, when they only lie there: from afar nobody has to go through them one by one. */
+  add(first, n, still = null) {
+    const { fine } = this, look = this.look.image.data, boxes = [], parts = [];
     let real = false; // all pieces of a thing go the same way
     for (let i = first; i < first + n; i++) {
       const style = look[16 * i + 13] >> 10; // furniture there is a real model of
-      if (style >= PIECES) { if (style % PIECES === 0 && (real = this.goods.has(style / PIECES - 1))) this.goods.add(style / PIECES - 1, i); if (real || look[16 * i + 3] === LEAF) continue; }
+      if (style >= PIECES) { if (style % PIECES === 0 && (real = this.goods.has(style / PIECES - 1))) this.goods.add(style / PIECES - 1, i); if (real && look[16 * i + 3] !== LEAF) { parts.push(i); this.lead[i] = i - style % PIECES; } if (real || look[16 * i + 3] === LEAF) continue; }
       const what = (look[16 * i + 12] >> 5) & 3, k = look[16 * i + 3] === MADE.glass ? 'panes' : what === 1 || what === 2 ? 'round' : null;
-      if (k) { const g = fine[k]; g.attributes.who.array[g.instanceCount] = i; this.#count(k, g.instanceCount + 1); g.attributes.who.needsUpdate = true; } else { const s = [0, 1, 2].map((k) => look[16 * i + k]); this.shape[i] = SHAPES.findLastIndex((x) => x.fits(s, look[16 * i + 13] & 31)); this.boxes.push(i); }
+      if (k) { const g = fine[k]; g.attributes.who.array[g.instanceCount] = i; this.#count(k, g.instanceCount + 1); g.attributes.who.needsUpdate = true; } else { const s = [0, 1, 2].map((k) => look[16 * i + k]); this.shape[i] = SHAPES.findLastIndex((x) => x.fits(s, look[16 * i + 13] & 31)); boxes.push(i); }
     }
+    this.sets.set(first, { first, n, boxes, parts, still, plain: null, every: null, d: 0, dot: 0 });
     this.#sort(this.newer.image.data);
   }
 
@@ -428,39 +440,58 @@ export class Blocks {
   /** These are not drawn anymore. */
   drop(first, n) {
     this.goods.drop(first, n);
-    this.boxes = this.boxes.filter((i) => i < first || i >= first + n);
+    for (const k of this.sets.keys()) if (k >= first && k < first + n) this.sets.delete(k);
     for (const k of ['round', 'panes']) { const g = this.fine[k], { array } = g.attributes.who, kept = array.slice(0, g.instanceCount).filter((i) => i < first || i >= first + n); array.set(kept); g.attributes.who.needsUpdate = true; this.#count(k, kept.length); }
     this.#sort(this.newer.image.data);
   }
 
   /** The boxes: whole ones are plain and cheap, torn ones get ragged edges, the closer the more. Broken concrete shows its steel. */
-  #sort(pose, hide = null) { // hide: which pieces nobody can see right now
+  #sort(pose, hide = null, all = false) { // hide: which pieces nobody can see right now. all: for their shadows, also what is too small to be seen from here
     const { fine, shape } = this, [ex, ey, ez] = this.eye, look = this.look.image.data, A = fine.whole.attributes.who.array, B = fine.bars.attributes.who.array;
     const lists = SHAPES.map(({ name, far }) => ({ far: far.map((m) => m * m), at: [0, 1, 2].map((l) => fine[name + l].attributes.who.array), n: [0, 0, 0] }));
-    let a = 0, b = 0;
-    for (const i of this.boxes) {
+    const C = fine.plain.attributes.who.array, far = (1 / (PLAIN * this.dot)) ** 2, tiny = all ? 0 : (SPECK * this.dot) ** 2, FRONT = SHAPES.length - 1;
+    let a = 0, b = 0, c = 0;
+    const size = (i) => Math.max(look[16 * i], look[16 * i + 1], look[16 * i + 2]), whole = (s) => { // all of it is far away, or it is only about its shadow. Gives what is left to look at
+      const d = all ? 0 : Math.hypot(s.still.at[0] - ex, s.still.at[1] - ey, s.still.at[2] - ez) - s.still.r;
+      if (!all && d * d <= far || d < 0) return s.boxes;
+      s.fronts ??= s.boxes.filter((i) => shape[i] === FRONT && pose[8 * i + 3] >= 0.1);
+      const ours = (least) => Float32Array.from(s.boxes.filter((i) => { const w = pose[8 * i + 3]; return w <= 0.75 && (w < 0.1 || shape[i] !== FRONT) && size(i) ** 2 > least; }));
+      if (!all && (!s.plain || Math.abs(d - s.d) > 0.12 * s.d || Math.abs(this.dot - s.dot) > 0.05 * s.dot)) Object.assign(s, { plain: ours(tiny * d * d), d, dot: this.dot });
+      const list = all ? s.every ??= ours(0) : s.plain;
+      C.set(list, c);
+      c += list.length;
+      return s.fronts;
+    };
+    for (const s of this.sets.values()) if (!hide?.[s.first]) for (const i of s.still ? whole(s) : s.boxes) {
       const o = 8 * i, w = pose[o + 3];
-      if (hide?.[i]) continue;
-      if (w < 0.1) { A[a++] = i; continue; }
       if (w > 0.75) continue;
-      const x = pose[o] - ex, y = pose[o + 1] - ey, z = pose[o + 2] - ez, d = x * x + y * y + z * z, L = lists[shape[i]], l = d < L.far[0] && L.n[0] < MOSTNEAR ? 0 : d < L.far[1] ? 1 : 2;
+      const x = pose[o] - ex, y = pose[o + 1] - ey, z = pose[o + 2] - ez, d = x * x + y * y + z * z;
+      if (w < 0.1 && d <= far) { A[a++] = i; continue; }
+      if (d > far && (w < 0.1 || shape[i] !== FRONT)) { if (size(i) ** 2 > tiny * d) C[c++] = i; continue; }
+      const L = lists[shape[i]], l = d < L.far[0] && L.n[0] < MOSTNEAR ? 0 : d < L.far[1] ? 1 : 2;
       L.at[l][L.n[l]++] = i;
       if (d < 45 * 45 && b < B.length && look[16 * i + 3] === MADE.concrete) B[b++] = i;
     }
+    for (const s of this.sets.values()) if (s.parts.length && !hide?.[s.first]) for (const i of s.parts) {
+      if (!this.goods.plain[this.lead[i]] || pose[8 * i + 3] > 0.75) continue;
+      const o = 8 * i, x = pose[o] - ex, y = pose[o + 1] - ey, z = pose[o + 2] - ez;
+      if (size(i) ** 2 > tiny * (x * x + y * y + z * z)) C[c++] = i;
+    }
     const done = (k, c) => { const x = fine[k].attributes.who; this.#count(k, c); x.clearUpdateRanges(); if (c) { x.addUpdateRange(0, c); x.needsUpdate = true; } };
     done('whole', a);
+    done('plain', c);
     done('bars', b);
     SHAPES.forEach(({ name }, s) => lists[s].n.forEach((c, l) => done(name + l, c)));
   }
 
   /** The same as seen from where one is now. */
-  sorted(hide = null) { this.#sort(this.newer.image.data, hide); }
+  sorted(hide = null, all = false) { this.#sort(this.newer.image.data, hide, all); }
 
   /** How much concrete lies under it all. */
   set pads(n) { this.#count('pads', n); }
 
   /** Draws nothing anymore. */
-  clear() { this.boxes = []; this.goods.clear(); for (const k in this.fine) this.#count(k, 0); }
+  clear() { this.sets.clear(); this.goods.clear(); for (const k in this.fine) this.#count(k, 0); }
 
   /** One of each, so that the graphics card translates everything before it is needed. */
   sample() { for (const k in this.fine) this.#count(k, 1); }

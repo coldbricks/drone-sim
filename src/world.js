@@ -341,16 +341,7 @@ export class World extends Touch {
       _s.copy(s.mesh.geometry.boundingSphere).applyMatrix4(s.mesh.matrixWorld);
       const dx = _s.center.x - pos.x, dz = _s.center.z - pos.z;
       if (Math.hypot(dx, dz) > _s.radius + reach && !(way && dx * ux + dz * uz > 0 && dx * ux + dz * uz < reach + way + _s.radius && Math.abs(dx * uz - dz * ux) < _s.radius + 25)) continue;
-      if (!this.#tree(s)) {
-        missing++;
-        if (!s.asked) {
-          s.asked = true;
-          const g = s.mesh.geometry, position = Float32Array.from(plain(g.attributes.position)), index = g.index ? Uint32Array.from(g.index.array) : null;
-          this.work({ position, index }, [position.buffer, ...(index ? [index.buffer] : [])])
-            .then(({ tree }) => { s.tree = MeshBVH.deserialize({ ...tree, index: null }, g, { setIndex: false }); }, (err) => { this.error = err; });
-        }
-        continue;
-      }
+      if (!this.#tree(s)) { missing++; this.#order(s); continue; }
       if (!s.inverse) this.settle(s);
       this.near.push(s);
     }
@@ -364,11 +355,18 @@ export class World extends Touch {
     return s.tree;
   }
 
-  /** Where a look from here meets the world, for putting models down. */
-  hit(from, dir, far = 1000) { const h = this.#first(from, dir, far); return h === null ? null : from.clone().addScaledVector(dir, h); }
+  #order(s) {
+    if (s.asked) return;
+    s.asked = true;
+    const g = s.mesh.geometry, position = Float32Array.from(plain(g.attributes.position)), index = g.index ? Uint32Array.from(g.index.array) : null;
+    this.work({ position, index }, [position.buffer, ...(index ? [index.buffer] : [])]).then(({ tree }) => { s.tree = MeshBVH.deserialize({ ...tree, index: null }, g, { setIndex: false }); }, (err) => { this.error = err; });
+  }
+
+  /** Where a look from here meets the world, for putting models down. patient: as long as a piece of the map on that line has no search tree yet the answer is undefined, and the tree is on its way. Going through all its triangles takes a millisecond, and whoever asks again and again can wait. */
+  hit(from, dir, far = 1000, patient = false) { const h = this.#first(from, dir, far, patient); return h === null || h === undefined ? h : from.clone().addScaledVector(dir, h); }
 
   /** Distance to the first thing on a line, near or far. */
-  #first(from, dir, far = Infinity) {
+  #first(from, dir, far = Infinity, patient = false) {
     const { group, activeTiles } = this.tiles, ray = new Ray(from.clone(), dir.clone()).applyMatrix4(group.matrixWorldInverse), quick = [], slow = [];
     const add = (s) => { if (!this.#tree(s)) { slow.push(s.mesh); return; } if (!s.inverse) this.settle(s); quick.push(s); };
     if (this.open) { // a building belongs to one square of that map, but it may stand on the edge: the box of its square says nothing about it
@@ -376,6 +374,7 @@ export class World extends Touch {
       for (const s of this.solids.values()) if (s.tile && activeTiles.has(s.tile) && (s.tile.engineData.boundingVolume.intersectsRay(ray) || line.intersectsSphere(_s.copy(s.mesh.geometry.boundingSphere).applyMatrix4(s.mesh.matrixWorld)))) add(s);
     } else for (const { engineData: e } of activeTiles) if (e.scene && e.boundingVolume.intersectsRay(ray)) e.scene.traverse((m) => { const s = this.solids.get(m); if (s) add(s); });
     for (const s of this.solids.values()) if (!s.tile && s.mesh.visible) add(s);
+    if (patient && slow.length) { for (const m of slow) this.#order(this.solids.get(m)); return undefined; }
     const best = this.cast(from, dir, Math.min(far, 1e6), false, quick, false)?.distance ?? Infinity, hits = new Raycaster(from, dir, 0, Math.min(far, best)).intersectObjects(slow, false), solid = this.gap?.used ? hits.filter((h) => !this.gap.at(h.point)) : hits, d = Math.min(best, ...solid.map((h) => h.distance));
     return d < Infinity ? d : null;
   }

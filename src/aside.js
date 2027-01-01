@@ -44,6 +44,7 @@ export function onTop(look, pose, which, { at, turn = 0 }, few = false) {
     E.set([e, f, g], 3 * k);
     if (Math.hypot(x - at[0], z - at[2]) < 120) { x0 = Math.min(x0, x - e); z0 = Math.min(z0, z - g); x1 = Math.max(x1, x + e); z1 = Math.max(z1, z + g); }
   });
+  if (!(x1 > x0 && z1 > z0)) return which; // all of it flew away: there is no heap
   const cell = 0.5, w = Math.ceil((x1 - x0) / cell) + 1, h = Math.ceil((z1 - z0) / cell) + 1, high = new Float32Array(w * h).fill(-1e9);
   which.forEach((i, k) => { // what covers something: neither glass nor splinters, and nothing that only leans over it
     const o = 8 * i, e = E[3 * k], f = E[3 * k + 1], g = E[3 * k + 2];
@@ -103,7 +104,7 @@ export class Aside {
   }
 
   /** For their shadows all of them count. */
-  whole() { for (const b of this.shelves) b.sorted(); this.#seen.clear(); }
+  whole() { for (const b of this.shelves) b.sorted(null, true); this.#seen.clear(); }
 
   get size() { return this.list.length; }
   /** How many pieces are drawn. */
@@ -142,9 +143,9 @@ export class Aside {
     blocks.newer.onUpdate = () => { blocks.full = false; };
     let spread = item.size + (item.tall ?? 0);
     for (const i of which) spread = Math.max(spread, Math.hypot(pose[8 * i] - item.at[0], pose[8 * i + 1] - item.at[1], pose[8 * i + 2] - item.at[2]) + 6);
-    const r = { id, item, look, pose, kin, site, paint, pad, down: fall ? least : down, few, stand, least, lost: down, fall: fall && { ...fall, to: pose, which, t: 0, now: fall.from.slice() }, on: blocks, first, n, slot: at, spread };
+    const r = { id, item, look, pose, kin, site, paint, pad, down: fall ? least : down, few, stand, least, lost: down, fall: fall && { ...fall, to: pose, which, t: 0, late: 0, now: fall.from.slice() }, on: blocks, first, n, slot: at, spread };
     list.push(r);
-    blocks.add(first, n);
+    blocks.add(first, n, fall ? null : { at: item.at, r: spread });
     this.version++;
     if (this.more && this.shelves.every((b) => list.some((q) => q.on === b))) setTimeout(this.more, 0); // the next one is ready before anybody needs it
     return r;
@@ -173,7 +174,11 @@ export class Aside {
   get falls() { return this.list.filter((r) => r.fall); }
   /** One picture of it. When everything lies there, what is under the heap is not drawn anymore. */
   #fall(r, dt) {
-    const { fall: f, on: b, first } = r, moves = falling(f, f.t += dt, f.now), B = b.newer.image.data, row = 4 * b.newer.image.width;
+    const { fall: f, on: b, first, item: { at } } = r, d = Math.hypot(at[0] - this.#eye[0], at[1] - this.#eye[1], at[2] - this.#eye[2]), rest = r.shown === false ? 0.4 : d < 130 ? 0 : Math.min(0.06, d / 9000); // what is far away is not worth a look at every picture, and what is behind one hardly any
+    f.late += dt;
+    if (!dt || f.late < rest) return;
+    const moves = falling(f, f.t += f.late, f.now), B = b.newer.image.data, row = 4 * b.newer.image.width;
+    f.late = 0;
     f.which.forEach((i, k) => { const o = 8 * i, q = 8 * (first + k); for (let e = 0; e < 8; e++) B[q + e] = f.now[o + e]; });
     if (!b.full) for (let y = Math.floor(8 * first / row); y <= Math.floor((8 * (first + f.which.length) - 1) / row); y++) b.newer.addUpdateRange(y * row, row);
     b.newer.needsUpdate = true;
@@ -191,6 +196,6 @@ export class Aside {
     if (!near) { this.#eye = [eye.x, eye.y, eye.z]; for (const r of this.list) this.#stale.add(r.on); }
     const next = this.#stale.values().next().value; // how fine they are drawn from there: one after the other
     if (next) now.add(next);
-    for (const b of now) { this.#stale.delete(b); b.eye = this.#eye; b.sorted(this.hidden.get(b)); b.goods.look(b.newer.image.data, b.eye, dot); }
+    for (const b of now) { this.#stale.delete(b); b.eye = this.#eye; b.dot = dot; b.goods.look(b.newer.image.data, b.eye, dot); b.sorted(this.hidden.get(b)); }
   }
 }
