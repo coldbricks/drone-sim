@@ -1953,7 +1953,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
         crash: (p) => ears.hit(1, 8, far(p), slowly()),
       } });
       wreck.aloft = () => skyhigh.busy;
-      wreck.birds = (look) => { const a = skyhigh.aimed(wreck.into(look.eye), wreck.toward(look.dir)); return a && { id: a.plane.id, prey: (s) => wreck.spot(a.plane.p.map((x, k) => x + a.plane.v[k] * Math.min(s, 20))) }; };
+      wreck.birds = (look) => { const a = skyhigh.aimed(wreck.into(look.eye), wreck.toward(look.dir)); return a && { id: a.plane.id, far: a.far, prey: (s) => wreck.spot(a.plane.p.map((x, k) => x + a.plane.v[k] * Math.min(s, 20))) }; };
       wreck.birdAt = (id, s) => skyhigh.ahead(id, s);
     }
     landing = new Landing({ world, scene, light, air, skies, drone, call: CALL, go, speak: (text, who) => radio.say(text, who === 'plane', who), nice: () => aside2('landed', 2500), tell: say, free: () => sim.setPlay('free', true), sport: () => mode('S'), relight: (gray, quick) => {

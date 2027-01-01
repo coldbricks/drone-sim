@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Pace } from '../src/pace.js';
+import { Pace, Timer } from '../src/pace.js';
 
 /** A screen that refreshes that often, and a computer that needs that long for a picture: gives the times pictures came out. */
 function run(pace, { refresh, need, seconds, from = 0, busy = () => false }) {
@@ -65,4 +65,15 @@ test('something was thrown: the pace gets slower at once, before anything falls,
   assert.equal(p.every, 4, 'never fewer than 55 a second');
   run(12, 3.5, 0);
   assert.equal(p.every, 1);
+});
+
+test('a picture that breaks off does not stop the stopwatch for good', () => {
+  let open = null, errors = 0;
+  const gl = { getExtension: () => ({ TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 }), createQuery: () => ({ used: false }), beginQuery: (_, q) => { if (open) errors++; else { open = q; q.used = true; } }, endQuery: () => { if (!open) errors++; open = null; }, getQueryParameter: (q, k) => { if (!q.used) { errors++; return null; } return k === 'ready' ? true : 4e6; }, QUERY_RESULT_AVAILABLE: 'ready', QUERY_RESULT: 'ms', getParameter: () => false };
+  const t = new Timer(gl);
+  t.begin(); t.end();
+  assert.equal(t.last, 4);
+  t.begin(); // something goes wrong in here, and the end never comes
+  for (let k = 0; k < 5; k++) { t.begin(); t.end(); assert.equal(t.last, 4); }
+  assert.equal(errors, 0);
 });

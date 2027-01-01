@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gap, lies, spun, weightOf } from '../src/downed.js';
-import { ABOARD, Skyfall, meets } from '../src/skyfall.js';
+import { ABOARD, Skyfall, meets, hidden } from '../src/skyfall.js';
 
 const dice = (seed = 11) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const jet = (more = {}) => ({ id: 'a1', model: 'b737', long: 39.5, p: [0, 600, 0], was: [0, 600, 2], q: lies(0, 3), v: [0, 0, -120], up: 3, looks: {}, ...more });
@@ -64,4 +64,13 @@ test('which one somebody looks at', () => {
   assert.equal(Skyfall.aimed([a, b], [0, 600, 0], [0, 1, 0]), null);
   assert.equal(Skyfall.aimed([a, b], [0, 600, 0], [0.196, 0, -0.9806]).plane, b);
   assert.ok(weightOf('b737', 39.5) > 55000 && spun(lies(90), [0, 0, -1])[0] > 0.99);
+});
+
+test('a house in front of a plane takes the bomb, and a plane on the ground is no house', () => {
+  const far = { far: 4000 };
+  assert.ok(hidden(far, 180), 'a tower downtown, and far behind it somebody on final');
+  assert.ok(!hidden(far, null), 'nothing but sky behind it');
+  assert.ok(!hidden(far, 4300), 'the hill behind it');
+  assert.ok(!hidden({ far: 300 }, 290) && !hidden({ far: 300 }, 330), 'it stands at the gate, and the ground is right there');
+  assert.ok(!hidden(null, 100));
 });

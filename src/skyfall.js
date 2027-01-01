@@ -27,6 +27,9 @@ export function meets(planes, things) {
   return hits;
 }
 
+/** Is something in front of a plane, so that whoever aims there hits that instead? plane: { far } or null, far: how far away that is, or null when there is nothing. One that stands on the ground has it right behind itself. */
+export const hidden = (plane, far) => Boolean(plane && far !== null && far !== undefined && far < 0.85 * plane.far - 30);
+
 export class Skyfall {
   parts = []; // { part, looks, id, burns, fuel, low: how high the ground is under it, seen: when that was found out, down: it was on the ground, rests: for how long it has been lying still, trail }
   chutes = []; // { p, v, t, opens, wide, down, turn, sway }

@@ -47,6 +47,7 @@ import { Sums } from './sums.js';
 import { Bill } from './bill.js';
 import { FLAME, ROCKET, Trail } from './puffs.js';
 import { Rocket } from './rocket.js';
+import { hidden } from './skyfall.js';
 import { Thrown } from './thrown.js';
 import { gale } from './twister.js';
 import { Blaze } from './blaze.js';
@@ -3970,7 +3971,7 @@ export class Wreck {
     if (arm.laser) return this.#shines(arm, drone);
     if (arm.twister) return this.#spins(arm, ray, drone);
     this.#anchor(drone.pos);
-    const from = { pos: drone.pos.clone() }, look = { eye: ray.eye.clone(), dir: ray.dir.clone() }, aim = this.#aim(look.eye, look.dir) ?? (arm.row ? this.#in(this.#ahead(look.dir, drone) ?? drone.pos).clone() : null), bird = arm.row || arm.flare ? null : this.birds?.(look) ?? null, prey = !arm.row && aim && !bird ? this.prey?.(look) : null;
+    const from = { pos: drone.pos.clone() }, look = { eye: ray.eye.clone(), dir: ray.dir.clone() }, aim = this.#aim(look.eye, look.dir) ?? (arm.row ? this.#in(this.#ahead(look.dir, drone) ?? drone.pos).clone() : null), plane = arm.row || arm.flare ? null : this.birds?.(look) ?? null, bird = hidden(plane, aim && aim.distanceTo(this.#in(look.eye))) ? null : plane, prey = !arm.row && aim && !bird ? this.prey?.(look) : null;
     const shot = arm.row ? null : arm.rocket ? this.#launches(look, from, arm, boom, bird, aim) : bird ? this.#leads(look, from, arm, boom, bird) : this.#release(look, from, arm, boom, aim, prey);
     if (bird || (arm.rocket && !aim)) return; // nothing on the ground has to get ready for that
     const end = shot && (!aim || bird) ? this.#ends(shot) : aim; // nothing there one could aim at: it falls until there is ground, however high up that was
@@ -5266,7 +5267,7 @@ export class Wreck {
     const { group, light, blocks } = this, busy = this.on || this.#parts.size > 0;
     this.#eye.copy(drone.pos);
     this.#preview(dt, drone, ray);
-    if (this.on && !this.failed && !this.film) { const me = this.#in(this.#eye); this.town.ahead(me.x, me.z, 420, 0.8); }
+    if (this.on && this.anchored && !this.failed && !this.film) { const me = this.#in(this.#eye); this.town.ahead(me.x, me.z, 420, 0.8); } // before there is a spot everything is counted from, nobody knows where a house stands
     if (this.on && this.armed && !this.failed && !this.film) this.#eyeing(ray);
     if (this.#parks.length && !this.film && !this.valet?.open) for (const p of [...this.#parks]) this.#vacate(p); // no traffic, no parked cars of ours
     if (this.gap.on) this.gap.moved(group.matrixWorld);

@@ -13,7 +13,12 @@ export class Timer {
 
   constructor(gl) { this.gl = gl; this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); }
 
-  begin() { if (!this.ext || this.#asked.length > 6) return; this.#now = this.#free.pop() ?? this.gl.createQuery(); this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, this.#now); }
+  /** A picture that broke off left it running: then it goes on with this one. A second one at a time the card refuses, and then it would never answer again. */
+  begin() {
+    if (!this.ext || this.#now || this.#asked.length > 6) return;
+    this.#now = this.#free.pop() ?? this.gl.createQuery();
+    this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, this.#now);
+  }
 
   /** Right before the picture goes to the screen: that may have to wait for the screen, and the wait would count. */
   end() {
