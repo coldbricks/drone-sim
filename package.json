@@ -1,6 +1,6 @@
 {
   "name": "drone-sim",
-  "version": "3.27.0",
+  "version": "3.27.1",
   "private": true,
   "type": "module",
   "description": "Fly a drone through Google's real 3D world: 1,500 MPH jets, real houses that break, and lost animals to find at night with a heat camera",

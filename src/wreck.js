@@ -1043,7 +1043,7 @@ export class Wreck {
     for (const bang of bangs) {
       const mine = this.film ? -1 : this.#posted.findIndex((q) => Math.hypot(...q.p.map((x, j) => x - bang.p[j])) < 0.5); // everybody has seen that one already, no matter how long the physics took
       if (mine >= 0) this.#posted.splice(mine, 1);
-      if (!this.film) { this.#blows.push({ ...bang, t: performance.now() }); if (this.#blows.length > 200) this.#blows.shift(); this.#hurts(bang, seen); this.#unheard(bang); }
+      if (!this.film) { bang.sat = !bang.to && this.#seated(bang.p); this.#blows.push({ ...bang, t: performance.now() }); if (this.#blows.length > 200) this.#blows.shift(); this.#hurts(bang, seen); this.#unheard(bang); }
       if (bang.quiet) continue; // that one has a look of its own
       went.push({ bang, mine: mine >= 0 }); // the hole comes before anything lands there
       const { p: [x, y, z], reach, gas } = bang, tree = this.film ? null : this.#boiled.find((s) => !s.up && Math.hypot(s.x - x, s.z - z) < 2.5);
@@ -1087,7 +1087,8 @@ export class Wreck {
         left--;
         some = true;
         const e = 7 * i, x = opens[e], z = opens[e + 2];
-        this.gap.open(x0 + x * c + z * s, y0 + opens[e + 1], z0 - x * s + z * c, opens[e + 3], opens[e + 4], opens[e + 5], c, s, [0, 110, 150, 190, 255][level]);
+        const [y, high] = this.#skyward(b, opens[e + 1], opens[e + 4]);
+        this.gap.open(x0 + x * c + z * s, y0 + y, z0 - x * s + z * c, opens[e + 3], high, opens[e + 5], c, s, [0, 110, 150, 190, 255][level]);
       }
       const all = () => this.#shell(b.home, y0, b.part);
       if (from) b.wave = { ...this.gap.spread(all(), ...from), done: 0, t: this.#t1 };
@@ -1108,6 +1109,15 @@ export class Wreck {
     if (!this.film) { this.#felled(pose); this.#falling(pose); }
   }
 
+  /** How high the picture goes within a building: the highest spot of it that is not at the rim, where a tree may lean over. */
+  #peak(home) {
+    const { out } = home, l = this.#on(home.x, home.z)?.land, step = home.r > 40 ? 1.5 : 0.75;
+    let high = -Infinity;
+    if (l) for (let x = home.x - home.r; x < home.x + home.r; x += step) for (let z = home.z - home.r; z < home.z + home.r; z += step) { const h = this.#landAt(x, z, l); if (h !== null && h > high && within(out, x, z) && beside(out, x, z) > 1.5) high = h; }
+    return high;
+  }
+  /** A piece of the roof takes everything with it that the picture has on top of it, all the way up. y, half: the middle and half the height of what opens, over the floor of the house. */
+  #skyward({ roof, tall }, y, half) { const top = y + half, low = y - half; return top > tall && roof > top ? [(low + roof) / 2, (roof - low) / 2] : [y, half]; }
   /** How far down the picture goes inside a house whose floor lies at y. Google has nothing below a roof, but on the map without Google the slope goes on under it, and would stick out of the floor. */
   #deep(y) { return y + (this.world.open ? -1.2 : 0.3); }
 
@@ -3097,7 +3107,8 @@ export class Wreck {
     this.#hollow();
     if (shape.rows && !shape.open) { await this.#level({ home, top }, true); if (gone()) return null; for (const g of this.#spanning(home.x, home.z, home.r + 16)) if (g.look) g.look.land = null; } // what the picture shows there is no ground
     this.#colored(this.#on(home.x, home.z));
-    const size = Math.min(60, home.r), item = { kind: name, home, part, at: [home.x, top, home.z], low: top - 1, turn: shape.turn, size, tall: cooked.tall, roof: shape.rows ? shape.H + (shape.covered ? 3 : 11) : cooked.tall + (home.b.h || home.b.floors || home.b.scan || !home.b.ring ? 14 : 160), // when nobody knows how high it is, the picture may know better
+    if (!['house', 'shed', 'tank', 'bridge', 'canopy'].includes(shape.kind) && !this.#lots.get(home.id)?.level) home.peak = this.#peak(home); // before its ground gets level
+    const size = Math.min(60, home.r), item = { kind: name, home, part, at: [home.x, top, home.z], low: top - 1, turn: shape.turn, size, tall: cooked.tall, roof: shape.rows ? shape.H + (shape.covered ? 3 : 11) : Math.max(cooked.tall + (home.b.h || home.b.floors || home.b.scan || !home.b.ring ? 14 : 160), Math.min((home.peak ?? -Infinity) - top + 2, 2.2 * cooked.tall + 30)), // when nobody knows how high it is, the picture may know better. And an office with a tower on one end is higher there than the lists say: what stands on a roof that is gone must not stay in the air
       shape, atOnce: shape.floors < 5, opens: cooked.opens, gone: new Uint8Array(cooked.n), lost: 0, last: null, unpin: this.world.pin(this.#out(new Vector3(home.x, top, home.z)), size + 8) };
     const has = () => !cooked.rough && this.#halfway(name) && !this.#missed(item).length; // in the meantime it came down without the physics, and got every blow there was
     if (has()) { item.unpin(); return null; }
@@ -3136,7 +3147,10 @@ export class Wreck {
   #crumbles(item, cooked = this.cooked.get(item.kind)) {
     const { kind, at, home, turn } = item, list = this.#missed(item), one = this.#owed.get(kind), now = performance.now();
     if (!cooked || !list.length || this.film || item.first !== undefined || (!cooked.rough && cooked.n > 5000 && (item.shape?.kind !== 'bridge' || now - (one?.t ?? list[0].t) < 2500))) return false;
-    const had = this.#halfway(kind), blows = [...(had?.item.blows ?? []), ...list].slice(-24), { look, n } = cooked, base = stood(look, at, turn), seed = [...kind].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 9973, 7), { pose, how, wait, tip, down, wide } = crumble({ look, base, blows: blows.map((q) => this.#bites(item, q)).map(({ p, reach, far, to }) => ({ p, reach: far ?? reach, to })), floor: (x, z) => this.#floor(x, z, at[1]), seed });
+    const had = this.#halfway(kind), blows = [...(had?.item.blows ?? []), ...list].slice(-24), { look, n } = cooked, base = stood(look, at, turn), seed = [...kind].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 9973, 7), falls = (more) => crumble({ look, base, blows: blows.map((q) => this.#bites(item, q)).map(({ p, reach, far, to }) => ({ p, reach: more * (far ?? reach), to })), floor: (x, z) => this.#floor(x, z, at[1]), seed });
+    let all = falls(1);
+    for (let more = 1.35; all.down < 4 && more < 2.6 && blows.some((q) => this.#sits(item, q)); more *= 1.35) all = falls(more); // what goes off right on it always takes a piece out of it
+    const { pose, how, wait, tip, down, wide } = all;
     this.#felt.set(kind, now);
     this.#owed.delete(kind);
     if (down < 4) return false; // it only felt a breeze
@@ -3658,13 +3672,21 @@ export class Wreck {
   /** What blew up beside a house or a grove, and it does not know that yet. at: where it stands, size: how wide the trees are. */
   #missed({ kind, home, trees, at, size, tall }) {
     const past = this.#felt.get(kind) ?? -Infinity;
-    return this.film || (!home && !trees) ? [] : this.#blows.filter((q) => q.t > past && along(q).some(([x, y, z]) => y < at[1] + tall + q.reach && (home ? (within(home.out, x, z) ? 0 : beside(home.out, x, z)) : Math.hypot(x - at[0], z - at[2]) - size) < q.reach));
+    return this.film || (!home && !trees) ? [] : this.#blows.filter((q) => q.t > past && along(q).some(([x, y, z]) => (y < at[1] + tall + q.reach || (q.sat && this.#touches(home, [x, y, z]))) && (home ? (within(home.out, x, z) ? 0 : beside(home.out, x, z)) : Math.hypot(x - at[0], z - at[2]) - size) < q.reach));
   }
+  /** Did it go off on or in what the picture shows there? That may be some floors higher than what we build: an office has a tower on one end, and we only know how high it is on average. */
+  #seated([x, y, z]) {
+    if ([[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]].some(([a, b]) => y < (this.#landAt(x + a, z + b) ?? -Infinity) + 3.5)) return true;
+    const home = this.town.near(x, z, 3)[0]?.home, l = home ? Math.hypot(home.x - x, home.z - z) || 1 : 1; // the physics may know that one already, and then the picture's is no ground anymore. But it still stands there until ours breaks
+    return Boolean(home) && [0, 2.5].some((k) => { const at = this.#out(new Vector3(x + k * (home.x - x) / l, y, z + k * (home.z - z) / l)), high = this.world.floorAt(at.x, at.z); return high !== null && high !== undefined && at.y < high + 3.5; });
+  }
+  /** Is that in the house, or at its wall? */
+  #touches(home, [x, , z]) { return Boolean(home?.out) && (within(home.out, x, z) || beside(home.out, x, z) < 3); }
   /** What blew up on the skin of a house, or right beside it, does so in its wall or its roof: the picture and the house we build are not on the inch the same, and a blow that comes late cannot find that out by itself. */
   #bites({ home, at, tall }, q) {
     if (q.to) return q; // a line goes through the wall anyway
     const { p: [x, y, z], reach } = q, near = 0.5 * reach, top = at[1] + tall - 0.8, inside = Boolean(home?.out) && within(home.out, x, z); // on a steep street the roof in the picture may be yards higher than ours
-    if (!home?.out || y > top + 0.8 + (inside ? Math.max(6, 1.1 * reach) : near) || y < at[1] - 3) return q;
+    if (!home?.out || (y > top + 0.8 + (inside ? Math.max(6, 1.1 * reach) : near) && !(q.sat && this.#touches(home, q.p))) || y < at[1] - 3) return q;
     if (!inside && beside(home.out, x, z) > near) return q;
     const [u, w] = inside ? [x, z] : onto(home.out, x, z);
     return { ...q, p: [u, Math.min(y, top), w] };
@@ -3715,12 +3737,13 @@ export class Wreck {
       if (had?.has(home)) continue;
       const up = this.built.find((b) => b.kind === name && b.first !== undefined); // one that is still looking for room may not find any
       if (up) up.struck = performance.now(); // it may take a while until one sees that
-      if (up && up.stamp > seen) { const { p, reach: big, out, far: all, tear, lift, to, whirl, pull } = this.#bites(up, bang); this.#felt.set(name, performance.now()); up.waits = (up.waits ?? 0) + 1; this.worker.postMessage({ do: 'strike', first: up.first, list: [{ p, reach: big, out, far: all, tear, lift, to, whirl, pull }] }); } // it came a moment after that
+      const over = up && bang.sat && y > up.at[1] + up.tall + 0.5 * reach && this.#touches(home, bang.p); // it hit the picture's roof, and ours is below that
+      if (up && (up.stamp > seen || over)) { const { p, reach: big, out, far: all, tear, lift, to, whirl, pull } = this.#bites(up, bang); this.#felt.set(name, performance.now()); up.waits = (up.waits ?? 0) + 1; this.worker.postMessage({ do: 'strike', first: up.first, list: [{ p, reach: big, out, far: all, tear, lift, to, whirl, pull }] }); } // it came a moment after that, or is lower than it looks
       const ruin = !up && this.#ruined(name);
       if (ruin) { const q = { p: bang.p, reach, far: bang.far, to: bang.to }, more = this.#sore.get(name); if (more) more.blows.push(q); else this.#sore.set(name, { blows: [q], t: performance.now() }); continue; }
       if (up || this.#owed.has(name) || (this.#ruins.has(name) && !this.#lies(name) && !this.#halfway(name))) continue;
       const top = this.#lots.get(home.id)?.top ?? this.#around(home);
-      if (top === null || y < top + this.town.plan(home).tall + reach) this.#owed.set(name, { h: { home, part, name }, to: new Vector3(x, y, z), t: performance.now(), near: far / reach, tries: 0 });
+      if (top === null || y < top + this.town.plan(home).tall + reach || (bang.sat && this.#touches(home, bang.p))) this.#owed.set(name, { h: { home, part, name }, to: new Vector3(x, y, z), t: performance.now(), near: far / reach, tries: 0 });
     }
   }
   #sore = new Map(); // ruins that got something again: name -> { blows, t }
@@ -3782,12 +3805,18 @@ export class Wreck {
     while (this.#sketches.size > (this.fine ? 90 : 20)) this.#sketches.delete(this.#sketches.keys().next().value);
     return one.done;
   }
+  /** Did it go off right on this part of a house: on its roof, or in it? */
+  #sits({ home, part, at, tall }, { p: [x, y, z], reach, to, sat }) {
+    if (to || !home?.out || y < at[1] - 2 || (!sat && y > at[1] + tall + 0.9 * reach) || !within(home.out, x, z)) return false;
+    const plan = this.town.plan(home), b = plan?.parts?.[part], c = Math.cos(plan?.turn ?? 0), d = Math.sin(plan?.turn ?? 0), u = (x - home.x) * c - (z - home.z) * d, v = (x - home.x) * d + (z - home.z) * c;
+    return !b || (u > b[0] && u < b[2] && v > b[1] && v < b[3]);
+  }
   /** Is anything of it close enough to a blow to break? If not, nobody has to open it. */
   #feels({ home, part, name }, { look, tall, shape }) {
     const top = this.#lots.get(home.id)?.top ?? this.#around(home);
     if (top === null) return true;
-    const at = [home.x, top, home.z], item = { kind: name, home, part, at, tall }, blows = this.#missed(item).map((q) => this.#bites(item, q));
-    return breaks({ look, base: stood(look, at, shape.turn), blows: blows.map(({ p, reach, far, to }) => ({ p, reach: far ?? reach, to })) });
+    const at = [home.x, top, home.z], item = { kind: name, home, part, at, tall }, all = this.#missed(item), blows = all.map((q) => this.#bites(item, q));
+    return all.some((q) => this.#sits(item, q)) || breaks({ look, base: stood(look, at, shape.turn), blows: blows.map(({ p, reach, far, to }) => ({ p, reach: far ?? reach, to })) });
   }
   /** Whoever pulled the trigger wants to see what that did. What the physics can have in a moment breaks there, and everything else right away without it: it gets better pieces with the next blow, when the physics had time for them. */
   #pay() {
@@ -3861,7 +3890,8 @@ export class Wreck {
       const o = 8 * i, e = 7 * i, x = opens[e], z = opens[e + 2];
       if (item.gone[i] === 4 || Math.abs(pose[o] - stand[o]) + Math.abs(pose[o + 1] - stand[o + 1]) + Math.abs(pose[o + 2] - stand[o + 2]) < 0.5) continue;
       item.gone[i] = 4;
-      this.gap.open(at[0] + x * c + z * s, at[1] + opens[e + 1], at[2] - x * s + z * c, opens[e + 3], opens[e + 4], opens[e + 5], c, s, 255);
+      const [y, high] = this.#skyward(item, opens[e + 1], opens[e + 4]);
+      this.gap.open(at[0] + x * c + z * s, at[1] + y, at[2] - x * s + z * c, opens[e + 3], high, opens[e + 5], c, s, 255);
     }
     if (this.gap.flush()) { this.light.setHoles(true); this.light.opened(); }
   }
