@@ -125,6 +125,9 @@ export class MadeUp {
     if (h !== null && w === this.tracon && Math.abs(h - sea - w.field.high) < 40) w.level(h - sea);
   }
 
+  /** One of them was shot down. */
+  lose(hex) { this.tracon?.lose(hex); }
+
   #show(w, traffic, sea, now) {
     const seen = new Set();
     for (const p of w.planes) {

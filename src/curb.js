@@ -52,6 +52,8 @@ export function push(t, { p, reach, out }) {
   return { v, w: [v[2] / l, 0, -v[0] / l].map((e) => e * Math.min(6, Math.hypot(...v) / Math.max(0.6, tall))) }; // it topples away from there
 }
 
+const foot = (lon, lat) => `${Math.round(lon * 1e6)},${Math.round(lat * 1e6)}`, AROUND = [[0, 0], [1e-6, 0], [-1e-6, 0], [0, 1e-6], [0, -1e-6], [1e-6, 1e-6], [-1e-6, 1e-6], [1e-6, -1e-6], [-1e-6, -1e-6]]; // poles and the ends of wires are written down the same way, or off by the last digit
+
 export class Curb {
   on = true;
   far = 1; // from how many times as far away as usual one can see it
@@ -112,7 +114,8 @@ export class Curb {
   }
   #known = new Map();
 
-  #all() { this.things = [...[...this.#squares.values()].flatMap((s) => s.things), ...this.#posts.list]; this.#known = new Map(this.things.map((t) => [t.key, t])); this.#looked = this.#where = 0; }
+  #all() { this.things = [...[...this.#squares.values()].flatMap((s) => s.things), ...this.#posts.list]; this.#known = new Map(this.things.map((t) => [t.key, t])); this.#poles = new Map(this.things.filter((t) => PROPS[t.name].wires).map((t) => [foot(t.lon, t.lat), t])); this.#looked = this.#where = 0; }
+  #poles = new Map(); // by where they stand
 
   /** Where the drone is now: gets what is missing, one square after the other, and forgets what is far away. */
   #around(at) {
@@ -213,7 +216,7 @@ export class Curb {
       if (k < 1) this.draw.wire(from, at(end), sag * (1 - k), thick); else { this.draw.wire(from, foot, -0.12, thick); this.draw.wire(foot, end, 0, thick); } // it hangs down from the pole and lies on the ground from there on
     });
   }
-  #pole(lon, lat) { let best = null, low = 1e-6; for (const s of this.#squares.values()) for (const t of s.things) if (PROPS[t.name].wires) { const d = Math.hypot(t.lon - lon, t.lat - lat); if (d < low) { low = d; best = t; } } return best; }
+  #pole(lon, lat) { for (const [u, v] of AROUND) { const t = this.#poles.get(foot(lon + u, lat + v)); if (t && Math.hypot(t.lon - lon, t.lat - lat) < 1e-6) return t; } return null; }
 
   /** How far away the first of them is that somebody points at, or Infinity. eye, dir: in the scene. */
   aim(eye, dir, far = 400) {

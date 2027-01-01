@@ -121,6 +121,19 @@ export class Town {
     return s;
   }
 
+  #soon = null;
+  /** A bit in every picture, ahead of time: how the houses around a spot are built. A bomb wants to know that of dozens of them at once. ms: how long it may take. */
+  ahead(x, z, reach, ms = 1) {
+    const s = this.#soon, end = performance.now() + ms;
+    if (!s || s.homes !== this.homes || s.frame !== this.#frame || Math.hypot(s.x - x, s.z - z) > 0.3 * reach) {
+      const list = [];
+      for (const h of this.homes.values()) if (h.plan === undefined && !h.disc) { const [u, v] = this.#spot(h), d = Math.hypot(u - x, v - z); if (d < reach) list.push([d, h]); } // tanks wait: what they are depends on how many of them there are
+      this.#soon = { homes: this.homes, frame: this.#frame, x, z, list: list.sort((a, b) => b[0] - a[0]) };
+      return;
+    }
+    while (s.list.length && performance.now() < end) this.plan(s.list.pop()[1]);
+  }
+
   /** A place without a house, for the trees of a forest: it says of itself what a house would say. */
   clearing(lat, lon) {
     const [x, z] = this.place(lat, lon), a = 2 / north, b = 2 / east(lat), id = `wood:${Math.round(lat * 5000)},${Math.round(lon * 4000)}`;
@@ -177,6 +190,7 @@ export class Town {
     for (let i = Math.floor((x - reach) / CELL); i <= (x + reach) / CELL; i++) for (let j = Math.floor((z - reach) / CELL); j <= (z + reach) / CELL; j++) for (const h of map.get(square(i, j)) ?? []) {
       if (h.round === round || (h.none && !all)) continue;
       h.round = round;
+      if (h.plan === undefined) { const [u, v] = this.#spot(h); if (Math.hypot(u - x, v - z) > h.wide + 6 + reach) continue; } // nobody has to know how one is built that is that far away
       const p = this.put(h);
       if (Math.hypot(p.x - x, p.z - z) > p.r + reach) continue;
       const far = within(p.out, x, z) ? 0 : beside(p.out, x, z);

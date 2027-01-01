@@ -31,6 +31,14 @@ const POINTS = { vertexShader: 'attribute vec4 tint; attribute float wide; unifo
   fragmentShader: 'varying vec4 ink; void main() { vec2 p = gl_PointCoord * 2. - 1.; float r = dot(p, p); if (r > 1.) discard; gl_FragColor = vec4(ink.rgb * (exp(-r * 5.) + .8 * smoothstep(.3, .1, r)), 0.); }' };
 const LAMPS = 9;
 
+/** How high the middle of a hull is, in 16 slices from its nose to its tail: halfway between its belly and its back. Its fin and its wings do not count. at: the spots of a model that is one long, r: how wide its hull is, from the middle. */
+export function axis(at, r) {
+  const low = new Array(16).fill(Infinity), high = new Array(16).fill(-Infinity);
+  for (let i = 0; i < at.count; i++) { const x = Math.abs(at.getX(i)), y = at.getY(i), k = Math.max(0, Math.min(15, Math.floor((at.getZ(i) + 0.5) * 16))); if (x < 0.12 * r || x > 0.55 * r) continue; low[k] = Math.min(low[k], y); high[k] = Math.max(high[k], y); }
+  const mid = low.map((l, k) => (high[k] > l ? Math.min((l + high[k]) / 2, l + 1.15 * r) : null)), known = mid.map((m, k) => (m === null ? -1 : k)).filter((k) => k >= 0);
+  return mid.map((m, k) => m ?? (known.length ? mid[known.reduce((a, b) => (Math.abs(b - k) < Math.abs(a - k) ? b : a))] : 0));
+}
+
 export class Planes {
   group = new Group();
   #kinds = new Map(); // "b737 swa" -> { ready, parts: { body, gear, blades, far }, discs, know }
@@ -84,9 +92,9 @@ export class Planes {
       m.side = DoubleSide;
       m.onBeforeCompile = (s) => {
         whole(s);
-        Object.assign(s.uniforms, { build: { value: { x: torn.r, y: torn.tail, isVector2: true } }, glows: this.clock });
+        Object.assign(s.uniforms, { build: { value: { x: torn.r, y: torn.tail, isVector2: true } }, glows: this.clock, hull: { value: torn.hull } });
         s.vertexShader = s.vertexShader.replace('attribute vec3 coat, tailed;', 'attribute vec3 coat, tailed; attribute vec4 has, wings; varying vec4 vHas, vWings;').replace('vPart = position;', 'vPart = position; vHas = has; vWings = wings;'); // has: from where to where of its hull, how much it burns, chance, wings: the same for the left and the right one
-        s.fragmentShader = s.fragmentShader.replace('uniform vec2 fin;', `uniform vec2 fin, build; uniform float glows; varying vec4 vHas, vWings;
+        s.fragmentShader = s.fragmentShader.replace('uniform vec2 fin;', `uniform vec2 fin, build; uniform float glows, hull[16]; varying vec4 vHas, vWings;
           float dice3(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
           float lump(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); return mix(mix(mix(dice3(i), dice3(i + vec3(1., 0., 0.)), f.x), mix(dice3(i + vec3(0., 1., 0.)), dice3(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(dice3(i + vec3(0., 0., 1.)), dice3(i + vec3(1., 0., 1.)), f.x), mix(dice3(i + vec3(0., 1., 1.)), dice3(i + 1.), f.x), f.y), f.z); }
           float torn;`)
@@ -94,8 +102,9 @@ export class Planes {
           { float n = (lump(vPart * 46. + vHas.w * 9.) - .5) * .05 + (lump(vPart * 150.) - .5) * .018, a = abs(vPart.x);
             if (a > build.x * 1.06 && vPart.z < build.y) { vec2 w = vPart.x < 0. ? vWings.xy : vWings.zw; torn = min(a + n - w.x, w.y - a - n); if (w.x <= build.x) torn = a < build.x * 1.6 ? torn : w.y - a - n; } else torn = min(vPart.z + n - vHas.x, vHas.y - vPart.z - n);
             if (torn < 0.) discard; }`)
-          .replace('#include <map_fragment>', '#include <map_fragment>\n{ float hot = vHas.z, soot = hot * smoothstep(.16, .0, torn) * (.55 + .6 * lump(vPart * 30. + 3.)) + hot * .35 * smoothstep(.45, .75, lump(vPart * vec3(9., 9., 4.) + vHas.w * 5.)); diffuseColor.rgb *= mix(1., .06, clamp(soot, 0., 1.)); if (!gl_FrontFacing) { float rib = smoothstep(.35, .5, abs(fract(vPart.z * 70.) - .5)) * .5 + smoothstep(.36, .5, abs(fract(atan(vPart.y, vPart.x) * 5.) - .5)) * .3; diffuseColor.rgb = mix(vec3(.10, .105, .08), vec3(.22, .23, .2), rib) * mix(1., .25, hot); } }')
-          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float e = vHas.z * smoothstep(.022, .0, torn) * (.35 + .9 * lump(vPart * 90. + vec3(0., 0., glows * 3.))); totalEmissiveRadiance += vec3(5., 1.25, .12) * e * e; if (!gl_FrontFacing) totalEmissiveRadiance += vec3(2.6, .62, .06) * vHas.z * smoothstep(.5, .85, lump(vPart * 26. + vec3(0., glows * 1.3, glows * -2.))); }');
+          .replace('#include <map_fragment>', '#include <map_fragment>\nfloat slice = clamp((vPart.z + .5) * 16. - .5, 0., 14.999), axis = mix(hull[int(slice)], hull[int(slice) + 1], fract(slice)); bool within1 = abs(vPart.x) < build.x * 1.1 && abs(vPart.y - axis) < build.x * 1.25 && dot(cross(dFdx(vPart), dFdy(vPart)).xy, vec2(vPart.x, vPart.y - axis)) < 0.;\n{ float hot = vHas.z, soot = hot * smoothstep(.16, .0, torn) * (.55 + .6 * lump(vPart * 30. + 3.)) + hot * .18 + hot * .75 * smoothstep(.38, .72, lump(vPart * vec3(9., 9., 4.) + vHas.w * 5.)); diffuseColor.rgb *= mix(1., .06, clamp(soot, 0., 1.)); if (within1) { float rib = smoothstep(.35, .5, abs(fract(vPart.z * 70.) - .5)) * .5 + smoothstep(.36, .5, abs(fract(atan(vPart.y, vPart.x) * 5.) - .5)) * .3; diffuseColor.rgb = mix(vec3(.10, .105, .08), vec3(.22, .23, .2), rib) * mix(1., .25, hot); } }')
+          .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal); if (dot(normal, cross(dFdx(vViewPosition), dFdy(vViewPosition))) < 0.) normal = -normal; nonPerturbedNormal = normal; // some models have a second skin that faces in')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float e = vHas.z * smoothstep(.022, .0, torn) * (.35 + .9 * lump(vPart * 90. + vec3(0., 0., glows * 3.))); totalEmissiveRadiance += vec3(5., 1.25, .12) * e * e; if (within1) totalEmissiveRadiance += vec3(2.6, .62, .06) * vHas.z * smoothstep(.5, .85, lump(vPart * 26. + vec3(0., glows * 1.3, glows * -2.))); }');
       };
     }
     m.customProgramCacheKey = () => `plane ${plain} ${Boolean(torn)}`;
@@ -161,7 +170,7 @@ export class Planes {
   #tear(k, { model, paint }) {
     const g = k.know.body.clone(), a = (n) => new InstancedBufferAttribute(new Float32Array(n * TORN), n), { r, tail: from } = BUILD[model] ?? BUILD.a320;
     for (const [name, n] of [['coat', 3], ['tailed', 3], ['has', 4], ['wings', 4]]) g.setAttribute(name, a(n));
-    const mesh = Object.assign(new InstancedMesh(g, this.#skin(k.map, KINDS[model], !paint && !['c172', 'c17'].includes(model), { r, tail: from }), TORN), { frustumCulled: false, count: 0 });
+    const mesh = Object.assign(new InstancedMesh(g, this.#skin(k.map, KINDS[model], !paint && !['c172', 'c17'].includes(model), { r, tail: from, hull: axis(g.attributes.position, r) }), TORN), { frustumCulled: false, count: 0 });
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.group.add(mesh);
     return mesh;
@@ -209,6 +218,7 @@ export class Planes {
       p.far = p.spot.distanceTo(camera.position);
       p.long = long;
       _m.multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(1, 0, 0), nose(lies) * RAD))).multiply(_t.makeRotationFromQuaternion(_q.setFromAxisAngle(_v.set(0, 0, 1), -at.bank * RAD))).scale(_s.set(long, long, long));
+      if (p.far < 15000) (p.turned ??= new Quaternion()).setFromRotationMatrix(_n.extractRotation(_m)); // for whoever wants to hit it, see skyhigh.js
       if (!k.ready) continue;
       const near = long / (p.far * dot) > FAR, green = ['heli', 'as35'].includes(is.model) && (p.army || /^(H60|UH60|S70|H47|H53|H64)$/.test(p.type)), coat = green ? OLIVE : p.army || is.model === 'c130' && !p.call?.match(/^[A-Z]{3}\d/) ? GRAY : WHITE, back = green ? OLIVE : _c.set(tail(p.call, p.army ? 0x767f86 : is.model === 'heli' || is.model === 'cl60' ? OWN[(parseInt(p.hex, 16) || 0) % OWN.length] : undefined)); // the ski planes from Schenectady are gray with an orange tail
       this.#put(k, near || !k.parts.far ? 'body' : 'far', _m, coat, back);

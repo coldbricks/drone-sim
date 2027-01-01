@@ -42,6 +42,8 @@ import { gauge, holes as spouts } from './tanks.js';
 import { RUN, drop, lane, plane } from './strike.js';
 import { Sums } from './sums.js';
 import { Bill } from './bill.js';
+import { FLAME, ROCKET, Trail } from './puffs.js';
+import { Rocket } from './rocket.js';
 import { Thrown } from './thrown.js';
 import { Blaze } from './blaze.js';
 import { EDGE, LOT, Pit, blown, fallen, paved } from './pits.js';
@@ -53,7 +55,7 @@ export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
 const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
-export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true }, row: true }, { name: 'EARTHQUAKE', quake: true }];
+export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true }, rocket: true }];
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
 const BLOW = 75; // how fast the blow goes through the street, in m/s
@@ -2840,7 +2842,7 @@ export class Wreck {
     const p = this.#in(at), d = v.clone().normalize().applyQuaternion(_q.setFromRotationMatrix(_inv)), began = performance.now();
     if (boom) { // one sees and hears it at once, and what it breaks follows as soon as the physics is there
       this.#air(p, boom.reach ?? 10);
-      this.#bang({ p: p.toArray(), ...boom });
+      this.#bang({ p: p.toArray(), ...boom, reach: boom.fire ?? boom.reach });
       this.#early.push({ p: p.toArray(), until: began + 8000 });
       this.#ghost(p.toArray(), d.toArray(), Math.min(140, v.length()), { mass, r, boom, name }); // what stands there already breaks right now, and whoever comes later gets it then, see #hurts
     }
@@ -3657,8 +3659,10 @@ export class Wreck {
     const { arm } = this, boom = this.#boom(arm);
     if (arm.quake) return this.quake(ray, drone);
     this.#anchor(drone.pos);
-    const from = { pos: drone.pos.clone() }, look = { eye: ray.eye.clone(), dir: ray.dir.clone() }, aim = this.#aim(look.eye, look.dir) ?? (arm.row ? this.#in(this.#ahead(look.dir, drone) ?? drone.pos).clone() : null), prey = !arm.row && aim ? this.prey?.(look) : null;
-    const shot = arm.row ? null : this.#release(look, from, arm, boom, aim, prey), end = shot && !aim ? this.#ends(shot) : aim; // nothing there one could aim at: it falls until there is ground, however high up that was
+    const from = { pos: drone.pos.clone() }, look = { eye: ray.eye.clone(), dir: ray.dir.clone() }, aim = this.#aim(look.eye, look.dir) ?? (arm.row ? this.#in(this.#ahead(look.dir, drone) ?? drone.pos).clone() : null), bird = arm.row || arm.flare ? null : this.birds?.(look) ?? null, prey = !arm.row && aim && !bird ? this.prey?.(look) : null;
+    const shot = arm.row ? null : arm.rocket ? this.#launches(look, from, arm, boom, bird, aim) : bird ? this.#leads(look, from, arm, boom, bird) : this.#release(look, from, arm, boom, aim, prey);
+    if (bird || (arm.rocket && !aim)) return; // nothing on the ground has to get ready for that
+    const end = shot && (!aim || bird) ? this.#ends(shot) : aim; // nothing there one could aim at: it falls until there is ground, however high up that was
     if (shot) shot.busy = true; // whatever goes off before the physics is there still does its damage, however long that takes
     try {
       if (shot && end && !prey) {
@@ -3881,6 +3885,7 @@ export class Wreck {
 
   /** The physics takes it over, wherever it is by now. aim: what it goes for. */
   #pass(shot, aim, prey) {
+    if (shot.rocket) return; // it goes all the way by itself
     const { id, r, arm, boom, left } = shot, name = arm.name ?? `${arm.tons} TONS`;
     if (!this.#loose.has(id)) return; // it lies there already
     if (boom && !shot.off && left < shot.stop + 2 * AHEAD) this.#goesOff(shot); // too close: the physics would not catch it before it is in the ground
@@ -3939,9 +3944,68 @@ export class Wreck {
   /** Everything that was thrown and is in the air right now: [{ at: where, in the scene, r }]. */
   airborne() {
     const out = [], P = this.newer;
-    for (const s of this.#loose.values()) if (!s.off) out.push({ at: this.#out(_v.fromArray(s.at())).clone(), r: s.r });
-    for (const [id, i] of this.#single) { const r = id > 0 && this.#balls.get(id)?.r; if (r && P[8 * i + 1] > -4000) out.push({ at: this.#out(_v.set(P[8 * i], P[8 * i + 1], P[8 * i + 2])).clone(), r }); }
+    for (const s of this.#loose.values()) if (!s.off) { const p = [...s.at()]; out.push({ id: s.id, p, at: this.#out(_v.fromArray(p)).clone(), r: s.r, reach: s.boom?.reach ?? 0 }); }
+    for (const [id, i] of this.#single) { const b = id > 0 && this.#balls.get(id), p = b?.r && P[8 * i + 1] > -4000 && [P[8 * i], P[8 * i + 1], P[8 * i + 2]]; if (p) out.push({ id, p, at: this.#out(_v.fromArray(p)).clone(), r: b.r, reach: b.boom?.reach ?? 0 }); }
     return out;
+  }
+
+  /** Something in the air met a plane and goes off right there. id: which one, p: where, in the frame. */
+  burst(id, p) {
+    const s = this.#loose.get(id), b = this.#balls.get(id), boom = s ? s.boom : b?.boom;
+    if (!boom || s?.off) return;
+    if (s) s.off = { p, v: s.way(), at: performance.now() }; else { this.#balls.delete(id); this.worker.postMessage({ do: 'gone', ids: [id] }); }
+    this.pops(p, boom);
+  }
+  /** A blast in the middle of the air, or wherever somebody wants one. p: in the frame, boom: { reach, out, tear, fire }: fire is how large it looks, when that is not the reach. */
+  pops(p, boom) {
+    const now = performance.now(), looks = boom.fire ?? boom.reach;
+    this.#air(new Vector3(...p), looks);
+    this.#bang({ p, ...boom, reach: looks });
+    this.#early.push({ p, until: now + 2600 });
+    this.#posted.push({ p, ...boom, t: now });
+    this.worker.postMessage({ do: 'blast', p, ...boom });
+  }
+  flashes(f) { this.#flashes.push({ from: this.clock, fire: 1, ...f }); }
+  /** So many times everything has got other numbers, because the frame moved. */
+  get frames() { return this.#frames; }
+  /** From the scene into the frame: how something lies. */
+  lies(q) { this.#in(_v.set(0, 0, 0)); return _q.setFromRotationMatrix(_inv).multiply(q).toArray(); }
+  /** And the other way round: a way, or a speed. */
+  along(v, out = new Vector3()) { return out.fromArray(v).applyQuaternion(this.turned); }
+  /** How high the ground is under a spot of the frame, or the roof there, or null. */
+  floorUnder(p) { const q = this.#out(_w.fromArray(p)).clone(), h = this.groundAt(q) ?? this.world.floorAt(q.x, q.z); return h === null || h === undefined ? null : this.#in(q.setY(h)).y; }
+
+  /** Thrown at a plane: it goes to where that will be. If it misses, it comes down somewhere. bird: { id, prey(s): where it is in s seconds, in the scene }. */
+  #leads(look, from, arm, boom, bird) {
+    const shot = this.#release(look, from, arm, boom, this.#in(bird.prey(0)).clone(), bird.prey);
+    if (arm.name !== 'METEOR') { // as soon as it can be there without being thrown much harder than it has to
+      let best = Infinity, t = 1;
+      for (let s = 0.4; s < 5; s += 0.1) { const hard = this.#in(bird.prey(s)).distanceTo(_w.fromArray(shot.p)) / s + 12 * s; if (hard < best) { best = hard; t = s; } }
+      shot.hit = t;
+    }
+    shot.aim(this.#in(bird.prey(shot.hit)).toArray());
+    shot.bird = bird.id;
+    return shot;
+  }
+  /** A missile leaves: first it drops, then its engine lights. aim: what it goes for on the ground, when it is no plane. */
+  #launches({ dir }, drone, arm, boom, bird, aim) {
+    const from = this.#in(_v.copy(drone.pos)).clone(), d = dir.clone().applyQuaternion(_q.setFromRotationMatrix(_inv)), to = bird ? this.#in(bird.prey(0.5)).clone() : aim?.clone() ?? from.clone().addScaledVector(d, 3500);
+    from.addScaledVector(d, 0.9).addScaledVector(_up, -0.35);
+    const id = ++this.#ball, shot = new Rocket({ id, since: performance.now(), p: from.toArray(), v: d.multiplyScalar(16).toArray(), r: arm.r, arm, boom, to: to.toArray() });
+    shot.bird = bird?.id ?? null;
+    shot.trail = new Trail(this.fire.puffs, { gap: 1.7, every: 0.025 });
+    this.#loose.set(id, shot);
+    this.told.rocket?.(this.#out(_v.copy(from)).clone(), id);
+    return shot;
+  }
+  /** What a missile leaves behind: white smoke from its engine, and a flame that lights up everything around. p: where it is, in the frame. */
+  #jets(s, p, dt) {
+    if (!s.burns) return;
+    const v = s.way(), l = Math.hypot(...v) || 1, back = v.map((x) => -x / l), { puffs } = this.fire, j = () => Math.random() - 0.5;
+    s.trail.go(p.map((x, k) => x + 1.1 * back[k]), dt, (q, ago) => puffs.add(q, v.map((x, k) => 0.04 * x + 9 * back[k] + j()), 0.2 + 0.1 * Math.min(1, 2 * s.t), 0.3 + 0.7 * Math.min(1, 1.2 * s.t), (0.7 + 4.5 * Math.min(1, 1.1 * s.t)) * (0.8 + 0.4 * Math.random()), ROCKET, this.clock, ago)); // whoever fired it wants to see where it goes: right in front of them it is gone at once
+    for (let k = 0; k < 3; k++) puffs.add(p.map((x, e) => x + (1 + 0.5 * k) * back[e]), v.map((x, e) => 0.96 * x + 14 * back[e]), 0.34 - 0.06 * k, 0.2, 0.07, FLAME, this.clock);
+    this.fire.on = true;
+    if (performance.now() > (s.shines ?? 0)) { s.shines = performance.now() + 45; this.flashes({ p: p.map((x, k) => x + 1.4 * back[k]), r: 9, light: 16, long: 0.09 }); }
   }
 
   /** Where that plane is by now, in the scene, and which way it goes: { at, way, climb, gone: seconds since it was called, left: until it is right overhead }. Null when there is none. */
@@ -4647,6 +4711,7 @@ export class Wreck {
     const { group, light, blocks } = this, busy = this.on || this.#parts.size > 0;
     this.#eye.copy(drone.pos);
     this.#preview(dt, drone, ray);
+    if (this.on && !this.failed && !this.film) { const me = this.#in(this.#eye); this.town.ahead(me.x, me.z, 420, 0.8); }
     if (this.on && this.armed && !this.failed && !this.film) this.#eyeing(ray);
     if (this.#parks.length && !this.film && !this.valet?.open) for (const p of [...this.#parks]) this.#vacate(p); // no traffic, no parked cars of ours
     if (this.gap.on) this.gap.moved(group.matrixWorld);
@@ -4669,7 +4734,11 @@ export class Wreck {
     for (const s of this.#loose.values()) {
       if (s.off) { if (!s.busy) this.#loose.delete(s.id); continue; } // everybody has seen it. What it broke is still to come
       if (now - s.since > 1000 * (Math.min(s.hit, 60) + 25) && !s.sent && !s.busy) { this.#loose.delete(s.id); continue; }
+      if (s.bird && s.left > 0.06 && now > (s.next ?? 0)) { s.next = now + 90; const to = this.birdAt?.(s.bird, s.left); if (to) s.aim(to); else { s.bird = null; if (!s.rocket) { s.hit = Infinity; this.#ends(s); } } } // it flies after a plane, and when that is gone it comes down somewhere
+      if (s.bird && !s.rocket && !s.boom && s.left <= 0.06) { s.bird = null; s.hit = Infinity; s.past = now + 300; } // a plain ball goes through it, and falls
+      if (s.past && now > s.past) { s.past = 0; this.#ends(s); }
       s.step(dt);
+      if (s.rocket) this.#jets(s, s.at(), dt);
       if (s.waits) s.stuck ??= now;
       if (s.stray ? s.left <= 0 : s.waits && now - s.stuck > 5000) this.#arrives(s); else if (s.due) this.#goesOff(s);
     }

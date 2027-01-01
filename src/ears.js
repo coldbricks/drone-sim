@@ -509,6 +509,16 @@ export class Ears {
     return g;
   }
 
+  /** A missile leaves: a thump, and then a roar that gets thinner while it runs away. */
+  rocket(far, slow = 1, side = 0) {
+    if (!this.on || !this.#plays) return;
+    const c = this.ctx, t = this.#now + far / SOUND, long = 3.4 / (0.4 + 0.6 * slow), loud = 0.85 * Math.min(1, 40 / (far + 12)), n = c.createBufferSource(), f = c.createBiquadFilter();
+    Object.assign(n, { buffer: this.noise, loop: true }); n.playbackRate.value = 0.9 * slow; f.type = 'lowpass';
+    f.frequency.setValueAtTime(5200, t); f.frequency.exponentialRampToValueAtTime(320, t + long);
+    n.connect(f).connect(this.#from(side, t, long, [[0.05, loud], [0.7, 0.35 * loud], [1.6, 0.12 * loud]]));
+    n.start(t, Math.random() * 1.5); n.stop(t + long + 0.05);
+  }
+
   /** A mortar throws a shell of fireworks up: a short dull thump. far: meters, inch: how wide it is. */
   lift(far, inch, side = 0) {
     if (!this.on || !this.#plays) return;

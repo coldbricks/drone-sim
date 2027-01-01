@@ -192,6 +192,7 @@ function rectangles(p, most = 4, least = 7, thin = 2, box = null) { // box: only
 /** Pieces of a floor that fill an outline: [x, z, w, d], none larger than c. What sticks out over a slanted wall is cut shorter. box: only what lies in there. */
 function tiles(p, c, box = null) {
   const lines = (k) => { const v = [...new Set(p.map((a) => Math.round(a[k] * 50) / 50)), ...(box ? [box[k], box[k + 2]] : [])].sort((a, b) => a - b), out = [v[0]]; for (const x of v.slice(1)) { if (x - out.at(-1) < Math.max(0.5, 0.3 * c) && x !== v.at(-1)) continue; const from = out.at(-1), n = Math.max(1, Math.ceil((x - from) / c - 0.02)); for (let i = 1; i <= n; i++) out.push(from + (x - from) * i / n); } return out; }, X = lines(0), Z = lines(1), out = [];
+  const at = new Map(), cells = [], W = X.length; // which piece lies in which field of the grid, and the other way round
   for (let j = 1; j < Z.length; j++) for (let i = 1; i < X.length; i++) {
     let [a, b, d, e] = [X[i - 1], Z[j - 1], X[i], Z[j]];
     const x = (a + d) / 2, z = (b + e) / 2;
@@ -206,9 +207,10 @@ function tiles(p, c, box = null) {
       if (bad[0] || bad[1]) b += t;
       if (bad[2] || bad[3]) e -= t;
     }
-    if (d - a > 0.2 && e - b > 0.2) out.push([(a + d) / 2, (b + e) / 2, d - a, e - b]);
+    if (d - a > 0.2 && e - b > 0.2) { at.set(j * W + i, out.length); cells.push(i, j); out.push([(a + d) / 2, (b + e) / 2, d - a, e - b]); }
   }
-  return out.filter(([x, z, w, d]) => out.length < 3 || out.some(([a, b, c, e]) => (a !== x || b !== z) && Math.abs(a - x) < (w + c) / 2 + 0.02 && Math.abs(b - z) < (d + e) / 2 + 0.02 && Math.min((w + c) / 2 - Math.abs(a - x), (d + e) / 2 - Math.abs(b - z)) > -0.02 && Math.max((w + c) / 2 - Math.abs(a - x), (d + e) / 2 - Math.abs(b - z)) > 0.15)); // none that hangs in the air by itself
+  const held = ([x, z, w, d], n) => { for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) { const i = cells[2 * n] + u, m = (u || v) && i > 0 && i < W ? at.get((cells[2 * n + 1] + v) * W + i) : undefined; if (m === undefined) continue; const [a, b, c, e] = out[m], p = (w + c) / 2 - Math.abs(a - x), q = (d + e) / 2 - Math.abs(b - z); if (Math.min(p, q) > -0.02 && Math.max(p, q) > 0.15) return true; } return false; }; // whoever touches it is right beside it in the grid
+  return out.length < 3 ? out : out.filter(held); // none that hangs in the air by itself
 }
 
 /** The parts of a line that lie inside an outline and a box: pairs of [from, to] along it. */

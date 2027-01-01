@@ -55,6 +55,9 @@ export async function plant(near, { raw, bare, house, reach = REACH, most = MOST
   return out;
 }
 
+/** A list in order, for its middle and the like: of a long one every second, third, ... is enough. Under the roof of a mall there are a million cells. */
+const some = (list, of = (v) => v) => { const k = Math.ceil(list.length / 6000) || 1, a = new Float32Array(Math.ceil(list.length / k)); for (let i = 0; i < a.length; i++) a[i] = of(list[i * k]); return a.sort(); };
+
 /** Where the houses in Google's picture really stand: the lists lie a bit beside them, and do not know every extension. A house is what is inside of an outline, and next to it everything that lies on something flat: a roof is
  *  flat, and wax is not. A shed that is on no list counts, too. land: { raw, bare, x, z, half }, see wreck.js, homes: outlines, trees: from lined(). Gives { is(x, z, room), top(x, z, room): how high it is there, or null }. */
 export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees = []) {
@@ -72,8 +75,8 @@ export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees
       if (i % 2 && j % 2 && raw[o] > 0 && (own || beside(out, x, z) < ROOM)) next.push([o]);
     });
     if (inside.length < 40) continue;
-    const high = inside.map((o) => raw[o]).sort((a, b) => a - b), ridge = high[Math.floor(0.85 * high.length)] + 1.2, floor = (low.length ? low.sort((a, b) => a - b)[low.length >> 1] : high[0]) + 1.8;
-    for (const o of inside) if (!mask[o] && raw[o] > floor && raw[o] < ridge) mask[o] = 1;
+    const high = some(inside, (o) => raw[o]), ridge = high[Math.floor(0.85 * high.length)] + 1.2, ground = some(low), floor = (low.length ? ground[ground.length >> 1] : high[0]) + 1.8;
+    for (const [k, o] of inside.entries()) { if (k % 2048 === 2047) { const r = rest(); if (r) await r; } if (!mask[o] && raw[o] > floor && raw[o] < ridge) mask[o] = 1; }
     for (const [k, [o]] of next.entries()) {
       if (k % 32 === 0) { const r = rest(); if (r) await r; }
       const p = raw[o] > floor && raw[o] < ridge && !tips[o] && plane(raw, n, o, SMALL, 0.14, cell);

@@ -71,6 +71,7 @@ export class Traffic {
   planes = new Map(); // hex -> what is known about it, and as `at` { lat, lon, h, way, bank, climb } where it is shown now
   heard = -Infinity; // when the last answer came, in seconds
   every = 3; // so many seconds lie between two answers
+  gone = new Set(); // hex of those that somebody shot down: whatever the server says about them, they are not up there anymore
 
   /** A new answer of the server. now: in seconds, the same clock as for step(). sea: how high sea level is over the ellipsoid there; pressure: in hPa, for planes that only know their height by air pressure. */
   take({ planes, ago = 0, every = 3 }, now, { sea = null, pressure = null } = {}) {
@@ -78,6 +79,7 @@ export class Traffic {
     this.every = every;
     const lift = median(planes.filter((p) => p.high !== null && p.baro !== null).map((p) => p.high - p.baro)) ?? ((pressure ?? 1013.25) - 1013.25) * 8.4 + (sea ?? 0);
     for (const p of planes) {
+      if (this.gone.has(p.hex)) continue;
       const was = this.planes.get(p.hex), t = now - ago - p.old, h = p.high ?? (p.baro !== null ? p.baro + lift : null);
       if (was && was.t >= t - 0.05) { Object.assign(was, { squawk: p.squawk, trouble: p.trouble, call: p.call ?? was.call }); continue; } // nothing new from this one
       const gap = was ? t - was.t : 0, turn = was && gap > 0.6 && gap < 40 && p.way !== null && was.way !== null && !p.down ? Math.max(-4, Math.min(4, 0.6 * turned(was.way, p.way) / gap + 0.4 * was.turn)) : 0;
@@ -89,6 +91,8 @@ export class Traffic {
       this.planes.set(p.hex, q);
     }
   }
+
+  lose(hex) { this.gone.add(hex); this.planes.delete(hex); }
 
   #where(p, now) {
     const dt = Math.max(0, Math.min(Math.max(20, 1.6 * this.every), now - p.t)), [a, b, way] = p.down && p.speed < 1 ? [0, 0, p.way ?? 0] : onward(p, Math.min(dt, TURN)), [c, d] = dt > TURN && way !== null ? onward({ speed: p.speed, way }, dt - TURN) : [0, 0], e = a + c, n = b + d, { off } = p; // nobody turns forever

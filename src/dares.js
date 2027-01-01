@@ -25,6 +25,7 @@ export const DARES = [
   { id: 'mail', name: 'MAILBOX BASEBALL', say: 'Five mailboxes in one round, with steel balls. EXPLOSIVE has to be off.', done: (s) => s.plain && (s.props?.get('letterbox') ?? 0) >= 5, best: (s) => (s.plain ? [s.props?.get('letterbox') ?? 0, (x) => `${x} OF 5`] : null) },
   { id: 'dark', name: 'LIGHTS OUT', say: 'Six power poles in one round. It looks best at night.', done: (s) => poles(s) >= 6, best: (s) => [poles(s), (x) => `${x} OF 6`] },
   { id: 'wet', name: 'WATER PARK', say: 'Three fountains at once. Hydrants count, and so do the water mains under the roads.', done: (s) => (s.jets ?? 0) >= 3, best: (s) => [s.jets ?? 0, (x) => `${x} OF 3`] },
+  { id: 'ace', name: 'SPLASH ONE', say: 'Bring down a plane in flight. Everybody on board has a parachute.', done: (s) => (s.planes ?? 0) >= 1, best: (s) => [s.planes ?? 0, (x) => `${x} DOWN`] },
   { id: 'sweep', name: 'CLEAN SWEEP', say: 'Leave nothing of a big building: 95 % of more than 5,000 pieces.', done: (s) => [...s.homes.values()].some((h) => h.all >= 5000 && fallen(h) >= 0.95), best: (s) => [most([...s.homes.values()].filter((h) => h.all >= 5000).map(fallen)), (x) => `${percent(x)} DOWN`] },
 ];
 

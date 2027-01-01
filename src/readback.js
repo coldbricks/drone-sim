@@ -2,7 +2,7 @@
 import { FloatType, HalfFloatType, RedFormat, UnsignedByteType } from 'three';
 import { rest } from './slices.js';
 
-const STRIP = 1 << 21, AHEAD = 3; // bytes of one strip, and how many are on their way at once
+const STRIP = 1 << 20, AHEAD = 3; // bytes of one strip, and how many are on their way at once
 const kinds = new WeakMap(), soon = () => new Promise((ok) => setTimeout(ok, 4));
 
 /** Does the card hand out numbers of that kind? Asking makes everything wait until it has caught up, so once is enough. */

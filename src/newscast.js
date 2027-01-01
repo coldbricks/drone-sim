@@ -1,5 +1,5 @@
 // What SKY ONE puts on the air when a replay is watched from up there: a strip like on television, with what happened, what it has cost so far, and a line that crawls along under it. Draws onto any 2D canvas, on the page as well as into a clip.
-const BY = { CRASH: 'DRONE CRASHES INTO', BOMB: 'BOMB HITS', METEOR: 'METEOR HITS', AIRSTRIKE: 'AIRSTRIKE HITS', EARTHQUAKE: 'EARTHQUAKE ROCKS', FLARE: 'FIRE AT' };
+const BY = { CRASH: 'DRONE CRASHES INTO', BOMB: 'BOMB HITS', METEOR: 'METEOR HITS', MISSILE: 'MISSILE HITS', AIRSTRIKE: 'AIRSTRIKE HITS', EARTHQUAKE: 'EARTHQUAKE ROCKS', FLARE: 'FIRE AT' };
 /** The line in large letters. arm: what was thrown, what: what it hit. */
 export const headline = (arm, what) => (arm ? `${BY[arm] ?? (/TONS?$/.test(arm) ? `${arm} OF STEEL HIT` : `${arm} HITS`)} ${what}` : `${what} COMES APART`);
 const WORDS = { house: 'HOUSE', flats: 'APARTMENT BUILDING', shed: 'GARAGE', office: 'OFFICE BUILDING', works: 'FACTORY', shop: 'STORE', school: 'SCHOOL', church: 'CHURCH', parking: 'PARKING GARAGE', canopy: 'GAS STATION', bridge: 'BRIDGE', tank: 'TANK', '': 'BUILDING' };

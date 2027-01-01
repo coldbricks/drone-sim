@@ -43,10 +43,14 @@ export class Bill {
   far = {}; // how far the best things flew, in meters: toilet, bath, ...
   #items = new Map();
 
+  planes = 0; // how many of them came down
+  /** One that somebody shot down. dollars: what a new one costs. */
+  plane(dollars) { this.planes++; this.total += dollars; }
+
   /** So many windows of other buildings, all around a blast. */
   windows(n) { this.panes += n; this.total += WINDOW * n; }
 
-  clear() { this.total = this.cars = this.panes = 0; this.props = new Map(); this.far = {}; this.homes = new Map(); this.#items.clear(); }
+  clear() { this.total = this.cars = this.panes = this.planes = 0; this.props = new Map(); this.far = {}; this.homes = new Map(); this.#items.clear(); }
 
   /** A few times a second. built: see wreck.js, now and base: where every piece is and stood (8 numbers each), look: 16 numbers each. */
   take({ built, now, base, look }) {

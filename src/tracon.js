@@ -663,6 +663,8 @@ export class Tracon {
     if (drone) this.#watch(drone);
   }
 
+  /** One of them is not up there anymore, for whatever reason. True if it was one of these. */
+  lose(id) { const p = this.planes.find((q) => q.id === id); if (p) this.#drop(p); return Boolean(p); }
   #drop(p) { this.#heard.push(p.one.call); if (this.#heard.length > 45) this.#heard.shift(); this.planes.splice(this.planes.indexOf(p), 1); this.talk.forget(p); const i = this.#queue.indexOf(p); if (i >= 0) this.#queue.splice(i, 1); }
 
   /** Will somebody still be on the runway when it gets there? */

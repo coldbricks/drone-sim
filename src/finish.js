@@ -226,12 +226,12 @@ export class Finish {
     u.dusk.value.set(...dusk ?? [0, 0]);
     if (beam) { u.beam.value.set(..._v.copy(beam.from).applyMatrix4(camera.matrixWorldInverse).toArray(), beam.wide); u.beamWay.value.copy(beam.way).transformDirection(camera.matrixWorldInverse); u.beamIs.value.copy(beam.color); } else u.beam.value.w = 0;
     const lit = Boolean(smoke?.fire?.on); // embers, or something that comes down burning
-    u.smoking.value = smoke?.on || lit ? 1 : 0;
-    if (lit && !smoke.on) for (const t of [this.half, this.soft]) { renderer.setRenderTarget(t); renderer.setClearColor(0, 1); renderer.clear(); }
+    u.smoking.value = smoke?.shows || lit ? 1 : 0;
+    if (lit && !smoke.shows) for (const t of [this.half, this.soft]) { renderer.setRenderTarget(t); renderer.setClearColor(0, 1); renderer.clear(); }
     if (heat) {
-      if (smoke?.on) smoke.draw(this.half, camera, this.full.depthTexture, second);
+      if (smoke?.shows) smoke.draw(this.half, camera, this.full.depthTexture, second);
       if (lit) smoke.over(this.half, this.soft, camera, u);
-      if (smoke?.on || lit) u.smoke.value = this.half.texture;
+      if (smoke?.shows || lit) u.smoke.value = this.half.texture;
       u.cold.value = null;
       this.#to(this.cold, 'CHIP', this.full);
       u.cold.value = this.cold.texture;
@@ -260,12 +260,12 @@ export class Finish {
       this.#to(this.dim2, 'SOFTEN', this.dim);
       u.shade.value = this.dim2.texture;
     }
-    if (smoke?.on) {
+    if (smoke?.shows) {
       smoke.draw(this.half, camera, this.full.depthTexture, second);
       this.#to(this.soft, 'SOFTEN', this.half);
     }
     if (lit) smoke.over(this.soft, this.half, camera, u);
-    if (smoke?.on || lit) u.smoke.value = this.soft.texture;
+    if (smoke?.shows || lit) u.smoke.value = this.soft.texture;
     this.#to(this.bright, 'GLOW', this.full);
     u.glow.value = this.bright.texture;
     ready?.();

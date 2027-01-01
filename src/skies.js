@@ -75,7 +75,10 @@ export class Skies {
   #gone = 0;
 
   /** Somewhere else: nobody there knows of anything that happened. */
-  fresh() { this.watch.fresh(); this.#told.clear(); this.made.stop(this.traffic); this.traffic.planes.clear(); this.#next = this.#report = -Infinity; this.weather = null; }
+  fresh() { this.traffic.gone.clear(); this.watch.fresh(); this.#told.clear(); this.made.stop(this.traffic); this.traffic.planes.clear(); this.#next = this.#report = -Infinity; this.weather = null; }
+
+  /** One of them came down: from now on nobody sees it up there, and the radio does not know it anymore. */
+  lose(hex) { this.traffic.lose(hex); this.made.lose(hex); }
 
   #fetch({ lat, lon }, now) {
     if (now > this.#report) { this.#report = now + REPORT; this.ask('weather', lat, lon).then((w) => { this.weather = w.id ? w : null; }, () => { this.#report = now + 60; }); }
@@ -143,7 +146,7 @@ export class Skies {
     this.walls.tick(space && !plain, dt);
     letters.begin(high, size, camera);
     const named = [...list, ...this.extra.filter((p) => p.call)];
-    if (on && set.tags !== 'off' && !plain) this.#tags(clear ? named.sort((a, b) => a.far - b.far).slice(0, 4) : named, camera, sea, now); // over something that falls down only the closest ones say who they are
+    if (on && set.tags !== 'off' && !plain) this.#tags(clear ? named.sort((a, b) => (b.hex === this.locked) - (a.hex === this.locked) || a.far - b.far).slice(0, 4) : named, camera, sea, now); // over something that falls down only the closest ones say who they are
     if (space && !plain) this.#names(earth, camera, sea, now);
     if (set.grid && !plain) this.#squares(earth, camera, now); else this.walls.grid([], 120);
     letters.end();
@@ -152,6 +155,7 @@ export class Skies {
   /** Where a spot is on the picture, in lines of text from its middle, or null when it is behind one. */
   #at(p, camera) { _w.copy(p).applyMatrix4(camera.matrixWorldInverse); const { line } = this.letters; return _w.z > -1 ? null : [_w.x / -_w.z / line, _w.y / -_w.z / line]; }
 
+  locked = null; // hex of the one that is under the cross, for somebody who shoots at planes
   #tags(list, camera, sea, now) {
     const { letters, look, set } = this, e = camera.projectionMatrixInverse.elements, X = e[0] / letters.line, Y = e[5] / letters.line, all = [];
     for (const p of list) {
@@ -166,7 +170,8 @@ export class Skies {
     this.#places.put(all, 2.4);
     for (const { p, text, r, x, y, x0, y0, w, h, way, danger } of all) {
       const at = p.spot, a = danger ? 1 : Math.max(0.5, Math.min(1, 1.2 - p.far / SEEN)), bad = danger || p.trouble, ink = bad ? look.bad : look.name, dx = x0 - x + way[0] * Math.max(0, r * 0.7), dy = y0 - y + way[1] * Math.max(0, r * 0.7), from = Math.max(0.75, r * 0.75);
-      if (r < 1.6) letters.sign(at, danger ? 'square' : 'corners', danger ? 0.85 : 1.05, danger ? look.bad : look.dim, danger ? (now % 0.8 < 0.4 ? 1 : 0.35) : a);
+      if (p.hex === this.locked) { const e = Math.max(1.5, 1.2 * r), x = e, s = 0.38; for (const a of [-1, 1]) for (const b of [-1, 1]) { letters.line2(at, a * x, b * e, a * x * (1 - s), b * e, look.near, 1, 2); letters.line2(at, a * x, b * e, a * x, b * e * (1 - s), look.near, 1, 2); } } // that is the one a missile would go for: a corner around it on every side
+      else if (r < 1.6) letters.sign(at, danger ? 'square' : 'corners', danger ? 0.85 : 1.05, danger ? look.bad : look.dim, danger ? (now % 0.8 < 0.4 ? 1 : 0.35) : a);
       letters.line2(at, way[0] * from, way[1] * from, way[0] * (2.2 + r * 0.7), way[1] * (2.2 + r * 0.7), bad ? look.bad : look.dim, a * 0.9);
       letters.field(at, dx - 0.25, dy - 0.12, dx + w + 0.25, dy + h + 0.12, look.field, 0.62 * a);
       text.forEach((l, i) => letters.text(at, dx, dy + h - 1 - i, l.text, l.bad || bad ? look.bad : i === 0 || (text[0].bad && i === 1) ? ink : look.text, a));

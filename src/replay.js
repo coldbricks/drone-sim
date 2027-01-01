@@ -116,7 +116,7 @@ export class Replay {
 
   /** What the cameras have to know of the chosen take. */
   #facts() {
-    const { tape, wreck, world } = this, take = this.take, about = tape.about(take), meteor = take.name === 'METEOR', boom = { BOMB: 16, METEOR: 42 }[take.name] ?? 0;
+    const { tape, wreck, world } = this, take = this.take, about = tape.about(take), meteor = take.name === 'METEOR', boom = { BOMB: 16, METEOR: 42, MISSILE: 14 }[take.name] ?? 0;
     const hero = this.#hero(take, about.hit ?? take.from + 2), drone = hero?.drone ?? false;
     let hit = about.hit, spot = about.at;
     if (spot && (spot[1] < -4000 || !spot.every(Number.isFinite))) spot = null;

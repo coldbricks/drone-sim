@@ -33,12 +33,12 @@ export class Puffs extends Mesh {
         varying vec3 at; varying vec4 what; varying float luck; flat varying vec2 sky; uniform vec3 sunLight, skyLight[9]; uniform float expose, lift;
         void main() {
           vec2 p = at.xy; float r2 = dot(p, p); if (r2 > 1.) discard; float t = what.x, u = what.y, w = what.z, n = rough(p * 1.9 + luck * 41. + vec2(0., -.10 * t)), m = rough(p * 4.6 - luck * 17. - .2 * t), high = p.x * sky.x + p.y * sky.y, bulge = sqrt(max(0., 1. - r2));
-          if (w > 1.5 && w < 2.5) { // a flame: it only adds light
-            float f = smoothstep(.02, .8, 1. - r2 - 1.15 * (n - .3) - .35 * (m - .4)) * (1. - u) * (1. - u) * smoothstep(0., .05, u + .02); if (f < .004) discard; float h = f * (1.25 - .5 * u); vec3 c = mix(mix(vec3(1.1, .13, .01), vec3(2.6, .8, .07), smoothstep(.1, .5, h)), vec3(4.6, 2.7, .75), smoothstep(.55, 1.05, h)) * h * 1.35 * what.w; gl_FragColor = burns(c * seen(at.z), 0.); return;
+          if (w > 1.5 && w < 2.5) { // a flame
+            float f = smoothstep(.02, .8, 1. - r2 - 1.15 * (n - .3) - .35 * (m - .4)) * (1. - u) * (1. - u) * smoothstep(0., .05, u + .02); if (f < .004) discard; float h = f * (1.25 - .5 * u); vec3 c = mix(mix(vec3(1.1, .13, .01), vec3(2.6, .8, .07), smoothstep(.1, .5, h)), vec3(4.6, 2.7, .75), smoothstep(.55, 1.05, h)) * min(1.25, h); float a = clamp(h * 1.5, 0., .92) * what.w * seen(at.z); gl_FragColor = heatOn > .5 ? burns(c * a, .35 * a) : vec4(c * a * (.55 + .8 * m), a); return; // what is in front hides what is behind it, or a hundred of them would only be white
           }
-          float body = smoothstep(.03, w < .5 ? .7 : .8, 1. - r2 - 1.05 * (n - .33) - .25 * (m - .4)), a = body * smoothstep(0., w > .5 && w < 1.5 ? .012 : .035, u) * pow(1. - u, 1.6) * (w < .5 ? .62 : w < 1.5 ? .5 : .3) * what.w; if (a < .004) discard; a *= seen(at.z);
+          float body = smoothstep(.03, w < .5 ? .7 : .8, 1. - r2 - 1.05 * (n - .33) - .25 * (m - .4)), a = body * smoothstep(0., w > .5 && w < 1.5 ? .012 : .035, u) * pow(1. - u, 1.6) * (w < .5 ? .62 : w < 1.5 ? .36 : .3) * what.w; if (a < .004) discard; a *= seen(at.z);
           float day = clamp(.42 + .42 * high + .3 * bulge + .9 * (n - .5), 0., 1.), fire = (w < .5 ? exp(-t * 4.) : w < 1.5 ? exp(-t * 26.) : 0.); vec3 up = mix(skyLight[0], vec3(dot(skyLight[0], vec3(.2126, .7152, .0722))), .6) * lift;
-          vec3 ink = w < .5 ? mix(vec3(.045, .04, .038), vec3(.17, .16, .155), smoothstep(.0, 9., t)) : w < 1.5 ? vec3(.86, .86, .87) : vec3(.72, .74, .76), c = ink * .33 * (up * (.5 + .5 * day) + sunLight * .58 * day * day) * expose + fire * mix(vec3(1.3, .2, .012), vec3(4.4, 2.2, .5), smoothstep(.3, .75, n + .3 * fire)) * (1. - .6 * r2);
+          vec3 ink = w < .5 ? mix(vec3(.045, .04, .038), vec3(.17, .16, .155), smoothstep(.0, 9., t)) : w < 1.5 ? vec3(.50, .50, .51) : vec3(.72, .74, .76), c = ink * .33 * (up * (.5 + .5 * day) + sunLight * .58 * day * day) * expose + fire * mix(vec3(1.3, .2, .012), vec3(4.4, 2.2, .5), smoothstep(.3, .75, n + .3 * fire)) * (1. - .6 * r2);
           gl_FragColor = heatOn > .5 ? vec4((w < 2.5 ? 300. : 0.) * fire * a, 0., 0., .35 * a) : vec4(c * a, a);
         }` }));
     this.frustumCulled = false;
