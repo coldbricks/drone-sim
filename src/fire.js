@@ -246,11 +246,12 @@ export class Fire {
 
   get busy() { return this.on; }
 
+  /** clock: the one of the air (dust.js, rested), everything else here gets the one of the physics. */
   tick(clock) {
     this.shared.clock.value = clock;
     if (this.puffs.busy) { this.puffs.send(); if (clock > this.puffs.last) this.puffs.clear(); else this.on = true; }
     if (!this.on) return;
-    for (const c of this.comets) { if (c.visible && c.own.flies.value && clock + rested.s > c.own.when.value.y + 1.5) c.own.flies.value = 0; /* nobody has seen it for a while */ if (c.visible && !c.own.flies.value && clock > c.own.when.value.y + 24) c.visible = false; }
+    for (const c of this.comets) { if (c.visible && c.own.flies.value && clock > c.own.when.value.y + 1.5) c.own.flies.value = 0; /* nobody has seen it for a while */ if (c.visible && !c.own.flies.value && clock > c.own.when.value.y + 24) c.visible = false; }
     if (this.embers.geometry.instanceCount && clock > this.embers.last + 0.5) this.embers.clear();
     if (this.trails.geometry.instanceCount && clock > this.trails.last) this.trails.clear();
     this.on = Boolean(this.embers.geometry.instanceCount + this.trails.geometry.instanceCount) || this.puffs.busy || this.comets.some((c) => c.visible);

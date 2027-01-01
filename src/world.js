@@ -363,7 +363,10 @@ export class World extends Touch {
   #first(from, dir, far = Infinity) {
     const { group, activeTiles } = this.tiles, ray = new Ray(from.clone(), dir.clone()).applyMatrix4(group.matrixWorldInverse), quick = [], slow = [];
     const add = (s) => { if (!this.#tree(s)) { slow.push(s.mesh); return; } if (!s.inverse) this.settle(s); quick.push(s); };
-    for (const { engineData: e } of activeTiles) if (e.scene && e.boundingVolume.intersectsRay(ray)) e.scene.traverse((m) => { const s = this.solids.get(m); if (s) add(s); });
+    if (this.open) { // a building belongs to one square of that map, but it may stand on the edge: the box of its square says nothing about it
+      const line = new Ray(from, dir);
+      for (const s of this.solids.values()) if (s.tile && activeTiles.has(s.tile) && (s.tile.engineData.boundingVolume.intersectsRay(ray) || line.intersectsSphere(_s.copy(s.mesh.geometry.boundingSphere).applyMatrix4(s.mesh.matrixWorld)))) add(s);
+    } else for (const { engineData: e } of activeTiles) if (e.scene && e.boundingVolume.intersectsRay(ray)) e.scene.traverse((m) => { const s = this.solids.get(m); if (s) add(s); });
     for (const s of this.solids.values()) if (!s.tile && s.mesh.visible) add(s);
     const best = this.cast(from, dir, Math.min(far, 1e6), false, quick, false)?.distance ?? Infinity, hits = new Raycaster(from, dir, 0, Math.min(far, best)).intersectObjects(slow, false), solid = this.gap?.used ? hits.filter((h) => !this.gap.at(h.point)) : hits, d = Math.min(best, ...solid.map((h) => h.distance));
     return d < Infinity ? d : null;
