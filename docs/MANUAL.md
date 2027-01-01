@@ -25,12 +25,12 @@ about 290 MB, all public domain (it needs `pip install pillow numpy`).
 
 Everything in this picture is public: aerial photos of the U.S. Geological Survey, New York State and the Department of Agriculture, the height of the ground, the outline and height of every building that OpenStreetMap or FEMA knows, the FAA's towers.
 The sim makes a map of it while you fly. A city you have never been to stands there after 20 to 30 seconds, the next time after six.
-Its sharp photos come in over the next half minute, closest first, and the trees a little later: every one of them stands where a laser found one. The sharp photos of New York are from April, brown and bare, so they get their green from the coarse ones, which are from summer. No key, no account, no limit, and nothing that stops at the end of the month. Up close it is plainer than Google's world: the walls are made up, bridges are flat,
+Its sharp photos come in over the next half minute, closest first, and the trees a little later: every one of them stands where a laser found one. The sharp photos of New York are from April, brown and bare, so they get their green from the coarse ones, which are from summer. No key, no account, no limit, and nothing that stops at the end of the month. What is finer than a dot of those photos the sim draws itself when you get close: grass, the grain of the asphalt, shingles, boards, bricks, bark, and windows that mirror the sky. The walls are made up, bridges are flat,
 and what a building looks like in real life nobody has told it. But all of it breaks.
 
-<img src="suburb.jpg" width="100%" alt="A suburban street on a summer day. One house is a burning heap of studs, siding and pink insulation, its neighbors, trees, mailboxes and trash cans still stand">
+<img src="suburb.jpg" width="100%" alt="A suburban yard on a summer day. Where a house stood lies a burning heap of studs, siding and pink insulation, pieces of it all over the lawn, and sheathing on the roof next door">
 
-<sub>A street near Albany, nine seconds after one bomb. Map data © OpenStreetMap contributors, aerial photos NYS ITS GIS, USDA NAIP and USGS, buildings FEMA.</sub>
+<sub>A street near Albany, a quarter of a minute after one bomb. Map data © OpenStreetMap contributors, aerial photos NYS ITS GIS, USDA NAIP and USGS, buildings FEMA.</sub>
 
 <img src="blackout.avif" width="100%" alt="A neighborhood at night. The street lamps and windows of one block flicker and go dark, the skyline behind it stays lit">
 

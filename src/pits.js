@@ -142,7 +142,7 @@ export class Pit {
       if (Math.abs(at[3 * i] - this.x) > far || Math.abs(at[3 * i + 2] - this.z) > far) continue;
       const h = this.at(at[3 * i], at[3 * i + 2]), y = high ? high[i] : at[3 * i + 1];
       if (h === null) continue;
-      const to = h - 0.08 - 0.35 * this.deep * Math.max(0, 1.15 - this.far(at[3 * i], at[3 * i + 2])); // its corners are farther apart: in between it would stick out of the bowl
+      const s = this.far(at[3 * i], at[3 * i + 2]), to = h - (s > 1.5 ? 0.05 : 0.08) - 0.35 * this.deep * Math.max(0, 1.15 - s); // its corners are farther apart: in between it would stick out of the bowl
       if (y <= to) continue;
       which.push(i);
       was.push(y);

@@ -48,21 +48,21 @@ function slope({ px, i0, j0, w, h, cell }, { top, corner, sink = 0, g }) {
 }
 
 /** it: { out: its outline in the frame, others: those of its neighbors that still stand, corner, sink, g: where the laser scan is counted from, how deep it stands and that scan (or nothing), top: how high its floor is, own: one of our own plans, deep: does the ground go up to its walls
- *  as long as it stands?, ramps, built: see #doorway(), seen: see crop(), luck }. Gives the mesh of the ground { at, index, normal, cover }, the heights of its corners as long as it stands and once it is open (stand, deep), and how high the ground is along its walls (rim: five numbers per square, see #level()). */
-export function plot({ out, others, corner, sink, g, top, own = false, deep = false, ramps = [], built = [], seen, rim = 3.2, luck = Math.random }) {
+ *  as long as it stands?, close: is the picture's ground as smooth as ours? Then ours lies right under it, or its holes look like pits; ramps, built: see #doorway(), seen: see crop(), luck }. Gives the mesh of the ground { at, index, normal, cover }, the heights of its corners as long as it stands and once it is open (stand, deep), and how high the ground is along its walls (rim: five numbers per square, see #level()). */
+export function plot({ out, others, corner, sink, g, top, own = false, deep = false, close = false, ramps = [], built = [], seen, rim = 3.2, luck = Math.random }) {
   const earth = slope(seen, { top, corner, sink, g }), X = out.map((p) => p[0]), Z = out.map((p) => p[1]);
   const step = (V) => { const w = Math.max(...V) - Math.min(...V) + 2 * FINE; return w / Math.ceil(w / Math.max(0.42, w / 130)); }, cell = 1.02 * Math.hypot(step(X), step(Z));
   const xs = lines(X), zs = lines(Z), nx = xs.length, m = nx * zs.length, at = new Float32Array(3 * m), shade = new Float32Array(2 * m), low1 = deep ? new Float32Array(m) : null, index = net(nx, zs.length);
   for (const [j, z] of zs.entries()) for (const [i, x] of xs.entries()) {
     const k = j * nx + i, is = within(out, x, z), d = is ? 0 : beside(out, x, z), h = is ? top : earth(x, z, d), house = !is && h > top + 0.4 && others.some((o) => within(o, x, z));
-    const low = ramped(ramps, x, z, is || house ? top - (own ? 0.16 : 0.03) + 0.05 * (luck() - 0.7) : h) - (is || house ? 0 : 0.1 + 0.02 * d);
+    const low = ramped(ramps, x, z, is || house ? top - (own ? 0.16 : 0.03) + 0.05 * (luck() - 0.7) : h) - (is || house ? 0 : close ? 0.02 + 0.005 * d : 0.1 + 0.02 * d);
     at.set([x, low, z], 3 * k);
     if (!is) shade.set([Math.min(1, Math.max(0, (d - 0.12) / 0.5)), 1], 2 * k); // until somebody knows better it is a lawn, in the color the picture has there (#soil)
     if (!is && !house && d < cell && top - low > 0.3) { const [u, v] = onto(out, x, z); at[3 * k] = u; at[3 * k + 2] = v; } // the floor lies higher than the street: the step down is inside of the wall, or its corners would stick out like teeth
     if (!deep) continue;
     low1[k] = low;
     if (house || d > 1.6 || (is && beside(out, x, z) > 0.6)) continue;
-    at[3 * k + 1] = ramped(ramps, x, z, earth(x, z, d, false)) - 0.06 - 0.03 * d; // and as long as it stands: right up to its walls
+    at[3 * k + 1] = ramped(ramps, x, z, earth(x, z, d, false)) - (close ? 0.02 + 0.005 * d : 0.06 + 0.03 * d); // and as long as it stands: right up to its walls
   }
   return { at, index, normal: normals(at, index), cover: shade, deep: low1, stand: deep ? Float32Array.from({ length: m }, (_, k) => at[3 * k + 1]) : null, rim: border({ out, others, built, earth, rim, cell: seen.cell }) };
 }

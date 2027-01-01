@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { looks } from '../src/facade.js';
+import { COURSES, Facades, PANE, looks, panes } from '../src/facade.js';
 import { dice } from '../src/house.js';
 import { dressed } from '../src/real.js';
 
@@ -37,4 +37,24 @@ test('what breaks out of a wall has the color of the wall on the map without Goo
   }
   const brick = wallColor({ kind: 'flats', seed: 3, floors: 7, made: 'brick' });
   assert.ok(brick[0] > 1.8 * brick[1] && brick[1] > brick[2] * 0.9, `brick is red: ${brick}`);
+});
+
+test('every wall says what it is made of, so the card can draw boards and bricks, and never on a window or its frame', () => {
+  const g = new Proxy({}, { get: (_, k) => (k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}), set: () => true }); // a canvas that forgets everything
+  const made = (plan) => {
+    const f = new Facades(g, [0, 0, 512, 64], { rows: 1, long: 32, size: 512, roll: dice(5) });
+    f.style({ seed: 8, floors: 2, made: '', ...plan });
+    const all = panes(f.glass, 512).subarray(0, 64 * 512), count = new Map();
+    for (const v of all) count.set(v, (count.get(v) ?? 0) + 1);
+    return { all, count };
+  };
+  for (const [plan, want] of [[{ kind: 'house' }, 'boards'], [{ kind: 'house', made: 'brick' }, 'brick'], [{ kind: 'school' }, 'brick'], [{ kind: 'church' }, 'stone'], [{ kind: 'works' }, 'sheet']]) {
+    const { all, count } = made(plan), marks = [...count.keys()].filter((v) => v > 0 && v < PANE.FIRST);
+    assert.deepEqual(marks, [COURSES[want]], `${plan.kind} ${plan.made ?? ''}`);
+    assert.ok(count.get(COURSES[want]) > 0.25 * all.length, 'most of the wall, and not a strip of it');
+    assert.ok([...count.keys()].some((v) => v >= PANE.FIRST), 'the windows are still windows');
+    for (let j = 1; j < 63; j++) for (let i = 1; i < 511; i++) { const o = j * 512 + i; if (all[o] >= PANE.FIRST) for (const q of [o - 1, o + 1, o - 512, o + 512]) assert.notEqual(all[q], COURSES[want], 'between the glass and the wall there is a frame'); }
+  }
+  assert.deepEqual([...made({ kind: 'parking' }).count.keys()].filter((v) => v > 0 && v < PANE.FIRST), [], 'concrete has no courses');
+  assert.ok(Math.max(...Object.values(COURSES)) / 255 < 0.05, 'so little that at night no wall glows, see shining() in light.js');
 });

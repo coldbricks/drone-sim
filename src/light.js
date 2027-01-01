@@ -5,11 +5,12 @@ import { BufferAttribute, BufferGeometry, DataTexture, DepthTexture, DoubleSide,
 import { AIR_PARS, SH, direction } from './air.js';
 import { CORNER } from './corners.js';
 import { DEVELOP } from './develop.js';
+import { chances } from './blocks.js';
 import { GAP } from './gap.js';
 import { WARM, heatUniforms } from './heat.js';
 import { GLOW, Glow } from './glow.js';
 import { GREENS } from './canopy.js';
-import { PAINT } from './facade.js';
+import { COURSES, PAINT } from './facade.js';
 import { SNOW, snowUniforms } from './snow.js';
 
 const WHITE = [0.94, 1.03, 0.95]; // Google's cameras see a little too much red and blue there
@@ -41,7 +42,7 @@ const SHINING = /* glsl */`
     }
     if (close < 1.) {
       vec2 way0 = normalize(vec2(-n.z, n.x) + 1e-5), cell = vec2(dot(p.xz, way0) / 3.2, high); float l = max(0., log2(max(meters * 1.7 / 3.2, 1e-3))), k = floor(l);
-      got += (1. - close) * min(1., (1. - PIC(at).a) * 1.55) * mix(paneField(cell, exp2(k)), paneField(cell, exp2(k + 1.)), l - k) * .75;
+      got += (1. - close) * min(1., max(0., .95 - PIC(at).a) * 1.6) * mix(paneField(cell, exp2(k)), paneField(cell, exp2(k + 1.)), l - k) * .75;
     }
     return got * power * mix(vec3(1., .57, .24), mix(vec3(1., .74, .43), vec3(.92, .96, 1.), smoothstep(.72, .95, tone)), smoothstep(.15, .7, tone));
   }`;
@@ -77,7 +78,8 @@ export const VERTEX = /* glsl */`
     #ifdef STACK
     layer = float(id); pane = vec2(0.);
     #ifdef USE_BATCHING
-    if (windows >= 0. && f.w > .02 && f.w < .1) { pane = vec2(abs(f.w - .04) < .01 ? 1. : .5, float((cornerRaw.x * 1664525u ^ cornerRaw.y * 1013904223u) >> 12 & 65535u) / 65536.); f.w = 0.; } // painted by the program, see WALL in shells.js
+    if (windows >= 0. && f.w > .02 && f.w < .1) { pane = vec2(abs(f.w - .04) < .01 ? 1. : f.w > .05 ? .65 : .5, float((cornerRaw.x * 1664525u ^ cornerRaw.y * 1013904223u) >> 12 & 65535u) / 65536.); f.w = 0.; } // painted by the program, see WALL in shells.js. .65: the trunk of a tree
+    else if (windows >= 0. && f.w < -.02 && f.w > -.1) pane.x = .1; // a roof with the color of the photo
     #endif
     #endif
     #ifdef FADE
@@ -223,6 +225,14 @@ const FRAGMENT = /* glsl */`
   ${LAMP}
   ${GLOW}
   ${GAP}
+  #ifdef LEAFY
+  #ifndef GAP
+  uniform highp sampler3D chances;
+  #endif
+  float still(float v) { return 1. - smoothstep(.16, .42, v); } // how much of a grain one still sees: v, a dot of the picture as a part of it
+  float seam(float f, float thick, float dot1) { float wide = max(thick, 1.4 * dot1), x = min(fract(f), 1. - fract(f)); return thick / wide * max(0., 1. - x / wide) * (1. - smoothstep(.3, .6, dot1)); } // lines at every whole number, thick: half of how wide they are. Thinner than a dot they get wider and fainter, or they would fall apart into dashes
+  vec4 grains(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.) - .5; } // four kinds of chance at once
+  #endif
   ${WARM}
   ${SNOW}
   ${STAINS}
@@ -239,7 +249,7 @@ const FRAGMENT = /* glsl */`
     if (opened(cameraPosition + way)) discard;
     // between the picture's own pixels: a curve through them instead of straight lines, so close things stay smooth and crisp
     vec2 px = at * 512., dx = dFdx(px), dy = dFdy(px); float near = 1. - smoothstep(.5, 1., max(dot(dx, dx), dot(dy, dy)));
-    vec3 c = PIC(at).rgb;
+    vec4 pic1 = PIC(at); vec3 c = pic1.rgb;
     if (near > 0.) {
       vec2 i = floor(px - .5) + .5, f = px - .5 - floor(px - .5), w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2;
       vec2 a = (i - 1.) / 512., b = (i + w2 / w12) / 512., d = (i + 2.) / 512.;
@@ -297,11 +307,12 @@ const FRAGMENT = /* glsl */`
     if (drawn > 0.) { c = mix(vec3(dot(ink0, LUMA)), ink0, ${PAINT.keep}) * vec3(${PAINT.tone.join()}); /* a camera set for daylight: white is white in the sun */ tree = leaf = wrap = lit = 0.; free = 1.; }
     #ifdef LEAFY
     // A crown is a few round shells with leaves painted on them. What makes it a tree: light and dark tufts, leaves, and an edge with gaps in it. Far away, where a tuft is smaller than a dot of the picture, it stays a ball.
-    float foot1 = length(fwidth(p)); vec3 green1 = GREENS[clamp(int(at.x * 512. / 56.), 0, 3)]; // see ROOM in plot.js
+    float foot1 = length(fwidth(p)), foot2 = sqrt(length(cross(dFdx(p), dFdy(p)))); vec3 wide1 = fwidth(p), green1 = GREENS[clamp(int(at.x * 512. / 56.), 0, 3)]; // see ROOM in plot.js
     if (wild > .97 && foot1 < .8) {
       vec3 q1 = p * vec3(1.05, 1.3, 1.05); float near1 = smoothstep(.8, .3, foot1), fine1 = smoothstep(.26, .09, foot1), leaf1 = smoothstep(.07, .025, foot1), tuft1 = snowGrain(q1);
       if (fine1 > 0.) { tuft1 = mix(tuft1, .55 * tuft1 + .45 * snowGrain(p * 3.1 + 17.), fine1); c = mix(c, mix(vec3(dot(green1, LUMA)), green1, .82) * vec3(.16, .172, .199), .8 * fine1); }
       if (leaf1 > 0.) tuft1 = mix(tuft1, .36 * tuft1 + .34 * snowGrain(p * 6.1 + 41.) + .3 * smoothstep(.2, .8, snowGrain(p * 13.7 + 5.)), leaf1);
+      if (foot1 < .02) tuft1 += smoothstep(.02, .006, foot1) * (.55 * grains(p * 27. + 3.).r + .5 * grains(p * 61.).g); // single leaves
       tuft1 = mix(tuft1, clamp(.5 + (tuft1 - .5) * 1.6, 0., 1.), max(fine1, leaf1)); // several of them on top of each other are all gray
       float rim1 = -dot(n, normalize(way)); // below zero it already faces away: that would be a dark line around the tree
       #if LEAFY > 1
@@ -309,6 +320,32 @@ const FRAGMENT = /* glsl */`
       #endif
       c *= mix(vec3(1.), mix(vec3(.2, .26, .3), vec3(1.78, 1.74, 1.38), tuft1 * (.45 + .55 * tuft1)), near1); // what is on top is young and yellow, and deep inside it is dark
       n = normalize(n + near1 * 1.15 * (vec3(snowGrain(q1 + 31.), .35 + snowGrain(q1 + 57.), snowGrain(q1 + 83.)) - .5) + leaf1 * .9 * (vec3(snowGrain(p * 8.1 + 3.), .5, snowGrain(p * 8.1 + 23.)) - .5));
+    }
+    for (int k1 = 0; k1 < 2; k1++) { if (k1 > 0 || abs(pane.x - .65) > .05 || foot1 > .1) break; // bark has furrows that run up the trunk. A loop, so Windows really skips it where there is none
+      vec3 q1 = (p + min(float(k1), 0.)) * vec3(12., 1.9, 12.); float near1 = smoothstep(.1, .025, foot1), deep1 = smoothstep(.22, .74, .62 * snowGrain(q1) + .38 * snowGrain(q1 * 2.6 + 7.));
+      c *= mix(1., mix(.42, 1.65, deep1), near1); n = normalize(n + near1 * (vec3(snowGrain(q1 + 31.), .5, snowGrain(q1 + 57.)) - .5)); }
+    // A dot of the photo is half a foot wide. What is finer than that one only sees from close up, and there it is made up: tufts and blades of grass, the grain of asphalt, and courses of shingles. Each goes as soon as it gets smaller than two dots of the picture.
+    for (int k2 = 0; k2 < 2; k2++) { if (k2 > 0 || wild > .02 || drawn > .5 || foot2 > .1 || n.y < .3 || heatOn > .5) break;
+      vec3 q2 = p + min(float(k2), 0.); float pitch2 = sqrt(max(0., 1. - n.y * n.y)), slate2 = step(.05, pane.x) * step(.17, pitch2); vec4 w2 = 1. - smoothstep(vec4(.16), vec4(.42), foot2 * vec4(4.3, 13., 41., 120.)); // foot2: a dot seen from the side is long and narrow
+      if (slate2 > .5) { // along the slope: every course five and a half inches, every tab a foot, none quite like the next
+        vec2 side2 = vec2(-n.z, n.x) / pitch2; float row2 = q2.y / pitch2 / .142, id2 = floor(row2), tab2 = dot(q2.xz, side2) / .305 + .5 * mod(id2, 2.), high2 = wide1.y / pitch2 / .142, long2 = dot(wide1.xz, abs(side2)) / .305;
+        vec4 own2 = texelFetch(chances, ivec3(vec3(floor(tab2), id2, 5.)) & 127, 0);
+        c *= (1. + .46 * (own2.r - .5) * still(.5 * max(high2, long2))) * (1. - .55 * seam(row2, .09, high2)) * (1. - .35 * seam(tab2, .022, long2) * still(.5 * high2)) * (1. + .5 * w2.w * grains(q2 * 120.).r);
+      } else {
+        vec4 a2 = grains(q2 * vec3(4.3, 1., 4.3)), b2 = grains(q2 * 13. + 5.), c2 = grains(q2 * 41. + 9.), d2 = grains(q2 * 120. + 3.); float lawn2 = leaf * step(pane.x, .05);
+        c *= exp2(dot(vec4(a2.r, b2.r, c2.r, d2.r) * w2, mix(vec4(.3, .3, .7, 1.1), vec4(1.1, 2.1, 2.9, 2.6), lawn2))) * mix(vec3(1.), vec3(1.16, 1.02, .74), clamp(lawn2 * (.5 * w2.y + 1.4 * b2.g * w2.y), 0., 1.));
+        n = normalize(n + mix(.22, 1., lawn2) * (vec3(b2.b, 0., b2.a) * w2.y + vec3(c2.b, 0., c2.a) * w2.z));
+      }
+    }
+    // and the same for walls: siding in boards, bricks with mortar between them, cut stone, sheet metal with ribs. Which it is stands in the picture, see COURSES in facade.js
+    float glass1 = step(.75, pane.x) * clamp((.92 - pic1.a) * 2.6, 0., 1.);
+    for (int k3 = 0; k3 < 2; k3++) { if (k3 > 0 || drawn < .5 || abs(pane.x - .65) < .05 || foot2 > .07 || abs(n.y) > .5 || heatOn > .5) break;
+      vec3 q3 = p + min(float(k3), 0.); float made3 = (1. - texelFetch(map, ivec3(clamp(ivec2(at * 512.), 0, 511), int(layer)), 0).a) * 255.; vec2 side3 = normalize(vec2(-n.z, n.x) + 1e-5); float along3 = dot(q3.xz, side3), long3 = dot(wide1.xz, abs(side3));
+      if (abs(made3 - ${COURSES.boards}.) < 1.5) c *= (1. - .6 * seam(q3.y / .127, .09, wide1.y / .127)) * (1. + .1 * (fract(q3.y / .127) - .5) * still(wide1.y / .127));
+      else if (abs(made3 - ${COURSES.brick}.) < 1.5 || abs(made3 - ${COURSES.stone}.) < 1.5) { // a brick is eight inches long and two and two thirds high with its joint, a cut stone two feet and one
+        bool brick3 = abs(made3 - ${COURSES.brick}.) < 1.5; vec2 size3 = brick3 ? vec2(.203, .0677) : vec2(.61, .305); float row3 = q3.y / size3.y, id3 = floor(row3), u3 = along3 / size3.x + .5 * mod(id3, 2.); vec2 dot3 = vec2(long3, wide1.y) / size3; vec4 own3 = texelFetch(chances, ivec3(vec3(floor(u3), id3, 9.)) & 127, 0);
+        c *= (1. + (brick3 ? .55 : .2) * (own3.r - .5) * still(.5 * max(dot3.x, dot3.y))) * (1. + .35 * still(foot2 * 90.) * grains(q3 * 90.).r); c = mix(c, vec3(.088, .089, .092) * (brick3 ? 1. : .8), .85 * max(seam(row3, .007 / size3.y, dot3.y), seam(u3, .007 / size3.x, dot3.x) * still(.5 * dot3.y))); }
+      else if (abs(made3 - ${COURSES.sheet}.) < 1.5) c *= 1. - .42 * seam(along3 / .305, .07, long3 / .305);
     }
     #endif
     #ifdef BARE
@@ -341,6 +378,12 @@ const FRAGMENT = /* glsl */`
     vec3 now = fromSky(skyLight, n), fill = vec3(dot(now, LUMA));
     now = mix(now, fill * vec3(.97, 1., 1.05), .88) * lift * free0 + sunLight * sunny + flashed(p, n) + lit0(p, n) + glowing(p, n); // a camera set for daylight, with the light that bounces between houses
     c *= now * expose * mix(vec3(1.), vec3(.95, .93, 1.2), calm);
+    #ifdef LEAFY
+    if (glass1 > 0.) { // a pane mirrors the sky, the more the flatter one looks at it, and flashes when the sun is right. None of them hangs quite straight
+      vec3 eye1 = normalize(way), n1 = normalize(n + .05 * grains(p * .37).rgb), r1 = reflect(eye1, n1); float f1 = glass1 * (.06 + .94 * pow(1. - max(0., -dot(eye1, n1)), 5.));
+      c = mix(c, fromSky(skyLight, r1) * lift * expose * .3183, f1) + sunLight * expose * (clear * built * f1 * 90. * pow(max(0., dot(r1, airSun)), 1400.));
+    }
+    #endif
     #ifdef STACK
     { float foot9 = max(length(dx), length(dy)), meters9 = length(fwidth(p)); if (windows > 0. && pane.x > .75) c += shining(p, face.xyz, foot9, meters9) * 1.35; }
     #endif
@@ -529,6 +572,7 @@ export class Light {
     this.holes.defines = { CAST: 1, GAP: 1 };
     this.blocks = new BlockShade(renderer, u, this.caster, size);
     this.map = { value: null };
+    if (leafy) u.chances = { value: chances() };
     u.fades = { value: null }; // see onedraw.js
     u.hollow = { value: 0 }; // is Google's picture open somewhere, see setHoles()
     // the last ones: they take everything the others put into the uniforms. A shader that may leave out spots costs twice as much, because the card cannot skip what is hidden

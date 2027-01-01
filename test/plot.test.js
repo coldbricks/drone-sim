@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LAST, ROOM, SIZE, cover, frame, ground, latOf, lonOf, packed, reach, tileOf, town } from '../src/plot.js';
-import { Sheet, humps, shell, tree } from '../src/shells.js';
+import { ROOF, Sheet, TRUNK, humps, shell, tree } from '../src/shells.js';
 
 const style = { long: 32, gap: 3, at: (row, m, v) => [m / 32, v] }, how = { put: (u, v) => [u, v], y: 0, low: 1, style, roof: (x, z) => [0.5 + x / 200, 0.5 + z / 200], plain: [0, 0] };
 /** Every triangle of a sheet: its middle, which way it faces, and what its corners say about that. */
@@ -53,6 +53,21 @@ test('a tree is round, stands on its spot and looks outward', () => {
   const crown = f.filter((q) => q.at[1] > 9.5);
   assert.ok(crown.length > 60 && crown.filter((q) => (q.at[0] - 10) * q.way[0] + (q.at[1] - 11.5) * q.way[1] + (q.at[2] + 3) * q.way[2] > 0).length > 0.8 * crown.length);
   assert.ok(Math.max(...s.p.filter((_, i) => i % 3 === 1)) < 18.5 && s.t.every((v) => v >= 0 && v <= 1));
+});
+
+test('a trunk is wide at its foot, and a roof says that it is one', () => {
+  let n = 0.37;
+  const s = new Sheet();
+  tree(s, 10, 5, -3, { h: 12, r: 3, low: 3, roll: () => (n = (n * 0.7 + 0.311) % 1), leaf: (u, v) => [u, v], bark: [0, 0] });
+  const wood = [], all = s.p.length / 3;
+  for (let i = 0; i < all; i++) if (s.n[4 * i + 3] === Math.round(TRUNK * 127)) wood.push({ y: s.p[3 * i + 1] - 5, r: Math.hypot(s.p[3 * i] - 10, s.p[3 * i + 2] + 3) });
+  const at = [...new Set(wood.map((q) => q.y.toFixed(2)))].map(Number).sort((a, b) => a - b), wide = at.map((y) => wood.find((q) => Math.abs(q.y - y) < 0.01).r);
+  assert.ok(at[0] < 0 && at.at(-1) > 3, 'from under the ground up into the crown');
+  assert.ok(wide.every((r, k) => !k || r < wide[k - 1]) && wide[0] > 2 * wide.at(-1), wide.join());
+  for (const f of faces({ ...s, ix: s.ix.slice(-3 * 20) })) assert.ok((f.at[0] - 10) * f.way[0] + (f.at[2] + 3) * f.way[2] > 0, 'its bark is outside');
+  const walls = new Sheet(), roofs = new Sheet();
+  shell({ walls, roofs }, wings([{ box: [-6, -4, 6, 4], floors: 2, kind: 'gable', way: 0, rise: 2 }]), how);
+  assert.ok(roofs.n.filter((_, i) => i % 4 === 3).every((v) => v === Math.round(ROOF * 127)) && !walls.n.filter((_, i) => i % 4 === 3).includes(Math.round(ROOF * 127)));
 });
 
 test('the ground lies where it is on Earth, and the piece next to it begins where it ends', () => {

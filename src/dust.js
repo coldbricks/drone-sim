@@ -106,10 +106,11 @@ const FLIGHT = /* glsl */`
         own = corner * s * .5; own.z *= 1.15 - .75 * abs(corner.x);
       #endif
       own *= big; big = 1.; }
-    else { s = vec3(1., made == 13 ? .24 : .62 + .3 * luck(id + 4.), .8); own = normalize(corner + rough * .5) * s * .5 * (.8 + .5 * rough.y + .3); own *= big; big = 1.; } // a crumb
+    else if (made == 7) { s = vec3(1., 1., .45 + .5 * luck(id + 2.)); own = corner * s * .5; vec2 r = vec2(luck(dot(corner.xz, vec2(5.1, 17.7)) + id), luck(dot(corner.xz, vec2(9.1, 3.7)) + id)) - .5; own.xz += r * .5; own *= big; own.y = corner.y * .0065; big = 1.; } // drywall: flat, and half an inch thick
+    else { s = vec3(1., made == 13 ? .24 : .62 + .3 * luck(id + 4.), .8); own = (corner * .5 + normalize(corner + rough * .6) * .55 + rough * .13) * s * .5 * (.95 + .4 * rough.y); own *= big; big = 1.; } // a crumb: broken off a slab, so there is something of a box in it
     own *= big; vec3 k = normalize(vec3(kind.w - .5, fract(kind.w * 7.1) - .5, fract(kind.w * 13.7) - .5) + 1e-4); float turn = (4. + 22. * fract(kind.w * 5.3)) * (f + .15 * (1. - exp(-6. * after))) + kind.w * 40.;
-    float flat0 = smoothstep(0., .12, after), low = made == 5 || made == 9 ? .004 : made == 0 ? .032 : made == 2 ? .03 * kind.x : made == 13 ? .1 * kind.x : .28 * kind.x; vec3 spun = roll(own, k, turn), lying = roll(own, vec3(0., 1., 0.), id); // at the end it lies on its side
-    at.y = max(at.y, fast.w + low * flat0 + .002); return at + mix(spun, lying, made == 1 || made == 6 || made == 7 ? 0. : flat0);
+    float flat0 = smoothstep(0., .12, after), low = made == 5 || made == 9 ? .004 : made == 7 ? .007 : made == 0 ? .032 : made == 2 ? .03 * kind.x : made == 13 ? .1 * kind.x : .28 * kind.x; vec3 spun = roll(own, k, turn), lying = roll(own, vec3(0., 1., 0.), id); // at the end it lies on its side
+    at.y = max(at.y, fast.w + low * flat0 + .002); return at + mix(spun, lying, made == 1 || made == 6 ? 0. : flat0);
   }`;
 
 /** How high the ground is where something comes down that flies off from x, y, z like this. floor: that height, or a function that knows it for every spot. */
@@ -194,7 +195,7 @@ export class Bits extends Group {
           .replace('#include <begin_vertex>', 'vec3 transformed = flight(position, vOwn); vTone = kind.z; vLuck = kind.w;');
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PHOTO}\nflat varying float vTone; flat varying float vLuck; varying vec3 vOwn;`)
           .replace('#include <color_fragment>', `int k0 = int(vTone); if (k0 == 14) k0 = 5; vec3 a0 = abs(cross(dFdx(vOwn), dFdy(vOwn))); vec2 uv0 = a0.x > a0.y && a0.x > a0.z ? vOwn.zy : a0.y > a0.z ? vOwn.xz : vOwn.xy; int p0 = k0 == 2 ? P_LUMBER : k0 == 1 || k0 == 13 ? P_BROKEN : k0 == 7 ? P_PLASTER : P_ROCK;
-            vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : k0 == 10 ? mix(vec3(.066, .046, .030), vec3(.17, .12, .076), vLuck * vLuck) : k0 == 11 ? vec3(.72, .79, .82) : k0 == 12 ? vec3(.022, .016, .010) : k0 == 13 ? vec3(.075, .073, .070) : vec3(.52, .50, .46), pic0 = texture(skinA, vec3(uv0 / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0];
+            vec3 own0 = k0 == 0 ? vec3(.24, .105, .070) : k0 == 1 ? vec3(.27, .26, .235) : k0 == 2 ? vec3(.36, .235, .12) : k0 == 3 || k0 == 8 ? vec3(.25, .27, .29) : k0 == 5 ? vec3(.30, .38, .40) : k0 == 6 ? vec3(.29, .275, .24) : k0 == 9 ? mix(vec3(.030, .062, .012), vec3(.115, .135, .030), vLuck) : k0 == 10 ? mix(vec3(.066, .046, .030), vec3(.17, .12, .076), vLuck * vLuck) : k0 == 11 ? vec3(.72, .79, .82) : k0 == 12 ? vec3(.022, .016, .010) : k0 == 13 ? vec3(.075, .073, .070) : vOwn.y < 0. ? vec3(.30, .275, .235) : vec3(.50, .485, .45), pic0 = texture(skinA, vec3(uv0 * (k0 == 1 || k0 == 6 || k0 == 10 || k0 == 13 ? 3.4 : 1.) / SKIN[p0].xy + vec2(vLuck * 7.3, vLuck * 3.1), p0)).rgb / MEAN[p0]; pic0 = pow(pic0, vec3(1.25));
             diffuseColor.rgb = own0 * (k0 == 5 || k0 == 9 || k0 == 11 || k0 == 12 ? vec3(1.) : min(pic0, vec3(1.9))) * (.72 + .56 * fract(vTone));`)
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = k0 == 5 ? .05 : k0 == 11 ? .3 : k0 == 12 ? .12 : .9;');
       };

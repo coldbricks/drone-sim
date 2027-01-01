@@ -52,6 +52,8 @@ export function wallColor(plan) {
 
 /** Panes: which dots of the picture are glass, and of which window: that is what shines at night (light.js). 0: none, otherwise FIRST + STEP times its number, 0 to 11. */
 export const PANE = { FIRST: 100, STEP: 12, MOST: 12, LAMP: 250 }; // LAMP: shines all night, whoever is at home
+/** In the same place stands what the rest of a wall is made of, in very small numbers: from close up the card draws its boards and bricks itself, a dot of the picture is two inches wide (light.js). */
+export const COURSES = { boards: 3, brick: 6, stone: 9, sheet: 12 };
 /** Fills them in: boxes [x, y, wide, high, value] in dots, later ones over earlier ones. */
 export function panes(boxes, size) {
   const out = new Uint8Array(size * size);
@@ -71,6 +73,8 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll, glass, from = 0) {
   g.save();
   g.beginPath(); g.rect(x0, y0, w, h); g.clip();
   g.fillStyle = base; g.fillRect(x0, y0, w, h);
+  const courses = COURSES[brick ? 'brick' : made === 'brick' ? 'stone' : made];
+  if (courses) glass?.push([x0, y0, w, h, courses]);
   if (made === 'boards' && !brick) for (let y = 0; y < h; y += Math.max(2, h / 22)) { g.fillStyle = `rgba(0,0,0,${0.05 + 0.05 * roll()})`; g.fillRect(x0, y0 + y, w, Math.max(0.6, h / 90)); }
   if (brick || made === 'stone') { const s = brick ? 2 : 5; for (let k = 0; k < w * h / (s * s * 5); k++) { g.fillStyle = roll() < 0.5 ? 'rgba(0,0,0,.09)' : 'rgba(255,235,215,.09)'; g.fillRect(x0 + Math.floor(roll() * w / s) * s, y0 + Math.floor(roll() * h / s) * s, s * (1 + roll()), s * 0.8); } }
   if (made === 'sheet') for (let x = 0; x < w; x += Math.max(2, 0.35 * m)) { g.fillStyle = 'rgba(0,0,0,.07)'; g.fillRect(x0 + x, y0, Math.max(0.7, 0.05 * m), h); }
@@ -80,7 +84,7 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll, glass, from = 0) {
     const seen = roll() < few, lit = roll();
     if (!seen) continue;
     const a = x0 + (c - wide / 2) * m, b = y0 + (1 - hi) * h, ww = wide * m, hh = (hi - lo) * h, t = Math.max(1, 0.09 * m);
-    if (run) { g.fillStyle = run; g.fillRect(a, y0, ww, h); } else { g.fillStyle = trim; g.fillRect(a - t, b - t, ww + 2 * t, hh + 2.2 * t); }
+    if (run) { g.fillStyle = run; g.fillRect(a, y0, ww, h); glass?.push([a, y0, ww, h, 0]); } else { g.fillStyle = trim; g.fillRect(a - t, b - t, ww + 2 * t, hh + 2.2 * t); glass?.push([a - t, b - t, ww + 2 * t, hh + 2.2 * t, 0]); }
     const sky = g.createLinearGradient(0, b, 0, b + hh), deep = dark ? 0.35 : 1;
     if (dark) { sky.addColorStop(0, '#15171a'); sky.addColorStop(1, '#2a2c2e'); } else if (made === 'glass') { sky.addColorStop(0, mix('#9db7c6', 0.72 + 0.3 * lit)); sky.addColorStop(1, mix('#3f535e', 0.8 + 0.3 * lit)); } else { sky.addColorStop(0, mix('#5e6f79', 0.55 + 0.5 * lit)); sky.addColorStop(0.55, mix('#2b343a', 0.8 + 0.3 * lit)); sky.addColorStop(1, '#1d2326'); }
     g.fillStyle = sky;
@@ -89,7 +93,7 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll, glass, from = 0) {
     if (!dark && !run && made !== 'glass' && lit > 0.62) { g.fillStyle = `rgba(226,220,204,${0.35 + 0.4 * (lit - 0.62)})`; const d = (0.25 + 0.5 * roll()) * hh; g.fillRect(a, b, ww, d); } // a blind
     g.fillStyle = trim;
     if (deep > 0.5) { const n = Math.max(1, Math.round(wide / 1.1)); for (let i = 1; i < n; i++) { g.fillRect(a + ww * i / n - t / 3, b, Math.max(0.8, t * 0.66), hh); if (glass && m > 6) glass.push([a + ww * i / n - t / 3, b, Math.max(1, t * 0.66), hh, 0]); } if (kind === 'house' || kind === 'flats') g.fillRect(a, b + hh * 0.5 - t / 3, ww, Math.max(0.8, t * 0.66)); }
-    if (kind === 'house' && color % 3 === 0) { g.fillStyle = mix(base, 0.45); g.fillRect(a - t - 0.34 * m, b, 0.3 * m, hh); g.fillRect(a + ww + t + 0.04 * m, b, 0.3 * m, hh); } // shutters
+    if (kind === 'house' && color % 3 === 0) { g.fillStyle = mix(base, 0.45); for (const x of [a - t - 0.34 * m, a + ww + t + 0.04 * m]) { g.fillRect(x, b, 0.3 * m, hh); glass?.push([x, b, 0.3 * m, hh, 0]); } } // shutters
     g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(a, b, ww, Math.max(1, hh * 0.05));
   }
   const foot = g.createLinearGradient(0, y0 + h * 0.86, 0, y0 + h); foot.addColorStop(0, 'rgba(0,0,0,0)'); foot.addColorStop(1, 'rgba(0,0,0,.10)'); g.fillStyle = foot; g.fillRect(x0, y0 + h * 0.86, w, h * 0.14);

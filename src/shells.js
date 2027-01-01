@@ -40,7 +40,7 @@ export function trim(from, to, share) {
 }
 
 /** What the program painted itself says so where others say how rough they are: its colors are those of the thing, without any light, not like in a photo (light.js). WALL: there may be windows in it, PLAIN: there are none. */
-export const WALL = 5 / 127, PLAIN = 3 / 127, TRUNK = 8 / 127; // TRUNK: goes with the trees when only the ground counts
+export const WALL = 5 / 127, PLAIN = 3 / 127, TRUNK = 8 / 127, ROOF = -6 / 127; // TRUNK: goes with the trees when only the ground counts. ROOF: has the color of the photo like the ground, but shingles instead of grass
 const OUT = 0.35; // how far a roof goes over the wall
 
 /** One wall from a to b, the outside to the left of the way, from y0 up to y1. style: { row(floor): which strip of the picture, long: how many meters a strip shows, gap, at(row, meters, 0 to 1 from the bottom): the spot in the picture }. H: how high a floor is, foot: where the lowest one begins. */
@@ -70,13 +70,13 @@ const area = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; ret
 export function shell({ walls, roofs }, plan, { put, y, low = 1.5, style, roof, plain, few = false }) {
   const { kind, poly: p, base = 0, H, floors } = plan, top = (q, h) => { const [x, z] = put(q[0], q[1]); return [x, y + h, z]; }, flat = (list) => list.map((q) => roof(q[0], q[2]));
   /** A piece of roof: corners in its own measure with their height, going around to the left as seen from above. */
-  const slab = (list) => { const at = list.map(([u, v, h]) => top([u, v], h)); roofs.face(at, flat(at)); };
+  const slab = (list) => { const at = list.map(([u, v, h]) => top([u, v], h)); roofs.face(at, flat(at), ROOF); };
   /** Upright walls over an outline with a flat roof. The outside is to the left of the way when it goes around to the right. */
   const block = (q, y0, y1, { crown = 0.5, foot = base, paint = style, h = H } = {}) => {
     const way = area(q) > 0 ? q.toReversed() : q;
     way.forEach((a, i) => wall(walls, put(...a), put(...way[(i + 1) % way.length]), y + y0, y + y1 + crown, { foot: y + foot, H: h, style: paint, few }));
     const flat2 = way.map((a) => new Vector2(...a)), at = way.map((a) => top(a, y1 + crown * 0.6)), first = roofs.p.length / 3;
-    at.forEach((a) => roofs.corner(...a, ...roof(a[0], a[2]), 0, 1, 0));
+    at.forEach((a) => roofs.corner(...a, ...roof(a[0], a[2]), 0, 1, 0, ROOF));
     const turned = area(way) < 0; // seen from above, z points down in the picture
     for (const [a, b, c] of ShapeUtils.triangulateShape(flat2, [])) roofs.ix.push(...(ShapeUtils.area([flat2[a], flat2[b], flat2[c]]) < 0 === turned ? [first + a, first + b, first + c] : [first + a, first + c, first + b]));
   };
@@ -193,7 +193,7 @@ export function tree(out, x, y, z, { h, r, low, fir = false, roll, leaf, bark, f
     for (const [i, j, k] of f) out.ix.push(first + i, first + j, first + k);
   }
   if (few || low < 0.8) return;
-  const w = 0.1 + 0.014 * h, n = 3, at = out.p.length / 3;
-  for (let i = 0; i < n; i++) for (const q of [-0.6, low + 0.35 * tall]) out.corner(x + w * Math.cos(2.1 * i), y + q, z + w * Math.sin(2.1 * i), ...bark, Math.cos(2.1 * i), 0, Math.sin(2.1 * i), TRUNK);
-  for (let i = 0; i < n; i++) { const p = at + 2 * i, q = at + 2 * ((i + 1) % n); out.ix.push(p, p + 1, q, q, p + 1, q + 1); }
+  const w = 0.1 + 0.014 * h, n = 5, at = out.p.length / 3, rings = [[-0.5, 1.7], [0.5, 1.08], [low + 0.35 * tall, 0.66]], m = rings.length; // wide at its foot, and thinner toward the crown
+  for (let i = 0; i < n; i++) { const a = a0 + i * 2 * Math.PI / n, c = Math.cos(a), s = Math.sin(a); for (const [q, wide1] of rings) out.corner(x + w * wide1 * c, y + q, z + w * wide1 * s, ...bark, c, 0, s, TRUNK); }
+  for (let i = 0; i < n; i++) for (let k = 0; k + 1 < m; k++) { const p = at + m * i + k, q = at + m * ((i + 1) % n) + k; out.ix.push(p, p + 1, q, q, p + 1, q + 1); }
 }

@@ -63,6 +63,7 @@ const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
 export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25, tnt: 600 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true, tnt: 2600, rock: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true, tnt: 170 }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true, tnt: 60 }, rocket: true }, { name: 'CLUSTER', mass: 430, r: 0.26, color: 0xcfc9b4, boom: { reach: 5.5, out: 18, tnt: 6 }, split: { n: 26, high: 64, long: 44, wide: 15, roll: 0.34 } }, { name: 'LASER', mass: 0, color: 0xff5a26, laser: 5 }, { name: 'ROD', mass: 9000, r: 0.15, color: 0xffd9a0, boom: { reach: 13, out: 32, tnt: 4000, rock: true }, rod: true }, { name: 'THE BIG ONE', mass: 9800, r: 0.62, color: 0x4d5235, boom: { reach: 48, out: 46 } }, { name: 'BLACK HOLE', mass: 3000, r: 0.34, color: 0x050507, boom: { reach: 9, out: 12 }, hole: { reach: 46, long: 7 } }, { name: 'TORNADO', mass: 0, color: 0x8a8f94, twister: { r: 15, v: 98, long: 30, speed: 13 } }, { name: 'BUNKER BUSTER', mass: 13600, r: 0.62, color: 0x6b6f66, boom: { reach: 17, out: 32, tnt: 1500 }, drill: { fast: 170, late: 0.55 } }];
 /** Where a blow is: one spot, or every few meters along a line. */
 const along = ({ p, to }) => { if (!to) return [p]; const n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - p[k])) / 3)); return Array.from({ length: n + 1 }, (_, j) => p.map((v, k) => v + (to[k] - v) * j / n)); };
+const SHREDS = { [MADE.brick]: [0.12, 0.8], [MADE.concrete]: [0.14, 0.7], [MADE.stone]: [0.13, 0.7], [MADE.wood]: [0.34, 0.14], [MADE.plaster]: [0.17, 0.1], [MADE.glass]: [0.09, 0.1], [MADE.sheet]: [0.12, 0.2], [MADE.steel]: [0.09, 0.3] }; // what an explosion tears out of a wall: how large, and how flat
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 const AWAY = Symbol('away'); // what somebody in the line says when the physics does not know the place anymore, see #placed
@@ -279,7 +280,7 @@ export class Wreck {
   /** told: crash(speed) when the drone ran into something, hit(strength, material, place) for the ears. */
   constructor({ world, light, renderer, terrain, told, ask, soil = null, fine = true }) { // fine: is there room for sharp surfaces on the graphics card?
     Object.assign(this, { world, light, renderer, terrain, told, fine });
-    const cube = chances();
+    const cube = light.uniforms.chances?.value ?? chances();
     this.gap = world.gap = new Gap(renderer, cube, MANY ? 34 : fine ? 20 : 8); // so many pages each way: 1,156 of them take 265 MB
     this.town = new Town(ask, { read: readScan, changed: (ids) => this.#forget(ids), over: (lat, lon) => this.#ask({ do: 'spans', lat, lon }, this.cook).then((d) => d.spans) });
     this.town.scanned = (row, col) => world.open?.anew(row, col); // now the map shows the trees, too
@@ -392,7 +393,8 @@ export class Wreck {
       dressed(s);
       Object.assign(s.uniforms, this.skins.uniforms, meadow);
       s.vertexShader = plain(s.vertexShader).replace('#include <common>', '#include <common>\nattribute float kind; attribute vec3 yard; attribute vec2 cover; varying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;').replace('#include <begin_vertex>', '#include <begin_vertex>\nspot = position; up0 = normal; what = kind; yard0 = yard; cover0 = cover;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;\n${PHOTO}
+      s.fragmentShader = s.fragmentShader.replace('open(sunDepth, sunBox, inWorld, outward', 'open(sunDepth, sunBox, inWorld + vec3(0., .3, 0.), outward') // the map's ground ends in rags above ours, and left black spots between them
+        .replace('#include <common>', `#include <common>\nvarying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;\n${PHOTO}
           uniform sampler2D meadow; uniform vec4 meadowBox;
           /** What color Google's ground has at a spot. Where something stood it goes on from all sides: the coarser mipmaps know what lies around the gap. */
           vec4 lawn(vec2 p) {
@@ -404,7 +406,7 @@ export class Wreck {
           Skin s0 = photo(k0, on0, dFdx(on0), dFdy(on0), vec3(0., 0., 1.), vec3(0., 0., 1.), 0.); diffuseColor.rgb = k0 == P_RUBBLE ? dye(s0.color, P_RUBBLE, pit0 ? yard0 : vec3(.155, .125, .092), pit0 ? .93 : .85) : k0 == P_ROCK ? dye(s0.color, P_ROCK, vec3(.17, .15, .125), .7) : k0 == P_CONCRETE && yard0.x > 0. ? dye(s0.color, P_CONCRETE, yard0, .85) : s0.color * .8; ownShut = s0.shut; vec2 lean0 = s0.lean.xy;
           vec2 at1 = spot.xz, dx1 = dFdx(at1), dy1 = dFdy(at1); vec3 yard1 = yard0; vec2 cover1 = cover0;
           if (slab0) { vec3 tar0 = yard0; if (meadowBox.w > .5) { vec4 l1 = lawn(at1); if (l1.a > 0.) tar0 = l1.rgb; } diffuseColor.rgb = dye(s0.color, P_BROKEN, wall0 ? yard0 * .6 : tar0, .9); lean0 *= .5; } // its color is the one it has in the picture, and where it broke it is black
-          if ((pit0 || slab0) && cover0.x > .01) { float lump0 = s0.color.g / MEAN[P_RUBBLE].g; vec2 c0 = floor(spot.xz * 9.); float luck0 = fract(sin(dot(c0, vec2(12.99, 78.23))) * 43758.5); if (cover0.x > .18 + .42 * clamp(lump0 - .35, 0., 1.3) + .3 * luck0) discard; } // what was thrown out lies there in crumbs
+          if ((pit0 || slab0) && cover0.x > .01) { float lump0 = s0.color.g / MEAN[P_RUBBLE].g; float luck0 = smoothstep(.2, .8, snowGrain(vec3(spot.x * 7., 1.7, spot.z * 7.))); if (cover0.x > .18 + .42 * clamp(lump0 - .35, 0., 1.3) + .3 * luck0) discard; } // what was thrown out lies there in crumbs
           if (pit0 || slab0) cover1.x = 0.;
           if (meadowBox.w > .5 && what < .1) { vec4 l0 = lawn(at1); if (l0.a > 0.) { yard1 = l0.rgb; cover1.y = smoothstep(1.02, 1.2, l0.g / max(max(l0.r, l0.b), 1e-4)); } }
           if (cover1.x > .004) { // around the house it is what the picture shows there
@@ -1277,10 +1279,18 @@ export class Wreck {
     const bits = (n, big, flat, made) => this.bits.burst(n, [x, y, z], [0.1 * reach, 0.05 * reach, 0.1 * reach], null, [0, 0.35 * out, 0], 0.8 * out, big, flat, made, ground, at);
     if (!this.film) for (const b of this.built) if (b.shape?.oil && !b.burns && Math.hypot(b.at[0] - x, b.at[2] - z) < b.shape.r + reach) b.heat = at + 1.5; // if it leaks, it burns
     if (gas) { bits(46, 0.1, 0.2, MADE.sheet); bits(60, 0.07, 0.35, MADE.plastic); } // a car, and nothing else
-    else if (!wet) bits(this.built.some((b) => !b.trees && !b.car && b.n && Math.hypot(b.at[0] - x, b.at[2] - z) < b.size + reach) ? 240 : 40, 0.14, 0.7, MADE.concrete);
+    else if (!wet) for (const [made, n] of this.#torn(x, z, reach)) bits(n, ...SHREDS[made] ?? SHREDS[MADE.concrete], made);
     if (soil) this.bits.burst(Math.round(6 * reach), [x, floor + 0.2, z], [0.12 * reach, 0.1, 0.12 * reach], null, [0, 1.5 * out, 0], 1.1 * out, 0.02 * reach, 0.7, EARTH, ground, at); // clods that go far
     this.loud = 1;
     this.#says.boom(this.#out(_v.set(x, y, z)).clone(), reach, out, wet, Boolean(gas));
+  }
+
+  /** What flies out of an explosion, and how much of each: what the building next to it is made of. Gives a map, material -> how many. */
+  #torn(x, z, reach) {
+    const L = this.blocks.look.image.data, out = new Map(), near = this.built.filter((b) => !b.trees && !b.car && b.n && b.first !== undefined && Math.hypot(b.at[0] - x, b.at[2] - z) < b.size + reach);
+    if (!near.length) { const kind = this.town.near(x, z, 0.5 * reach)[0]?.home.plan?.kind; return new Map(!kind ? [[MADE.stone, 40]] : kind === 'house' || kind === 'shed' ? [[MADE.wood, 70], [MADE.plaster, 40], [MADE.brick, 14]] : [[MADE.concrete, 90], [MADE.plaster, 24], [MADE.glass, 24]]); }
+    for (let k = 0; k < 48; k++) { const b = near[Math.floor(Math.random() * near.length)], made = L[16 * (b.first + Math.floor(Math.random() * b.n)) + 3], m = SHREDS[made] ? made : MADE.concrete; out.set(m, (out.get(m) ?? 0) + 5); }
+    return out;
   }
 
   /** What real explosives look like, after footage of 1,300 pounds of them on a field: white for an instant, flames for three pictures, and then it is black, because there is not enough oxygen in TNT to burn its own soot. It shoots
@@ -3447,7 +3457,7 @@ export class Wreck {
     const shape = this.town.plan(home), { out, corner, sink = 0, ramps = [], built = [] } = home, X = out.map((p) => p[0]), Z = out.map((p) => p[1]), room = WIDE + 9, off = (g) => Math.max(Math.abs(g.x - home.x), Math.abs(g.z - home.z));
     if (shape.floor) return { dirt: await this.#under2(home, top), rim: null };
     const lands = this.#spanning(home.x, home.z, home.r + room).sort((a, b) => off(b) - off(a)).map((g) => g.land), seen = crop(lands, 2 * HALF / SIZES.grid, [Math.min(...X) - room, Math.min(...Z) - room, Math.max(...X) + room, Math.max(...Z) + room]);
-    const { at, index, normal, cover, deep, stand, rim } = await this.world.work({ job: 'plot', out, others: this.#next2(home).map((o) => o.out), corner, sink, g: shape.own ? null : home.b.scan?.g ?? null, top, own: Boolean(shape.own), deep: Boolean(shape.land), ramps, built, seen }, [seen.px.buffer]);
+    const { at, index, normal, cover, deep, stand, rim } = await this.world.work({ job: 'plot', out, others: this.#next2(home).map((o) => o.out), corner, sink, g: shape.own ? null : home.b.scan?.g ?? null, top, own: Boolean(shape.own), deep: Boolean(shape.land), close: Boolean(this.world.open), ramps, built, seen }, [seen.px.buffer]);
     const g = new BufferGeometry(), n = at.length / 3;
     for (const [name, a, k] of [['position', at, 3], ['normal', normal, 3], ['kind', new Float32Array(n), 1], ['yard', new Float32Array(3 * n), 3], ['cover', cover, 2]]) g.setAttribute(name, new BufferAttribute(a, k)); // garden() knows more about the last two
     for (let i = 0; i < n; i++) g.attributes.yard.setXYZ(i, ...LAWN);
