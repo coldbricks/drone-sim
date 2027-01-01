@@ -8,6 +8,7 @@ import { BLOCKS, OPEN } from './light.js';
 import { PROPS, heads2, pictureOf } from './props.js';
 import { shape } from './scans.js';
 import { picture } from './pictures.js';
+import { shown } from './sparing.js';
 
 export const NAMES = Object.keys(PROPS);
 const ROOM = { near: 160, less: 320, far: 768 }, NEAR = 150, LESS = 44; // how many of one kind at most, and how many pixels high something has to be for the finer shapes
@@ -69,6 +70,7 @@ export class Stands {
         if (from.index) g.setIndex(from.index);
         k[level] = this.#list(g, ROOM[level], { spot: 4, how: 4 });
         const mesh = new Mesh(g, from.attributes.uv ? fine : plain);
+        k[level].meshes = [mesh];
         Object.assign(mesh, { frustumCulled: false, renderOrder: -1 });
         this.group.add(mesh);
       }
@@ -186,5 +188,5 @@ export class Stands {
   wire(a, b, sag, thick) { Stands.#put(this.wires, { a: [...a, sag], b: [...b, thick] }); }
 
   /** Everything is told: onto the graphics card. */
-  end() { for (const l of this.#lists) { l.g.instanceCount = l.n; if (l.n) for (const a of Object.values(l.a)) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } } }
+  end() { for (const l of this.#lists) { l.g.instanceCount = l.n; shown(l); if (l.n) for (const a of Object.values(l.a)) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } } }
 }

@@ -7,6 +7,7 @@ import { INTO, ONTO, RIM } from './glow.js';
 import { BLOCKS, OPEN } from './light.js';
 import { shape } from './scans.js';
 import { picture } from './pictures.js';
+import { shown } from './sparing.js';
 
 export const MOST = 4096; // so many bodies at most; a semi has two
 export const PARKED = 1024; // and so many more stand on parking lots, with the numbers after those (lots.js)
@@ -96,6 +97,7 @@ export class Cars {
         if (from.index) g.setIndex(from.index);
         k[level] = this.#list(g, ROOM[level]);
         const mesh = new Mesh(g, from.attributes.uv ? fine : plain);
+        k[level].meshes = [mesh];
         Object.assign(mesh, { frustumCulled: false, renderOrder: -1 });
         this.group.add(mesh);
       }
@@ -297,6 +299,6 @@ export class Cars {
       if (d[o + 8] >= 8 && size > 1.5) put(flashes, i, Math.max(0, FLASHES.indexOf(kind - 1)));
     }
     this.seen = seen;
-    for (const l of this.#lists) { l.g.instanceCount = l.n; if (l.n) { l.a.clearUpdateRanges(); l.a.addUpdateRange(0, 2 * l.n); l.a.needsUpdate = true; } }
+    for (const l of this.#lists) { l.g.instanceCount = l.n; shown(l); if (l.n) { l.a.clearUpdateRanges(); l.a.addUpdateRange(0, 2 * l.n); l.a.needsUpdate = true; } }
   }
 }

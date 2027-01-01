@@ -84,6 +84,8 @@ export class Vr {
   #models = {};
   #dot = new WebGLRenderTarget(1, 1, { depthBuffer: false });
   #pixel = new Uint8Array(4);
+  #slip = null; // where the card writes that pixel when it is through with both eyes
+  #asked = false;
 
   /** exact: is depth written the exact way (finish.js)? picture(t): draws one, ended(): VR is over, shown(on): the headset was put on or taken off, straight(): this is how one sits straight now. */
   constructor(renderer, exact, { picture, ended, shown, straight }) {
@@ -289,7 +291,30 @@ export class Vr {
       m._reversedDepth = this.exact;
       gl.flush(); // the card may begin with it while the next one is on its way
     });
-    if (this.waits) renderer.readRenderTargetPixels(this.#dot, 0, 0, 1, 1, this.#pixel);
+    if (this.waits) this.#ask();
+    this.took = performance.now() - this.#begin;
+  }
+
+  /** Asks for one pixel behind everything that was drawn. It comes when the card is that far, and until then there is time for something else. */
+  #ask() {
+    const { renderer } = this, gl = renderer.getContext(), was = renderer.getRenderTarget();
+    if (!this.#slip) { this.#slip = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.#slip); gl.bufferData(gl.PIXEL_PACK_BUFFER, 4, gl.STREAM_COPY); } else gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.#slip);
+    renderer.setRenderTarget(this.#dot);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    renderer.setRenderTarget(was);
+    gl.flush();
+    this.#asked = true;
+  }
+
+  /** Waits until the card is through with both eyes, see waits. What it was given after that does not count. */
+  wait() {
+    if (!this.#asked) return;
+    const gl = this.renderer.getContext();
+    this.#asked = false;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.#slip);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.#pixel);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this.took = performance.now() - this.#begin;
   }
 

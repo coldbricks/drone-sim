@@ -230,13 +230,16 @@ export class Finish {
   }
 
   /** The scene itself, in light as it is. */
-  #scene(scene, camera) {
+  #scene(scene, camera, second) {
     const { renderer, exact } = this, { depth } = renderer.state.buffers;
     if (exact && !camera.reversedDepth) { camera._reversedDepth = true; camera.updateProjectionMatrix(); }
     this.raw.value = 1;
     renderer.setRenderTarget(this.full);
     if (exact) depth.setReversed(true); // only here: the maps of the shadows are as ever
+    const moves = scene.matrixWorldAutoUpdate;
+    scene.matrixWorldAutoUpdate = moves && !second; // for the other eye everything is where it was
     renderer.render(scene, camera);
+    scene.matrixWorldAutoUpdate = moves;
     if (exact) depth.setReversed(false);
     this.raw.value = 0;
   }
@@ -246,7 +249,7 @@ export class Finish {
   draw(scene, camera, smoke, zone, { streaks = 0, own = 0, heat = null, ready = null, changing = false, wave = null, hole = null, to = null, second = false, beam = null, dusk = null, measure = !second } = {}) {
     const { renderer, u } = this;
     this.fit();
-    this.#scene(scene, camera);
+    this.#scene(scene, camera, second);
     const p = camera.projectionMatrix.elements, e = camera.projectionMatrixInverse.elements;
     u.lens.value.set(p[10], p[14]);
     u.open.value.set(e[0], e[5]);

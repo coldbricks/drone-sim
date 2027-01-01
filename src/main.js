@@ -38,6 +38,7 @@ import { News } from './news.js';
 import { Talk } from './tracon.js';
 import { ANGLES, Replay, SPEEDS } from './replay.js';
 import { FPS, RATE, able, make } from './clip.js';
+import { sparing } from './sparing.js';
 import { DEEP as TALL_STRIP, strip } from './newscast.js';
 import { lane } from './lane.js';
 import { NOTHING, Storms, falls } from './storms.js';
@@ -85,6 +86,7 @@ const renderer = (() => {
     throw err;
   }
 })();
+sparing(renderer);
 renderer.debug.checkShaderErrors = typeof DEV !== 'undefined'; // asking for that takes ten milliseconds for every one of them, in the picture that needs it first
 const card = drawn(cardOf(renderer.getContext())), strong = strongCard(card); // what has room for finer shadows and more of the city
 const pace = new Pace(), timer = new Timer(renderer.getContext()), awake = new Awake();
@@ -1104,9 +1106,10 @@ function both(t) {
   if (due !== null || !ready) ahead(due ?? t); // there was no time for it in between
   timer.begin();
   show(ready.dt, ready.how);
+  due = t;
+  if (vr.waits) { ahead(t); vr.wait(); } // the card draws both eyes, and there is nothing to do but wait for it: so what comes next is worked out meanwhile. The physics still starts when the picture is through: see push()
   if (vr.brace(Boolean(wreck?.tense)) || vr.spent(timer.last, t)) finish.size = vr.size;
   if (vr.strained && !hinted) { hinted = true; say(`THE HEADSET IS SET TO ${vr.asks} HZ. 90 WOULD BE SHARPER HERE.`, '', 12); }
-  due = t;
   after.port2.postMessage(0);
 }
 function ahead(t) { due = null; ready = onward(t); tell(t, ready); filming(ready.how); }

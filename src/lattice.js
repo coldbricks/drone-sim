@@ -3,6 +3,7 @@
 import { BufferAttribute, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, SrcAlphaFactor, ZeroFactor } from 'three';
 import { AIR_PARS } from './air.js';
 import { courses, mast, steel } from './masts.js';
+import { shown } from './sparing.js';
 
 const NEAR = 110, STOUT = 4000; // closer than this the struts in front hide the ones behind them. From farther away they add up, or a tower would fade to nothing. A smokestack stays solid much longer
 const ROOM = 48, WIRES = 2048, LIGHTS = 1600;
@@ -89,6 +90,7 @@ export class Lattice {
       g.setIndex(index);
       k[level] = this.#list(g, ROOM, { spot: 4, fade: 1 });
       const mesh = new Mesh(g, this.skins[i]);
+      k[level].meshes = [mesh];
       Object.assign(mesh, { frustumCulled: false, renderOrder: 1 });
       this.group.add(mesh);
     });
@@ -155,7 +157,7 @@ float grain1(vec3 p) { vec3 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); 
   /** ink: [red, green, blue], hard: how strong, 1 is a red one at night. */
   shine(at, ink, hard, wide = 0.5) { Lattice.#put(this.lights, { at: [...at, wide], ink: [...ink, hard] }); }
 
-  end() { for (const l of this.#lists) { l.g.instanceCount = l.n; if (l.n) for (const a of Object.values(l.a)) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } } }
+  end() { for (const l of this.#lists) { l.g.instanceCount = l.n; shown(l); if (l.n) for (const a of Object.values(l.a)) { a.clearUpdateRanges(); a.addUpdateRange(0, a.itemSize * l.n); a.needsUpdate = true; } } }
 
   /** Makes the kinds that are near and brings their shaders to the card, before anybody flies there. */
   has(name) { return this.#kinds.has(name); }
