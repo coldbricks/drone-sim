@@ -500,7 +500,7 @@ const heavier = (by) => { if (!smashing()) return; wreck.arm = ARMS[(ARMS.indexO
 const loadOf = (arm) => arm.name ?? (hud.name === 'METRIC' ? `${(arm.mass / 1000).toFixed(arm.mass < 9500 ? 1 : 0)} T` : `${arm.tons} TONS`);
 /** What each of them does, in one line. */
 const ARMORY = { FLARE: 'Lights up the night, and sets fire to what it lands on.', BOMB: 'Three thousand pounds. Goes off where it hits.', METEOR: 'Comes out of the sky in two and a half seconds.', AIRSTRIKE: 'A C-130 comes over low and drops nine in a row.', EARTHQUAKE: 'Eight seconds of it. Everything here shakes.', MISSILE: 'Flies by itself, and follows a plane when one is under the cross.',
-  CLUSTER: 'One bomb that opens on its way down into 26.', LASER: 'Cuts for five seconds. Drag the cross through a tower.', ROD: 'A tungsten pole out of orbit at two miles a second, from the roof into the cellar.', 'THE BIG ONE': 'Twenty-one thousand pounds. The whole block.', 'BLACK HOLE': 'Seven seconds. It bends the light and takes the building.', TORNADO: 'Two hundred miles an hour, and it follows the cross.' };
+  CLUSTER: 'One bomb that opens on its way down into 26.', LASER: 'Cuts for five seconds. Drag the cross through a tower.', ROD: 'A tungsten pole out of orbit at two miles a second, from the roof into the cellar.', 'THE BIG ONE': 'Twenty-one thousand pounds. The whole block.', 'BLACK HOLE': 'Seven seconds. It bends the light and takes the building.', TORNADO: 'Two hundred miles an hour, and it follows the cross.', 'BUNKER BUSTER': 'Thirty thousand pounds. Through the roof and every floor, and goes off in the cellar.' };
 const tellOf = (arm) => ARMORY[arm.name] ?? `A steel ball. ${wreck.hot ? 'Goes off inside.' : 'Goes right through.'}`;
 function armory() {
   if ($('arms').hidden) return;
@@ -526,7 +526,7 @@ function tip() {
   else if (wreck.aimed && !wreck.thrown) line = known.throw > 6 ? [] : ['throw', `breaks ${wreck.aimed.home.b.name || `that ${thing(wreck.aimed)}`}`, 'arm', 'something else to throw', 'a', `builds a ${nameOf(wreck.kind)}`];
   else if (!wreck.any && wreck.town.homes.size) line = known.throw > 6 ? [] : ['', 'Put the cross on any building', ...(far ? [] : ['a', `builds a ${nameOf(wreck.kind)}`])];
   else if (!wreck.any) line = far ? ['', 'Fly down to build something'] : ['a', `builds a ${nameOf(wreck.kind)} where you look`];
-  else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : wreck.arm.row ? 'calls in a plane with nine bombs' : wreck.arm.laser ? 'cuts whatever the cross is on' : wreck.arm.twister ? 'a tornado that follows the cross' : wreck.arm.rod ? 'calls a tungsten rod down from orbit' : wreck.arm.split ? 'drops 26 bombs in one' : wreck.arm.hole ? 'opens a black hole over the cross' : wreck.arm.rocket ? 'fires at the cross, or at the plane with the square around it' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
+  else if (wreck.down < wreck.all * 0.2 && !wreck.thrown) line = known.throw > 3 ? [] : ['throw', wreck.arm.quake ? 'shakes the ground' : wreck.arm.name === 'METEOR' ? 'calls one down on the cross' : wreck.arm.row ? 'calls in a plane with nine bombs' : wreck.arm.laser ? 'cuts whatever the cross is on' : wreck.arm.twister ? 'a tornado that follows the cross' : wreck.arm.rod ? 'calls a tungsten rod down from orbit' : wreck.arm.drill ? 'drops it through the roof, down to the cellar' : wreck.arm.split ? 'drops 26 bombs in one' : wreck.arm.hole ? 'opens a black hole over the cross' : wreck.arm.rocket ? 'fires at the cross, or at the plane with the square around it' : `throws ${wreck.arm.name === 'BOMB' ? 'a bomb' : 'the ball'} at the cross`, 'arm', 'something else to throw'];
   else if (wreck.thrown && wreck.down > 20 && wreck.clock - (wreck.tape.takes.at(-1)?.from ?? 0) > 3.5 && !((known.replay ?? 0) > 2)) line = ['watch', vr.on ? 'and then WATCH IT AGAIN' : 'watch it again, in slow motion', 'again', 'stands it up again'];
   else if (wreck.down > wreck.all * 0.2 && wreck.calm > 1) line = known.again > 3 ? [] : ['again', 'stands it up again', 'pick', 'something else to build', ...((known.hot ?? 0) > 1 || vr.on || (onPad() && input.game) ? ['hold', 'slow motion'] : ['hot', wreck.hot ? 'no more explosions' : 'everything explodes'])];
   const at = vr.on ? 3 : !onPad() ? 1 : input.game ? 2 : 0, key = line.join('|') + at;
@@ -550,7 +550,7 @@ function tools() {
   $('highGo').textContent = agl(HIGH);
   const { arm } = wreck;
   $('mass').textContent = loadOf(arm);
-  $('throwing').textContent = arm.quake ? 'SHAKE' : arm.name === 'METEOR' || arm.row || arm.rod ? 'CALL' : arm.rocket || arm.laser ? 'FIRE' : arm.twister ? 'START' : arm.split || arm.boom?.reach > 30 ? 'DROP' : 'THROW';
+  $('throwing').textContent = arm.quake ? 'SHAKE' : arm.name === 'METEOR' || arm.row || arm.rod || arm.drill ? 'CALL' : arm.rocket || arm.laser ? 'FIRE' : arm.twister ? 'START' : arm.split || arm.boom?.reach > 30 ? 'DROP' : 'THROW';
   $('slow').setAttribute('aria-pressed', wreck.slow);
   $('hot').setAttribute('aria-pressed', wreck.hot);
   for (const id of ['sound', 'soundOn']) $(id).setAttribute('aria-pressed', ears.on);

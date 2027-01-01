@@ -11,7 +11,7 @@
 ![three.js](https://img.shields.io/badge/three.js-r188-1f2937)
 [![MIT license](https://img.shields.io/badge/license-MIT-5fd6a0)](LICENSE)
 
-[Start](#start) · [Everything breaks](#everything-breaks) · [Weapons](#sixteen-weapons) · [Drones](#eight-drones) · [More to do](#more-to-do) · [VR](#in-vr) · [How it works](#how-it-works) · [The whole manual](docs/MANUAL.md)
+[Start](#start) · [Everything breaks](#everything-breaks) · [Weapons](#seventeen-weapons) · [Drones](#eight-drones) · [More to do](#more-to-do) · [VR](#in-vr) · [How it works](#how-it-works) · [The whole manual](docs/MANUAL.md)
 
 <img src="docs/flight.avif" width="100%" alt="A drone with four jets races through the red towers of the Golden Gate Bridge at 420 MPH, a rocket drone flies under the Eiffel Tower, a jet crosses Monument Valley at 1,500 MPH, a Mavic 3 Pro falls into the Grand Canyon with its engines off and catches itself, a steel ball and a meteor hit real houses, and a lost husky is found at night with a heat camera">
 
@@ -59,7 +59,7 @@ what is usual for a building like that, from the studs and the pink insulation t
 - **The bill runs along,** in dollars. The news helicopter shows up, then the fire engines
 - **Watch it again:** P cuts a film of your last hit, follows the most ridiculous thing that flew off, and saves it as a video
 
-## Sixteen weapons
+## Seventeen weapons
 
 | | |
 |:---:|:---:|

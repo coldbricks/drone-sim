@@ -60,7 +60,7 @@ export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
 const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
-export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25, tnt: 600 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true, tnt: 170 }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true, tnt: 60 }, rocket: true }, { name: 'CLUSTER', mass: 430, r: 0.26, color: 0xcfc9b4, boom: { reach: 5.5, out: 18, tnt: 6 }, split: { n: 26, high: 64, wide: 26 } }, { name: 'LASER', mass: 0, color: 0xff5a26, laser: 5 }, { name: 'ROD', mass: 9000, r: 0.15, color: 0xffd9a0, boom: { reach: 13, out: 32 }, rod: true }, { name: 'THE BIG ONE', mass: 9800, r: 0.62, color: 0x4d5235, boom: { reach: 48, out: 46 } }, { name: 'BLACK HOLE', mass: 3000, r: 0.34, color: 0x050507, boom: { reach: 9, out: 12 }, hole: { reach: 46, long: 7 } }, { name: 'TORNADO', mass: 0, color: 0x8a8f94, twister: { r: 15, v: 98, long: 30, speed: 13 } }];
+export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25, tnt: 600 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true, tnt: 170 }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true, tnt: 60 }, rocket: true }, { name: 'CLUSTER', mass: 430, r: 0.26, color: 0xcfc9b4, boom: { reach: 5.5, out: 18, tnt: 6 }, split: { n: 26, high: 64, wide: 26 } }, { name: 'LASER', mass: 0, color: 0xff5a26, laser: 5 }, { name: 'ROD', mass: 9000, r: 0.15, color: 0xffd9a0, boom: { reach: 13, out: 32 }, rod: true }, { name: 'THE BIG ONE', mass: 9800, r: 0.62, color: 0x4d5235, boom: { reach: 48, out: 46 } }, { name: 'BLACK HOLE', mass: 3000, r: 0.34, color: 0x050507, boom: { reach: 9, out: 12 }, hole: { reach: 46, long: 7 } }, { name: 'TORNADO', mass: 0, color: 0x8a8f94, twister: { r: 15, v: 98, long: 30, speed: 13 } }, { name: 'BUNKER BUSTER', mass: 13600, r: 0.62, color: 0x6b6f66, boom: { reach: 17, out: 32, tnt: 1500 }, drill: { fast: 170, late: 0.55 } }];
 /** Where a blow is: one spot, or every few meters along a line. */
 const along = ({ p, to }) => { if (!to) return [p]; const n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - p[k])) / 3)); return Array.from({ length: n + 1 }, (_, j) => p.map((v, k) => v + (to[k] - v) * j / n)); };
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
@@ -1232,7 +1232,7 @@ export class Wreck {
     this.#glazier([x, y, z], reach);
     const S = burns(reach) * (gas && !up ? 1.45 : 1), low = y - floor < 0.5 * S, any = (a, b) => a + (b - a) * Math.random(), away = (up) => { const a = 2 * Math.PI * Math.random(), flat = Math.sqrt(Math.max(0, 1 - up * up)); return [flat * Math.cos(a), up, flat * Math.sin(a)]; };
     const ground = (u, w) => this.#bed(u, w, y), wet = low && this.#wet(x, z), less = wet ? 0.15 : 1; // everything that flies has to know where it lands
-    const real = tnt && !gas && this.smoke.holds(x, y, z), soil = Boolean(real) && y - floor < 0.35 * reach && !wet && !this.#hard(x, z);
+    const real = tnt && !gas && this.smoke.holds(x, y, z), soil = Boolean(real) && y - floor < 0.35 * reach && !wet && !this.#hard(x, z) && !this.#homeAt({ x, y, z }, 0);
     if (real) this.#erupts({ x, y, z, floor, R: cloud(tnt) * (wet ? 0.5 : 1), low, soil });
     else if (this.smoke.holds(x, y, z)) {
       const { smoke } = this, blow = ([u, v, w], f, r, s, o) => smoke.add([x + f * u, y + f * v, z + f * w], r, { ...o, v: [s * u, s * v, s * w] });
@@ -1763,6 +1763,7 @@ export class Wreck {
     for (const x of [this.dust, this.bits, this.fire, this.smoke]) x.clear();
     this.#spouts = [];
     this.#sheds = [];
+    this.#drills = [];
     this.#drops = [];
     this.raid = null;
     this.#breath = this.clock;
@@ -4026,8 +4027,10 @@ export class Wreck {
     shot.off = { p, v: shot.way(shot.hit), at: now };
     if (shot.arm.hole) { this.#yawns(p, shot.arm); return; }
     if (shot.arm.rod && !shot.small) { this.#bores(shot, p); return; }
+    if (shot.arm.drill && !shot.small) { this.#digs3(shot, p); return; }
     this.#air(new Vector3(...p), boom.reach, 0, boom.tnt);
     this.#bang({ p, ...boom });
+    if (shot.top > p[1] + 6) this.#vents([p[0], shot.top, p[2]], boom.reach);
     this.#early.push({ p, until: now + 2600 });
     this.#after(shot);
   }
@@ -4062,6 +4065,40 @@ export class Wreck {
     this.flashes({ p, r: 16, light: 90, long: 0.2 });
     this.#loose.set(id, new Thrown({ id, since: performance.now(), p: [to[0], low + 0.9, to[2]], v: [0, 0, 0], hit: 0.07, r: 0.15, arm, boom, small: true }));
   }
+  #drills = []; // bunker busters that are on their way down through a building: { x, z, y: how far they are, low, top, from, fast, had }
+  /** It goes through the roof and through every floor under it, and only goes off in the cellar. For half a second one sees nothing but dust that shoots out of one story after the other. */
+  #digs3(shot, [x, y, z]) {
+    const { boom, arm, arm: { drill: { fast, late } } } = shot, low = this.#cellar(x, z, y), long = Math.max(0, y - low) / fast, id = ++this.#ball, any = (a, b) => a + (b - a) * Math.random(), at = this.#t1;
+    this.sums.start({ name: arm.name, kg: arm.mass, v: Math.hypot(...shot.way(shot.hit)), id }, at);
+    this.#air(_v.set(x, low, z), boom.reach, Math.max(24, 0.5 * (y - low)), boom.tnt);
+    for (let k = 0; k < 16; k++) { const a = 2 * Math.PI * (k + Math.random()) / 16, s = any(18, 42); for (let j = 0; j < 3; j++) this.#puff(x + (1.5 + 1.6 * j) * Math.cos(a), y + 0.6 + 0.8 * j, z + (1.5 + 1.6 * j) * Math.sin(a), 1.7 - 0.3 * j, { dust: 0.8, tone: y - low > 4 ? 0.06 : 0.42, free: true, v: [s * (0.7 + 0.3 * j) * Math.cos(a), any(0.3, 0.8) * s, s * (0.7 + 0.3 * j) * Math.sin(a)] }); } // a star of dust where it went in
+    if (y - low < 4 && !this.#hard(x, z)) for (let k = 0; k < 14; k++) { const a = any(0, 2 * Math.PI), up = any(0.45, 0.9), flat = Math.sqrt(1 - up * up), s = any(40, 85); this.fire.trails.add([x, low + 0.1, z], [s * flat * Math.cos(a), s * up, s * flat * Math.sin(a)], any(0.3, 0.7), 0.9, -1e4, at, true); }
+    this.#says.hit(1, MADE.concrete, this.#out(_v.set(x, y, z)).clone());
+    this.#loose.set(id, new Thrown({ id, since: performance.now(), p: [x, low + 0.9, z], v: [0, 0, 0], hit: long + late, r: 0.15, arm, boom, small: true, top: y }));
+    if (y < low + 4) return;
+    const wall = (a, high) => { const u = Math.cos(a), w = Math.sin(a); for (let far = 2; far < 60; far += 1.5) if (!this.#homeAt({ x: x + far * u, y: high, z: z + far * w }, 0)) return far; return 8; };
+    this.#drills.push({ x, z, y, low, top: y, from: this.clock + rested.s, fast, jets: Array.from({ length: 14 }, (_, k) => { const a = 2 * Math.PI * (k + any(0.2, 0.8)) / 14; return { u: Math.cos(a), w: Math.sin(a), far: wall(a, low + 0.4 * (y - low)) }; }) });
+  }
+  /** One story after the other. */
+  #drill() {
+    const now = this.clock + rested.s, STORY = 7;
+    this.#drills = this.#drills.filter((d) => {
+      const down = Math.max(d.low, d.top - d.fast * (now - d.from));
+      while (d.y > down + STORY || (down <= d.low && d.y > d.low)) {
+        const y = d.y, next = Math.max(d.low, y - STORY), mid = (y + next) / 2;
+        this.#sends({ p: [d.x, y, d.z], to: [d.x, next - 0.5, d.z], reach: 3.6, out: 17, tear: 1, lift: [0, -5, 0] });
+        this.#glazier([d.x, mid, d.z], 9);
+        for (const { u, w, far } of d.jets) { const s = 14 + 20 * Math.random(); for (let j = 0; j < 3; j++) { const out = far + 0.8 + 1.7 * j; this.#puff(d.x + out * u, mid + 1.5 * (Math.random() - 0.5), d.z + out * w, 1.7 - 0.3 * j, { dust: 1.1, tone: 0.06, free: true, swell: 3, v: [s * (0.7 + 0.3 * j) * u, 1, s * (0.7 + 0.3 * j) * w] }); } } // out of the windows, on every side
+        d.y = next;
+      }
+      return d.y > d.low;
+    });
+  }
+  /** What goes off down there finds its way out: straight up through the hole in the roof. */
+  #vents([x, y, z], reach) {
+    for (let k = 0; k < 9; k++) { const s = 52 - 3.5 * k, out = 2.5 * Math.random(), a = 2 * Math.PI * Math.random(); this.smoke.add([x + out * Math.cos(a), y + 0.24 * k * reach / 3, z + out * Math.sin(a)], 0.14 * reach, { heat: 1.9 - 0.16 * k, soot: 1.6, dust: 0.5, tone: 0.06, swell: 6, free: true, v: [out * Math.cos(a), s, out * Math.sin(a)] }); }
+  }
+
   /** The black hole that is there right now: { p, from, long, reach }, or null. */
   void = null;
   #yawns(p, { name, mass, hole: { reach, long } }) {
@@ -4317,23 +4354,23 @@ export class Wreck {
       hit = path.length() / 155;
       v.fromArray(toward(from.toArray(), spot.toArray(), hit));
     }
-    if (arm.rod) { // a pole of tungsten from orbit: it comes straight down at two miles a second, through the roof over what one aims at
+    if (arm.rod || arm.drill) { // a pole of tungsten from orbit: it comes straight down at two miles a second, through the roof over what one aims at. A bunker buster comes out of a bomber that nobody sees, about as fast as sound
       const way = dir.clone().applyQuaternion(_q.setFromRotationMatrix(_inv)).setY(0).normalize(), spot = (to ?? from.clone().addScaledVector(way, 60)).clone().addScaledVector(way, 2), up = this.world.floorAt(...((q) => [q.x, q.z])(this.#out(_v.copy(spot))));
       if (Number.isFinite(up)) spot.y = Math.max(spot.y, this.#in(this.#out(_v.copy(spot)).setY(up)).y);
-      hit = 0.5;
-      from.copy(spot).add(_w.set(70, 1700, -45));
+      hit = arm.rod ? 0.5 : 2.6;
+      if (arm.rod) from.copy(spot).add(_w.set(70, 1700, -45)); else from.copy(spot).addScaledVector(way, -170).add(_w.set(0, 760, 0));
       v.fromArray(toward(from.toArray(), spot.toArray(), hit));
     }
     const id = ++this.#ball, shot = new Thrown({ id, since: performance.now(), p: from.toArray(), v: v.toArray(), hit, r, arm, boom });
     this.#loose.set(id, shot);
     if (arm.name === 'METEOR') { this.fire.comet(id, from.toArray(), r, this.clock); this.told.falls?.(hit); }
-    if (arm.rod) this.told.falls?.(hit);
+    if (arm.rod || arm.drill) this.told.falls?.(hit);
     return shot;
   }
 
   /** The physics takes it over, wherever it is by now. aim: what it goes for. */
   #pass(shot, aim, prey) {
-    if (shot.rocket || shot.arm.rod || shot.arm.split || shot.arm.hole || shot.small) return; // it goes all the way by itself
+    if (shot.rocket || shot.arm.rod || shot.arm.drill || shot.arm.split || shot.arm.hole || shot.small) return; // it goes all the way by itself
     const { id, r, arm, boom, left } = shot, name = arm.name ?? `${arm.tons} TONS`;
     if (!this.#loose.has(id)) return; // it lies there already
     if (boom && !shot.off && left < shot.stop + 2 * AHEAD) this.#goesOff(shot); // too close: the physics would not catch it before it is in the ground
@@ -5214,6 +5251,7 @@ export class Wreck {
     if (hand) this.#close(hand);
     if (this.#ray) this.#cuts(ray, drone);
     if (this.void) this.#feeds();
+    if (this.#drills.length) this.#drill();
     if (this.twister) this.#twists(dt, ray, film);
     this.#share(dt);
     this.load = this.#awake && !this.#dozes ? dt / wall * (0.12 * (1.9 + this.#here / 18000) + 0.1) : 0;

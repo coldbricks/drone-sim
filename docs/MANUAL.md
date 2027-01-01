@@ -99,13 +99,14 @@ every 0.4 seconds. That made 3,375 explosions. Not one of them got lost, and the
 **Shoot down a plane.** Point the cross at one and it gets a frame: the weapon goes to where the plane will be, and a **MISSILE** chases it. The plane comes apart where it was hit. Nose, wings and tail each fly on by their own shape and weight, burning,
 with a trail of smoke, and do to a house what something that heavy does. Everybody gets out: count the parachutes. The same missile works on buildings. START OVER puts the planes back into the sky.
 
-**Six more weapons.** The list opens with Shift + M, or a click on the name in the bar.
+**Seven more weapons.** The list opens with Shift + M, or a click on the name in the bar.
 
 | | |
 |---|---|
 | **CLUSTER** | One bomb that opens on its way down into 26. A whole row of houses |
 | **LASER** | Cuts for five seconds. Drag the cross through a tower, and what is above the cut comes down |
 | **ROD** | A tungsten pole out of orbit, two miles a second. Through every floor of a skyscraper, from the roof into the cellar |
+| **BUNKER BUSTER** | Thirty thousand pounds out of a bomber you never see. Through the roof and every floor under it, dust shoots out of one story after the other, half a second of silence, and then it goes off in the cellar and out of the hole in the roof |
 | **THE BIG ONE** | Twenty-one thousand pounds. The whole block, and a mushroom cloud a thousand feet high |
 | **BLACK HOLE** | Seven seconds. It bends the light the way Einstein has it, with a glowing disk around it, and takes the houses |
 | **TORNADO** | Two hundred miles an hour, for half a minute. It follows the cross, and trees circle in it |
