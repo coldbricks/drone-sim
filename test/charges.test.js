@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arrived, kindle, load, sap, shell, spread, tank } from '../src/charges.js';
+import { arrived, cloud, kindle, load, sap, shell, spread, tank } from '../src/charges.js';
 
 const box = (w, h, d, step) => { const P = []; for (let y = 0.5; y < h; y += step) for (let x = -w / 2; x <= w / 2; x += step) for (let z = -d / 2; z <= d / 2; z += step) P.push(x, y, z, 0, 0, 0, 0, 1); return Float32Array.from(P); };
 
@@ -11,6 +11,13 @@ test('what is heavier goes off harder, and nothing goes off harder than the mete
   assert.ok(shell(1814).fuse > 0.05, 'it gets through the wall first');
   assert.ok(tank(1500).gas && !shell(1814).gas && !sap({ h: 12, r: 3 }).gas); // gas burns, and digs no hole in the road
   for (let i = 0; i < 50; i++) { assert.ok(tank(1500).in >= 0.3 && tank(1500).in <= 1.5); const t = sap({ h: 12, r: 3 }); assert.ok(t.in > 0 && t.in < 0.6); }
+});
+
+test('the black cloud of real explosives is as large as in the footage', () => {
+  assert.ok(Math.abs(2 * cloud(600) - 54) < 2, 'two bombs of 1,100 pounds, a second after they went off');
+  assert.ok(cloud(4800) / cloud(600) > 1.99 && cloud(4800) / cloud(600) < 2.01, 'eight times as much makes it twice as wide');
+  for (const kg of [250, 1814, 10886, 90718]) assert.ok(Math.abs(cloud(shell(kg).tnt) / shell(kg).reach - 1.6) < 0.12, 'a steel ball breaks as far as it looks');
+  for (const how of [tank(1500), sap({ h: 12, r: 3 }), load(8, 7)]) assert.ok(!how.tnt, 'gasoline, sap and kitchen gas burn orange, and for longer');
 });
 
 test('a house has one charge, and a tower many', () => {

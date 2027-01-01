@@ -28,7 +28,7 @@ import { Smoke } from './smoke.js';
 import { kick, still, stirs } from './wash.js';
 import { readScan } from './scan.js';
 import { Town } from './town.js';
-import { jump, kindle, load, next as spreads, oil, sap, shell, spread, tank } from './charges.js';
+import { cloud, jump, kindle, load, next as spreads, oil, sap, shell, spread, tank } from './charges.js';
 import { Under, lift } from './under.js';
 import { like } from './landmarks.js';
 import { lines, paint, parked, tarmac } from './lots.js';
@@ -60,7 +60,7 @@ export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
 const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
-export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true }, rocket: true }, { name: 'CLUSTER', mass: 430, r: 0.26, color: 0xcfc9b4, boom: { reach: 5.5, out: 18 }, split: { n: 26, high: 64, wide: 26 } }, { name: 'LASER', mass: 0, color: 0xff5a26, laser: 5 }, { name: 'ROD', mass: 9000, r: 0.15, color: 0xffd9a0, boom: { reach: 13, out: 32 }, rod: true }, { name: 'THE BIG ONE', mass: 9800, r: 0.62, color: 0x4d5235, boom: { reach: 48, out: 46 } }, { name: 'BLACK HOLE', mass: 3000, r: 0.34, color: 0x050507, boom: { reach: 9, out: 12 }, hole: { reach: 46, long: 7 } }, { name: 'TORNADO', mass: 0, color: 0x8a8f94, twister: { r: 15, v: 98, long: 30, speed: 13 } }];
+export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25, tnt: 600 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true, tnt: 170 }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true, tnt: 60 }, rocket: true }, { name: 'CLUSTER', mass: 430, r: 0.26, color: 0xcfc9b4, boom: { reach: 5.5, out: 18, tnt: 6 }, split: { n: 26, high: 64, wide: 26 } }, { name: 'LASER', mass: 0, color: 0xff5a26, laser: 5 }, { name: 'ROD', mass: 9000, r: 0.15, color: 0xffd9a0, boom: { reach: 13, out: 32 }, rod: true }, { name: 'THE BIG ONE', mass: 9800, r: 0.62, color: 0x4d5235, boom: { reach: 48, out: 46 } }, { name: 'BLACK HOLE', mass: 3000, r: 0.34, color: 0x050507, boom: { reach: 9, out: 12 }, hole: { reach: 46, long: 7 } }, { name: 'TORNADO', mass: 0, color: 0x8a8f94, twister: { r: 15, v: 98, long: 30, speed: 13 } }];
 /** Where a blow is: one spot, or every few meters along a line. */
 const along = ({ p, to }) => { if (!to) return [p]; const n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - p[k])) / 3)); return Array.from({ length: n + 1 }, (_, j) => p.map((v, k) => v + (to[k] - v) * j / n)); };
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
@@ -1227,12 +1227,14 @@ export class Wreck {
   }
 
   /** Fire, smoke and flying bits. */
-  #bang({ p: [x, y0, z], reach, out, gas, up = 0 }) {
+  #bang({ p: [x, y0, z], reach, out, gas, up = 0, tnt = 0 }) {
     const y = y0 + up, at = this.#t1, { dust } = this, r = () => (Math.random() - 0.5) * 2, hole = this.pits.findLast((p) => p.from === at && p.far(x, z) < 1), floor = this.#footing(x, z, y) + (hole?.on ? hole.deep : 0); // how high the ground was a moment ago
     this.#glazier([x, y, z], reach);
     const S = burns(reach) * (gas && !up ? 1.45 : 1), low = y - floor < 0.5 * S, any = (a, b) => a + (b - a) * Math.random(), away = (up) => { const a = 2 * Math.PI * Math.random(), flat = Math.sqrt(Math.max(0, 1 - up * up)); return [flat * Math.cos(a), up, flat * Math.sin(a)]; };
     const ground = (u, w) => this.#bed(u, w, y), wet = low && this.#wet(x, z), less = wet ? 0.15 : 1; // everything that flies has to know where it lands
-    if (this.smoke.holds(x, y, z)) {
+    const real = tnt && !gas && this.smoke.holds(x, y, z), soil = Boolean(real) && y - floor < 0.35 * reach && !wet && !this.#hard(x, z);
+    if (real) this.#erupts({ x, y, z, floor, R: cloud(tnt) * (wet ? 0.5 : 1), low, soil });
+    else if (this.smoke.holds(x, y, z)) {
       const { smoke } = this, blow = ([u, v, w], f, r, s, o) => smoke.add([x + f * u, y + f * v, z + f * w], r, { ...o, v: [s * u, s * v, s * w] });
       smoke.wild = 1;
       if (gas) smoke.fuel = Math.max(smoke.fuel, up ? 1 : 0.7);
@@ -1252,22 +1254,56 @@ export class Wreck {
     }
     this.fire.land(_w.set(x, y, z));
     this.fire.on = true;
-    this.fire.embers.burst(Math.round(70 * less * reach), [x, y, z], 0.09 * S, [0, 0.12 * out, 0], 1.5 * out, low ? 0.85 : 0.2, 0.035, 2.6, ground, at, 1.25);
-    this.fire.embers.burst(Math.round(26 * less * reach), [x, y + 0.1 * S, z], 0.2 * S, [0, 0.3 * out, 0], 0.5 * out, 0.9, 0.05, 6, ground, at, 0.9); // those that sail for a long time
-    for (let k = 0, n = Math.round((4 + 0.42 * reach) * less); k < n; k++) { // what flies far and burns on the way: every piece draws its own trail
+    this.fire.embers.burst(Math.round((tnt ? 16 : 70) * less * reach), [x, y, z], 0.09 * S, [0, 0.12 * out, 0], (tnt ? 2.4 : 1.5) * out, low ? 0.85 : 0.2, 0.035, tnt ? 0.8 : 2.6, ground, at, 1.25);
+    if (!tnt) this.fire.embers.burst(Math.round(26 * less * reach), [x, y + 0.1 * S, z], 0.2 * S, [0, 0.3 * out, 0], 0.5 * out, 0.9, 0.05, 6, ground, at, 0.9); // those that sail for a long time
+    for (let k = 0, n = Math.round((tnt ? 0 : 4 + 0.42 * reach) * less); k < n; k++) { // what flies far and burns on the way: every piece draws its own trail
       const d = away(low ? any(0.12, 0.97) : any(-0.3, 0.97)), s = out * (0.3 + 1.2 * Math.random() ** 1.8), o = away(low ? any(0, 1) : any(-1, 1)), f = 0.34 * S * Math.random(), p = [x + f * o[0], y + 0.5 * f * o[1], z + f * o[2]], v = d.map((c) => s * c), long = any(0.8, 4.2), fat = 0.5 + 1.1 * Math.random() ** 2;
       this.fire.trails.add(p, v, 0.02 * S * fat, long, ground, at);
       this.fire.embers.one(p, v, 0.04 + 0.003 * S * fat, long, ground, at);
     }
-    this.#flashes.push({ p: [x, y + 0.2 * reach, z], r: 0.5 * S, light: 70, from: at, long: 0.10 + 0.012 * reach, fire: 1 });
+    this.#flashes.push({ p: [x, y + 0.2 * reach, z], r: (tnt ? 1 : 0.5) * S, light: tnt ? 190 : 70, from: at, long: tnt ? 0.11 : 0.10 + 0.012 * reach, fire: 1 });
     this.wave = { p: [x, y, z], from: at, reach: 4.5 * S };
     if (wet) this.#splash(x, floor, z, 0.55 * reach); else this.#scorch([x, y, z], reach);
     const bits = (n, big, flat, made) => this.bits.burst(n, [x, y, z], [0.1 * reach, 0.05 * reach, 0.1 * reach], null, [0, 0.35 * out, 0], 0.8 * out, big, flat, made, ground, at);
     if (!this.film) for (const b of this.built) if (b.shape?.oil && !b.burns && Math.hypot(b.at[0] - x, b.at[2] - z) < b.shape.r + reach) b.heat = at + 1.5; // if it leaks, it burns
     if (gas) { bits(46, 0.1, 0.2, MADE.sheet); bits(60, 0.07, 0.35, MADE.plastic); } // a car, and nothing else
     else if (!wet) bits(this.built.some((b) => !b.trees && !b.car && b.n && Math.hypot(b.at[0] - x, b.at[2] - z) < b.size + reach) ? 240 : 40, 0.14, 0.7, MADE.concrete);
+    if (soil) this.bits.burst(Math.round(6 * reach), [x, floor + 0.2, z], [0.12 * reach, 0.1, 0.12 * reach], null, [0, 1.5 * out, 0], 1.1 * out, 0.02 * reach, 0.7, EARTH, ground, at); // clods that go far
     this.loud = 1;
     this.#says.boom(this.#out(_v.set(x, y, z)).clone(), reach, out, wet, Boolean(gas));
+  }
+
+  /** What real explosives look like, after footage of 1,300 pounds of them on a field: white for an instant, flames for three pictures, and then it is black, because there is not enough oxygen in TNT to burn its own soot. It shoots
+   *  out in lumps and fingers, spikes of earth fly ahead of it, and when it stands the earth comes down again from under it and runs out over the ground. R: how far its cloud reaches, low: it went off at the ground, soil: and that is earth. */
+  #erupts({ x, y, z, floor, R, low, soil }) {
+    const { smoke } = this, at = this.#t1, any = (a, b) => a + (b - a) * Math.random(), way = (a, up) => { const flat = Math.sqrt(Math.max(0, 1 - up * up)); return [flat * Math.cos(a), up, flat * Math.sin(a)]; }, turn = any(0, 2 * Math.PI), round = (up) => way(any(0, 2 * Math.PI), up);
+    const blow = ([u, v, w], f, r, s, o) => smoke.add([x + f * u, Math.max(floor + 0.4 * r, y + f * v), z + f * w], r, { ...o, v: [s * u, s * v, s * w], free: true }), few = R < 8, dirt = { dust: few ? 0.5 : low ? 0.12 : 0.6, tone: 0.06 }, black = few ? 1 : low ? 3 : 1.6; // few: only some pounds of it make a gray puff
+    smoke.blast();
+    smoke.loft = Math.max(smoke.loft, 0.3 * Math.min(1, R / 27));
+    smoke.add([x, y + 0.05 * R, z], 0.17 * R, { heat: 2.8, soot: 0.8, swell: 14, free: true });
+    const lobes = low ? [...Array.from({ length: 6 }, (_, k) => [way(turn + (k + any(-0.3, 0.3)) * Math.PI / 3, any(0.2, 0.65)), any(0.6, 1)]), [round(any(0.82, 0.97)), any(0.95, 1.3)], [round(any(0.7, 0.9)), any(0.8, 1.1)]] : Array.from({ length: 9 }, () => [round(any(-0.85, 0.95)), any(0.55, 0.9)]);
+    for (const [d, long] of lobes) for (let j = 0; j < 4; j++) { const L = long * R; blow(d.map((c) => c + any(-0.16, 0.16)), (0.07 + 0.088 * j) * L, (0.115 + 0.016 * j) * L, (0.65 + 0.33 * j) * L, { ...dirt, heat: 2.1 - 0.45 * j, soot: black, swell: any(5, 9) }); }
+    for (let k = 0; k < 12; k++) { const d = round(low ? any(0.15, 1) : any(-0.8, 1)), L = R * any(0.75, 1.25); for (let j = 0; j < 4; j++) blow(d, (0.22 + 0.08 * j) * L, (0.08 - 0.012 * j) * L, (1.1 + 0.3 * j) * L, { ...dirt, heat: 1.1 - 0.3 * j, soot: black }); } // thinner and faster toward their tips
+    if (low) for (let k = 0; k < 30; k++) { const a = 2 * Math.PI * (k + Math.random()) / 30, f = R * any(0.3, 0.55), s = R * any(1, 1.9); smoke.add([x + f * Math.cos(a), floor + 0.04 * R, z + f * Math.sin(a)], R * any(0.04, 0.07), { dust: 0.35, soot: 0.004, tone: soil ? 0.42 : 0.15, v: [s * Math.cos(a), 0.05 * s, s * Math.sin(a)], free: true }); } // what the shock wave whirls up runs out over the ground
+    if (!soil) return;
+    for (let k = 0; k < 5; k++) { // in sheaves, never evenly all around
+      const a = turn + (k + any(0, 0.8)) * 0.4 * Math.PI, up = any(0.55, 0.95);
+      for (let i = 0, n = 3 + Math.floor(any(0, 4)); i < n; i++) { const d = way(a + any(-0.22, 0.22), Math.min(0.99, up + any(-0.08, 0.08))), s = R * any(3, 5.2), f = 0.2 * R; this.fire.trails.add([x + f * d[0], floor + f * d[1], z + f * d[2]], d.map((c) => s * c), R * any(0.02, 0.05), 1.3, -1e4, at, true); }
+    }
+    for (let k = 0; k < 7; k++) { const a = turn + (k + Math.random()) * 0.9, f = R * any(0.1, 0.55); this.#sheds.push({ x: x + f * Math.cos(a), z: z + f * Math.sin(a), floor, R, r: R * any(0.045, 0.08), high: R * any(0.6, 1), from: at + rested.s + any(0.6, 1.3), had: 0, ran: 0 }); }
+  }
+
+  #sheds = []; // earth that is coming down again from under such a cloud
+  /** It falls in curtains, a second and a half long each, and where they reach the ground it runs out as pale dust. */
+  #shed() {
+    const now = this.clock + rested.s, any = (a, b) => a + (b - a) * Math.random(), fell = (t) => (t > 0 ? 17 * (t - 1.5 * (1 - Math.exp(-t / 1.5))) : 0); // the air stops it at 17 meters a second
+    this.#sheds = this.#sheds.filter((s) => {
+      const t = now - s.from;
+      if (t < 0) return true;
+      for (const n = Math.round(40 * Math.min(t, 3)); s.had < n; s.had++) { const late = any(0, 1.5), h = s.high - fell(t - late); if (t > late && h > 0) this.smoke.add([s.x + any(-1, 1) * s.r, s.floor + h, s.z + any(-1, 1) * s.r], s.r * any(0.7, 1.2), { dust: 0.34, soot: 0.002, tone: 0.42, v: [0, -Math.min(17, 9 * (t - late)), 0], free: true }); }
+      if (fell(t) > s.high) { s.down ??= t; for (const n = Math.round(40 * Math.min(1.5, t - s.down)); s.ran < n; s.ran++) { const a = any(0, 2 * Math.PI), v = any(0.12, 0.3) * s.R; this.smoke.add([s.x + 1.5 * s.r * Math.cos(a), s.floor + 0.6 * s.r, s.z + 1.5 * s.r * Math.sin(a)], s.r * any(0.8, 1.5), { dust: 0.3, soot: 0.002, tone: 0.42, swell: 2, v: [v * Math.cos(a), 0.15 * v, v * Math.sin(a)], free: true }); } }
+      return t < 6 && !(s.down && t > s.down + 1.5);
+    });
   }
 
   /** What an explosion leaves behind: burnt ground and burning wood. */
@@ -1471,9 +1507,9 @@ export class Wreck {
     flashLight.value.multiplyScalar(most);
   }
 
-  /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. */
-  #air(p, boom = 0, least = 0) {
-    const { smoke } = this, S = burns(boom), vast = S > 45, wide = Math.max(least, S && (vast ? 2.3 * S : 10 + 1.6 * S)), tall = Math.max(S && (vast ? 5.2 * S : 12 + 1.8 * S), least && Math.min(160, 45 + 1.4 * least)); // over tanks it burns fifty meters high, and what comes of a really big one climbs for a long time
+  /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. tnt: so much of it goes off, see cloud(). */
+  #air(p, boom = 0, least = 0, tnt = 0) {
+    const { smoke } = this, S = burns(boom), R = tnt ? cloud(tnt) : 0, vast = S > 45, wide = Math.max(least, S && (vast ? 2.3 * S : 10 + 1.6 * S), R && 10 + 1.6 * R), tall = Math.max(S && (vast ? 5.2 * S : 12 + 1.8 * S), R && 12 + 2.9 * R, least && Math.min(160, 45 + 1.4 * least)); // over tanks it burns fifty meters high, and what comes of a really big one climbs for a long time
     if (boom < 17 && this.#taken()) return; // a tower comes down right now
     if (smoke.holds(p.x, p.y, p.z) && ((smoke.on && !MANY) || (smoke.box.high >= 0.8 * tall && smoke.box.half >= 0.8 * wide))) return; // a fire that is larger than its box gets straight sides. The cloud that is there stays where it is, see KEEPS in smoke.js
     let near = null, best = 30;
@@ -1726,6 +1762,7 @@ export class Wreck {
   #clean() {
     for (const x of [this.dust, this.bits, this.fire, this.smoke]) x.clear();
     this.#spouts = [];
+    this.#sheds = [];
     this.#drops = [];
     this.raid = null;
     this.#breath = this.clock;
@@ -3004,7 +3041,7 @@ export class Wreck {
     this.#anchor(at);
     const p = this.#in(at), d = v.clone().normalize().applyQuaternion(_q.setFromRotationMatrix(_inv)), began = performance.now();
     if (boom) { // one sees and hears it at once, and what it breaks follows as soon as the physics is there
-      this.#air(p, boom.reach ?? 10);
+      this.#air(p, boom.reach ?? 10, 0, boom.tnt);
       this.#bang({ p: p.toArray(), ...boom, reach: boom.fire ?? boom.reach });
       this.#early.push({ p: p.toArray(), until: began + 8000 });
       this.#ghost(p.toArray(), d.toArray(), Math.min(140, v.length()), { mass, r, boom, name }); // what stands there already breaks right now, and whoever comes later gets it then, see #hurts
@@ -3989,7 +4026,7 @@ export class Wreck {
     shot.off = { p, v: shot.way(shot.hit), at: now };
     if (shot.arm.hole) { this.#yawns(p, shot.arm); return; }
     if (shot.arm.rod && !shot.small) { this.#bores(shot, p); return; }
-    this.#air(new Vector3(...p), boom.reach);
+    this.#air(new Vector3(...p), boom.reach, 0, boom.tnt);
     this.#bang({ p, ...boom });
     this.#early.push({ p, until: now + 2600 });
     this.#after(shot);
@@ -4304,7 +4341,7 @@ export class Wreck {
     if (aim && left < Infinity) { const to = prey ? this.#in(prey(Math.max(0.05, left))) : aim; if (to.distanceTo(_v.fromArray(shot.at(shot.hit))) > 0.25) shot.aim(to.toArray()); } // whoever drives went on, and the roof may be lower than it looked
     if (aim) { // a tank burns higher than the bomb that hit it, and the ones next to it may go along
       const h = this.hot && this.#homeAt(aim)?.home, big = h && h.plan?.oil ? oil(h.plan.r, h.plan.H)[0].fire : 0, all = big ? this.#farm(h) : null;
-      this.#air(all ? { x: all.x, y: aim.y, z: all.z } : aim, big ? Math.max(boom?.reach ?? 0, big) : boom?.reach, all?.half);
+      this.#air(all ? { x: all.x, y: aim.y, z: all.z } : aim, big ? Math.max(boom?.reach ?? 0, big) : boom?.reach, all?.half, boom?.tnt);
     }
     shot.ready = true;
     shot.sent = performance.now();
@@ -4335,7 +4372,7 @@ export class Wreck {
   /** The plane comes in low and lets go of its bombs, one after the other. */
   #strike({ a, spots }, arm, boom, aim) {
     const now = this.clock + rested.s, ground = (x, z) => this.#rawAt(x, z) ?? this.#landAt(x, z) ?? aim.y, y = this.#landAt(aim.x, aim.z) ?? aim.y, top = y + RUN.high;
-    this.#air({ x: aim.x, y, z: aim.z }, boom.reach, RUN.gap * RUN.many / 2 + 20);
+    this.#air({ x: aim.x, y, z: aim.z }, boom.reach, RUN.gap * RUN.many / 2 + 20, boom.tnt);
     const all = spots.map(([x, z], k) => drop([x, ground(x, z), z], k, top, a));
     for (const { from, v, at } of all) {
       const id = ++this.#ball;
@@ -4370,7 +4407,7 @@ export class Wreck {
   /** A blast in the middle of the air, or wherever somebody wants one. p: in the frame, boom: { reach, out, tear, fire }: fire is how large it looks, when that is not the reach. */
   pops(p, boom) {
     const now = performance.now(), looks = boom.fire ?? boom.reach;
-    this.#air(new Vector3(...p), looks, boom.gas && looks > 14 ? 2.4 * burns(looks) : 0); // a tank of oil
+    this.#air(new Vector3(...p), looks, boom.gas && looks > 14 ? 2.4 * burns(looks) : 0, boom.tnt); // a tank of oil
     this.#bang({ p, ...boom, reach: looks });
     this.#early.push({ p, until: now + 2600 });
     this.#posted.push({ p, ...boom, t: now });
@@ -5212,6 +5249,7 @@ export class Wreck {
     this.bits.rest(air);
     while (this.#rings.length && this.#rings.some((q) => q.at <= air)) { const i = this.#rings.findIndex((q) => q.at <= air), [q] = this.#rings.splice(i, 1); if (air - q.at < 1) this.told.hit(q.loud, MADE.glass, this.#out(_v.fromArray(q.p))); }
     if (this.#spouts.length) this.#spout();
+    if (this.#sheds.length) this.#shed();
     if (!film) this.#broken(air);
     const tall = this.dust.material.uniforms.tall.value = this.bits.dots.value = (this.tall ?? this.renderer.domElement.height) * 0.5;
     if (this.gush.jets.length) this.gush.tick(Math.max(0, Math.min(0.1, air - this.#breath)), air, this.clock, Boolean(film));

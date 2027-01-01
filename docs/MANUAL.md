@@ -90,6 +90,9 @@ real one: rubble rolls into it, traffic stops at its rim, and you can land a dro
 **What you wreck stays wrecked,** all over town. Fly across the river, smash something there, too, and come back: the first one still lies there as you left it, craters included, and it is solid again as soon as you get close. That
 goes for ten miles in every direction. A strong graphics card keeps more than four hundred houses in ruins and 160 craters, a small one about ten and 40. **START OVER** (F10) puts all of it back.
 
+**Like the real thing.** Bombs are measured against footage of real ones, picture by picture (two 1,100-pound bombs, blown up on a field near Odesa by the State Emergency Service of Ukraine). White for an instant, flames for a tenth of a second, and then the cloud is black, with spikes of earth flying ahead of it: TNT
+has not enough oxygen in it to burn its own soot. After two seconds it turns gray, and the earth comes down again and runs out over the ground. What has fuel in it, a car, a gas station, a tank, burns orange, and for longer. At night the flash lights up the whole street.
+
 **No duds.** Every weapon does its damage from any height, as fast as you can pull the trigger. The test for that: a thousand throws at buildings in and around Albany, in Seattle, Honolulu and Chattanooga, from 200 to 3,500 feet up, one
 every 0.4 seconds. That made 3,375 explosions. Not one of them got lost, and there was no building that was hit and had nothing missing.
 

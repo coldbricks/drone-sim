@@ -1,8 +1,11 @@
 // Everything explodes: how hard, how soon and where. The physics only knows things with a fuse (wreck-worker.js), and what gets one is said here.
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/** A steel ball that is full of it: first it gets through the wall, and then it goes off behind it. kg: how heavy it is. */
-export function shell(kg) { const reach = clamp(6 * (kg / 1814) ** 0.25, 3, 16.5); return { reach, out: 14 + 1.15 * reach, fuse: 0.12 }; }
+/** How far the black cloud of so many kilograms of TNT reaches from its middle, in meters, a second after it went off. After footage of 1,300 pounds of it on a field: 54 meters wide and 45 high by then. */
+export const cloud = (kg) => 3.2 * Math.cbrt(kg);
+
+/** A steel ball that is full of it: first it gets through the wall, and then it goes off behind it. kg: how heavy it is. tnt: what it looks like, see cloud(). */
+export function shell(kg) { const reach = clamp(6 * (kg / 1814) ** 0.25, 3, 16.5); return { reach, out: 14 + 1.15 * reach, fuse: 0.12, tnt: Math.round((reach / 2) ** 3) }; }
 
 /** The tank of a vehicle, a moment after it was hit: the driver of the next one still sees it coming. gas: it burns, and digs no hole in the road. */
 export function tank(kg, luck = Math.random) { const reach = clamp(4.6 * Math.cbrt(kg / 1500), 3.6, 9.5); return { reach, out: 12 + reach, in: 0.3 + 1.2 * luck() ** 1.5, gas: true }; }

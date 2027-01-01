@@ -90,7 +90,7 @@ function blow(i, p) {
   if (!(p[1] > -4000)) p = b.p; // it is gone already
   bombs.delete(i);
   if (!p) return;
-  blasts.push({ p, reach: b.fire ?? b.reach, out: b.out, gas: b.gas, far: b.reach, lift: b.lift, tear: b.tear, over: b.over, up: b.up }); // reach: how large it looks, far: how far it throws things
+  blasts.push({ p, reach: b.fire ?? b.reach, out: b.out, gas: b.gas, tnt: b.tnt, far: b.reach, lift: b.lift, tear: b.tear, over: b.over, up: b.up }); // reach: how large it looks, far: how far it throws things
   S.smash([i]);
   for (const [id, j] of single) if (j === i) { single.delete(id); if (j === hung) { hung = -1; S.rope = null; } rid((k) => k === j); S.remove([j]); }
   for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * (b.fire ?? b.reach)) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
@@ -256,8 +256,8 @@ const jobs = {
   /** That building was not there yet when these blew up beside it. */
   strike({ first, list }) { belated.push(...list.map((q) => ({ ...q, first }))); if (list.length) wake(); },
   /** Something blew up there, and everybody has seen it already: now it breaks what stands around it, right at that spot. */
-  blast({ p, reach, out, tear, lift, to, whirl, pull, quiet }) {
-    blasts.push({ p, reach, out, far: reach, tear, lift, to, whirl, pull, quiet });
+  blast({ p, reach, out, tnt, tear, lift, to, whirl, pull, quiet }) {
+    blasts.push({ p, reach, out, tnt, far: reach, tear, lift, to, whirl, pull, quiet });
     for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * reach) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
     wake();
   },

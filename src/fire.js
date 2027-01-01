@@ -22,7 +22,7 @@ const FLY = /* glsl */`
   attribute vec4 from, fast, kind; uniform float clock; // from: where and when, fast: how fast, and how high the ground is there, kind: how big, for how long, how hot, chance
   vec3 after(float t) {
     float k = mix(.35, 3., kind.w * kind.w), sway = 1. - 1. / (1. + t * (1. + 2. * kind.w)); vec3 end = vec3(1.5, -9.81 / k * mix(1., .34, kind.w), .75);
-    return from.xyz + end * t + (fast.xyz - end) * (1. - exp(-k * t)) / k + sway * kind.w * vec3(sin(t * 3.1 + kind.w * 91.), .5 * sin(t * 4.3 + kind.w * 57.), cos(t * 2.7 + kind.w * 23.));
+    return from.xyz + end * t + (fast.xyz - end) * (1. - exp(-k * t)) / k + step(kind.z, 3.5) * sway * kind.w * vec3(sin(t * 3.1 + kind.w * 91.), .5 * sin(t * 4.3 + kind.w * 57.), cos(t * 2.7 + kind.w * 23.));
   }
   float landed(float t) { // when it reaches the ground, or t
     if (after(t).y > fast.w) return t; float a = 0., b = t; for (int i = 0; i < 8; i++) { float m = .5 * (a + b); if (after(m).y > fast.w) a = m; else b = m; } return a;
@@ -124,25 +124,31 @@ class Trails extends Mesh {
     for (const k of ['from', 'fast', 'kind']) g.setAttribute(k, a(4));
     g.instanceCount = 0;
     super(g, new ShaderMaterial({ uniforms: { ...shared, ...lit }, ...OVER,
-      vertexShader: /* glsl */`${FLY} varying vec3 at, side; varying vec2 old; varying float where;
+      vertexShader: /* glsl */`${FLY} varying vec3 at, side; varying vec2 old; varying float where; flat varying float soil;
         void main() {
-          float t = clock - from.w; gl_Position = vec4(2., 2., 2., 1.); if (t <= 0. || t > kind.y + 6.) return; float end = min(landed(min(t, kind.y)), t), u = end * position.y, d = .04 * end + .01; where = position.y; old = vec2(t - u, kind.w * 0. + from.x);
+          float t = clock - from.w; gl_Position = vec4(2., 2., 2., 1.); if (t <= 0. || t > kind.y + 6.) return; float end = min(landed(min(t, kind.y)), t), u = end * position.y, d = .04 * end + .01; where = position.y; soil = step(3.5, kind.z); old = vec2(t - u, from.x);
           vec3 p = after(u), way = after(u + d) - after(u - d); p += vec3(1.5, .5, .75) * .7 * old.x; vec4 m = modelViewMatrix * vec4(p, 1.); if (m.z > -.5) return; side = normalize(cross(normalize(mat3(modelViewMatrix) * way), normalize(m.xyz)));
-          m.xyz += side * position.x * kind.x * (.5 + 1.5 * sqrt(old.x)) * smoothstep(-.04, .10, position.y); at = vec3(position.x, u * length(fast.xyz) * .22, -m.z); gl_Position = projectionMatrix * m;
+          float back = 1. - position.y; m.xyz += side * position.x * kind.x * mix((.5 + 1.5 * sqrt(old.x)) * smoothstep(-.04, .10, position.y), (.03 + 2.1 * pow(old.x, .72)) * (1. + 1.2 * back * back), soil); at = vec3(position.x, mix(u, (1. - exp(-3. * u)) / 3., soil) * length(fast.xyz) * .22, -m.z); gl_Position = projectionMatrix * m;
         }`,
-      fragmentShader: /* glsl */`${BEFORE} ${NOISE} ${SMOKE} varying float where; void main() { gl_FragColor = smoked(1.5, smoothstep(.02, .3, where)); }` }));
+      fragmentShader: /* glsl */`${BEFORE} ${NOISE} ${SMOKE} varying float where; flat varying float soil;
+        vec4 earthed() { // earth that flies ahead of a blast, and the dust it loses on the way: streaks with a sharp tip, and after a while only a haze
+          float t = old.x, r = abs(at.x), fresh = smoothstep(1.5, .1, t), n = mix(rough(vec2(at.x * 1.5 + 3. + old.y, at.y * .9)), rough(vec2(at.x * 3.2 + old.y, at.y * .22 + 9.)), .7 * fresh), dens = smoothstep(0., .7, 1.04 - r - 1.15 * (n - .3)) * exp(-t / 1.1) * smoothstep(0., .012, t) * smoothstep(4., 2., t) * smoothstep(0., .4, where) * mix(1., smoothstep(1., .75, where), smoothstep(.2, 1.1, t)), a = min(.9, 1.2 * dens); if (a < .004) discard; a *= seen(at.z) * mix(textureLod(veil, gl_FragCoord.xy * dot1, 0.).a, 1., smoothstep(.45, .95, where)); // it comes out of the cloud: only its tip is in front of it
+          float bulge = sqrt(max(0., 1. - at.x * at.x)), day = clamp(.5 + .5 * (at.x * side.y + .55 * bulge) + .8 * (n - .5), 0., 1.); vec3 sky = mix(skyLight[0], vec3(dot(skyLight[0], vec3(.2126, .7152, .0722))), .75) * lift;
+          return heatOn > .5 ? vec4(0., 0., 0., .25 * a) : vec4(mix(vec3(.085, .062, .04), vec3(.40, .31, .20), smoothstep(.25, 2.6, t)) * .33 * (sky * (.45 + .55 * day) + sunLight * .55 * day * day) * expose * a, a);
+        }
+        void main() { gl_FragColor = soil > .5 ? earthed() : smoked(1.5, smoothstep(.02, .3, where)); }` }));
     this.frustumCulled = false;
     this.renderOrder = 1;
   }
 
-  /** p, v: where it begins and how fast, big: how wide its trail is, long: for how long it burns. */
-  add(p, v, big, long, floor, clock) {
+  /** p, v: where it begins and how fast, big: how wide its trail is, long: for how long it burns. soil: it is a clod of earth that the air stops soon, and does not burn. */
+  add(p, v, big, long, floor, clock, soil = false) {
     const { from, fast, kind } = this.geometry.attributes, i = this.next;
     this.next = (i + 1) % PIECES;
     this.geometry.instanceCount = Math.max(this.geometry.instanceCount, i + 1);
     from.setXYZW(i, ...p, clock + rested.s);
     fast.setXYZW(i, ...v, lands(...p, ...v, floor) + 0.1);
-    kind.setXYZW(i, big, long, 1, 0);
+    kind.setXYZW(i, big, long, soil ? 4 : 1, soil ? 1 : 0);
     for (const a of [from, fast, kind]) a.needsUpdate = true;
     this.last = Math.max(this.last, clock + rested.s + long + 6);
   }
