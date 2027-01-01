@@ -38,3 +38,6 @@ export function give(ms, haste = false) {
   hungry = 0;
   go(haste ? Math.max(3, Math.min(9, ms)) : Math.max(0.8, Math.min(3, ms)));
 }
+
+/** The card still draws for so many milliseconds, and the page has nothing to do but wait for it: all of that for whoever somebody waits for. Gives a promise that is kept before the page does anything else, so the picture is still handed over after it. null: nobody waits. */
+export const meanwhile = (ms) => (ms > 0.8 && lines[0].length && !busy ? go(Math.min(12, ms)) : null);

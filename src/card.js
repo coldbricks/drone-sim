@@ -15,6 +15,15 @@ function first() {
     return name;
   } catch { return ''; }
 }
+export let LEAD = false; // do flat values come from the first corner of a triangle?
+/** What is the same all over a triangle WebGL takes from its last corner. Direct3D takes the first one, so on Windows the browser sent every single triangle through a stage of its own just to turn it around. Nothing here cares which of them it is, except
+ *  the windows the program paints (shells.js), and without that stage a picture of a city in ruins is ready a sixth sooner. */
+export function corners(gl) {
+  const e = gl.getExtension('WEBGL_provoking_vertex');
+  if (!e) return;
+  e.provokingVertexWEBGL(e.FIRST_VERTEX_CONVENTION_WEBGL);
+  LEAD = true;
+}
 /** What the page really draws with. Another one than the last time counts from the next start on. */
 export function drawn(name) { try { localStorage.setItem(ASKED, name); } catch { /* then it is asked for again */ } return name; }
 

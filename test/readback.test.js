@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FloatType, HalfFloatType, RGBAFormat, RedFormat } from 'three';
-import { readback } from '../src/readback.js';
+import { asked, fetched, inHand, readback } from '../src/readback.js';
 
 /** A graphics card on paper. late: how often it says "not yet" before a strip is there. */
 function card({ late = 0, red = true, fail = false } = {}) {
@@ -26,8 +26,45 @@ test('a large map comes in strips, and every number is where it belongs', async 
   assert.ok(c.log.strips.length >= 5, `${c.log.strips.length} strips`);
   assert.equal(c.log.strips.reduce((s, [, h]) => s + h, 0), n);
   for (const i of [0, 1, n, 777777, n * n - 1]) assert.equal(px[i], i);
-  assert.ok(c.log.most <= 3 && c.log.open === 0, 'nothing is left behind');
+  assert.ok(c.log.most <= 4 && c.log.open === 0, 'nothing is left behind');
   assert.equal(c.now(), 'screen', 'whatever was drawn to before is drawn to again');
+});
+
+test('with a headset on everything that was asked for before a picture is there after it, without one more question', async () => {
+  const c = card({ late: 99 }), n = 1024, tick = () => new Promise(setImmediate);
+  let px = null, other = null;
+  inHand(true);
+  readback(c.renderer, target(n, n, RedFormat, FloatType), new Float32Array(n * n)).then((all) => { px = all; });
+  await tick();
+  const first = asked();
+  readback(c.renderer, target(8, 8, RedFormat, FloatType), new Float32Array(64)).then((all) => { other = all; }); // somebody else, while the card draws already
+  await tick();
+  fetched(first, 1000);
+  await tick();
+  assert.equal(px?.[n * n - 1], n * n - 1, 'all four strips at once');
+  assert.equal(other, null, 'that one was asked for too late');
+  assert.equal(c.log.strips.length, 5);
+  fetched(asked(), 0);
+  await tick();
+  assert.equal(other?.[63], 63);
+  assert.ok(c.log.open === 0 && c.now() === 'screen');
+  inHand(false);
+});
+
+test('no time left: one strip in any case, and when the headset comes off the rest comes the other way', async () => {
+  const c = card(), n = 1024;
+  let px = null;
+  inHand(true);
+  const all = readback(c.renderer, target(n, n, RedFormat, FloatType), new Float32Array(n * n)).then((p) => { px = p; });
+  await new Promise(setImmediate);
+  fetched(asked(), -1);
+  await new Promise(setImmediate);
+  assert.equal(c.log.open, 3, 'one of four is there');
+  assert.equal(px, null);
+  inHand(false);
+  await all;
+  for (const i of [0, 262144, n * n - 1]) assert.equal(px[i], i);
+  assert.equal(c.log.open, 0);
 });
 
 test('it asks the card only once what it can do', async () => {

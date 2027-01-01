@@ -6,15 +6,16 @@ import { over } from './roof.js';
 
 /** Corners and triangles of one piece of the map. uv: where in its picture, 0 to 1. rough: 0 for walls and ground, 1 for leaves, see normals.js. */
 export class Sheet {
+  static first = false; // does the card take flat values from the first corner? see card.js
   p = []; t = []; n = []; ix = [];
   corner(x, y, z, u, v, nx, ny, nz, rough = 0) { this.p.push(x, y, z); this.t.push(u, v); this.n.push(Math.round(nx * 127), Math.round(ny * 127), Math.round(nz * 127), Math.round(rough * 127)); return this.p.length / 3 - 1; }
-  /** A flat piece with three or four corners, seen from where they go around to the left. at: [x, y, z] each, pic: [u, v] each. rough: see WALL. Both halves end with the same corner: the shader takes a number from that one (light.js). */
+  /** A flat piece with three or four corners, seen from where they go around to the left. at: [x, y, z] each, pic: [u, v] each. rough: see WALL. Both halves end with the same corner, or begin with it: the shader takes a number from that one (light.js). */
   face(at, pic, rough = 0) {
     const [a, b, c] = at, x = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], y = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]], l = Math.hypot(...n);
     if (!(l > 1e-6)) return;
     const i = at.map((q, k) => this.corner(...q, ...pic[k], n[0] / l, n[1] / l, n[2] / l, rough));
-    this.ix.push(i[0], i[1], i[2]);
-    if (at.length > 3) this.ix.push(i[3], i[0], i[2]);
+    if (Sheet.first) this.ix.push(i[2], i[0], i[1]); else this.ix.push(i[0], i[1], i[2]);
+    if (at.length > 3) { if (Sheet.first) this.ix.push(i[2], i[3], i[0]); else this.ix.push(i[3], i[0], i[2]); }
   }
 }
 

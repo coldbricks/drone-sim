@@ -83,3 +83,11 @@ test('a roof that reaches over the edge of its photo is covered with what there 
   near(roof(30, 5), land.pic(30, 5)); // on the inner side it is right where it was
   assert.ok(Math.abs(roof(90, 0)[0] * SIZE - (ROOM.edge + ROOM.ground)) < 0.01, 'and the far end of the house has the last of it');
 });
+
+test('both halves of a wall take their number from the same corner, whichever one the card asks', () => {
+  const made = (first) => { Sheet.first = first; try { const s = new Sheet(); s.face([[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]); s.face([[9, 0, 0], [9, 3, 0], [9, 0, 3]], [[0, 0], [1, 0], [1, 1]]); return s; } finally { Sheet.first = false; } };
+  const [last, first] = [false, true].map((f) => made(f).ix), halves = (ix) => [ix.slice(0, 3), ix.slice(3, 6), ix.slice(6)], around = ([a, b, c]) => { const k = Math.min(a, b, c); return (k === a ? [a, b, c] : k === b ? [b, c, a] : [c, a, b]).join(); };
+  assert.equal(last[2], last[5]);
+  assert.equal(first[0], first[3]);
+  assert.deepEqual(halves(first).map(around), halves(last).map(around), 'the same triangles, seen from the same side');
+});

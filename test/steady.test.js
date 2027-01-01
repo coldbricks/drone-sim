@@ -91,6 +91,14 @@ test('in a headset one late picture does not make the next ones late', () => {
   assert.ok(!n.some((x, i) => x > 1 && n[i + 1] > 1) && Math.max(...n) === 2);
 });
 
+test('a headset with slow pictures: more steps when the card waits for the page, and not one more when the page waits for the card', () => {
+  const run = (idle) => { const p = new Pace(), out = []; for (let i = 0; i < 300; i++) { const n = p.want({ dt: 1 / 26, wall: 1 / 26, hand: true, busy: 1, idle: idle(i) }); p.took(n); out.push(n); } return out; };
+  const page = run(() => 0.2), card = run(() => 7), turns = run((i) => (i < 150 ? 0.2 : 9));
+  assert.ok(sum(page.slice(100)) === 800 && Math.max(...page) === 4, `the page is late: ${page.slice(0, 60)}`);
+  assert.ok(Math.max(...card) === 2, `the card is late: ${card.slice(0, 40)}`);
+  assert.ok(Math.max(...turns.slice(200)) === 2, `and back again: ${turns.slice(150, 210)}`);
+});
+
 test('when everything takes far too long time runs slower, and nothing piles up', () => {
   assert.equal(sum(paced(10, () => 1 / 45, { hand: true })), 900);
   const p = new Pace();

@@ -1,4 +1,5 @@
 // The map without Google: tells the library which pieces there are, and has them made (open-worker.js). To everything else in the program they look the same as Google's tiles.
+import { LEAD } from './card.js';
 import { Fetcher } from './fetcher.js';
 import { LAST, ROUGH, SHARP, latOf, lonOf, tileOf } from './plot.js';
 
@@ -26,6 +27,7 @@ export class OpenMap extends Fetcher {
     super(null, null, other);
     this.#workers = Array.from({ length: WORKERS }, () => {
       const w = new Worker('open-worker.js', { type: 'module' });
+      if (LEAD) w.postMessage({ first: true });
       w.onmessage = ({ data }) => { if (data.better) { this.#sharpen(data); return; } if (data.again) { this.anew(...data.again); return; } const f = this.#jobs.get(data.id); this.#jobs.delete(data.id); data.error ? f?.no(new Error(data.error)) : f?.ok(data); };
       return w;
     });

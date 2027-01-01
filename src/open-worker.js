@@ -175,6 +175,7 @@ async function piece({ z, x, y, turn, deep }, was = null) {
 
 self.onmessage = async ({ data: { id, ...what } }) => {
   if (what.stop) return;
+  if (what.first) { Sheet.first = true; return; }
   if (what.here) { here = what.here; return; }
   if (what.forget) { lists.forget(what.forget); return; } // the laser scan of that square was read: our server knows better now
   let known, waits;

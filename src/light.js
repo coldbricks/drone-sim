@@ -99,16 +99,18 @@ export const OPEN = /* glsl */`
   const float HALVES[4] = float[4](${HALF.map((h) => h.toFixed(1)).join(', ')});
   uniform float shadeSize; uniform vec3 shadeEye; // how many pixels a map has along a side, and where one looks from
   float tap(sampler2DShadow m, mat4 box, int i, vec3 p, vec3 n, float slope, float around) {
-    float t = 2. * HALVES[i] / shadeSize, s = 0., wide = max(1.4, around / t) / shadeSize; vec3 q = (box * vec4(p + n * t * (1. + 1.5 * slope), 1.)).xyz; vec2 o = vec2(i & 1, i >> 1), e = vec2(1. / shadeSize);
-    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) s += float((2 - abs(x)) * (2 - abs(y))) * texture(m, vec3((clamp(q.xy + vec2(x, y) * wide, e, 1. - e) + o) * .5, q.z));
-    return s / 16.;
+    float t = 2. * HALVES[i] / shadeSize, wide = max(1.4, around / t) / shadeSize; vec3 q = (box * vec4(p + n * t * (1. + 1.5 * slope), 1.)).xyz; vec2 o = vec2(i & 1, i >> 1), e = vec2(1. / shadeSize);
+    #define TAP(x, y) texture(m, vec3((clamp(q.xy + vec2(x, y) * wide, e, 1. - e) + o) * .5, q.z))
+    return (TAP(-1., -1.) + TAP(1., -1.) + TAP(-1., 1.) + TAP(1., 1.) + 2. * (TAP(0., -1.) + TAP(-1., 0.) + TAP(1., 0.) + TAP(0., 1.)) + 4. * TAP(0., 0.)) / 16.;
   }
   float open(sampler2DShadow m, mat4 box[4], vec3 p, vec3 n, float slope, float around) {
     float far = distance(p, shadeEye), got = 0., left = 1.;
     for (int i = around > 0. ? 1 : 0; i < 4; i++) {
-      if (left <= .002) break; // on Windows only a loop that can end early makes the lookup work without derivatives
       float w = 1. - smoothstep(.5, .66, far / HALVES[i]);
-      if (w > 0.) { got += left * w * tap(m, box[i], i, p, n, slope, around); left *= 1. - w; }
+      if (w <= 0.) continue; // never "if (w > 0.) look": Windows makes that one straight line, and asks all four maps for every pixel, needed or not. A continue is a real way out
+      got += left * w * tap(m, box[i], i, p, n, slope, around);
+      left *= 1. - w;
+      if (left <= .002) break; // on Windows only a loop that can end early makes the lookup work without derivatives
     }
     return got + left;
   }
@@ -123,13 +125,16 @@ export const FLASH = /* glsl */`
 /** What an explosion or a house that came down leaves behind: a burnt spot, blackest in the middle and drawn outward in rays, a gray one full of dust, or white foam on a lake. */
 const MARKS = 8;
 export const STAINS = /* glsl */`
-  uniform vec4 marks[${MARKS}]; uniform float soots[${MARKS}], marked, cooling; uniform vec4 lake; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down, wet from 1 on up), how many there are, and how hot the burnt ones still are
+  uniform vec4 marks[${MARKS}], markBall; uniform float soots[${MARKS}], marked, cooling; uniform vec4 lake; // where and how wide, how strong (burnt above 0, dusty below, foam from -1 on down, wet from 1 on up), how many there are, and how hot the burnt ones still are
+  bool touched(vec3 p) { return marked > .5 && distance(p, markBall.xyz) < markBall.w; } // is it near any of them at all
   vec3 stains(vec3 p, vec3 n) { // how black it is, how dusty, and how much foam there is, or, below 0, how wet it is
     vec3 all = vec3(0.); float wet0 = 0.;
     for (int i = 0; i < ${MARKS}; i++) { // rim0: rays and dust reach farther than the circle in some directions, and nothing may end there as if it were cut
       if (float(i) >= marked) break;
       vec3 d = p - marks[i].xyz; float l = length(d), r = l / marks[i].w, a = soots[i]; if (r > 1. || a == 0.) continue;
-      d /= l + .01; float flat0 = smoothstep(.45, .8, n.y), rim0 = smoothstep(1., .76, r), fine = snowGrain(p * .9) * .6 + snowGrain(p * 2.7) * .4;
+      d /= l + .01; float flat0 = smoothstep(.45, .8, n.y), rim0 = smoothstep(1., .76, r), most0 = abs(a) * rim0;
+      if (a > 0. ? a <= 1. && most0 <= all.x : a > -1. && most0 * 1.15 <= all.y) continue; // it is that dark or that dusty already
+      float here0 = min(r, 0.), fine = snowGrain(p * .9 + here0) * .6 + snowGrain(p * 2.7 + here0) * .4; // here0 is always nothing, but Windows does not know that: it would work this out beforehand for every pixel, also where nothing ever burned
       if (a > 1.) { wet0 = max(wet0, (a - 1.) * smoothstep(1., .72, r + .34 * (fine - .5)) * flat0); continue; }
       if (a > 0.) all.x = max(all.x, a * rim0 * smoothstep(1., .3, r * (.52 + .85 * snowGrain(d * 6.5 + float(i) * 9.)) + .5 * (fine - .5)) * mix(.3 + .5 * max(0., dot(n, -d)), 1., flat0));
       else if (a > -1.) all.y = max(all.y, -a * rim0 * smoothstep(1., .3, r + .7 * (fine - .5)) * mix(.3, 1., flat0) * (.65 + .5 * snowGrain(p * 6.1)));
@@ -154,8 +159,9 @@ export const BLOCKS = /* glsl */`
     if (blockOn == 0.) return 1.;
     vec3 q = (blockBox * vec4(p + n * blockOn * (1.2 + 1.5 * slope), 1.)).xyz, e = abs(q - .5);
     if (max(e.x, max(e.y, e.z)) > .495) return 1.;
-    float s = 0.;
-    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { if (x > 1) break; s += float((2 - abs(x)) * (2 - abs(y))) * texture(blockDepth, vec3(q.xy + vec2(x, y) * 1.3 / shadeSize, q.z)); } // never breaks: on Windows a loop that could is what makes the lookup work without derivatives
+    float s = 0., wide = 1.3 / shadeSize;
+    #define TAP2(x, y) texture(blockDepth, vec3(q.xy + vec2(x, y) * wide + k1, q.z))
+    for (int k = 0; k < 2; k++) { if (k > 0) break; float k1 = float(k); s = TAP2(-1., -1.) + TAP2(1., -1.) + TAP2(-1., 1.) + TAP2(1., 1.) + 2. * (TAP2(0., -1.) + TAP2(-1., 0.) + TAP2(1., 0.) + TAP2(0., 1.)) + 4. * TAP2(0., 0.); } // once: on Windows a loop that can end early is what makes the lookup work without derivatives. k1 is 0, and keeps Windows from doing all this beforehand, for every pixel
     return s / 16.;
   }
   float roomy(vec3 p, vec3 n) { // how much of the sky a spot sees past all that. In the map north is up, and z runs to the south
@@ -243,7 +249,12 @@ const FRAGMENT = /* glsl */`
     // what the program painted has the color of the thing itself, without haze and without light
     float drawn = 0., even = 0.; vec3 ink0 = c; // even: the map without Google. Its photos come from many airplanes, and nobody knows where the sun was: they count as lit from everywhere, and what shadow is in them stays
     #ifdef STACK
-    drawn = step(.25, pane.x); even = step(0., windows);
+    drawn = step(.25, pane.x);
+    #ifdef BARE
+    even = step(0., windows);
+    #elif defined(LEAFY)
+    even = 1.; // known beforehand, so all that only Google's tiles need is left out
+    #endif
     #endif
     // the blue haze between the airplane and the ground
     c = clean(c);
@@ -260,12 +271,14 @@ const FRAGMENT = /* glsl */`
     vec3 b = clean(SOFT(at, 2.).rgb);
     vec3 up0 = mix(n, vec3(0., 1., 0.), even); float toward = dot(up0, photoSun), hit = max(0., (toward + wrap) / (1. + wrap));
     vec3 sky = fromSky(photoSkyLight, up0), sun = photoSunLight * hit;
-    float free = shadows > 0. && even < .5 ? open(photoDepth, photoBox, p, n, min(3., sqrt(max(0., 1. - toward * toward)) / max(toward, .1)), 0.) : 1.;
+    float free = 1., around = 1., lit = 1.;
+    if (even < .5) { // with a question mark and a colon Windows works out both sides every time, and the map without Google needs none of this
+    if (shadows > 0.) { free = open(photoDepth, photoBox, p, n, min(3., sqrt(max(0., 1. - toward * toward)) / max(toward, .1)), 0.); around = open(photoDepth, photoBox, p, n, 1., 2.5) * smoothstep(0., .25, hit); }
     float bright = log2(dot(b, LUMA) / (.13 * sqrt(dot(sky + sun, LUMA) * dot(sky, LUMA)) / 3.14159265) + 1e-3), blue = log2((b.b + .004) / (b.r + .004));
     // deep in the sun or deep in the shade the shape is right; near the edge of a shadow, and in a tree, the color knows better. The weights are fitted to five places around Albany.
-    float shape = free * smoothstep(0., .25, hit), around = shadows > 0. && even < .5 ? open(photoDepth, photoBox, p, n, 1., 2.5) * smoothstep(0., .25, hit) : 1., sure = smoothstep(.7, 1., max(around, 1. - around));
-    float lit = 1. / (1. + exp(-1.4 * (mix(mix(2.4, 6.5, sure), 1.2, tree) * (shape - .5) + mix(.1, .25, tree) * bright + mix(2.8, 2.2, tree) * (mix(1., .7, tree) - blue))));
-    lit = mix(lit, 1., even);
+    float shape = free * smoothstep(0., .25, hit), sure = smoothstep(.7, 1., max(around, 1. - around));
+    lit = 1. / (1. + exp(-1.4 * (mix(mix(2.4, 6.5, sure), 1.2, tree) * (shape - .5) + mix(.1, .25, tree) * bright + mix(2.8, 2.2, tree) * (mix(1., .7, tree) - blue))));
+    }
     hit = mix(hit, max(hit, .55), tree);
     // shade gets its light from the blue sky, but also from the sunny ground next to it: how blue it was is read halfway from the spot itself
     float hue = mix(log2((c.b + .003) / (c.r + .003)), log2(sky.b / sky.r) + .35, .75); vec3 tint = vec3(exp2(-.5 * hue), .92, exp2(.5 * hue)); // measured on a roof and a street in Google's shade
@@ -313,7 +326,7 @@ const FRAGMENT = /* glsl */`
     calm = freed * smoothstep(.8, .4, abs(dot(p, lake.xyz) - lake.w)) * step(.9, n.y); get *= 1. - .76 * calm; // a lake mirrors the sky, in the shade as well: the sun changes less there
     #endif
     float built = sunLight.g > 0. ? blocks(p, n, min(3., sqrt(max(0., 1. - turned * turned)) / max(turned, .1))) : 1.;
-    float sunny = mix(get * clear, hit * lit, same) * built, free0 = roomy(p, n), white0 = snowed(p, n, tree, wild); vec3 dirty0 = marked > .5 ? stains(p, n) : vec3(0.);
+    float sunny = mix(get * clear, hit * lit, same) * built, free0 = roomy(p, n), white0 = snowed(p, n, tree, wild); vec3 dirty0 = vec3(0.); if (touched(p)) dirty0 = stains(p, n);
     if (heatOn > .5) {
       float dark0 = clamp(1. - dot(c, LUMA) / .24, 0., 1.), warm0 = warm(sunny, dark0, max(tree, leaf), n.y, free0 * (1. - .5 * tree)) + dirty0.x * cooling;
       gl_FragColor = vec4(hidden(mix(warm0, warmth.x - 1.2 - .45 * warmth.z * free0 + 1.1 * snowGrain(p * 1.3), white0), length(way)), 0., 0., 1.); return;
@@ -505,7 +518,7 @@ export class Light {
   constructor(renderer, air, size = 2048, leafy = false) {
     this.renderer = renderer;
     this.air = air;
-    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, windows: { value: -1 }, outages: { value: Array.from({ length: OUTAGES }, () => new Vector4()) }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 }, lake: { value: new Vector4(0, 0, 0, 1e9) } };
+    const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, windows: { value: -1 }, outages: { value: Array.from({ length: OUTAGES }, () => new Vector4()) }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, markBall: { value: new Vector4() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 }, lake: { value: new Vector4(0, 0, 0, 1e9) } };
     this.glow = new Glow(renderer); // of lamps and headlights
     Object.assign(u, this.glow.uniforms);
     this.sun = new Shade(renderer, 'sun', u, size);
@@ -559,8 +572,10 @@ export class Light {
 
   /** Burnt and dusty spots, and foam. list: [{ at: a Vector3 in the scene, r, k: how strong, burnt above 0, dusty below, foam from -1 to -2, wet from 1 to 2 }], warm: by how many degrees the burnt ones are warmer than what is around them. */
   mark(list, warm = 0) {
-    const { marks, soots, marked, cooling } = this.uniforms, n = Math.min(MARKS, list.length);
-    for (let i = 0; i < n; i++) { const { at, r, k } = list[i]; marks.value[i].set(at.x, at.y, at.z, r); soots.value[i] = k; }
+    const { marks, soots, marked, cooling, markBall: { value: ball } } = this.uniforms, n = Math.min(MARKS, list.length);
+    ball.set(0, 0, 0, 0);
+    for (let i = 0; i < n; i++) { const { at, r, k } = list[i]; marks.value[i].set(at.x, at.y, at.z, r); soots.value[i] = k; ball.x += at.x / n; ball.y += at.y / n; ball.z += at.z / n; }
+    for (let i = 0; i < n; i++) { const { at, r } = list[i]; ball.w = Math.max(ball.w, Math.hypot(at.x - ball.x, at.y - ball.y, at.z - ball.z) + r); } // all of them lie in there
     marked.value = n;
     cooling.value = warm;
   }
@@ -569,13 +584,13 @@ export class Light {
   dress(material) {
     if (material.userData.dressed || !material.isMeshStandardMaterial) return;
     material.userData.dressed = true;
-    const { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, soots, marked, cooling } = this.uniforms, own = material.userData.warm ??= { value: 0 };
+    const { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, markBall, soots, marked, cooling } = this.uniforms, own = material.userData.warm ??= { value: 0 };
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, soots, marked, cooling, own });
+      Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, markBall, soots, marked, cooling, own });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0., ownBlood = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${GLOW}\n${SH}\n${WARM}\n${SNOW}\n${STAINS}`)
-        .replace('#include <lights_physical_fragment>', 'vec3 dirty1 = vec3(0.); if (marked > .5) { dirty1 = stains(inWorld, inverseTransformDirection(normal, viewMatrix)) * vec3(mix(.4, 1., smoothstep(3., .8, inWorld.y - marks[0].y)), 1., 0.); diffuseColor.rgb = stained(diffuseColor.rgb, dirty1, 1.); }\n#include <lights_physical_fragment>')
-        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nownSun = open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit; directLight.color *= ownSun; ownSun *= max(0., dot(outward, airSun));'))
+        .replace('#include <lights_physical_fragment>', 'vec3 dirty1 = vec3(0.); if (touched(inWorld)) { dirty1 = stains(inWorld, inverseTransformDirection(normal, viewMatrix)) * vec3(mix(.4, 1., smoothstep(3., .8, inWorld.y - marks[0].y)), 1., 0.); diffuseColor.rgb = stained(diffuseColor.rgb, dirty1, 1.); }\n#include <lights_physical_fragment>')
+        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nfloat toSun = dot(outward, airSun);\nownSun = 0.; for (int k0 = 0; k0 < 2; k0++) { if (k0 > 0 || toSun <= 0.) break; ownSun = open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit; } directLight.color *= ownSun; ownSun *= max(0., toSun);'))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
           { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing) * ownShut;
             irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + (flashed(inWorld, facing) + lit0(inWorld, facing) + glowing(inWorld, facing)) * expose * ownShut;

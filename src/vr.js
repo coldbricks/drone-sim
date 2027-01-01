@@ -311,13 +311,18 @@ export class Vr {
   /** Waits until the card is through with both eyes, see waits. What it was given after that does not count. */
   wait() {
     if (!this.#asked) return;
-    const gl = this.renderer.getContext();
+    const gl = this.renderer.getContext(), t0 = performance.now();
     this.#asked = false;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.#slip);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.#pixel);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     this.took = performance.now() - this.#begin;
+    const waited = performance.now() - t0 > 0.6, d = this.took - this.#through; // without a wait it was through before that, nobody knows when
+    this.#through = Math.max(0, waited ? this.#through + (d > 0 ? 0.3 : 1) * d : Math.min(this.#through, this.took) - 1.5);
   }
+  #through = 0; // so many milliseconds after a picture begins the card is through with it, going by the last ones
+  /** Milliseconds until the card is through with both eyes, more or less. */
+  get left() { return this.#asked ? this.#through - 0.7 - (performance.now() - this.#begin) : 0; }
 
   /** The hands as they are held right now. */
   #dress() {

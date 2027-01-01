@@ -1,4 +1,4 @@
-import { drawn, nameOf as cardOf, strong as strongCard } from './card.js'; // before everything else
+import { corners, drawn, nameOf as cardOf, strong as strongCard } from './card.js'; // before everything else
 import { Euler, LinearMipmapLinearFilter, PerspectiveCamera, Quaternion, SRGBColorSpace, Scene, Vector2, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
 import { Air, PHOTO } from './air.js';
 import { Areas, api } from './areas.js';
@@ -45,7 +45,8 @@ import { NOTHING, Storms, falls } from './storms.js';
 import { END as SHOW_ENDS, Fireworks, newYear, season } from './fireworks.js';
 import { TORN, above, blast, hearths, shoved } from './gusts.js';
 import { wash } from './wash.js';
-import { byHand, give } from './slices.js';
+import { asked as orders, fetched, inHand } from './readback.js';
+import { byHand, give, meanwhile } from './slices.js';
 import { PICTURE, WISHES, Wishes } from './wishes.js';
 import { Landing } from './landing.js';
 import { flight, wind as windOf } from './newton.js';
@@ -87,6 +88,7 @@ const renderer = (() => {
   }
 })();
 sparing(renderer);
+corners(renderer.getContext());
 renderer.debug.checkShaderErrors = typeof DEV !== 'undefined'; // asking for that takes ten milliseconds for every one of them, in the picture that needs it first
 const card = drawn(cardOf(renderer.getContext())), strong = strongCard(card); // what has room for finer shadows and more of the city
 const pace = new Pace(), timer = new Timer(renderer.getContext()), awake = new Awake();
@@ -1079,6 +1081,8 @@ const after = new MessageChannel(), later = [];
 function late() { while (later.length) later.shift()(); }
 after.port1.onmessage = () => {
   stage('handed over');
+  if (vr.on) fetched(vr.waits ? ordered : null, wreck?.owes ? 3 : 1.2); // nothing has been asked of the card since it was through with the picture
+  stage('fetched');
   late();
   stage('uploads');
   if (vr.on) wreck?.push();
@@ -1110,6 +1114,8 @@ function picture(t) {
 }
 
 let hinted = false;
+let free = 0; // when the page was through with its part of this picture
+let ordered = 0; // what was asked of the card before it began with this picture
 let ready = null, due = null; // what the next picture in the headset shows, and the time of the last one as long as that is not worked out yet
 /** One picture for the headset, the other way around: both eyes are drawn at once, with the head and the hands as they are right now, and only then, while the headset shows them, everything moves on for the next one.
  *  Chrome does not hand a picture over before this function is through, and the physics would take the graphics card away from the eyes in the middle of it. */
@@ -1119,10 +1125,21 @@ function both(t) {
   late();
   stage('late');
   timer.begin();
+  ordered = orders();
   show(ready.dt, ready.how);
   stage('show');
   due = t;
-  if (vr.waits) { ahead(t); stage('ahead'); vr.wait(); stage('wait'); } // the card draws both eyes, and there is nothing to do but wait for it: so what comes next is worked out meanwhile. The physics still starts when the picture is through: see push()
+  if (!vr.waits) return over(t);
+  ahead(t); // the card draws both eyes, and there is nothing to do but wait for it: so what comes next is worked out meanwhile. The physics still starts when the picture is through: see push()
+  stage('ahead');
+  free = performance.now();
+  const aside = wreck?.owes ? meanwhile(vr.left) : null; // and after that whoever was hit has his turn
+  if (aside) aside.then(() => { stage('meanwhile'); over(t); }); else over(t);
+}
+function over(t) {
+  vr.wait();
+  if (wreck && free) wreck.idle = performance.now() - free; // so long the page had nothing to do of its own
+  stage('wait');
   if (vr.brace(Boolean(wreck?.tense)) || vr.spent(timer.last, t)) finish.size = vr.size;
   if (vr.strained && !hinted) { hinted = true; say(`THE HEADSET IS SET TO ${vr.asks} HZ. 90 WOULD BE SHARPER HERE.`, '', 12); }
   after.port2.postMessage(0);
@@ -1605,6 +1622,7 @@ async function putOn() {
   say('STARTING THE HEADSET. IF THE BROWSER ASKS: ALLOW.', '', 0);
   try { await start; } catch (err) { if (vr.asking) other(); else if (err.none && !location.search.includes('vr')) await apart(); else say(err.message, 'warn', 12); return; }
   byHand(true);
+  inHand(true);
   wreck.byHand(true);
   cabin ??= new Cabin(vr);
   paint();
@@ -1626,6 +1644,7 @@ function takenOff() {
   drone.hurry = false;
   if (hurried) { mode(hurried); hurried = null; }
   byHand(false);
+  inHand(false);
   wreck?.byHand(false);
   ready = due = null;
   Object.assign(finish, { size: null });

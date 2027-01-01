@@ -54,6 +54,7 @@ import { EDGE, LOT, Pit, blown, fallen, paved } from './pits.js';
 import { Tape } from './tape.js';
 import { foot, level, photo, piece } from './yard.js';
 import { picture } from './pictures.js';
+import { Soils, plain } from './soils.js';
 
 export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
@@ -181,6 +182,7 @@ export class Wreck {
   #waiting = 0; // questions on the way
   marks = []; // { p, r, k, full, from }: burnt and dusty ground
   #pace = new Pace();
+  idle = undefined; // in a headset: so many milliseconds the page waited for the card in the last picture
   #ticked = 0; // when the clock went on the last time, ms
   #run = 0;
   #fell = 0;
@@ -288,6 +290,7 @@ export class Wreck {
     group.matrixAutoUpdate = false;
     world.geo.add(group);
     const things = this.things = new Still();
+    this.soils = things.gather = new Soils(renderer, things);
     this.gray = new Color(0x8d9299);
     this.skins = new Skins(renderer, fine ? 2048 : 1024);
     this.blocks = new Blocks(light, this.skins, cube, this.gap.uniforms);
@@ -388,7 +391,7 @@ export class Wreck {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.skins.uniforms, meadow);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float kind; attribute vec3 yard; attribute vec2 cover; varying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;').replace('#include <begin_vertex>', '#include <begin_vertex>\nspot = position; up0 = normal; what = kind; yard0 = yard; cover0 = cover;');
+      s.vertexShader = plain(s.vertexShader).replace('#include <common>', '#include <common>\nattribute float kind; attribute vec3 yard; attribute vec2 cover; varying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;').replace('#include <begin_vertex>', '#include <begin_vertex>\nspot = position; up0 = normal; what = kind; yard0 = yard; cover0 = cover;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 spot, up0, yard0; varying vec2 cover0; varying float what;\n${PHOTO}
           uniform sampler2D meadow; uniform vec4 meadowBox;
           /** What color Google's ground has at a spot. Where something stood it goes on from all sides: the coarser mipmaps know what lies around the gap. */
@@ -414,6 +417,7 @@ export class Wreck {
         .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + mat3(viewMatrix) * (wall0 ? along0 * lean0.x + vec3(0., lean0.y, 0.) : vec3(lean0.x, 0., -lean0.y)) * .8);');
     };
     m.customProgramCacheKey = () => 'soil';
+    m.soil = true; // all that wear the same one are drawn together
     return m;
   }
 
@@ -1826,9 +1830,10 @@ export class Wreck {
       if (!lies) continue;
       const [a, b] = home.corner, low = this.#around(home, land);
       if (low === null) continue;
-      for (let j = row(lies.box[1] + b) >> 1; j <= row(lies.box[3] + b) >> 1; j++) for (let i = col(lies.box[0] + a) >> 1; i <= col(lies.box[2] + a) >> 1; i++) { // the laser saw a spot every two feet or so: half a meter is fine enough
+      const last = row(lies.box[3] + b) >> 1, left = col(lies.box[0] + a) >> 1, right = col(lies.box[2] + a) >> 1;
+      for (let j = row(lies.box[1] + b) >> 1; j <= last; j++) for (let i = left; i <= right; i++) { // the laser saw a spot every two feet or so: half a meter is fine enough
         const k = j * M + i;
-        if (i % 32 === 0) { const r = rest(); if (r) await r; }
+        if (i % 64 === 0) { const r = rest(); if (r) await r; }
         if (done[k]) continue;
         if (house[k]) { done[k] = 1; continue; }
         const u = x0 - half + (2 * i + 1) * cell - a, v = z0 - half + (2 * j + 1) * cell - b, bare = low + (home.sink ?? 0) + lies(u, v) + 5000, seen = lies.seen(u, v), o = (n - 1 - 2 * j) * n + 2 * i;
@@ -5112,7 +5117,7 @@ export class Wreck {
 
   /** Asks the physics for the next steps. wall: seconds since the last picture, dt: how much of that goes by down there. p, v, wide: where the drone is, how fast, and how large a hole it makes. */
   #more({ wall, dt, p, v, wide }) {
-    const n = this.#pace.want({ wall, dt, busy: this.#waiting, hand: this.#hand });
+    const n = this.#pace.want({ wall, dt, busy: this.#waiting, hand: this.#hand, idle: this.idle });
     if (!n || this.#waiting >= ASKS || this.failed) return; // one question is worked on and one lies ready, so the physics never waits for the next picture
     const back = this.#spare.pop();
     this.worker.postMessage({ do: 'tick', n, p, v, wide, back, single: this.single ?? this.#hand }, back ? [back.buffer] : []);
@@ -5187,7 +5192,7 @@ export class Wreck {
     if (!this.#awake && this.clock === was) rested.s += dt;
     }
     this.#in(this.eye ?? drone.pos, blocks.uniforms.eyeAt.value).toArray(blocks.eye);
-    blocks.dot = this.dot;
+    blocks.dot = this.soils.dot = this.dot;
     if (film) this.#show2(); else while (this.#reports.length && this.clock >= this.#t1) { this.#turn(this.#reports.shift()); this.#strays(); }
     const k = this.#t1 > this.#t0 ? Math.max(0, Math.min(1, (this.clock - this.#t0) / (this.#t1 - this.#t0))) : 1, u = blocks.uniforms;
     u.between.value = k;
@@ -5341,7 +5346,7 @@ export class Wreck {
   /** Has everything translated on the side that the first hit needs, or the picture would stand still for seconds right then. */
   prime(scene, camera, finish) {
     return this.primed ??= (async () => {
-      const { renderer, light, soil, things } = this, bare = new Mesh(new SphereGeometry(1, 4, 3).setAttribute('kind', new BufferAttribute(new Float32Array(99), 1)), soil), lines2 = new Mesh(bare.geometry, this.white), hedge2 = new Mesh(bare.geometry, this.leaves), seen = (object) => finish.prepare(() => renderer.compileAsync(object, camera, scene)), go = (object, target) => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(target); const done = renderer.compileAsync(object, camera, scene); renderer.setRenderTarget(was); return done; };
+      const { renderer, light, soil, things } = this, bare = Soils.sample(new SphereGeometry(1, 4, 3), soil), lines2 = new Mesh(bare.geometry, this.white), hedge2 = new Mesh(bare.geometry, this.leaves), seen = (object) => finish.prepare(() => renderer.compileAsync(object, camera, scene)), go = (object, target) => { const was = renderer.getRenderTarget(); renderer.setRenderTarget(target); const done = renderer.compileAsync(object, camera, scene); renderer.setRenderTarget(was); return done; };
       things.add(bare, lines2, hedge2);
       await seen(scene); // the same things as ever, but with the last steps of the picture after it
       things.remove(bare, lines2, hedge2);
@@ -5368,7 +5373,7 @@ export class Wreck {
     this.balls.count = this.round.count = 1;
     blocks.sample();
     this.rope.visible = this.ghost.visible = true;
-    const spot = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(9), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(9), 3)), first = [this.soil, this.leaves].map((m) => { const x = new Mesh(spot, m); x.receiveShadow = true; this.group.add(x); return x; }); // nothing has these yet
+    const spot = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(9), 3)).setAttribute('normal', new BufferAttribute(new Float32Array(9), 3)), first = [Soils.sample(spot, this.soil), new Mesh(spot, this.leaves)].map((x) => { x.receiveShadow = true; this.group.add(x); return x; }); // nothing has these yet
     finish.prepare(() => renderer.compile(this.group, camera, scene));
     this.group.remove(...first);
     const lone = new Mesh(spot, null); // a crater, a wall of leaves: something there is one of, and for the card that is another shader than a thousand blocks at once

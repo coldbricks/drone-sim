@@ -10,10 +10,15 @@ export class Pace {
   #owed = 0; // steps, with their fractions
   #had = 0; // how many went out with the last picture
   #usual = 0; // how many a picture needs, most of the time
+  #idle = 2; // milliseconds the page waits for the card in every picture
+  #more = 0; // so many more may go out with a picture
 
-  /** dt: how much time goes by down there with this picture, wall: how long the picture took, both in seconds. busy: so many questions have no answer yet. hand: a headset is on. */
-  want({ dt, wall = dt, busy = 0, hand = false }) {
-    const need = dt / STEP, most = hand ? 2 : wall > 2.02 * STEP ? 3 : 2;
+  /** dt: how much time goes by down there with this picture, wall: how long the picture took, both in seconds. busy: so many questions have no answer yet. hand: a headset is on. idle: so many milliseconds the page had to wait for the card, in a headset. */
+  want({ dt, wall = dt, busy = 0, hand = false, idle = 2 }) {
+    this.#idle += (idle - this.#idle) / 8;
+    // When the pictures take that long because the page has so much to do, the card has time left for more: a town would fall in slow motion just when most of it falls. When it is the card that is late, every step more makes them later
+    this.#more = this.#usual > 3.2 ? Math.max(0, Math.min(this.#usual > 3.8 ? 2 : 1, this.#more + (this.#idle < 1 ? 0.05 : this.#idle > 2 ? -0.08 : 0))) : 0;
+    const need = dt / STEP, most = hand ? 2 + Math.floor(this.#more + 1e-6) : wall > 2.02 * STEP ? 3 : 2;
     this.#usual = this.#usual ? this.#usual + (Math.min(need, 1.35 * this.#usual) - this.#usual) / 20 : need; // one that was late says nothing yet
     this.#owed = Math.min(most + 0.999, this.#owed + need); // up to what one picture gets, and a fraction that must not get lost
     // In a headset one late picture must not make the next one late: after two steps at once there is only one. Unless there is more time between its pictures anyway, at 72 of them a second it takes two almost every time
