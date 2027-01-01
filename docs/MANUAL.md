@@ -80,7 +80,7 @@ The temperatures are worked out, not painted on: asphalt keeps the day's sun, gr
 <sub>One real house. Laser points from a public scan, colored by a public aerial photo, then the frame, boards, siding and roof the sim builds from them. Then 36 tons of steel.</sub>
 
 Put the cross on a building and throw something: a steel ball of 2 to 100 tons, a flare, a bomb, a meteor that comes at you out of the sky, an earthquake. Or call in a C-130 that comes over low and drops nine
-bombs in a row, along whatever line hits the most houses. Or build one of 24 things and smash that, from a row of trees or a castle to a skyscraper with 15,000 blocks.
+bombs, one every 65 feet, along whatever line hits the most houses: the explosions walk down the whole street. Or build one of 24 things and smash that, from a row of trees or a castle to a skyscraper with 15,000 blocks.
 
 **Everything explodes.** Every ball goes off once it is through the wall. A building that lost enough of its walls goes up, floor by floor, tanks and gas lines and all. A tree bursts and sets off the ones next to it, so
 one throw can clear a wood, and cars on the road do not do any better. Worst off are the ones on a parking lot: one tank sets off the next, until the whole lot burns and hoods and wheels lie in the yards around it. And there are oil
@@ -93,6 +93,9 @@ goes for ten miles in every direction. A strong graphics card keeps more than fo
 **Like the real thing.** Bombs are measured against footage of real ones, picture by picture (two 1,100-pound bombs, blown up on a field near Odesa by the State Emergency Service of Ukraine). White for an instant, flames for a tenth of a second, and then the cloud is black, with spikes of earth flying ahead of it: TNT
 has not enough oxygen in it to burn its own soot. After two seconds it turns gray, and the earth comes down again and runs out over the ground. What has fuel in it, a car, a gas station, a tank, burns orange, and for longer. At night the flash lights up the whole street.
 
+**Without any explosive.** The meteor comes down with its fire and its trail, lights up the neighborhood, and throws up a dome of dust with burning rocks shooting out of it. The rod carries the energy of eleven tons of TNT, just by being that fast:
+every window of a tower bursts at the same moment, from the roof to the street, and then the ground under it goes up.
+
 **No duds.** Every weapon does its damage from any height, as fast as you can pull the trigger. The test for that: a thousand throws at buildings in and around Albany, in Seattle, Honolulu and Chattanooga, from 200 to 3,500 feet up, one
 every 0.4 seconds. That made 3,375 explosions. Not one of them got lost, and there was no building that was hit and had nothing missing.
 
@@ -103,7 +106,7 @@ with a trail of smoke, and do to a house what something that heavy does. Everybo
 
 | | |
 |---|---|
-| **CLUSTER** | One bomb that opens on its way down into 26. A whole row of houses |
+| **CLUSTER** | One bomb that opens on its way down into 26. They go along the row of houses, and the explosions run from one end to the other |
 | **LASER** | Cuts for five seconds. Drag the cross through a tower, and what is above the cut comes down |
 | **ROD** | A tungsten pole out of orbit, two miles a second. Through every floor of a skyscraper, from the roof into the cellar |
 | **BUNKER BUSTER** | Thirty thousand pounds out of a bomber you never see. Through the roof and every floor under it, dust shoots out of one story after the other, half a second of silence, and then it goes off in the cellar and out of the hole in the roof |

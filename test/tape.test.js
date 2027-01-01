@@ -126,3 +126,19 @@ test('a soft hit is one, too: something fell, and it was where it knocked most',
   assert.ok(Math.abs(about.hit - 1.57) < 0.05, `${about.hit}`);
   assert.deepEqual(about.at.map(Math.round), [7, 2, 3]);
 });
+
+test('what flew by itself is on the tape with its whole way, so a replay can fly it once more', () => {
+  const t = new Tape(8), arm = { name: 'BOMB' };
+  t.flew(10, { id: 4, t: 2.5, p: [0, 100, 0], v: [3, -1, 0], r: 0.4, arm });
+  t.flew(11, { id: 9, torch: 4, t: 1, p: [1, 50, 1], v: [0, -9, 0], r: 2.5, arm });
+  t.flew(12, { id: 5, t: 0.01, p: [0, 0, 0], v: [0, 0, 0], r: 0.1, arm }); // that one never really flew
+  assert.deepEqual(t.flights.map(({ from, to, torch }) => [from, to, torch]), [[7.5, 10, 4], [10, 11, 4]]); // torch: whose fire it is, also after the physics gave it back under another number
+  const p = [5, 5, 5];
+  t.flew(20, { id: 6, t: 1, p, v: [0, 0, 0], r: 1, arm });
+  p[0] = 99;
+  assert.equal(t.flights.at(-1).p[0], 5);
+  for (let k = 0; k < 900; k++) t.flew(30 + k, { id: k, t: 1, p: [0, 0, 0], v: [0, 0, 0], r: 1, arm });
+  assert.ok(t.flights.length <= 400 && t.flights.at(-1).to === 929);
+  t.clear();
+  assert.equal(t.flights.length, 0, 'a new tape begins without them');
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arrived, cloud, kindle, load, sap, shell, spread, tank } from '../src/charges.js';
+import { arrived, cloud, kindle, load, sap, shell, spread, tank, cellar } from '../src/charges.js';
 
 const box = (w, h, d, step) => { const P = []; for (let y = 0.5; y < h; y += step) for (let x = -w / 2; x <= w / 2; x += step) for (let z = -d / 2; z <= d / 2; z += step) P.push(x, y, z, 0, 0, 0, 0, 1); return Float32Array.from(P); };
 
@@ -80,4 +80,14 @@ test('a meteor on the ground does not wait, one in a house may go on', () => {
   const hit = (v, t) => (t > 1 && t < 1.05 ? v.map((x) => -9 * x) : [0, 0, 0]);
   assert.ok(flies({ v: [0, -100, 0], through: true, r: 2.5, brake: hit, low: -6, secs: 3 }) < 1.1);
   assert.equal(flies({ v: [0, -100, 0], through: true, r: 2.5, brake: hit, low: -1e4, secs: 3 }), null);
+});
+
+test('a cellar is where the street is, no matter if the house was opened before', () => {
+  const street = [-34, -34.5, -33.8, null, -34.2, undefined, -35, -34];
+  assert.ok(Math.abs(cellar(72, 106, street) + 35) < 1e-9, 'from the roof of a tower nobody has touched yet');
+  assert.equal(cellar(-34, 106, street), -34, 'from the ground of one that is open already: not a whole tower deeper');
+  assert.equal(cellar(12, 8, [11, 9.5, 10, 12.5, 13, 14, 12, 11]), 12, 'on a slope, in an open house');
+  assert.ok(cellar(20, 8, [20, 20, 12, 11.5, 20, 20, 12, 20]) >= 11 && cellar(20, 8, [20, 20, 12, 11.5, 20, 20, 12, 20]) <= 12, 'a row house with neighbors on both sides');
+  assert.equal(cellar(30, 8, [22, 15, 14, 22, 23, 22, 22, 22]), 21, 'never much deeper than the house is high');
+  assert.equal(cellar(5, 8, []), 5);
 });

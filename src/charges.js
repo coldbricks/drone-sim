@@ -4,6 +4,12 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** How far the black cloud of so many kilograms of TNT reaches from its middle, in meters, a second after it went off. After footage of 1,300 pounds of it on a field: 54 meters wide and 45 high by then. */
 export const cloud = (kg) => 3.2 * Math.cbrt(kg);
 
+/** Where the cellar of a house is: as high as the street around it. h: how high it is where something came down. That is the roof as long as nobody has opened the house, and the bare ground after that. tall: how high the house is, around: how high it is next to its walls, null where nobody knows. */
+export function cellar(h, tall, around) {
+  const low = Math.min(h, ...around.filter(Number.isFinite));
+  return h - low > 0.6 * tall ? Math.max(low, h - tall - 1) : h;
+}
+
 /** A steel ball that is full of it: first it gets through the wall, and then it goes off behind it. kg: how heavy it is. tnt: what it looks like, see cloud(). */
 export function shell(kg) { const reach = clamp(6 * (kg / 1814) ** 0.25, 3, 16.5); return { reach, out: 14 + 1.15 * reach, fuse: 0.12, tnt: Math.round((reach / 2) ** 3) }; }
 

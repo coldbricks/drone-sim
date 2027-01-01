@@ -45,6 +45,7 @@ export class Tape {
     this.frames = [];
     this.takes = [];
     this.notes = [];
+    this.flights = [];
     this.cast = [];
     this.way = [];
     this.costs = [];
@@ -137,6 +138,9 @@ export class Tape {
     return x;
   }
 
+  flights = []; // what flew by itself, without the physics: { from, to, p, v, r, arm, torch }, see thrown.js
+  /** One of them is there. t: when, shot: what flew. */
+  flew(t, { t: long, p, v, r, arm, torch, id }) { if (long > 0.03) { this.flights.push({ from: t - long, to: t, p: [...p], v: [...v], r, arm, torch: torch ?? id }); if (this.flights.length > 400) this.flights.shift(); } }
   /** Something to do again at that time. */
   note(t, what, ...rest) { this.notes.push({ t, what, with: rest }); }
 

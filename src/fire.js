@@ -1,12 +1,12 @@
 // What glows when something blows up: thousands of embers, and what falls from the sky with its tail of fire and smoke. None of it is simulated: every ember only knows where, when and
 // how fast it began, and the graphics card works out from that where it is now. All of it is laid over the dust, in the small picture the dust is painted in, so it costs next to nothing.
-import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
+import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { Beams } from './beams.js';
 import { lands, rested } from './dust.js';
 import { Puffs } from './puffs.js';
 import { Twister } from './twister.js';
 
-const MOST = 6000, PIECES = 160, TRAILS = 4, _v = new Vector3();
+const MOST = 6000, PIECES = 160, TRAILS = 4, _v = new Vector3(), _back = new Matrix4();
 
 /** What all of it needs: is it in front of everything else at this spot? And how much of the dust lies before it. */
 const BEFORE = /* glsl */`
@@ -28,6 +28,18 @@ const FLY = /* glsl */`
     if (after(t).y > fast.w) return t; float a = 0., b = t; for (int i = 0; i < 8; i++) { float m = .5 * (a + b); if (after(m).y > fast.w) a = m; else b = m; } return a;
   }`;
 
+/** Is a spot inside of one of the last black clouds, or behind it, as the camera sees it? 0 to 1. Everything in the frame: the cloud grows for a second and then climbs. */
+const HID = /* glsl */`
+  uniform vec4 hearts[4]; uniform float born[4]; uniform vec3 eyeIn;
+  float hid(vec3 p) {
+    float most = 0.;
+    for (int i = 0; i < 4; i++) {
+      float t = clock - born[i]; if (t < .05 || t > 7.) continue; float R = hearts[i].w * min(1.2, .3 + 1.2 * t); vec3 o = p - eyeIn, m = hearts[i].xyz + vec3(0., .25 * R + 2. * t, 0.) - eyeIn; float far = length(o), along = dot(m, o) / far, off = dot(m, m) - along * along; if (off > R * R) continue;
+      float front = along - sqrt(R * R - off); most = max(most, smoothstep(front, front + .3 * R, far) * smoothstep(7., 4.5, t));
+    }
+    return most;
+  }`;
+
 /** Embers. */
 class Embers extends Mesh {
   next = 0;
@@ -41,20 +53,20 @@ class Embers extends Mesh {
     g.setAttribute('kind', a(4));
     g.instanceCount = 0;
     super(g, new ShaderMaterial({ uniforms: shared, transparent: true, depthTest: false, depthWrite: false, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneMinusSrcAlphaFactor,
-      vertexShader: /* glsl */`${FLY}
-        uniform vec2 dot1; varying vec3 at; varying vec3 heat; uniform float shutter;
+      vertexShader: /* glsl */`${FLY} ${HID}
+        uniform vec2 dot1; varying vec3 at; varying vec3 heat; flat varying float behind; uniform float shutter;
         void main() {
           float t = clock - from.w; gl_Position = vec4(2., 2., 2., 1.); if (t < 0. || t > kind.y) return;
-          float down = landed(t), before = max(0., min(down, t - shutter)); vec4 p = modelViewMatrix * vec4(after(down), 1.), q = modelViewMatrix * vec4(after(before), 1.); if (p.z > -.3 || q.z > -.3) return;
+          float down = landed(t), before = max(0., min(down, t - shutter)); vec3 here = after(down); behind = hid(here); vec4 p = modelViewMatrix * vec4(here, 1.), q = modelViewMatrix * vec4(after(before), 1.); if (p.z > -.3 || q.z > -.3) return;
           vec4 a = projectionMatrix * p, b = projectionMatrix * q; vec2 u = a.xy / a.w, v = b.xy / b.w, go = (u - v) / dot1; float l = length(go), fat = max(kind.x * projectionMatrix[1][1] / a.w / dot1.y, 1.1); go = l > .01 ? go / l : vec2(1., 0.);
           float cool = t / kind.y, wink = .72 + .28 * sin(t * (17. + 23. * kind.w) + kind.w * 40.); heat = vec3(kind.z * pow(1. - cool, 1.3) * wink, min(1., 1.6 * fat / (l + 1.2 * fat)) * min(1., kind.x * projectionMatrix[1][1] / a.w / dot1.y / fat * 1.6 + .15), .5 * l / fat);
           vec2 s = mix(v, u, position.x) + (go * (position.x * 2. - 1.) + vec2(-go.y, go.x) * position.y) * fat * dot1; at = vec3(position.x * 2. - 1., position.y, -p.z); gl_Position = vec4(s, 0., 1.);
         }`,
       fragmentShader: /* glsl */`${BEFORE}
-        varying vec3 at; varying vec3 heat;
+        varying vec3 at; varying vec3 heat; flat varying float behind;
         void main() {
           vec2 o = vec2(max(0., abs(at.x) * (heat.z + 1.) - heat.z), at.y); float h = heat.x, m = max(0., exp(-3.2 * dot(o, o)) - .04); vec3 c = mix(mix(vec3(.9, .07, .005), vec3(2., .50, .03), smoothstep(.12, .5, h)), vec3(4.2, 2.3, .55), smoothstep(.6, 1.2, h)) * (1. + 1.4 * exp(-9. * dot(o, o)));
-          float k = m * min(1., h * 6.) * seen(at.z); gl_FragColor = burns(c * k * heat.y, min(1., 1.4 * k * sqrt(heat.y)));
+          float k = m * min(1., h * 6.) * seen(at.z) * mix(1., textureLod(veil, gl_FragCoord.xy * dot1, 0.).a, behind); gl_FragColor = burns(c * k * heat.y, min(1., 1.4 * k * sqrt(heat.y)));
         }` }));
     this.frustumCulled = false;
   }
@@ -204,7 +216,7 @@ export class Fire {
 
   constructor(renderer, light) {
     this.renderer = renderer;
-    const shared = this.shared = { clock: { value: 0 }, shutter: { value: 1 / 50 }, dot1: { value: new Vector2() }, cloud: { value: new Vector4(0, 0, 1e6, 1) }, veil: { value: null }, depth: { value: null }, lens: { value: new Vector2() }, ndc: { value: new Vector2() }, heatOn: light.uniforms.heatOn };
+    const shared = this.shared = { clock: { value: 0 }, shutter: { value: 1 / 50 }, dot1: { value: new Vector2() }, cloud: { value: new Vector4(0, 0, 1e6, 1) }, veil: { value: null }, depth: { value: null }, lens: { value: new Vector2() }, ndc: { value: new Vector2() }, heatOn: light.uniforms.heatOn, hearts: { value: Array.from({ length: 4 }, () => new Vector4()) }, born: { value: new Array(4).fill(-99) }, eyeIn: { value: new Vector3() } };
     this.scene = new Scene();
     this.scene.matrixWorldAutoUpdate = false;
     const { sunLight, skyLight, expose, lift } = light.uniforms, lit = { sunLight, skyLight, expose, lift };
@@ -218,6 +230,9 @@ export class Fire {
     this.scene.add(this.twister, this.puffs, this.trails, this.embers, this.beams, ...this.comets);
   }
   #next = 0;
+  #heart = 0;
+  /** A black cloud: no spark shines through it. p: its middle, R: how far it will reach. */
+  hides(p, R, clock) { const { hearts, born } = this.shared, k = this.#heart = (this.#heart + 1) % 4; hearts.value[k].set(...p, R); born.value[k] = clock + rested.s; }
 
   /** Something comes down burning. id: which one, p: from where, big: its radius. */
   comet(id, p, big, clock) {
@@ -269,7 +284,7 @@ export class Fire {
     this.on = Boolean(this.embers.geometry.instanceCount + this.trails.geometry.instanceCount) || this.puffs.busy || this.twister.visible || this.beams.busy(clock) || this.comets.some((c) => c.visible);
   }
 
-  clear() { this.embers.clear(); this.trails.clear(); this.puffs.clear(); this.beams.clear(); this.twister.show(null); for (const c of this.comets) { c.visible = false; c.own.flies.value = 0; } this.on = false; }
+  clear() { this.embers.clear(); this.trails.clear(); this.puffs.clear(); this.beams.clear(); this.twister.show(null); this.shared.born.value.fill(-99); for (const c of this.comets) { c.visible = false; c.own.flies.value = 0; } this.on = false; }
 
   /** Has the graphics card translate all of it before the first explosion needs it. */
   warm(target, camera, finish) {
@@ -292,6 +307,7 @@ export class Fire {
     u.veil.value = veil.texture;
     u.dot1.value.set(1 / target.width, 1 / target.height);
     if (box) { _v.set(box.x, box.y + 0.35 * box.high, box.z).applyMatrix4(frame).applyMatrix4(camera.matrixWorldInverse); u.cloud.value.set(0, 0, -_v.z, 0.55 * box.half); } else u.cloud.value.set(0, 0, 1e6, 1);
+    u.eyeIn.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(_back.copy(frame).invert());
     for (const m of scene.children) { m.matrixWorld.copy(frame); for (const k of m.children) k.matrixWorld.copy(frame); }
     renderer.autoClear = false;
     renderer.setRenderTarget(target);
