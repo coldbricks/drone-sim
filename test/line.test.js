@@ -56,3 +56,12 @@ test('one that goes wrong does not hold up the others', async () => {
   assert.equal(await good, 'good!');
   assert.deepEqual(done, ['good']);
 });
+
+test('what nobody needs anymore is not made, whether it still waits or has begun already', async () => {
+  const { line, cook, done } = stage(), a = cook('a', 9), b = cook('b'), c = cook('c');
+  await breath();
+  line.drop('b'); line.drop('a');
+  assert.deepEqual(await Promise.all([a, b, c]), [null, null, 'c!']);
+  assert.deepEqual(done, ['c']);
+  assert.equal(await cook('b'), 'b!', 'and is made when somebody asks for it again');
+});

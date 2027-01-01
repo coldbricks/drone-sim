@@ -11,7 +11,7 @@ let last = null; // where everything was a moment ago, when it is about to fall 
 let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, notice = [], there = false, quake = null, burns = false, doze = false; // doze: something burns, but nothing moves. The time goes on, and nobody has to work for it. notice: boxes around all that is at rest: a drone that comes into one of them wakes it
 const CALMED = 7; // so many seconds after the worst everything goes by the calm rules (smash.js, late). What still trembles three seconds later is held tight, until something new happens
 let lull = CALMED, flow = 0, least = Infinity; // how many seconds nothing new began to fall (at first everything is calm, or a ruin that comes back would crumble once more), how many things move by now, and the fewest that did since
-let calm = 0; // when the next explosion may be: one after the other, or the picture stands still
+let odd = false, loose = [], boxes = 0; // loose: where balls and parts are, boxes: when it was found out how far everything reaches
 let stamp = 0; // counts everything that is added: a report that was on its way already does not have the newest things yet
 const born = new Map(); // balls and parts of the drone: their own number -> stamp
 let groups = 0, single = new Map(); // balls and parts of the drone: their own number -> place among the things
@@ -36,6 +36,9 @@ const pack = (kind, made = 0) => (packs.get(kind)?.made >= made ? packs.get(kind
 
 /** The box around some spots: the lowest three numbers, and the highest three. */
 const boxed = (spots) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const q of spots) for (let k = 0; k < 3; k++) { if (q[k] < b[k]) b[k] = q[k]; if (q[k] > b[k + 3]) b[k + 3] = q[k]; } return b; };
+
+/** Does an explosion get to anything here? One that does not has to be told all the same, but nobody has to work it out. */
+const touches = ({ p, far, to }) => Boolean(to) || loose.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < far + 2) || built.some(({ box: b }) => !b || Math.hypot(Math.max(b[0] - p[0], 0, p[0] - b[3]), Math.max(b[1] - p[1], 0, p[1] - b[4]), Math.max(b[2] - p[2], 0, p[2] - b[5])) < far + 4);
 
 /** Puts a finished building on the ground. */
 function raise(c, [x, y, z], a, group, more = {}) {
@@ -295,7 +298,7 @@ const jobs = {
   quake({ hard, long }) { quake = { hard, long, t: 0 }; wake(); },
   gone({ ids }) { sweep((id) => ids.includes(id)); },
   sweep({ balls, parts }) { sweep((id) => (id > 0 ? balls : parts)); },
-  clear({ run: n }) { S.storm = null; cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = belated.length = calm = 0; hung = -1; run = n; broken = flow = 0; lull = CALMED; least = Infinity; awake = burns = doze = false; notice = []; burst = quake = ray = hole = null; },
+  clear({ run: n }) { S.storm = null; cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = belated.length = 0; hung = -1; run = n; broken = flow = 0; lull = CALMED; least = Infinity; awake = burns = doze = false; notice = []; burst = quake = ray = hole = null; },
   /** n steps. back: memory that can be used again. The next question may come while this one is still being worked on. */
   async tick({ n, p, v, wide, back, single: one = false }) {
     if (back) spare.push(back);
@@ -307,9 +310,18 @@ const jobs = {
     S.fly(p, v, wide);
     if (quake) { quake.t += n * STEP; const k = quake.hard * Math.min(1, quake.t * 2, (quake.long - quake.t) * 0.7), w = quake.t; S.push = k > 0 ? [k * (Math.sin(w * 13.1) + 0.7 * Math.sin(w * 21.7)), -9.81 + 0.4 * k * Math.sin(w * 17.3), k * (Math.cos(w * 11.3) + 0.7 * Math.sin(w * 24.1 + 1))] : [0, -9.81, 0]; if (k <= 0) quake = null; still = 0; }
     if (S.storm) still = -20;
-    const steps = n, did = [], bang = S.time >= calm ? blasts.shift() : undefined; // did: who got a blow it came too late for
-    if (bang) { calm = S.time + 0.03; still = -90; } // even if nothing else moves: there is a crater to come, and a flash
-    if (bang) { const hard = bang.lift === undefined && !bang.pull ? HARD : 1; S.burst(bang.p, bang.far, Array.isArray(bang.lift) ? bang.lift : [0, bang.lift ?? 0.3 * hard * bang.out, 0], hard * bang.out, bang.tear, bang.over, undefined, bang); S.steps(1); n--; }
+    const steps = n, did = [], bangs = [], kept = belated.length || burst || ray || hole ? (steps > 1 || (odd = !odd) ? 1 : 0) : 0; // did: who got a blow it came too late for. bangs: what went off, one step each. kept: one of the steps is for those who wait for something else
+    while (blasts.length && bangs.length < 3) { // a cluster bomb is two dozen at once: whoever pulled the trigger must not wait until one after the other had its turn
+      const [q] = blasts, near = touches(q), hard = q.lift === undefined && !q.pull ? HARD : 1;
+      if (near && n <= kept) break;
+      bangs.push(blasts.shift());
+      still = Math.min(still, 0);
+      if (!near) continue;
+      S.burst(q.p, q.far, Array.isArray(q.lift) ? q.lift : [0, q.lift ?? 0.3 * hard * q.out, 0], hard * q.out, q.tear, q.over, undefined, q);
+      S.steps(1);
+      n--;
+      still = -90;
+    }
     for (let k = 0; belated.length && (n > 1 || (n && !k)); k++) { const q = belated.shift(), b = built.find((x) => x.first === q.first), hard = q.lift === undefined ? HARD : 1; did.push(q.first); if (!b) continue; S.burst(q.p, q.far ?? q.reach, Array.isArray(q.lift) ? q.lift : [0, q.lift ?? 0.3 * hard * q.out, 0], hard * q.out, q.tear, undefined, [b.first, b.first + b.n], q); S.steps(1); n--; still = -30; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
     if (ray && n) { S.burst(ray.p, ray.reach, [0, 0.2, 0], ray.out, 0.95, undefined, undefined, { to: ray.to }); S.steps(1); n--; still = -20; }
@@ -350,12 +362,14 @@ const jobs = {
       for (const f of fuses.splice(0)) if (f.at <= S.time) { if (bombs.has(f.j)) blow(f.j, [...r.pose.subarray(8 * f.j, 8 * f.j + 3)]); } else fuses.push(f);
       if (fuses.length || blasts.length) still = 0;
     }
-    if (!bang) for (const b of built) if (b.top) gust(b, r.pose);
+    if (!bangs.length) for (const b of built) if (b.top) gust(b, r.pose);
+    loose = [...single.values()].map((i) => [...r.pose.subarray(8 * i, 8 * i + 3)]).filter((q) => q[1] > -4000);
+    if (now > boxes) { boxes = now + 200; for (const b of built) { const q = b.stamp > seen ? null : [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (let o = 8 * b.first, e = 8 * (b.first + b.n); q && o < e; o += 8) if (r.pose[o + 1] > -4000) for (let k = 0; k < 3; k++) { const x = r.pose[o + k]; if (x < q[k]) q[k] = x; if (x > q[k + 3]) q[k + 3] = x; } b.box = q; } }
     if (born.size > 600) for (const id of born.keys()) if (!single.has(id)) born.delete(id);
     broken += r.broken;
     tired += n * STEP;
     flow += (r.moving - flow) * Math.min(1, steps * STEP / 0.3);
-    if (bang || quake || flow > least + Math.max(90, 0.06 * r.n)) { lull = 0; least = flow; } else { lull += steps * STEP; least = Math.min(least, flow); }
+    if (bangs.length || quake || flow > least + Math.max(90, 0.06 * r.n)) { lull = 0; least = flow; } else { lull += steps * STEP; least = Math.min(least, flow); }
     S.late = Math.max(0, Math.min(1, (lull - 4) / (CALMED - 4))) + Math.max(0, Math.min(1, (lull - CALMED - 3) / 4)); // the worst is over: what still rocks and creeps comes to rest
     still = r.fast < CALM || (lull > 8 && r.fast < 1.2 && r.moving < 3 + 0.002 * r.n) || (tired > 40 && r.moving < 0.002 * r.n && (r.fast < 2.5 || tired > 150)) ? still + steps : 0; // whatever is still falling is faster than that, and nothing stops in the middle of the air
     if (still > 60) { if (burns) doze = true; else awake = false; } // whatever burns gives way sooner or later
@@ -373,7 +387,7 @@ const jobs = {
       notice = [...single.values()].filter(there).map((i) => boxed([spot(i)]));
       for (const b of built) { const all = []; for (let i = b.first; i < b.first + b.n; i++) if (there(i) && !(b.crowns && stands(i))) all.push(spot(i)); if (all.length) notice.push(boxed(all)); }
     }
-    return { time: r.time, steps, took: now - began, seen, snapped, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bang, did };
+    return { time: r.time, steps, took: now - began, seen, snapped, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bangs, did };
   },
 };
 

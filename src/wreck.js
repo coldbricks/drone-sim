@@ -7,7 +7,7 @@ import { Blocks, PAD0, PADS, SITES, chances, slot } from './blocks.js';
 import { Desk } from './desk.js';
 import { Bits, Dust, RAIN, rested } from './dust.js';
 import { Dyes } from './dyes.js';
-import { crumble } from './crumble.js';
+import { breaks, crumble } from './crumble.js';
 import { Fire } from './fire.js';
 import { Gush } from './gush.js';
 import { Spray } from './spray.js';
@@ -63,6 +63,8 @@ export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round
 /** Where a blow is: one spot, or every few meters along a line. */
 const along = ({ p, to }) => { if (!to) return [p]; const n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - p[k])) / 3)); return Array.from({ length: n + 1 }, (_, j) => p.map((v, k) => v + (to[k] - v) * j / n)); };
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
+const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+const AWAY = Symbol('away'); // what somebody in the line says when the physics does not know the place anymore, see #placed
 const AIRS = 5.6; // a soft ball of air of radius r that swells by s a second, blown in 20 times a second, gives so many s * r^3 cubic meters a second
 const BLOW = 75; // how fast the blow goes through the street, in m/s
 const HOMES = MANY ? 22 : 14, FADE = 0.45; // so many real houses stand open at once, and how long Google's trees take to go, in seconds
@@ -183,7 +185,7 @@ export class Wreck {
   #run = 0;
   #fell = 0;
   #building = false;
-  /** Where the physics knows the ground: up to eight places at once, wherever something breaks. { which: its number there, x, y, z, half, land: how high everything is, see #measure, seen: which picture that was made from, used: when somebody needed it last, stirred: when something moved there last, soil, meadow, look: the colors of its ground }. */
+  /** Where the physics knows the ground: up to two dozen places at once on a strong card, wherever something breaks. { which: its number there, x, y, z, half, land: how high everything is, see #measure, seen: which picture that was made from, used: when somebody needed it last, stirred: when something moved there last, soil, meadow, look: the colors of its ground }. */
   #grounds = [];
   #arena = null; // the one of them that is worked on right now
   #mid = null; // where the middle of the numbers of the physics is, see mid in smash.js
@@ -242,7 +244,7 @@ export class Wreck {
   #unlit = null; // { land, color }: what color Google's picture has around here, without its light
   #cooks = 0; // how many are being made ready ahead of time
   #next = null; // houses next to one that breaks: a map of 2 m cells, to notice when something falls on them
-  #jobs = []; // whatever changes which places the physics knows, or what stands in them, one after the other: { f, rank, ok }
+  #jobs = []; // whatever changes which places the physics knows, or what stands in them, one after the other: { f, rank, ok, mild }
   #works2 = false; // is one of them at it?
   #since0 = 0; // the first run of this round
   #offset = 0;
@@ -333,7 +335,7 @@ export class Wreck {
     this.blocks.goods.load(things, this.shade, async (n, less) => (await this.#ask({ do: 'tree', n, less }, this.cook)).tree);
     Promise.all(this.aside.shelves.map((b) => b.goods.adopt(this.blocks.goods, things, this.resting))).catch((err) => console.warn(`furniture stays plain where the physics is not: ${err.message}`));
     this.aside.more = () => { // one more before they are full: what is broken stays broken
-      if (this.aside.shelves.length >= (fine ? (MANY ? 8 : 14) : 2)) return;
+      if (this.aside.shelves.length >= (fine ? 14 : 2)) return;
       const b = new Blocks(light, this.skins, cube, this.gap.uniforms);
       b.uniforms.hues.value = this.hues.texture;
       things.add(...b.meshes);
@@ -355,6 +357,7 @@ export class Wreck {
     const { desk } = this, one = (file, name) => Object.assign(new Worker(file, { type: 'module', name }), { onmessage: ({ data }) => { if (desk === this.desk) this.#news(data); }, onerror: (e) => desk.fail(e.message) });
     this.worker = one('wreck-worker.js', MANY ? 'many' : 'few');
     this.cook = one('cook-worker.js', 'cook');
+    this.masons = Array.from({ length: this.fine ? 3 : 1 }, () => one('cook-worker.js', 'mason')); // who lays out the pieces of a house that will not wait for the physics
     const { port1, port2 } = new MessageChannel(); // what is finished goes from one to the other, not through here
     this.worker.postMessage({ do: 'port', port: port1 }, [port1]);
     this.cook.postMessage({ do: 'port', port: port2 }, [port2]);
@@ -364,7 +367,8 @@ export class Wreck {
 
   /** It worked, and then the graphics card or a worker was gone, a new driver is enough for that. When everything begins anew anyway, so does the physics. */
   #revive() {
-    for (const w of [this.worker, this.cook]) w.terminate();
+    for (const w of [this.worker, this.cook, ...this.masons]) w.terminate();
+    this.#sketches.clear();
     this.desk = this.#front();
     this.#works = false;
     this.#cooking.clear();
@@ -498,7 +502,7 @@ export class Wreck {
       if (pad) pad.look[12] -= slot(s);
       if (home && this.#on(at[0], at[2])) item.columns ??= this.#shell(home, at[1], item.part);
       const r = { id, item, look, pose, kin: blocks.joined(first, n), site: u.sites.value[s].toArray(), paint: u.paints.value[s], pad, down: item.trees || item.car ? 0 : this.#fallen(item, look, pose) };
-      while (!aside.put(r, this.dyes)) { if (aside.squeeze(this.#in(this.#eye).toArray(), this.dyes)) continue; const old = this.#spare2(); if (!old) break; this.#forfeit(old); } // what is broken stays broken, from far away with fewer pieces
+      this.#stows(r); // what is broken stays broken, from far away with fewer pieces
       if (!aside.list.some((x) => x.item === item)) { this.worker.postMessage({ do: 'lose', ids: [id] }); continue; }
       this.#drop(item, true);
       if (home) this.#felt.set(item.kind, asked); // from now on it misses what blows up beside it
@@ -542,6 +546,16 @@ export class Wreck {
     return this.aside.list.reduce((a, r) => (!a || rank(r) < rank(a) || (rank(r) === rank(a) && far(r) > far(a)) ? r : a), null);
   }
 
+  /** It gets a place among everything that lies aside. What is broken stays broken, from far away with fewer pieces, and only when that does not help one of them goes. Null if there is no room at all. */
+  #stows(r) {
+    for (let one; ;) {
+      if ((one = this.aside.put(r, this.dyes))) return one;
+      if (!this.aside.crowded && this.aside.squeeze(this.#in(this.#eye).toArray(), this.dyes)) continue;
+      const old = this.#spare2();
+      if (!old) return null;
+      this.#forfeit(old);
+    }
+  }
   /** One of them goes for good, and Google's picture is whole again there. */
   #forfeit(r) {
     const { item } = r, { home } = item;
@@ -880,7 +894,11 @@ export class Wreck {
     if (!PLANS[kind] && !RIDES[kind] && !mast(kind) && !real) return Promise.resolve(null);
     if (!this.#cooking.has(kind)) {
       if (!real && PLANS[kind]) this.#ask({ do: 'sketch', kind }, this.cook).then((d) => this.#sketched.set(kind, d.look), () => {});
-      this.#cooking.set(kind, (real?.plan ? this.#way(real.plan).then(() => this.#ask({ do: 'cook', kind, real }, this.cook)) : this.#ask({ do: 'cook', kind, real }, this.cook)).then(({ cooked }) => { this.cooked.set(kind, cooked); return cooked; }, (err) => { console.warn(`${kind} cannot be built:`, err.message); this.#never.add(kind); setTimeout(() => { this.#cooking.delete(kind); this.#never.delete(kind); }, 15000); throw err; })); // and is tried again after a while
+      this.#cooking.set(kind, (real?.plan ? this.#way(real.plan).then(() => this.#ask({ do: 'cook', kind, real }, this.cook)) : this.#ask({ do: 'cook', kind, real }, this.cook)).then(({ cooked }) => {
+        if (!cooked) { this.#cooking.delete(kind); throw Object.assign(new Error('it came down without the physics'), { quiet: true }); }
+        this.cooked.set(kind, cooked);
+        return cooked;
+      }, (err) => { console.warn(`${kind} cannot be built:`, err.message); this.#never.add(kind); setTimeout(() => { this.#cooking.delete(kind); this.#never.delete(kind); }, 15000); throw err; })); // and is tried again after a while
     }
     if (real) {
       this.#kept = [...this.#kept.filter((k) => k !== kind), kind];
@@ -996,12 +1014,12 @@ export class Wreck {
   }
 
   /** One report later: what was new is old now. */
-  #turn({ pose, n, seen, snapped, hits, time, down, single, awake, doze, late = 0, bang, did, broken }) {
+  #turn({ pose, n, seen, snapped, hits, time, down, single, awake, doze, late = 0, bangs = [], did, broken }) {
     if (n < this.#count) pose.set(this.#base.subarray(8 * n, 8 * this.#count), 8 * n);
     for (const b of this.built) if (b.stamp > seen) pose.set(this.#base.subarray(8 * b.first, 8 * (b.first + b.n)), 8 * b.first); // it was made before this building came, and still has what stood in its place before
     pose.set(this.#base.subarray(8 * PAD0), 8 * PAD0);
     if (down !== this.#downs) this.#fell = time;
-    if (!this.film) this.tape.add({ time, pose, n: Math.max(n, this.#count), down, awake, hits, single, bang, hung: this.#hung });
+    if (!this.film) this.tape.add({ time, pose, n: Math.max(n, this.#count), down, awake, hits, single, bangs, hung: this.#hung });
     this.#spare.push(this.blocks.turn(pose));
     this.#before = this.#single;
     this.#single = new Map(single);
@@ -1017,25 +1035,29 @@ export class Wreck {
     this.moving = awake && !doze;
     this.#holes(pose);
     for (const first of did ?? []) { const b = this.built.find((x) => x.first === first); if (b) { b.waits = Math.max(0, (b.waits ?? 0) - 1); b.struck = performance.now(); } }
-    const mine = bang && !this.film ? this.#posted.findIndex((q) => Math.hypot(...q.p.map((x, j) => x - bang.p[j])) < 0.5) : -1; // everybody has seen that one already, no matter how long the physics took
-    if (mine >= 0) this.#posted.splice(mine, 1);
-    if (bang && !this.film) { this.#blows.push({ ...bang, t: performance.now() }); if (this.#blows.length > 200) this.#blows.shift(); this.#hurts(bang, seen); this.#unheard(bang); }
-    if (bang?.quiet) bang = null; // that one has a look of its own
-    if (bang) { // the hole comes before anything lands there
+    const went = []; // what one sees of them
+    for (const bang of bangs) {
+      const mine = this.film ? -1 : this.#posted.findIndex((q) => Math.hypot(...q.p.map((x, j) => x - bang.p[j])) < 0.5); // everybody has seen that one already, no matter how long the physics took
+      if (mine >= 0) this.#posted.splice(mine, 1);
+      if (!this.film) { this.#blows.push({ ...bang, t: performance.now() }); if (this.#blows.length > 200) this.#blows.shift(); this.#hurts(bang, seen); this.#unheard(bang); }
+      if (bang.quiet) continue; // that one has a look of its own
+      went.push({ bang, mine: mine >= 0 }); // the hole comes before anything lands there
       const { p: [x, y, z], reach, gas } = bang, tree = this.film ? null : this.#boiled.find((s) => !s.up && Math.hypot(s.x - x, s.z - z) < 2.5);
       if (!gas) { const size = blown(Math.min(24, reach), y - this.#floor(x, z, y) - 0.13 * reach), g = this.#on(x, z); if (this.film || (g && !(g.land.blind && !this.town.lost) && (!size || this.#known({ x, z }, 2.1 * size.r + 5)))) this.#crater(x, z, size); else this.#undug.push({ x, y, z, reach, t: performance.now() }); } // right at the rim of what it knows it has to get to know more first
       if (tree) { tree.up = true; const r = Math.min(2.6, 0.7 + 0.07 * tree.t.h); this.#crater(tree.x, tree.z, { r, deep: 0.45 * r }); } // its roots come out
     }
     this.#knocks(hits);
-    if (bang) if (this.#seen3(bang, mine >= 0 ? 6 : 1) || mine >= 0) this.#scorch(bang.p, bang.reach); else this.#bang(bang);
-    if (bang && this.hot && !this.film) this.#kindle(bang.p, bang.reach);
+    for (const { bang, mine } of went) {
+      if (this.#seen3(bang, mine ? 6 : 1) || mine) this.#scorch(bang.p, bang.reach); else this.#bang(bang);
+      if (this.hot && !this.film) this.#kindle(bang.p, bang.reach);
+    }
     if (!this.film && time > this.#t0) this.#thud(time - this.#t0);
     if (!this.film && this.hot && Math.abs(time - this.#sniffed) > 0.15) { this.#sniffed = time; this.#gas(); }
     if (!this.film) this.#spread(time);
     if (Math.abs(time - this.#stirred) > 0.12) { this.#stirred = time; this.#stirs(); }
     this.#stir(Math.max(1 / 240, time - this.#t0));
     if (!this.film && time >= this.#billed) { this.#billed = time + 0.22; this.bill.take({ built: this.built, now: this.newer, base: this.#base, look: this.blocks.look.image.data }); this.tape.cost(time, this.bill.total); this.#says.cost?.(this.bill); }
-    if (!this.film) this.sums.take({ t: time, dt: time - this.#t0, built: this.built, now: this.newer, was: this.older, base: this.#base, look: this.blocks.look.image.data, single: this.#single, hits, broken, bang, home: this.#in(this.#eye).toArray() });
+    if (!this.film) this.sums.take({ t: time, dt: time - this.#t0, built: this.built, now: this.newer, was: this.older, base: this.#base, look: this.blocks.look.image.data, single: this.#single, hits, broken, bang: went.at(-1)?.bang ?? null, home: this.#in(this.#eye).toArray() });
   }
 
   /** Wherever a piece of a real house is not in its place anymore, Google's picture of it has a hole from now on. A whole wall that only leans opens little by little.
@@ -1202,7 +1224,7 @@ export class Wreck {
 
   /** Fire, smoke and flying bits. */
   #bang({ p: [x, y0, z], reach, out, gas, up = 0 }) {
-    const y = y0 + up, at = this.#t1, { dust } = this, r = () => (Math.random() - 0.5) * 2, hole = this.pits.findLast((p) => p.from === at), floor = this.#footing(x, z, y) + (hole?.on ? hole.deep : 0); // how high the ground was a moment ago
+    const y = y0 + up, at = this.#t1, { dust } = this, r = () => (Math.random() - 0.5) * 2, hole = this.pits.findLast((p) => p.from === at && p.far(x, z) < 1), floor = this.#footing(x, z, y) + (hole?.on ? hole.deep : 0); // how high the ground was a moment ago
     this.#glazier([x, y, z], reach);
     const S = burns(reach) * (gas && !up ? 1.45 : 1), low = y - floor < 0.5 * S, any = (a, b) => a + (b - a) * Math.random(), away = (up) => { const a = 2 * Math.PI * Math.random(), flat = Math.sqrt(Math.max(0, 1 - up * up)); return [flat * Math.cos(a), up, flat * Math.sin(a)]; };
     const ground = (u, w) => this.#bed(u, w, y), wet = low && this.#wet(x, z), less = wet ? 0.15 : 1; // everything that flies has to know where it lands
@@ -1576,14 +1598,13 @@ export class Wreck {
     if (!size || !land || this.film || !this.#known({ x, z }, 2.1 * size.r + 5)) return false;
     if (this.#spans(x, z)) return false;
     if (this.#wet(x, z)) { if (kick) this.#splash(x, this.#landAt(x, z), z, size.r); return false; }
-    const n = SIZES.grid, cell = 2 * land.half / n, spot = (u, v) => { const i = Math.floor((u - land.x + land.half) / cell), j = Math.floor((v - land.z + land.half) / cell); return i < 0 || j < 0 || i >= n || j >= n ? -1 : (n - 1 - j) * n + i; }, high = (px, o) => (o >= 0 && px?.[o] > 0 ? px[o] - 5000 : null);
-    const y = high(land.px, spot(x, z)), around = Array.from({ length: 12 }, (_, k) => high(land.px, spot(x + 1.2 * size.r * Math.cos(k * Math.PI / 6), z + 1.2 * size.r * Math.sin(k * Math.PI / 6)))).filter((h) => h !== null).sort((a, b) => a - b);
-    const bare = high(land.bare, spot(x, z));
+    const y = this.#high('px', x, z, land), around = Array.from({ length: 12 }, (_, k) => this.#high('px', x + 1.2 * size.r * Math.cos(k * Math.PI / 6), z + 1.2 * size.r * Math.sin(k * Math.PI / 6), land)).filter((h) => h !== null).sort((a, b) => a - b);
+    const bare = this.#high('bare', x, z, land);
     if (y === null || y > (around[3] ?? y) + 2 + 0.4 * size.r || (bare !== null && y > bare + 3.2 + 0.2 * size.r)) return false; // a roof, no matter how wide it is
     for (const b of this.built) if (!b.home && !b.trees && !b.car) { const c = Math.cos(b.turn), s = Math.sin(b.turn), u = x - b.at[0], v = z - b.at[2], w = PLANS[b.kind].pad; if (Math.abs(u * c - v * s) < w[0] / 2 && Math.abs(u * s + v * c) < w[1] / 2) return false; } // concrete
     const old = this.pits.filter((p) => p.on && p.far(x, z) < 0.6), most = old.reduce((m, p) => Math.max(m, p.deep), 0), r = size.r * Math.min(1.7, 1 + 0.16 * old.length), deep = old.length ? Math.min(size.deep, 0.5 * size.deep + 0.25 * Math.max(0, size.deep - most)) : size.deep; // the second one in the same spot does not go as deep again, but the hole gets wider with every one
     const ground = (u, v) => { // the bare ground: no roof, no car and no bush
-      const o = spot(u, v), far = Math.hypot(u - x, v - z), least = y - 0.6 - 0.55 * far, most = y + 0.6 + 0.55 * far, b = high(land.bare, o), h = high(land.px, o), w = high(land.raw, o);
+      const far = Math.hypot(u - x, v - z), least = y - 0.6 - 0.55 * far, most = y + 0.6 + 0.55 * far, b = this.#high('bare', u, v, land), h = this.#high('px', u, v, land), w = this.#high('raw', u, v, land);
       let g = b ?? h ?? y;
       if (g > most || g < least) g = h !== null && h > least && h < most ? h : y;
       return w !== null && w > g && w < g + 0.45 && far > r ? w : g; // Google's is a little uneven
@@ -1992,7 +2013,18 @@ export class Wreck {
   get #awaits() { return this.clock + rested.s < this.#aloft; }
 
   /** Does the physics know the ground at a spot (in the frame of the smashing), and so far around it? */
-  #known(p, room = 12) { const g = this.#on(p.x, p.z); return Boolean(g) && Math.abs(p.x - g.x) < g.half - room && Math.abs(p.z - g.z) < g.half - room; }
+  #known(p, room = 12) { // over the edge of a place the next one goes on
+    const g = this.#on(p.x, p.z);
+    return Boolean(g) && ((Math.abs(p.x - g.x) < g.half - room && Math.abs(p.z - g.z) < g.half - room) || (this.#mesh && room > 3 && CORNERS.every(([a, b]) => this.#on(p.x + a * room, p.z + b * room))));
+  }
+  /** Are there enough places for a whole part of town? Then they lie side by side like tiles, and what reaches over the edge of one takes the next one as well. With only a few each of them has to hold all of what happens there. */
+  get #mesh() { return this.#most > 8; }
+  /** How high it is at a spot. what: 'px' what counts as ground, 'raw' as in the picture, 'bare' without trees and houses. l: the ground at the place that is asked first. Null where nobody knows. */
+  #high(what, x, z, l = null) {
+    if (!l || Math.abs(x - l.x) >= l.half || Math.abs(z - l.z) >= l.half) l = this.#on(x, z)?.land;
+    const n = SIZES.grid, h = l?.[what]?.[(n - 1 - Math.floor((z - l.z + l.half) / (2 * l.half) * n)) * n + Math.floor((x - l.x + l.half) / (2 * l.half) * n)];
+    return h > 0 ? h - 5000 : null;
+  }
   // ------------------------------------------------ what one can do
 
   /** The next thing to build. It is shown where one looks. */
@@ -2070,31 +2102,27 @@ export class Wreck {
   }
 
   /** Has the ground measured that far around a spot, unless that is known. */
-  async #reach(at, reach, turn, gone) {
+  async #reach(at, reach, gone) {
     const knows = () => this.#known(at, reach + 6), fresh = () => { const g = knows() && this.#on(at.x, at.z); return g && g.land.homes === this.town.known(g.x, g.z, HALF); }; // else it was measured before anybody knew what stands there
     if (fresh()) return true;
-    const ready = await turn(async () => {
-      if (fresh()) return true;
-      const g = knows() ? this.#on(at.x, at.z) : null;
-      await this.#load(at);
-      if (gone()) return false;
-      if (g && this.#grounds.includes(g)) await this.#survey(g); else await this.#move(at.clone(), 2600, this.#run, reach + 6);
-      return this.#known(at, 20);
-    });
-    return Boolean(ready) && !gone();
+    await this.#load(at);
+    if (gone()) return false;
+    const g = knows() ? this.#on(at.x, at.z) : null;
+    if (g && !fresh()) await this.#survey(g); else if (!g) await this.#go(at.clone(), 2600, reach + 6);
+    return !gone() && this.#known(at, 20);
   }
   /** The work for that. The long parts of it run beside everything else, only what changes the place waits in the line. True when it is done, or there is nothing to do. spots: only close to these. */
   async #plant(home, at, spots = null) {
     const { gap, town, things } = this, run = this.#run, reach = this.fine || spots ? REACH : 0.75 * REACH, most = this.fine ? TREES : TREES / 2, gone = () => !this.on || !this.#runs(run) || this.film, turn = (work) => this.#inLine(() => (gone() ? null : work()), spots ? 0 : 2);
-    if (!(await this.#reach(at, reach, turn, gone))) return false;
+    if (!(await this.#reach(at, reach, gone))) return false;
     town.put(home);
-    const { land } = this.#on(at.x, at.z), n = SIZES.grid, pick = (px) => (x, z) => { const i = Math.floor((x - land.x + land.half) / (2 * land.half) * n), j = Math.floor((z - land.z + land.half) / (2 * land.half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : px[(n - 1 - j) * n + i]; return h > 0 ? h - 5000 : null; };
+    const { land } = this.#on(at.x, at.z), pick = (what) => (x, z) => this.#high(what, x, z, land);
     const near = town.near(home.x, home.z, reach + 14).map((o) => o.home);
     for (const h of near) if (!h.busy && !this.#lots.has(h.id)) await this.#align(h); // or a piece of their walls counts as a tree
-    const own = Boolean(this.world.open), here = { raw: pick(land.raw), bare: pick(land.bare), own }, { decks } = land, wood = await lined(town.wood(home.x, home.z, reach + 14).filter((t) => !this.#swims(t.x, t.z)).map((t) => { const less = decks?.get(t.x + ',' + t.z); return less ? { ...t, h: Math.max(2, t.h - less), base: Math.max(0, t.base - less) } : t; }), home.x, home.z, here), had = this.built.flatMap((b) => b.trees ?? []);
+    const own = Boolean(this.world.open), here = { raw: pick('raw'), bare: pick('bare'), own }, wood = await lined(town.wood(home.x, home.z, reach + 14).filter((t) => !this.#swims(t.x, t.z)).map((t) => { const less = this.#on(t.x, t.z)?.land.decks?.get(t.x + ',' + t.z); return less ? { ...t, h: Math.max(2, t.h - less), base: Math.max(0, t.base - less) } : t; }), home.x, home.z, here), had = this.built.flatMap((b) => b.trees ?? []);
     here.house = await footprints(land, near.map((h) => h.out), wood);
     const first = spots ? wood.filter((t) => !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 2)).map((t) => ({ ...t, far: Math.min(...spots.map(([x, z]) => Math.hypot(t.x - x, t.z - z))) - t.r })).sort((a, b) => a.far - b.far) : wood;
-    const me = this.#in(this.#eye).clone(), ground = pick(land.px);
+    const me = this.#in(this.#eye).clone(), ground = pick('px');
     let list = (await plant(first, { ...here, reach: spots ? BLAST : reach, most })).filter((t) => !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 1.5) && !(Math.hypot(me.x - t.x, me.z - t.z) < t.r + 1.5 && me.y > t.y + 0.1 * t.h && me.y < t.y + t.h + 1.5)); // none right where the drone is
     if (gone() || !list.length) return !gone();
     let others, columns, cells;
@@ -2154,7 +2182,7 @@ export class Wreck {
   /** The work for that, beside everything else. True when it is done, or there is nothing to do. */
   async #park(lot, y) {
     const run = this.#run, gone = () => !this.on || !this.#runs(run) || this.film || !this.valet?.open, turn = (work) => this.#inLine(() => (gone() ? null : work()), 2), at = new Vector3(lot.mid[0], y, lot.mid[1]);
-    if (!(await this.#reach(at, 34, turn, gone))) return false;
+    if (!(await this.#reach(at, 18, gone))) return false;
     const { gap } = this, place = this.#on(at.x, at.z), land = place?.land, there = () => this.#grounds.includes(place) && place.land === land;
     if (!land) return false;
     const n = SIZES.grid, M = n / 2, cell = 2 * land.half / n, spot = (x, z) => { const i = Math.floor((x - land.x + land.half) / cell), j = Math.floor((z - land.z + land.half) / cell); return i < 0 || j < 0 || i >= n || j >= n ? -1 : (n - 1 - j) * n + i; };
@@ -2673,14 +2701,14 @@ export class Wreck {
 
   /** Has the inside of a real house put up behind Google's picture of it. to: the spot where it matters. Gives what stands there then, or null. */
   #wake(h, to, room = true, due = 0, rank = 1) { // room: may something older be cleared away for it? due: in so many milliseconds something hits it, and until then it stays. rank: see #inLine
-    const up = this.built.find((b) => b.kind === h.name), run = this.#run, until = performance.now() + due, stays = (b) => { if (b && due) b.due = Math.max(b.due ?? 0, until); return b; };
+    const up = this.built.find((b) => b.kind === h.name), until = performance.now() + due, stays = (b) => { if (b && due) b.due = Math.max(b.due ?? 0, until); return b; };
     if (up || (this.#ruins.has(h.name) && !this.#halfway(h.name))) return Promise.resolve(stays(up) ?? null);
     const plan = this.town.plan(h.home);
     if (!plan) return Promise.resolve(null);
     h.home.busy = true;
     if (!this.cooked.has(h.name)) this.cook.postMessage({ do: 'hurry', kind: h.name });
     if (!this.#waking.has(h.name)) {
-      const p = this.#cook(h.name, { plan, part: h.part }).then(async (c) => { if (!this.#known(h.home, 2)) await this.#go(this.#known(to, 14) ? new Vector3(h.home.x, to.y, h.home.z) : to.clone(), 2600, 2); return this.#inLine(() => (this.on && this.#runs(run) ? this.#enter(h, to, c.shape, c, room, rank) : null), rank); }).catch((err) => { if (!err.quiet) console.warn('A building could not be put up:', err.message, typeof DEV === 'undefined' ? '' : err.stack); return null; }).finally(() => { if (this.#waking.get(h.name) === p) this.#waking.delete(h.name); });
+      const p = this.#cook(h.name, { plan, part: h.part }).then((c) => this.#placed(h.home, to, rank, () => this.#enter(h, to, c.shape, c, room), h.home)).catch((err) => { if (!err.quiet) console.warn('A building could not be put up:', err.message, typeof DEV === 'undefined' ? '' : err.stack); return null; }).finally(() => { if (this.#waking.get(h.name) === p) this.#waking.delete(h.name); });
       this.#waking.set(h.name, p);
     }
     return this.#waking.get(h.name).then(stays);
@@ -2712,9 +2740,13 @@ export class Wreck {
   /** The physics gets to know one more place, and goes on everywhere else. What lies there goes back into it. Several of them are measured side by side. most: so many milliseconds may Google's tiles take, somebody has thrown something and waits. room: so much ground it needs around that spot. */
   #go(to, most = 2600, room = 14) {
     if (this.#known(to, room)) { this.#focus(to); return Promise.resolve(); }
-    const same = [...this.#opening].find((o) => Math.max(Math.abs(to.x - o.x), Math.abs(to.z - o.z)) < o.half - room);
-    if (same) return same.done;
-    const at = this.#site(to, room), one = { x: at.x, z: at.z, half: HALF, done: null }, run = this.#run;
+    const covers = (x, z, far = 0) => [...this.#opening].find((o) => Math.max(Math.abs(x - o.x), Math.abs(z - o.z)) < o.half - far);
+    if (!this.#mesh) return covers(to.x, to.z, room)?.done ?? this.#explore(this.#site(to, room), most);
+    return Promise.all([[0, 0], ...CORNERS].map(([a, b]) => [to.x + a * room, to.z + b * room]).filter(([x, z]) => !this.#on(x, z)).map(([x, z]) => covers(x, z)?.done ?? this.#explore(this.#site({ x, y: to.y, z }, 0), most))).then(() => {});
+  }
+  /** One of them, around its middle. */
+  #explore(at, most) {
+    const one = { x: at.x, z: at.z, half: HALF, done: null }, run = this.#run;
     this.#opening.add(one);
     this.#moving = one.done = this.#scout(at, most, run).then((got) => got && this.#inLine(() => this.#settle(at, got, run), 0)).catch((err) => { console.warn('A place could not be opened:', err.message, typeof DEV === 'undefined' ? '' : err.stack); }).finally(() => { this.#opening.delete(one); this.#moving = [...this.#opening].at(-1)?.done ?? null; });
     return one.done;
@@ -2742,7 +2774,9 @@ export class Wreck {
   /** And from now on the physics knows it. In the line with everything else that changes a place. */
   async #settle(at, { land, seen, frame }, run) {
     const gone = () => !this.on || !this.#runs(run) || frame !== this.#frames;
-    if (gone() || (this.#mid && Math.hypot(at.x - this.#mid.x, at.z - this.#mid.z) > MIDDLE && !await this.#part())) return; // so far out its numbers would get too coarse: it begins anew there
+    if (gone()) return;
+    const me = this.#in(this.#eye), out = this.#mid ? Math.hypot(at.x - this.#mid.x, at.z - this.#mid.z) : 0;
+    if (out > MIDDLE && (out > 3 * MIDDLE || Math.hypot(at.x - me.x, at.z - me.z) < 0.5 * MIDDLE) && !await this.#part()) return; // whoever flies there takes it along: so far out its numbers would get too coarse, and it begins anew. A bomb that went wide and comes down two kilometers away does not, or the whole town would have to be learned again for that
     while (this.#grounds.length >= this.#most) { const old = this.#least(at); if (!old || !await this.#abandon(old) || gone()) return; } // cleared away in the meantime: whatever stands there now has nothing to do with it. Or all of them are needed, and whoever wanted to go there asks again
     const now = performance.now(), g = { which: Array.from({ length: SIZES.places }, (_, i) => i).find((i) => !this.#grounds.some((o) => o.which === i)), x: at.x, y: at.y, z: at.z, half: HALF, land, seen, used: now, stirred: 0, soil: null, meadow: null, look: null };
     this.#grounds.push(g);
@@ -2752,12 +2786,6 @@ export class Wreck {
     this.#return(g);
     this.#digs2(g);
   }
-  /** The same for somebody who is in that line already. */
-  async #move(to, most, run, room = 14) {
-    if (this.#known(to, room)) { this.#focus(to); return; }
-    const at = this.#site(to, room), got = await this.#scout(at, most, run);
-    if (got) await this.#settle(at, got, run);
-  }
   /** So many places it can know at once. */
   get #most() { return this.fine ? SIZES.places : 3; }
   /** Did anybody break or build something there? */
@@ -2766,17 +2794,38 @@ export class Wreck {
   #spare3() { const now = performance.now(); return this.#grounds.length < this.#most || this.#grounds.some((g) => now - g.used > 4000 && !this.#touched(g)); }
 
   /** One after the other, whatever changes which places the physics knows, and what is in them. rank: 0 is what something is about to hit, and goes first, 1 what stands around it, 2 trees, cars and streets, which nobody waits for. */
-  #inLine(f, rank = 1) {
+  #inLine(f, rank = 1, mild = false) { // mild: it only opens one house, and gets along with others that do the same
     return new Promise((ok) => {
       const at = this.#jobs.findIndex((j) => j.rank > rank);
-      this.#jobs.splice(at < 0 ? this.#jobs.length : at, 0, { f, rank, ok });
-      if (!this.#works2) this.#work();
+      this.#jobs.splice(at < 0 ? this.#jobs.length : at, 0, { f, rank, ok, mild });
+      if (!this.#works2) this.#work(); else this.#bell?.();
     });
   }
+  /** Does something in the line at a spot the physics has to know for that. Nobody in that line waits for maps, tiles or a measurement, or everybody behind them waits as well: the place gets opened before that, and if it is gone again when it is their turn, once more. home: whose ground has to be known, too. */
+  async #placed(p, to, rank, work, home = null, mild = false) {
+    const run = this.#run, off = () => !this.on || !this.#runs(run);
+    for (let k = 0; k < 4; k++) {
+      if (!this.#known(p, 2)) await this.#go(this.#known(to, 14) ? new Vector3(p.x, to.y, p.z) : to.clone(), rank ? 2600 : 600, 2);
+      if (!off() && !k && home && !this.#lots.has(home.id) && this.#known(p, 2) && this.#around(home) === null) { await this.#load(to); const g = this.#on(p.x, p.z); if (g) await this.#survey(g); }
+      if (off()) return null;
+      const got = await this.#inLine(() => (off() ? null : this.#known(p, 2) ? work() : AWAY), rank, mild);
+      if (got !== AWAY) return got;
+    }
+    return null;
+  }
+  #bell = null; // somebody new is in the line
   async #work() {
     this.#works2 = true;
-    for (let j; (j = this.#jobs.shift());) {
-      let got = null; try { got = await j.f(); } catch (err) { if (!err.quiet) console.warn('Something in the line went wrong:', err.message, typeof DEV === 'undefined' ? '' : err.stack); } j.ok(got); }
+    const side = new Set(), go = async (j) => { let got = null; try { got = await j.f(); } catch (err) { if (!err.quiet) console.warn('Something in the line went wrong:', err.message, typeof DEV === 'undefined' ? '' : err.stack); } j.ok(got); }; // side: who is at it side by side
+    while (this.#jobs.length || side.size) {
+      if (!this.#jobs.length || (this.#jobs[0].mild && side.size >= 6)) { await Promise.race([...side, new Promise((ok) => { this.#bell = side.size < 6 ? ok : null; })]); continue; }
+      if (!this.#jobs[0].mild && side.size) { await Promise.all(side); continue; } // who is first in line may be somebody else by then
+      const j = this.#jobs.shift();
+      if (!j.mild) { await go(j); continue; }
+      const p = go(j).finally(() => side.delete(p));
+      side.add(p);
+    }
+    this.#bell = null;
     this.#works2 = false;
   }
   /** What lies aside around a spot goes back into the physics, so whatever comes down there breaks it. */
@@ -2958,7 +3007,8 @@ export class Wreck {
     if (!await this.#inTurn(async () => {
       const round = this.#since0, room = this.#margin(boom), gone = () => round !== this.#since0 || !this.on, listed = this.#listed(p);
       if (listed) { await Promise.race([listed, new Promise((ok) => { setTimeout(ok, 1500); })]); if (gone()) return false; }
-      const all = this.#targets(p.clone().addScaledVector(d, 0.6), { boom }).map((h, k) => this.#wake(h, p, true, 3000, k ? 1 : 0));
+      const near = this.#targets(p.clone().addScaledVector(d, 0.6), { boom }), all = near.slice(0, 4).map((h, k) => this.#wake(h, p, true, 3000, k ? 1 : 0));
+      for (const h of near) if (!this.built.some((b) => b.kind === h.name)) this.#sketch(h).catch(() => {});
       this.#needs(p, 6000);
       if (!this.#known(p, room)) { await this.#go(p.clone(), 250, room); if (gone()) return false; }
       await this.#ready(p, boom?.reach ?? 3);
@@ -2990,18 +3040,11 @@ export class Wreck {
   /** Is it still the same round? A move to another place counts as the same one. */
   #runs(run) { return run >= this.#since0; }
 
-  async #enter({ home, part, name }, to, shape, cooked, room, rank = 1) {
+  async #enter({ home, part, name }, to, shape, cooked, room) {
     const again = this.built.find((b) => b.kind === name);
     if (again) return again;
-    if (rank && !cooked.rough && this.#first && this.#first.name !== name && performance.now() < this.#first.until) return null;
-    if (!this.#known(home, 2)) { // where it stands, the physics has to know the ground
-      await this.#move(this.#known(to, 14) ? new Vector3(home.x, to.y, home.z) : to.clone(), 2600, this.#run, 2);
-      const back = this.built.find((b) => b.kind === name); // it lay there already
-      if (back) return back;
-    }
     if (!this.#on(home.x, home.z) || (this.#ruins.has(name) && !this.#halfway(name))) return null;
     this.town.put(home);
-    if (!this.#lots.has(home.id) && this.#around(home) === null) { await this.#load(to); await this.#survey(this.#on(home.x, home.z)); }
     const run = this.#run, gone = () => !this.on || !this.#runs(run); // cleared away in the meantime
     if (!this.#lots.has(home.id)) await this.#align(home);
     if (gone()) return null;
@@ -3045,10 +3088,10 @@ export class Wreck {
   /** The physics has it now, so what lay there for it goes. */
   #replaced(name) { const r = this.#halfway(name); if (!r) return; this.bill.undo(r.item.billed); this.aside.drop(r); this.#ruins.delete(name); this.#tally(); }
 
-  /** There is no room for it in the physics, and something hit it: what comes of that is worked out in one go, see crumble.js, and from then on it lies there like all the other ruins. A tower is worth waiting for a while, a house is not. */
+  /** There is no room for it in the physics, and something hit it: what comes of that is worked out in one go, see crumble.js, and from then on it lies there like all the other ruins. One of many pieces does so with fewer of them, see #rough. A bridge has only these, and is worth waiting for. */
   #crumbles(item, cooked = this.cooked.get(item.kind)) {
     const { kind, at, home, turn } = item, list = this.#missed(item), one = this.#owed.get(kind), now = performance.now();
-    if (!cooked || !list.length || this.film || item.first !== undefined || (cooked.n > 5000 && now - (one?.t ?? list[0].t) < 2500)) return false;
+    if (!cooked || !list.length || this.film || item.first !== undefined || (!cooked.rough && cooked.n > 5000 && (item.shape?.kind !== 'bridge' || now - (one?.t ?? list[0].t) < 2500))) return false;
     const had = this.#halfway(kind), blows = [...(had?.item.blows ?? []), ...list].slice(-24), { look, n } = cooked, base = stood(look, at, turn), seed = [...kind].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 9973, 7), { pose, how, wait, tip, down, wide } = crumble({ look, base, blows: blows.map((q) => this.#bites(item, q)).map(({ p, reach, far, to }) => ({ p, reach: far ?? reach, to })), floor: (x, z) => this.#floor(x, z, at[1]), seed });
     this.#felt.set(kind, now);
     this.#owed.delete(kind);
@@ -3061,8 +3104,9 @@ export class Wreck {
     if (!item.bare) this.#behind(item, look, cooked.opens, seen, base, 0);
     const r = { id: 0, item, look: seen, pose, kin: null, site: [...at, turn], paint: this.hues.of(home.id), pad: null, down, stand: base, least: had?.down ?? 0, fall: { from: had?.look.length === look.length ? this.#onWay(had, how, wait) : base, how, wait, tip } };
     if (tip) this.#cloud(item);
-    while (!this.aside.put(r, this.dyes)) { if (this.aside.squeeze(this.#in(this.#eye).toArray(), this.dyes)) continue; const old = this.#spare2(); if (!old) return false; this.#forfeit(old); }
+    if (!this.#stows(r)) return false;
     this.#ruins.add(kind);
+    if (this.#cooking.has(kind) && !this.cooked.has(kind)) this.cook.postMessage({ do: 'drop', kind }); // others wait for the workshop
     const lot = this.#lots.get(home.id);
     if (lot) { this.#shown(lot, true); this.#dig(lot, true); }
     item.thud = 0;
@@ -3215,7 +3259,7 @@ export class Wreck {
   async #line2(center) {
     const run = this.#run, { town } = this, gone = () => !this.on || !this.#runs(run) || this.film || this.#still || this.#row.home !== center, most = this.fine ? SITES : 8;
     await this.#planting;
-    if (gone() || !(await this.#reach(new Vector3(town.put(center).x, this.#arena?.y ?? this.#in(this.#eye, _w).y, center.z), 20, (work) => this.#inLine(() => (gone() ? null : work()), 2), gone))) return false;
+    if (gone() || !(await this.#reach(new Vector3(town.put(center).x, this.#arena?.y ?? this.#in(this.#eye, _w).y, center.z), 20, gone))) return false;
     for (const { home } of town.near(center.x, center.z, this.fine ? ROW : 0.6 * ROW)) {
       for (let i = 0; i < 15 && this.moving && !gone(); i++) await new Promise((ok) => { setTimeout(ok, 100); }); // whatever falls comes first
       if (gone()) return false;
@@ -3303,7 +3347,7 @@ export class Wreck {
     for (const { home } of this.town.near(x, z, 2 * half)) {
       const { kind } = home.b, { out } = home;
       if (own.has(home.id) || home.none || home.plan?.kind === 'tank' || ['bridge', 'shed', 'parking', 'canopy'].includes(kind)) continue; // panes of ours are pieces of their own
-      const top = this.#landAt(home.x, home.z), low = this.#around(home);
+      const top = this.#landAt(home.x, home.z), { land } = this.#on(home.x, home.z) ?? {}, low = (home.foot?.land === land && home.foot ? home.foot : (home.foot = { land, low: this.#around(home) })).low; // at every bang, and it takes a while to find out
       if (top === null || low === null || !(top - low > 2.6)) continue;
       const floors = Math.max(1, Math.round((top - low) / 3.3)), glass = kind === 'works' ? 0.3 : kind === 'church' ? 0.4 : 1;
       out.forEach(([a, b], i) => {
@@ -3590,8 +3634,6 @@ export class Wreck {
     if (list.length) this.worker.postMessage({ do: 'strike', first: item.first, list: list.slice(-8).map((q) => this.#bites(item, q)).map(({ p, reach, out, far, tear, lift, to, whirl, pull }) => ({ p, reach, out, far, tear, lift, to, whirl, pull })) });
   }
   #owed = new Map(); // houses something hit while there was no room for them in the physics: name -> { h, to, t, near: how close it was, tries }
-  #nextOwed = 0;
-  #first = null; // one of them that was hit itself and needs more room than there is: { name, until }. Until then its neighbors get none, or a tower waits forever while small ones fill every gap
   /** Is it one of those that lie aside, and still something that can fall? */
   #lies(name) { return this.aside.list.find((r) => r.item.kind === name && r.item.home && !r.item.flat && r.lost < 0.75 * r.item.n) ?? null; }
   /** Is it one that came down without the physics, and still stands? The next blow gets all of it. */
@@ -3616,7 +3658,7 @@ export class Wreck {
     this.bill.take({ built: [item.billed], now: r.pose, base: stand, look });
     const one = { ...r, id: 0, by: null, pose, kin: null, site: [...at, turn, ...site.slice(4)], down: gone, few: false, stand, least: r.down, fall: { from: this.#onWay(r, how, wait), how, wait, tip } };
     if (tip) this.#cloud(item);
-    while (!this.aside.put(one, this.dyes)) { if (this.aside.squeeze(this.#in(this.#eye).toArray(), this.dyes)) continue; const old = this.#spare2(); if (!old) break; this.#forfeit(old); }
+    this.#stows(one);
     this.#ruins.add(kind);
     this.#shaded = '';
     this.#tally();
@@ -3669,54 +3711,68 @@ export class Wreck {
   /** One of those that lie aside goes back into the physics and gets what it missed. r: see aside.js. Resolves to null when there is no room. */
   #return2(r, to, rank) {
     const run = this.#run, { kind, at } = r.item;
-    return this.#inLine(async () => {
-      if (!this.on || !this.#runs(run) || !this.aside.list.includes(r)) return null;
-      if (!this.#known({ x: at[0], z: at[2] }, 2)) await this.#move(new Vector3(at[0], to.y, at[2]), 2600, run, 2);
-      if (!this.on || !this.#runs(run)) return null;
+    return this.#placed({ x: at[0], z: at[2] }, to, rank, async () => {
+      if (!this.aside.list.includes(r)) return this.built.find((x) => x.kind === kind && x.first !== undefined) ?? null; // it went back with its place
       await this.#fetch([r]);
+      if (!this.on || !this.#runs(run)) return null;
       const b = this.built.find((x) => x.kind === kind && x.first !== undefined) ?? null;
       if (b) this.#belated(b);
       return b;
-    }, rank);
+    });
   }
   /** So much comes down at once that this one would stand there for half a minute after it was hit: it falls without the physics. */
-  async #rough({ home, part, name }, to) {
-    const plan = this.town.plan(home), run = this.#run;
-    if (!plan || plan.kind === 'bridge') return null;
-    const { rough } = await this.#ask({ do: 'rough', real: { plan, part, least: 1.5, most: 5000 } }, this.cook);
-    if (!this.#known(home, 2)) await this.#go(new Vector3(home.x, to.y, home.z), 1500, 2);
-    return this.#inLine(() => (this.on && this.#runs(run) ? this.#enter({ home, part, name }, to, rough.shape, rough, true, 0) : null), 0);
+  async #rough(h, to) {
+    const rough = await this.#sketch(h);
+    return rough && this.#placed(h.home, to, 0, () => this.#enter(h, to, rough.shape, rough, true), h.home, true);
   }
-  /** One of them after the other comes, as soon as something else has come to rest. */
+  #sketches = new Map(); // houses as plain pieces: name -> { plan, done, made: when it is there }. The one somebody asked for last is the last one
+  #mason = 0;
+  /** Only its pieces, where they stand, without the joints between them: that is all it takes to come down without the physics. Asked for as soon as something flies there, or there would be nothing to break when it arrives. */
+  #sketch({ home, part, name }) {
+    const plan = this.town.plan(home), had = this.#sketches.get(name), one = had?.plan === plan ? had : { plan, done: null, made: null };
+    if (!plan || plan.kind === 'bridge') return Promise.resolve(null);
+    one.done ??= Promise.race([this.#way(plan), new Promise((ok) => { setTimeout(ok, 200); })]).then(() => this.#ask({ do: 'rough', real: { plan, part, least: 1.5, most: 5000 } }, this.masons[this.#mason++ % this.masons.length])).then(({ rough }) => (one.made = rough));
+    if (one !== had) one.done.catch(() => { if (this.#sketches.get(name) === one) this.#sketches.delete(name); });
+    this.#sketches.delete(name);
+    this.#sketches.set(name, one);
+    while (this.#sketches.size > (this.fine ? 90 : 20)) this.#sketches.delete(this.#sketches.keys().next().value);
+    return one.done;
+  }
+  /** Is anything of it close enough to a blow to break? If not, nobody has to open it. */
+  #feels({ home, part, name }, { look, tall, shape }) {
+    const top = this.#lots.get(home.id)?.top ?? this.#around(home);
+    if (top === null) return true;
+    const at = [home.x, top, home.z], item = { kind: name, home, part, at, tall }, blows = this.#missed(item).map((q) => this.#bites(item, q));
+    return breaks({ look, base: stood(look, at, shape.turn), blows: blows.map(({ p, reach, far, to }) => ({ p, reach: far ?? reach, to })) });
+  }
+  /** Whoever pulled the trigger wants to see what that did. What the physics can have in a moment breaks there, and everything else right away without it: it gets better pieces with the next blow, when the physics had time for them. */
   #pay() {
-    const now = performance.now();
-    if (!this.#owed.size || now < this.#nextOwed || this.film) return;
-    this.#nextOwed = now + (this.#owed.size > 12 ? 90 : this.#owed.size > 5 ? 180 : 350);
-    const hit = (q) => q.near < 0.15, first = this.#first && now < this.#first.until && this.#owed.has(this.#first.name) ? this.#first.name : null;
-    let quick = 0;
-    for (const [name, one] of [...this.#owed].sort(([, a], [, b]) => a.t - b.t)) { // whoever has waited for too long comes down without the physics
-      const { h, to, t } = one, plan = this.town.plan(h.home), giant = plan && plan.size * plan.floors / plan.parts.length > 9000;
-      const long = now - t, many = this.#owed.size > 5;
-      if (!plan || one.rough || long < (hit(one) ? (many && !giant ? 1300 : 2200) : many ? 5000 : 9000) || (this.#jobs.length > 60 && long < 4000) || this.built.some((b) => b.kind === name && b.first !== undefined)) continue;
-      const lies = this.#lies(name);
-      if (lies) { this.#breaks(lies, this.#missed(lies.item)); if (++quick > 1) return; continue; }
+    if (!this.#owed.size || this.film) return;
+    const now = performance.now(), calm = this.#owed.size < 4 && this.#waking.size < 4, hit = (q) => q.near < 0.15;
+    let some = 0;
+    for (const [name, one] of [...this.#owed].sort(([, a], [, b]) => a.near - b.near || a.t - b.t)) { // what was hit itself comes first
+      const { h, to, t } = one, long = now - t, plan = this.town.plan(h.home), lies = this.#lies(name);
+      if (!plan || long > 120000 || (this.#ruins.has(name) && !lies && !this.#halfway(name)) || this.built.some((b) => b.kind === name && b.first !== undefined)) { this.#owed.delete(name); continue; }
+      if (one.rough) continue;
+      const bridge = plan.kind === 'bridge', known = this.cooked.has(name) || this.#waking.has(name), breeze = () => { const q = this.#sketches.get(name); if (lies || bridge || q?.plan !== plan || !q.made || this.#feels(h, q.made)) return false; this.#felt.set(name, now); this.#owed.delete(name); return true; }; // nothing of it is close enough to break
+      if (!lies && !bridge) one.asked ??= this.#sketch(h).catch(() => null);
+      if (!one.felt && this.#sketches.get(name)?.made) { one.felt = true; if (breeze()) continue; }
+      if (!one.comes && now > (one.again ?? 0) && (lies || bridge || known || this.#waking.size < 3)) {
+        one.tries++;
+        one.comes = true;
+        (lies ? this.#return2(lies, to, hit(one) ? 0 : 1) : this.#wake(h, to, true, 1500, hit(one) ? 0 : 1)).catch(() => null).then((b) => {
+          one.comes = false;
+          one.again = performance.now() + 250;
+          if (!b && !lies && (!this.town.plan(h.home) || (bridge && this.#never.has(name)))) this.#owed.delete(name); // there is no such house, or nobody knows how to build it. Everybody else gets what they are owed, however long that takes
+        });
+      }
+      if (bridge || some > 1 || (one.comes && long < (calm ? (hit(one) ? 700 : 1200) : hit(one) ? 250 : 400))) continue;
+      some++;
+      if (lies) { this.#breaks(lies, this.#missed(lies.item)); continue; }
+      if (breeze()) continue;
+      if ((one.goes = (one.goes ?? 0) + 1) > 8) { this.#owed.delete(name); continue; } // whatever keeps it from that, it will not go away
       one.rough = true;
-      this.#rough(h, to).catch((err) => { if (!err.quiet) console.warn('It could not fall:', err.message); }).finally(() => { setTimeout(() => { one.rough = false; }, 900); }); // if it still stands then, once more
-      if (++quick > 1) return;
-    }
-    for (const [name, one] of first ? [[first, this.#owed.get(first)]] : [...this.#owed].sort(([, a], [, b]) => hit(b) - hit(a) || a.tries - b.tries || a.near - b.near || a.t - b.t)) { // what was hit itself comes first
-      const { h, to, t } = one;
-      const lies = this.#lies(name);
-      if (now - t > 120000 || (this.#ruins.has(name) && !lies && !this.#halfway(name)) || this.built.some((b) => b.kind === name && b.first !== undefined)) { this.#owed.delete(name); continue; }
-      if (this.#waking.has(name) || one.comes) { if (first) return; continue; }
-      one.tries++;
-      one.comes = true;
-      (lies ? this.#return2(lies, to, hit(one) ? 0 : 1) : this.#wake(h, to, true, 1500, hit(one) ? 0 : 1)).catch(() => null).then((b) => {
-        one.comes = false;
-        if (!b && !lies && (!this.town.plan(h.home) || this.#never.has(name))) this.#owed.delete(name); // there is no such house, or nobody knows how to build it. Everybody else gets what they are owed, however long that takes
-        this.#first = b || !hit(one) || one.tries > 14 || performance.now() - t > 2600 || !this.#owed.has(name) ? null : { name, until: performance.now() + 900 };
-      });
-      return;
+      this.#rough(h, to).catch((err) => { if (!err.quiet) console.warn('It could not fall:', err.message); }).finally(() => { setTimeout(() => { one.rough = false; }, 300 * one.goes); }); // if it still stands then, once more
     }
   }
   #undug = []; // where something blew up while the physics did not know the ground there: the hole comes with the place
@@ -3849,9 +3905,11 @@ export class Wreck {
 
   /** Something is on its way there: the workshop leaves everything else for these. */
   #soon(list) {
-    for (const h of list) {
+    for (const [k, h] of list.entries()) {
       const plan = this.town.plan(h.home);
-      if (!plan || this.cooked.has(h.name) || this.#ruins.has(h.name) || this.built.some((b) => b.kind === h.name)) continue;
+      if (!plan || this.built.some((b) => b.kind === h.name) || (this.#ruins.has(h.name) && !this.#halfway(h.name))) continue;
+      this.#sketch(h).catch(() => {}); // for when that does not get done in time
+      if (k > 3 || this.cooked.has(h.name) || this.#ruins.has(h.name)) continue;
       this.cook.postMessage({ do: 'hurry', kind: h.name });
       this.#cook(h.name, { plan, part: h.part }).catch(() => {});
     }
@@ -4154,7 +4212,8 @@ export class Wreck {
     if (this.primed && !this.ready) { await Promise.race([this.primed, most(5000)]); if (gone()) return; }
     if (arm.row) { // a row of bombs. The plane needs a moment to get there, so what is not ready then still has a chance
       const lane0 = this.#lane(aim, this.#in(drone.pos)), hurt = [...new Map(lane0.spots.flatMap(([x, z]) => this.#targets({ x, z }, arm)).sort((a, b) => a.far - b.far).map((h) => [h.name, h])).values()].slice(0, HOMES);
-      await Promise.race([Promise.all([...hurt.map((h) => this.#wake(h, aim, true, 6000, 0)), this.#strip(aim, lane0.spots)]), most(250)]);
+      for (const h of hurt) this.#sketch(h).catch(() => {});
+      await Promise.race([Promise.all([...hurt.slice(0, 8).map((h) => this.#wake(h, aim, true, 6000, 0)), this.#strip(aim, lane0.spots)]), most(250)]); // whoever does not get done in time comes down without the physics
       return gone() ? undefined : this.#strike(lane0, arm, boom, aim);
     }
     const near = aim ? this.#targets(aim, arm) : [], right = near.length > 0 && near[0].far < 1, waits = []; // right: is one of them hit itself?
@@ -5034,13 +5093,13 @@ export class Wreck {
       this.#single = new Map(f.single);
       this.#downs = f.down;
       this.down = f.down + this.#away;
-      if (f.bang) this.#scorch(f.bang.p, f.bang.reach);
-      if (k % 6 === 0 || f.bang) this.#holes(film.pose, 6);
+      for (const q of f.bangs) this.#scorch(q.p, q.reach);
+      if (k % 6 === 0 || f.bangs.length) this.#holes(film.pose, 6);
       return true;
     }
-    if (k < to && !f.bang) { // the dust of the last moment before the cut, blown up in strides
+    if (k < to && !f.bangs.length) { // the dust of the last moment before the cut, blown up in strides
       const all = [f.hits];
-      for (const t = f.time + 0.045; k < to && s + 1 < film.next && tape.frames[k + 1].time < t && !tape.frames[k + 1].bang; k++, s++) { f = tape.frames[k + 1]; tape.apply(film.pose, k + 1); all.push(f.hits); }
+      for (const t = f.time + 0.045; k < to && s + 1 < film.next && tape.frames[k + 1].time < t && !tape.frames[k + 1].bangs.length; k++, s++) { f = tape.frames[k + 1]; tape.apply(film.pose, k + 1); all.push(f.hits); }
       film.k = k;
       if (all.length > 1) { const hits = new Float32Array(all.reduce((n, h) => n + h.length, 0)); let n = 0; for (const h of all) { hits.set(h, n); n += h.length; } f = { ...f, hits }; }
     }

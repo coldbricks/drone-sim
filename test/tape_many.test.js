@@ -12,6 +12,6 @@ test('what lies in the second half of a strong card is on the tape, too', () => 
   pose.set([5, 50, 7, 0, 0, 0, 0, 1], 8 * i);
   tape.clear(pose);
   assert.equal(tape.start.length, pose.length);
-  for (let s = 1; s <= 30; s++) { pose[8 * i + 1] = 50 - s; tape.add({ time: s / 60, pose, n: SIZES.things, down: 0, awake: true, hits: new Float32Array(0), single: [], bang: null }); }
+  for (let s = 1; s <= 30; s++) { pose[8 * i + 1] = 50 - s; tape.add({ time: s / 60, pose, n: SIZES.things, down: 0, awake: true, hits: new Float32Array(0), single: [], bangs: [] }); }
   assert.ok(tape.frames.some((f) => f.which.includes(i)));
 });

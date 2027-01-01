@@ -15,13 +15,19 @@ export class Line {
 
   /** Somebody waits for this one. */
   hurry(kind) { this.#hurry.set(kind, this.clock() + this.long); }
+  /** Nobody needs that one anymore: whoever waits for it gets null. */
+  drop(kind) {
+    this.#hurry.delete(kind);
+    if (this.#job?.kind === kind) this.#job.gone = true;
+    this.#waits = this.#waits.filter((w) => { if (w.kind === kind) w.ok(null); return w.kind !== kind; });
+  }
   /** Somebody waits for all of it, for so many milliseconds. */
   rush(ms) { this.#rush = this.clock() + ms; }
 
   /** Does anybody wait for anything right now? */
   get soon() { const t = this.clock(); return t < this.#rush || [...this.#hurry.values()].some((until) => t < until); }
-  /** Does somebody wait for another one than the one that is being done? */
-  get yields() { return this.clock() > this.#rush && !this.#hurry.has(this.#job?.kind) && this.#first() >= 0; }
+  /** Does somebody wait for another one than the one that is being done, or nobody for this one? */
+  get yields() { return Boolean(this.#job?.gone) || (this.clock() > this.#rush && !this.#hurry.has(this.#job?.kind) && this.#first() >= 0); }
 
   #first() { return this.#waits.findIndex((w) => this.#hurry.has(w.kind)); }
 
@@ -29,6 +35,6 @@ export class Line {
     if (this.#job || !this.#waits.length) return;
     const [now] = this.#waits.splice(Math.max(0, this.#first()), 1);
     this.#job = now;
-    now.work().then(now.ok, (err) => { if (err === LATER) this.#waits.push(now); else now.no(err); }).finally(() => { this.#job = null; if (!this.#waits.includes(now)) this.#hurry.delete(now.kind); this.#next(); });
+    now.work().then(now.ok, (err) => { if (err !== LATER) now.no(err); else if (now.gone) now.ok(null); else this.#waits.push(now); }).finally(() => { this.#job = null; if (!this.#waits.includes(now)) this.#hurry.delete(now.kind); this.#next(); });
   }
 }

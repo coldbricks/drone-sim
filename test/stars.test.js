@@ -20,7 +20,7 @@ function room(things, flying) {
   for (let s = 1; s <= 150; s++) {
     const t = s / 60;
     for (const { v, i } of list) { const b = all[i - 200].p; pose.set([b[0] + v[0] * Math.min(t, 1.8), Math.max(0.1, b[1] + v[1] * t - 4.905 * t * t), b[2] + v[2] * Math.min(t, 1.8)], 8 * i); }
-    tape.add({ time: t, pose, n: 200 + n, down: 0, awake: s < 150, hits: [], single: [], bang: null });
+    tape.add({ time: t, pose, n: 200 + n, down: 0, awake: s < 150, hits: [], single: [], bangs: [] });
   }
   return tape;
 }

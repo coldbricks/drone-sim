@@ -8,7 +8,7 @@ import { AIR } from './fall.js';
 /** A strong graphics card holds twice as many pieces, and four times as many joints between them: a wooden house has more than three for each of its pieces, and a street full of them ran out of joints first. That has to be known before anything else is read: the page says it in card.js, and the physics has it in its name. */
 export const MANY = globalThis.MANY ?? (typeof WorkerGlobalScope !== 'undefined' && globalThis.name === 'many');
 const twice = MANY ? 2 : 1;
-export const SIZES = { things: twice * 32768, bonds: twice * twice * 98304, contacts: twice * 131072, cells: 262144, entries: twice * 524288, pairs: twice * 262144, hash: 524288, hits: twice * 1024, big: 64, colors: 16, grid: 1024, cell: 1.5, near: 32, wires: 192, places: 12 };
+export const SIZES = { things: twice * 32768, bonds: twice * twice * 98304, contacts: twice * 131072, cells: 262144, entries: twice * 524288, pairs: twice * 262144, hash: 524288, hits: twice * 1024, big: 64, colors: 16, grid: 1024, cell: 1.5, near: 32, wires: 192, places: twice * 12 };
 const S = SIZES;
 
 const HEAD = /* wgsl */`

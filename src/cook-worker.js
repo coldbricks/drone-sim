@@ -18,8 +18,8 @@ let stage, there = null, busy = 0, full = 0, made = 0; // there: the way to the 
 const line = new Line(); // one building at a time, and the ones somebody waits for come first
 let hand = false, turn = null, spare = 0; // hand: a headset is on, and there is only time right after one of its pictures, see go()
 let gone = false; // there is no graphics card for this, and never will be
-const begin = Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
-begin.catch(() => { gone = true; });
+const begin = globalThis.name === 'mason' ? null : Smash.create().then((s) => { stage = s; s.ground(new Float32Array(SIZES.grid * SIZES.grid), -128, -128, 0.25); });
+begin?.catch(() => { gone = true; }); // a mason only lays the pieces out, see rough()
 
 const spans = new Spans((row, col) => lane('maps', async () => { const r = await fetch(`/api/spans?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); if (!r.ok) throw new Error(`The bridges: ${r.status}`); return r.json(); }));
 
@@ -70,6 +70,8 @@ const jobs = {
   /** The card is free for a moment: enough for n steps. */
   go({ n }) { if (turn) { turn(n); turn = null; } else if (line.soon) spare = n; },
   hurry({ kind, all = 0 }) { if (all) line.rush(all); else line.hurry(kind); }, // all: everything there is, for so many milliseconds
+  /** It came down without the physics in the meantime. */
+  drop({ kind }) { line.drop(kind); },
   port({ port }) { there = port; port.onmessage = ({ data }) => { busy = performance.now() + data.busy; if (data.full) full = busy; }; },
   tree({ n, less }) { return { tree: packed(grow(TREES[n], less)) }; },
   /** The bridges around a spot. */

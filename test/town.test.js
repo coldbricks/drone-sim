@@ -196,3 +196,14 @@ test('a part of it that nobody knows yet: what is known counts, and that the res
   assert.equal(t.near(6, 4, 3).length, 1);
   assert.equal(t.knows(6, 4), false);
 });
+
+test('a house that is not in the lists anymore is not lined up, and nothing breaks over that', async () => {
+  const all = ['f1', 'f2', 'f3'].map((id, i) => house(id, 30 * i, 0)), t = new Town(async () => ({ buildings: all }));
+  await t.look({ lat: LAT, lon: LON });
+  settled(t);
+  const high = (x, z) => (Math.abs(x - 15) < 60 && z > 0 && z < 9 ? 6 : 0), old = { ...t.homes.get('f1'), id: 'f0' }; // the lists know another one by now
+  await t.align(old, high, 1);
+  assert.equal(old.fit, undefined);
+  await t.align(t.homes.get('f1'), high, 1);
+  assert.ok(t.homes.get('f1').fit);
+});

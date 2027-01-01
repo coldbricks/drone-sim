@@ -141,3 +141,15 @@ test('one more shelf is made before the last one is full', async () => {
   const big = Math.floor(PAD0 * 0.9);
   assert.ok(a.put(wall([0, 0, 50], big)).on !== a.list[0].on || a.list.length === 2);
 });
+
+test('it knows when only the number of things is the limit: then it does not help when they get smaller', () => {
+  const a = new Aside([shelf(), shelf()]);
+  for (let i = 0; i < 2 * SITES; i++) { assert.ok(!a.crowded, `${i} of them`); assert.ok(a.put(wall([20 * i, 0, 0], 5))); }
+  assert.ok(a.crowded);
+  assert.equal(a.put(wall([-50, 0, 0], 5)), null);
+  a.drop(a.list[3]);
+  assert.ok(!a.crowded && a.put(wall([-50, 0, 0], 5)));
+  const b = new Aside([shelf()]);
+  b.put(wall([0, 0, 0], Math.floor(PAD0 * 0.9)));
+  assert.ok(!b.crowded && !b.put(wall([0, 0, 50], Math.floor(PAD0 * 0.5))), 'full of pieces, and not of things');
+});

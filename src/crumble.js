@@ -13,22 +13,32 @@ const heart = ({ p, to }, x, y, z) => { if (!to) return p; const a = to[0] - p[0
 /** Every piece has a luck of its own, k: for what. The next blow finds the same pieces lying in the same places. */
 const lucky = (seed) => (i, k) => { const v = Math.sin(12.9898 * i + 78.233 * k + seed) * 43758.5453; return v - Math.floor(v); };
 
+/** Does any of these blows get to enough of a house to break something? The same numbers as below. */
+export function breaks({ look, base, blows }, least = 4) {
+  for (let i = 0, n = look.length / 16; i < n; i++) if (base[8 * i + 1] > -4000) for (const q of blows) {
+    const [x, y, z] = [base[8 * i], base[8 * i + 1], base[8 * i + 2]], p = heart(q, x, y, z), d = Math.max(0, Math.hypot(x - p[0], y - p[1], z - p[2]) - 0.2 * Math.max(look[16 * i], look[16 * i + 2])) / q.reach;
+    if (d < 1.22 * (SOFT[look[16 * i + 3]] ?? 0.8) && --least <= 0) return true;
+  }
+  return false;
+}
+
 /** look: sixteen numbers per piece, base: where each of them stands, eight numbers (see stood() in aside.js), blows: [{ p, reach, to: where it ends when it went along a line }], floor(x, z): how high the ground is, seed: a number for this house.
  *  Gives { pose: where all of them lie in the end, how: 0 it stays, 1 it is thrown out, 2 it falls, 3 it tips over with everything around it (tip: around what), wait: after how many seconds it begins to, down: how many are not in their place, wide: how far the heap reaches from the middle of the house }. */
 export function crumble({ look, base, blows, floor, seed = 1 }) {
   const n = look.length / 16, pose = base.slice(), how = new Uint8Array(n), wait = new Float32Array(n), luck = lucky(seed), gauss = (i, k) => luck(i, k) + luck(i, k + 1) + luck(i, k + 2) - 1.5, low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
-  for (let o = 0; o < 8 * n; o += 8) for (let k = 0; k < 3; k++) { low[k] = Math.min(low[k], base[o + k]); high[k] = Math.max(high[k], base[o + k]); }
+  const gone = (i) => base[8 * i + 1] < -4000; // a window that broke before is not there anymore, and far below everything
+  for (let o = 0; o < 8 * n; o += 8) if (!gone(o / 8)) for (let k = 0; k < 3; k++) { low[k] = Math.min(low[k], base[o + k]); high[k] = Math.max(high[k], base[o + k]); }
   const made = (i) => look[16 * i + 3], bulk = (i) => look[16 * i] * look[16 * i + 1] * look[16 * i + 2], of = new Int32Array(n), hard = new Float32Array(n).fill(2), often = new Uint8Array(n); // often: so many blows got to it
-  for (let i = 0; i < n; i++) for (let b = 0; b < blows.length; b++) { // how far a piece is from a blow: from its closest edge, more or less. A large plate counts as soon as part of it does
+  for (let i = 0; i < n; i++) if (!gone(i)) for (let b = 0; b < blows.length; b++) { // how far a piece is from a blow: from its closest edge, more or less. A large plate counts as soon as part of it does
     const { reach } = blows[b], p = blows[b].to ? heart(blows[b], base[8 * i], base[8 * i + 1], base[8 * i + 2]) : blows[b].p, d = Math.max(0, Math.hypot(base[8 * i] - p[0], base[8 * i + 1] - p[1], base[8 * i + 2] - p[2]) - 0.2 * Math.max(look[16 * i], look[16 * i + 2])) / reach;
     if (d < hard[i]) { hard[i] = d; of[i] = b; }
     if (d < 1.25 * (SOFT[made(i)] ?? 0.8)) often[i]++;
   }
-  for (let i = 0; i < n; i++) if (hard[i] < (SOFT[made(i)] ?? 0.8) * Math.min(2, 1 + 0.22 * Math.max(0, often[i] - 1)) * (0.78 + 0.44 * luck(i, 0))) { how[i] = 1; wait[i] = 0.12 * hard[i]; } // the next one in the same spot gets deeper
+  for (let i = 0; i < n; i++) if (!gone(i) && hard[i] < (SOFT[made(i)] ?? 0.8) * Math.min(2, 1 + 0.22 * Math.max(0, often[i] - 1)) * (0.78 + 0.44 * luck(i, 0))) { how[i] = 1; wait[i] = 0.12 * hard[i]; } // the next one in the same spot gets deeper
 
   // what of every bit of every floor is gone, and what stood on that
   const wx = Math.floor((high[0] - low[0]) / CELL) + 1, wz = Math.floor((high[2] - low[2]) / CELL) + 1, wy = Math.floor((high[1] - low[1]) / HIGH) + 1, all = new Float32Array(wx * wz * wy), lost = new Float32Array(wx * wz * wy);
-  const cell = (i) => Math.floor((base[8 * i + 2] - low[2]) / CELL) * wx + Math.floor((base[8 * i] - low[0]) / CELL), row = (i) => Math.floor((base[8 * i + 1] - low[1]) / HIGH), carries = (i) => made(i) !== MADE.glass && look[16 * i + 13] >> 10 < PIECES;
+  const cell = (i) => Math.floor((base[8 * i + 2] - low[2]) / CELL) * wx + Math.floor((base[8 * i] - low[0]) / CELL), row = (i) => Math.floor((base[8 * i + 1] - low[1]) / HIGH), carries = (i) => !gone(i) && made(i) !== MADE.glass && look[16 * i + 13] >> 10 < PIECES;
   for (let i = 0; i < n; i++) if (carries(i)) { const k = row(i) * wx * wz + cell(i), v = bulk(i); all[k] += v; if (how[i]) lost[k] += v; }
   const cut = new Float32Array(wx * wz).fill(1e9), until = new Float32Array(wx * wz).fill(1e9), tall = wy > 8, limit = tall ? 0.34 : 0.22; // from which row on, and up to which, a column of it falls
   let fails = 1e9; // the lowest floor that cannot carry the rest anymore
@@ -67,7 +77,7 @@ export function crumble({ look, base, blows, floor, seed = 1 }) {
     tip = { p: [(low[0] + high[0]) / 2 + half * dir[0], low[1] + fails * HIGH, (low[2] + high[2]) / 2 + half * dir[1]], dir, most: Math.min(0.42, 0.12 + 1.1 * l / wide) };
   }
   for (let i = 0; i < n; i++) {
-    if (how[i]) continue;
+    if (how[i] || gone(i)) continue;
     const y = row(i), c = cell(i);
     if (y >= fails) { how[i] = 3; wait[i] = 0.25 + 0.25 * luck(i, 3) ** 6; } // the block above comes down as one
     else if (crushes) { how[i] = 2; wait[i] = 0.25 + Math.sqrt(2 * (fails - y) * HIGH / (0.62 * G)) * 0.92 + 0.12 * luck(i, 3); } // and what is under it goes when that arrives

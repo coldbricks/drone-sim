@@ -175,7 +175,7 @@ export class Town {
       for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP; let sum = 0; for (const [p, q, u, v] of spots) { const a = high(p + x + 0.9 * u, q + z + 0.9 * v), b = high(p + x - 0.9 * u, q + z - 0.9 * v); if (a !== null && b !== null) sum += Math.max(-1, Math.min(5, a - b)); } fit[j * W + i] = sum / Math.max(1, spots.length); }
       h.map = map;
     }
-    if (!around.length || around.some((h) => !h.fit)) return; // the lists changed in the meantime
+    if (!around.length || !home.fit || around.some((h) => !h.fit)) return; // the lists changed in the meantime: it may not even be in them anymore
     const [own, stiff] = of(home) === 2 ? [0.15, 0.06] : [0.6, 0.025]; // the laser had it in the right place: then only all of them together lie a bit beside the picture
     let best = -Infinity, dx = 0, dz = 0;
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = (i - N) * STEP, z = (j - N) * STEP, k = j * W + i, good = around.reduce((s, h) => s + h.fit[k], 0) / around.length + own * home.fit[k] - stiff * (x * x + z * z); if (good > best) { best = good; dx = x; dz = z; } }

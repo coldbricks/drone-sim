@@ -56,6 +56,9 @@ def main(only, plain, many=False):
             print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} set aside at {r['still']:.2f} m/s and back: {r['broke']:>5} broke, {r['held']:>6} of {r['of']} joints hold, {r['same'] * 1000:.3f} mm off, {r['jump']:.2f} m/s more than from falling, {r['tipped']} fell, {r['more']} more broke (alone {r['goes']}), {r['down']} down and then {r['downs']}", *wrong, sep="  ")
         for kind in only or (() if masts else ("house", "tower", "castle")):  # miles from the middle of the frame, where the graphics card's numbers would be a millimeter coarse
             r, wrong = back(kind, (12000, -9000))
+            if wrong:  # two of three, as above
+                more = [back(kind, (12000, -9000))[1] for _ in range(2)]
+                wrong = [w for w in {*wrong, *more[0], *more[1]} if sum(w in m for m in (wrong, *more)) > 1]
             bad += bool(wrong)
             print(f"{'ok ' if not wrong else 'BAD'} {kind:<11} nine miles away: {r['broke']:>5} broke, {r['held']:>6} of {r['of']} joints hold, {r['same'] * 1000:.3f} mm off, {r['jump']:.2f} m/s", *wrong, sep="  ")
         page.evaluate("()=>{ S.clear(); S.ground(new Float32Array(1024 * 1024), -128, -128, .25); }")

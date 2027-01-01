@@ -107,6 +107,8 @@ export class Aside {
   whole() { for (const b of this.shelves) b.sorted(null, true); this.#seen.clear(); }
 
   get size() { return this.list.length; }
+  /** Is every shelf full by number, however small they are? Each has a site for so many, and all cars share one. */
+  get crowded() { return this.shelves.every((b) => new Set(this.list.filter((r) => r.on === b).map((r) => r.slot)).size >= SITES); }
   /** How many pieces are drawn. */
   get pieces() { return this.list.reduce((n, r) => n + r.n, 0); }
 

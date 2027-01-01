@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stood } from '../src/aside.js';
-import { crumble, falling } from '../src/crumble.js';
+import { breaks, crumble, falling } from '../src/crumble.js';
 import { MADE } from '../src/kit.js';
 
 /** A box: four walls and floors. */
@@ -71,4 +71,23 @@ test('it takes as long as a fall takes, and ends where it lies', () => {
   while (falling(one, t, now)) { t += 0.05; let y = -Infinity; for (let o = 0; o < now.length; o += 8) { assert.ok(Number.isFinite(now[o + 1])); y = Math.max(y, now[o + 1]); } if (t > 0.6) { assert.ok(y < was + 2); was = y; } top.push(y); }
   assert.ok(t > 3.5 && t < 7, `${t.toFixed(1)} s for 72 m`);
   assert.deepEqual(now, pose);
+});
+
+test('a window that broke before is no cellar three miles deep', () => {
+  const look = box(8, 12, 3), n = look.length / 16, at = { p: [103, 13, -50], reach: 6 }, first = falls(look, [at]), gone = Array.from({ length: n }, (_, i) => i).filter((i) => first.pose[8 * i + 1] < -4000);
+  assert.ok(gone.length > 3, `${gone.length} windows broke`);
+  const again = (pose) => crumble({ look, base: pose, blows: [{ p: [98, 13, -50], reach: 6 }], floor: () => 10, seed: 7 });
+  const { how, tip, down, pose } = again(first.pose);
+  assert.equal(tip, null, 'a house of three floors does not tip over like a tower');
+  assert.ok(down > 50 && gone.every((i) => how[i] === 0 && pose[8 * i + 1] < -4000), 'they stay where they are');
+  const T = performance.now();
+  for (let k = 0; k < 5; k++) again(first.pose);
+  assert.ok(performance.now() - T < 400, 'and it is done in a moment');
+});
+
+test('whether a blow gets to a house at all is known before anything of it is opened', () => {
+  const look = box(8, 12, 3), base = stood(look, [100, 10, -50], 0.6), hit = (p, reach = 8) => breaks({ look, base, blows: [{ p, reach }] });
+  assert.ok(hit([100, 14, -50]) && hit([100, 10, -42]));
+  assert.ok(!hit([100, 14, 0]) && !hit([100, 60, -50]) && !breaks({ look, base, blows: [] }));
+  for (const z of [-50, -44, -40, -37, -34, -30]) if (crumble({ look, base, blows: [{ p: [100, 11, z], reach: 8 }], floor: () => 10, seed: 7 }).down >= 4) assert.ok(hit([100, 11, z]), `${z}: what breaks is not missed`);
 });

@@ -4,7 +4,7 @@ import { Tape } from '../src/tape.js';
 
 const N = 32768, blank = () => { const p = new Float32Array(8 * N); for (let i = 0; i < N; i++) p.set([0, -5000, 0, 1, 0, 0, 0, 1], 8 * i); return p; };
 const thing = (p, i, x, y, z, w = 0, q = [0, 0, 0, 1]) => p.set([x, y, z, w, ...q], 8 * i);
-const step = (pose, time, more = {}) => ({ time, pose, n: 400, down: 0, awake: true, hits: new Float32Array(0), single: [], bang: null, ...more });
+const step = (pose, time, more = {}) => ({ time, pose, n: 400, down: 0, awake: true, hits: new Float32Array(0), single: [], bangs: [], ...more });
 /** Some things that fall, k steps of 1/60 s. */
 function falls(tape, k, { from = 0, things = 100, last = true } = {}) {
   const pose = blank(), all = [];

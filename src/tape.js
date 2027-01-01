@@ -11,7 +11,7 @@ const size = (f) => 24 * f.which.length + 4 * f.hits.length + 200; // about how 
 const near = (list, t, key) => { let a = 0, b = list.length; while (a < b) { const m = (a + b) >> 1; if (key(list[m]) <= t) a = m + 1; else b = m; } return a - 1; }; // the last one that is not later than t, or -1
 
 export class Tape {
-  frames = []; // { time, n, down, awake, hits, single, bang, which, place, rest }
+  frames = []; // { time, n, down, awake, hits, single, bangs, which, place, rest }
   gone = 0; // frames that had to go to make room: so the first one of `frames` has this number
   bytes = 0;
   takes = []; // { from, to, lead, name }: what was thrown when. to: when it was quiet again, or Infinity
@@ -59,7 +59,7 @@ export class Tape {
   }
 
   /** One more step. All of it is copied. */
-  add({ time, pose, n, down, awake, hits, single, bang, hung = 0 }) {
+  add({ time, pose, n, down, awake, hits, single, bangs = [], hung = 0 }) {
     const late = this.#late, last = this.frames.at(-1);
     if (last && time <= last.time) return;
     if (this.#calm) { // it begins
@@ -68,7 +68,7 @@ export class Tape {
       if (!open || open.to < Infinity) this.take('', from);
       this.takes.at(-1).lead = this.#join(this.takes.at(-1).from);
     }
-    if (awake && !bang && last && time - last.time < GRAIN * (n > 36000 ? 3 : n > 16000 ? 2 : 1)) { // only what cannot be told later. When half the town comes down fewer steps do: nobody sees that among so many pieces
+    if (awake && !bangs.length && last && time - last.time < GRAIN * (n > 36000 ? 3 : n > 16000 ? 2 : 1)) { // only what cannot be told later. When half the town comes down fewer steps do: nobody sees that among so many pieces
       this.#late = { hits: late ? [...late.hits, ...hits] : [...hits] };
       return;
     }
@@ -87,7 +87,7 @@ export class Tape {
       rest[5 * k] = Math.round(32767 * Math.max(0, Math.min(1, pose[o + 3])));
       for (let c = 0; c < 4; c++) { L[o + 4 + c] = pose[o + 4 + c]; rest[5 * k + 1 + c] = Math.round(32767 * Math.max(-1, Math.min(1, pose[o + 4 + c]))); }
     }
-    this.frames.push({ time, n, down, awake, hung, bang: bang ?? null, single: single.map((x) => [...x]), hits: Float32Array.from(late ? [...late.hits, ...hits] : hits), which, place, rest });
+    this.frames.push({ time, n, down, awake, hung, bangs, single: single.map((x) => [...x]), hits: Float32Array.from(late ? [...late.hits, ...hits] : hits), which, place, rest });
     this.#late = null;
     this.bytes += size(this.frames.at(-1));
     if (!awake) { this.#calm = true; const t = this.takes.at(-1); if (t) t.to = time; }
@@ -204,7 +204,7 @@ export class Tape {
       const f = list[i];
       let e = 0, x = 0, y = 0, z = 0;
       for (let h = 0; h < f.hits.length; h += 7) { const w = Math.min(f.hits[h + 3], 4e5); e += w; x += w * f.hits[h]; y += w * f.hits[h + 1]; z += w * f.hits[h + 2]; }
-      if (f.bang) { out.hit ??= f.time; out.at ??= [...f.bang.p]; }
+      if (f.bangs.length) { out.hit ??= f.time; out.at ??= [...f.bangs[0].p]; }
       if (out.hit === null && e > 2.5e4 && f.down > down0) { out.hit = f.time; out.at = [x / e, y / e, z / e]; }
       if (early === null && f.down > down0 + 3) early = f.time;
       if (e > hard && (early === null || f.time < early + 0.3)) { hard = e; there = [x / e, y / e, z / e]; }
