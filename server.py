@@ -9,7 +9,7 @@ as one billable "root tileset request", good for three hours of flying; the firs
 (developers.google.com/maps/billing-and-pricing/pricing, read 2026-12-27). This server counts them and stops at CAP, so it cannot cost money.
 """
 import base64, http.client, json, math, os, re, struct, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -414,6 +414,34 @@ KIND = {word: kind for kind, words in KINDS.items() for word in words.split()}
 SCANNING, LATCH, LOCKS = threading.Lock(), threading.Lock(), {}
 HALF = {}  # squares of which only one of the two lists answered: when, and what it said
 TAKING, LOST = threading.BoundedSemaphore(3), {}  # so many photos from above at once: some take long. And those that did not come
+FOUR, TIRED = ThreadPoolExecutor(12), {}  # the four parts of each, and which service did not answer, and when
+ONWAY = {}  # what may take a minute and is being fetched right now
+
+
+def soon(key, work, patience=4):
+    """Some public services take a minute to answer, and a browser keeps only six connections open to us: what is ready would stand in line behind that. So whoever asks hears after a few seconds that it is on its way, and asks again. In the meantime it goes on."""
+    with LOCK:
+        job = ONWAY.get(key)
+        if job is None:
+            job = ONWAY[key] = Future()
+            job.wanted = time.time()
+            threading.Thread(target=bring, args=(key, job, work), daemon=True).start()
+        job.wanted = time.time()
+    if not wait([job], patience).done:
+        raise Refused(503, "That is on its way")
+    return job.result()
+
+
+def bring(key, job, work):
+    """In a thread of its own, so what is there already does not wait for anything. When it is its turn at a public service and nobody has asked for it in the meantime, it is not fetched anymore: the drone is somewhere else by now."""
+    overpass.MINE.wanted = lambda: time.time() - job.wanted < 25
+    try:
+        job.set_result(work())
+    except BaseException as e:
+        job.set_exception(e)
+    finally:
+        with LOCK:
+            ONWAY.pop(key, None)
 
 
 def number(v):
@@ -598,6 +626,7 @@ def from_fema(south, west, north, east, patience=25):
 
 LIST_VERSION = 3  # goes up when more is found in the public lists: then every square is asked for again when somebody comes by
 WAIT = {}  # squares that did not answer a moment ago
+STAR = {"f7263582": {"id": "w1298617146", "kind": "office", "floors": 44, "h": 181, "name": "Erastus Corning Tower"}}  # the tower in front of the first flight: as long as OpenStreetMap does not answer there is only the government's list, and that has its outline, but not what it is
 
 
 def turn(*what):
@@ -665,6 +694,8 @@ def fetched(row, col, known, patience):
         b["kind"], b["h"] = b["kind"] or kind, b["h"] or (h if not b.get("floors") else None)
     if lost and known is None and not homes:
         return homes
+    for b in homes if lost else []:
+        b.update(STAR.get(b["id"], {}))
     with KEEPING:  # half of it is kept, too: the picture and what breaks in it have to be about the same houses, and only what is kept gets its heights
         (DATA / "buildings").mkdir(parents=True, exist_ok=True)
         save(name, {**about, "version": 0 if lost else LIST_VERSION, "homes": homes})  # 0: better than it was, but not all of it
@@ -793,10 +824,12 @@ def scan(row, col, fine=0.6, most=400):
 
 
 def aerial(row, col):
-    """The square from above with a little of what is around it, as a JPEG in the measure of web maps, a pixel for every 30 cm in New York and 60 elsewhere. It is kept: the yards get their colors from it (yard.js), and the map without Google is made of it."""
+    """The square from above with a little of what is around it, as JPEGs in the measure of web maps, a pixel for every 30 cm in New York and 60 elsewhere. It is kept: the yards get their colors from it (yard.js), and the map without Google is made of it."""
     if not (17 * 100 <= row < 72 * 100 and -180 * 100 <= col < -64 * 100):
         raise Refused(404, "There are only aerial photos of the United States")
-    kept = DATA / f"buildings/{row}_{col}.jpg"
+    kept = DATA / f"buildings/{row}_{col}.jpg"  # up to 3.20 it was one
+    if not kept.exists():
+        kept = kept.with_suffix(".photo")
     if not kept.exists():
         with turn("photo", row, col):
             if not kept.exists():
@@ -816,16 +849,25 @@ def aerial(row, col):
 
 
 def from_above(row, col):
+    """In four parts at the same time: for all of it in one piece the State of New York takes 19 seconds, like this five. Gives b"4JPG", how long each part is, and the parts from the northwest to the southeast. fromabove.js puts them together."""
     lat, lon, room, lost = row / 100, col / 100, 0.0004, None
     (x0, y0), (x1, y1) = mercator(lon - room, lat - room), mercator(lon + 0.01 + room, lat + 0.01 + room)
-    for url, wide in ([(NYS, 2700)] if 40.4 < lat < 45.1 and -79.8 < lon < -71.8 else []) + [(u, 1800) for u in NAIP]:
-        ask = {"bbox": f"{lon - room:.4f},{lat - room:.4f},{lon + 0.01 + room:.4f},{lat + 0.01 + room:.4f}", "bboxSR": 4326, "imageSR": 3857, "size": f"{wide},{round(wide * (y1 - y0) / (x1 - x0))}", "format": "jpg", "f": "image"}
+    x, y, ours = (x0 + x1) / 2, (y0 + y1) / 2, 40.4 < lat < 45.1 and -79.8 < lon < -71.8
+    for url, wide, patience in ([(NYS, 2700, 45)] if ours else []) + sorted(((u, 1800, 90) for u in NAIP), key=lambda s: TIRED.get(s[0], 0)):  # the ones for the whole country may take a minute, and who did not answer last time is asked last
+        size = f"{wide // 2},{round(wide * (y1 - y0) / (x1 - x0) / 2)}"
+
+        def part(box):
+            ask = {"bbox": ",".join(f"{v:.2f}" for v in box), "bboxSR": 3857, "imageSR": 3857, "size": size, "format": "jpg", "f": "image"}
+            picture = get(url + "?" + urllib.parse.urlencode(ask), 20_000_000, None, patience)[1]
+            if picture[:2] != b"\xff\xd8":
+                raise OSError("That is no picture")
+            return picture
         try:
-            picture = get(url + "?" + urllib.parse.urlencode(ask), 40_000_000, None, 45)[1]  # the one for the whole country takes half a minute
-            if picture[:2] == b"\xff\xd8" and len(picture) > 60_000:  # over the border it is all white
-                return picture
+            four = list(FOUR.map(part, ((x0, y, x, y1), (x, y, x1, y1), (x0, y0, x, y), (x, y0, x1, y))))
+            if sum(map(len, four)) > 60_000:  # over the border it is all white
+                return b"4JPG" + struct.pack("<4I", *map(len, four)) + b"".join(four)
         except OSError as e:
-            lost = e
+            lost, TIRED[url] = e, time.time()
     raise Refused(502 if lost else 404, "No aerial photo of that square")
 
 
@@ -1115,13 +1157,16 @@ class Page(BaseHTTPRequestHandler):
             case "GET", "/api/chart":
                 return sky.chart(ask["kind"], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "sky" / "charts"), "image/jpeg", "max-age=86400"
             case "GET", "/api/roads":
-                return (roads.square(int(ask["row"]), int(ask["col"]), get, load, save),)
+                row, col = int(ask["row"]), int(ask["col"])
+                return (soon(("roads", row, col), lambda: roads.square(row, col, get, load, save)),)
             case "GET", "/api/curb":
-                return (along(int(ask["row"]), int(ask["col"])),)
+                row, col = int(ask["row"]), int(ask["col"])
+                return (soon(("curb", row, col), lambda: along(row, col)),)
             case "GET", "/api/towers":
                 return (towers.square(int(ask["row"]), int(ask["col"]), get, DATA / "towers"),)
             case "GET", "/api/spans":
-                return ([w for w in roads.square(int(ask["row"]), int(ask["col"]), get, load, save)["ways"] if w.get("bridge") and not w.get("tunnel")],)
+                row, col = int(ask["row"]), int(ask["col"])
+                return ([w for w in soon(("roads", row, col), lambda: roads.square(row, col, get, load, save))["ways"] if w.get("bridge") and not w.get("tunnel")],)
             case "GET", "/api/ground":
                 return roads.ground(int(ask["row"]), int(ask["col"]), get, DATA / "roads" / "ground"), "application/octet-stream"
             case "GET", "/api/buildings":
@@ -1149,7 +1194,7 @@ class Page(BaseHTTPRequestHandler):
             case "GET", ("/api/open/photos" | "/api/open/high"):
                 return *openmap.square(path.rsplit("/", 1)[1], int(ask["z"]), int(ask["x"]), int(ask["y"]), get, DATA / "open"), "max-age=864000"
             case "GET", "/api/aerial":
-                return aerial(int(ask["row"]), int(ask["col"])), "image/jpeg"
+                return aerial(int(ask["row"]), int(ask["col"])), "application/octet-stream"
             case "POST", "/api/scan":
                 return (put_scan(json.loads(body)),)
             case ("GET" | "HEAD"), _ if not path.startswith("/api/"):

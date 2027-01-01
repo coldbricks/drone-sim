@@ -27,3 +27,14 @@ test('small houses keep the walls of the map', () => {
   assert.equal(looks({ kind: 'office', floors: 3, seed: 3 }).kind, 'office');
   assert.equal(looks({ kind: 'parking', floors: 6, seed: 3 }).kind, 'parking');
 });
+
+test('what breaks out of a wall has the color of the wall on the map without Google', async () => {
+  const { PAINT, looks, wallColor } = await import('../src/facade.js');
+  for (let seed = 1; seed < 400; seed += 7) for (const kind of ['flats', 'office', 'school', 'shop']) {
+    const plan = { kind, seed, floors: 7, made: '', old: false }, c = wallColor(plan);
+    if (looks(plan).kind === 'glass') { assert.equal(c, null); continue; }
+    assert.ok(c.every((v, i) => v > 0.01 && v <= PAINT.tone[i] * Math.PI + 1e-9), `${kind} ${seed}: ${c}`);
+  }
+  const brick = wallColor({ kind: 'flats', seed: 3, floors: 7, made: 'brick' });
+  assert.ok(brick[0] > 1.8 * brick[1] && brick[1] > brick[2] * 0.9, `brick is red: ${brick}`);
+});

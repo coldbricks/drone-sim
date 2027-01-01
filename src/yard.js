@@ -1,5 +1,6 @@
 // What lies around a house: the bare ground as the laser found it, also under trees and cars, and what the aerial photo shows there: lawn, driveway, walks.
 // Google's picture has walls, bushes and cars right where a building of our own has to stand, so a ring around it is left out (gap.js). This is for that ring.
+import { whole } from './fromabove.js';
 import { lane } from './lane.js';
 import { beside, within } from './real.js';
 
@@ -53,7 +54,7 @@ export function photo(row, col) {
   const key = `${row}_${col}`;
   if (!kept.has(key)) {
     if (kept.size > 3) kept.delete(kept.keys().next().value);
-    kept.set(key, lane('photos', async () => { const r = await fetch(`api/aerial?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); return r.ok ? createImageBitmap(await r.blob()) : null; }).catch(() => null).then((b) => { if (!b) setTimeout(() => kept.delete(key), 60000); return b; }));
+    kept.set(key, lane('photos', async () => { const r = await fetch(`api/aerial?row=${row}&col=${col}`, { headers: { 'X-Drone-Sim': '1' } }); return r.ok ? whole(await r.blob()) : null; }, key).catch(() => null).then((b) => { if (!b) setTimeout(() => kept.delete(key), 60000); return b; }));
   }
   return kept.get(key);
 }

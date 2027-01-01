@@ -43,16 +43,28 @@ function worker(more = {}) {
     return map({ n: [0, 1100], s: [0, -1100], w: [-800, 0], e: [800, 0], m: [0, 0] }, [{ on: 's m n', count: [16000, 300, 40, 0.1, 0.5, 0] }, { on: 'w m e', count: [9000, 300, 40, 0.1, 0.5, 0] }], {}, at, 1000 * ((row % 50) * 60 + (((col % 50) + 50) % 50)));
   });
   c.told = (m) => told.push(m);
+  c.log = told;
   return { c, asked, told };
+}
+
+/** Until the roads around are all there, and nothing new has come for a while. On a busy computer that takes longer than usual. */
+async function built({ log }) {
+  const start = Date.now();
+  for (let calm = start, n = -1; Date.now() - start < 15000 && Date.now() - calm < 500;) {
+    await wait(20);
+    const last = log.findLast((m) => m.roads)?.roads;
+    if (!last || last.squares !== last.of || log.length !== n) calm = Date.now();
+    n = log.length;
+  }
 }
 
 test('somebody who flies far away and comes back finds everybody driving again, without asking for the roads once more', async () => {
   const { c, asked, told } = worker(), drive = () => { const r = c.do({ do: 'step', dt: 0.1, out: new Float32Array(4096 * NUMBERS), at: 1 }).reply; return r.none ? 0 : r.cars; };
   await c.around({ lat: LAT, lon: LON, half: 1500 });
-  await wait(700);
+  await built(c);
   assert.ok(drive() > 40);
   await c.around({ lat: LAT + 0.2, lon: LON, half: 1500 });
-  await wait(700);
+  await built(c);
   assert.ok(drive() > 40 && Math.abs(told.filter((m) => m.roads).at(-1).roads.lat - LAT - 0.2) < 1e-9);
   const before = asked.length;
   await c.around({ lat: LAT, lon: LON, half: 1500 });
@@ -66,7 +78,7 @@ test('it fetches what is missing, builds the roads and lets them drive', async (
   const none = c.do({ do: 'step', dt: 0.1, out: new Float32Array(4096 * NUMBERS), at: 1 }).reply;
   assert.ok(none.none, 'nobody is there yet');
   await c.around({ lat: LAT, lon: LON, sea: -30, half: 1500 });
-  await wait(700);
+  await built(c);
   const { roads } = told.filter((m) => m.roads).at(-1);
   assert.equal(roads.squares, roads.of);
   assert.ok(roads.cars > 60 && roads.counted && asked.length === 2 * roads.of);
@@ -84,7 +96,7 @@ test('roads that come in two parts before anybody has looked: every car has its 
   const { c, told } = worker({ slow: (what, row, col) => ((row + col) % 2 ? 160 : 3) });
   c.do({ do: 'set', hour: 'rush' });
   await c.around({ lat: LAT, lon: LON, sea: -30, half: 1500 });
-  await wait(900);
+  await built(c);
   assert.ok(told.filter((m) => m.roads).length > 1, 'they were built twice');
   const { paint } = c.do({ do: 'step', dt: 0.1, out: new Float32Array(4096 * NUMBERS), at: 1 }).reply;
   assert.equal(paint.length / 2, c.drivers.cars.reduce((n, x) => n + (x.tow >= 0 ? 2 : 1), 0));
@@ -94,11 +106,11 @@ test('the drone moves on: the same frame, the same cars, new roads ahead', async
   const { c } = worker(), out = new Float32Array(4096 * NUMBERS), snap = () => { c.drivers.poses(out); return new Map(c.drivers.cars.map((x) => [x.born, [...out.subarray(x.id * NUMBERS, x.id * NUMBERS + 3)]])); };
   c.do({ do: 'set', hour: 'rush' });
   await c.around({ lat: LAT, lon: LON, half: 1500 });
-  await wait(700);
+  await built(c);
   for (let i = 0; i < 300; i++) c.do({ do: 'step', dt: 0.1, out, at: i });
   const was = snap(), { net } = c;
   await c.around({ lat: LAT, lon: LON + 0.011, half: 1500 });
-  await wait(700);
+  await built(c);
   assert.notEqual(c.net, net);
   assert.deepEqual([c.net.lat, c.net.lon], [LAT, LON]);
   let kept = 0;
@@ -112,7 +124,7 @@ test('Google\'s picture says how high the road is: everybody moves there softly'
   const { c } = worker(), out = new Float32Array(4096 * NUMBERS);
   c.do({ do: 'set', hour: 'rush' });
   await c.around({ lat: LAT, lon: LON, sea: -30, half: 1500 });
-  await wait(700);
+  await built(c);
   const x = c.drivers.cars.find((o) => o.t.edge && Math.abs(o.t.x[0]) < 700 && Math.abs(o.t.z[0]) < 700 && o.s > 100) ?? c.drivers.cars[0], y = () => { c.drivers.poses(out); return out[x.id * NUMBERS + 1]; }, before = y();
   c.do({ do: 'top', px: new Float32Array(400 * 400).fill(5000 + 57.5), n: 400, x: 0, z: 0, half: 1500 });
   near(c.off, -32.5, 0.25, 'the difference between the two');
@@ -136,7 +148,7 @@ test('an operator looks at the most important road close by', async () => {
   const { c } = worker(), out = new Float32Array(4096 * NUMBERS);
   c.do({ do: 'set', hour: 'rush' });
   await c.around({ lat: LAT, lon: LON, half: 1500 });
-  await wait(700);
+  await built(c);
   const t = c.drivers.cars[0].t, { watch } = c.do({ do: 'watch', x: t.edge ? t.x[0] : 0, z: t.edge ? t.z[0] : 0 }).reply;
   assert.ok(watch.lanes >= 1 && watch.long > 500 && watch.at >= 0 && watch.at <= watch.long && watch.counted);
   let speeds = 0, counts = 0;
@@ -149,7 +161,7 @@ test('an operator looks at the most important road close by', async () => {
 async function driven() {
   const { c } = worker();
   await c.around({ lat: LAT, lon: LON, sea: -30, half: 1500 });
-  await wait(700);
+  await built(c);
   const lane = c.net.tracks.find((t) => t.edge && t.n > 60 && Math.abs(t.x[0] - t.x[t.n - 1]) < 3 && t.edge.lanes[0] === t), i = lane.n >> 1;
   return { c, lane, x: lane.x[i] * c.net.flip, y: lane.y[i], z: lane.z[i] };
 }

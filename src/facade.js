@@ -40,6 +40,16 @@ export function looks({ kind, seed = 0, made = '', floors = 1, band, old = false
   return { kind: k, color: brick ?? ((/stone|concrete/.test(made) && !stone ? 2 : seed >>> 3) % wall.length), gap: LOOKS[k].gap };
 }
 
+/** What paint on the map without Google is like in daylight, see `drawn` in light.js: a little less colorful, and no brighter than things are. A camera makes white out of whatever is white in the sun. */
+export const PAINT = { keep: 0.82, tone: [0.16, 0.172, 0.199] };
+/** The color the walls of a building have there, for the pieces that come out of them (hues.js): red, green and blue, linear. Nothing for one of glass. */
+export function wallColor(plan) {
+  const { kind, color } = looks(plan);
+  if (kind === 'glass' || kind === 'canopy') return null;
+  const { wall } = LOOKS[kind], n = parseInt((typeof color === 'string' ? color : wall[color % wall.length]).slice(1), 16), rgb = [16, 8, 0].map((s) => { const v = ((n >> s) & 255) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }), gray = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  return rgb.map((v, i) => (gray + (v - gray) * PAINT.keep) * PAINT.tone[i] * Math.PI);
+}
+
 /** Panes: which dots of the picture are glass, and of which window: that is what shines at night (light.js). 0: none, otherwise FIRST + STEP times its number, 0 to 11. */
 export const PANE = { FIRST: 100, STEP: 12, MOST: 12, LAMP: 250 }; // LAMP: shines all night, whoever is at home
 /** Fills them in: boxes [x, y, wide, high, value] in dots, later ones over earlier ones. */

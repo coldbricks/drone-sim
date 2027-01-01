@@ -107,7 +107,7 @@ const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP} ${HAND}
     vec2 spot0 = spot, spot = spot0; float ring = 0., z0 = away(spot0);
     if (wave.w > 0.) { // the air is thicker in it, and what stands behind it moves aside for a moment
       vec3 way = normalize(vec3((spot0 * 2. - 1. + mid) * open, -1.)); float t = dot(way, wave.xyz), d = length(wave.xyz - way * t), k = (wave.w - d) / push.x, deep = sqrt(max(0., wave.w * wave.w - d * d));
-      if (d < wave.w + push.x) { ring = (exp(-k * k * 2.2) + .35 * exp(-pow(k - 1.6, 2.) * 1.4)) * smoothstep(0., 2.5 * push.x, z0 - (t - deep) * -way.z); vec2 off = spot0 * 2. - 1. + mid - wave.xy / -wave.z / open; spot += normalize(off + 1e-5) * ring * push.y / open.y * .5; }
+      if (d < wave.w + push.x) { ring = (exp(-k * k * 2.2) + .35 * exp(-pow(k - 1.6, 2.) * 1.4)) * smoothstep(0., 2.5 * push.x, z0 - (t - deep) * -way.z); vec2 off = spot0 * 2. - 1. + mid - wave.xy / -wave.z / open; spot += normalize(off + 1e-5) * ring * push.y / open.y * .5; spot = 1. - abs(1. - abs(spot)); } // past the edge there is no picture: folded back, or its last row would be drawn out into stripes
     }
     vec4 dark = vec4(0., 0., 0., 1.); if (hole.w > 0.) dark = bent(spot0, z0, spot);
     float z = ring > .01 || hole.w > 0. ? away(spot) : z0; vec4 raw0 = textureLod(pic, spot, 0.); vec3 c = changing > 0. ? even(raw0, z) : max(raw0.rgb, vec3(0.));

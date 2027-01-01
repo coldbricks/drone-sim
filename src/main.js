@@ -101,7 +101,7 @@ function meet() {
   if (!open) known0 = all.length;
 }
 const scene = new Scene(), camera = new PerspectiveCamera(45, 1, 0.15, 45000), size = new Vector2();
-const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air, strong ? 4096 : 2048), sky = new Sky(scene, air, light.uniforms), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light), heat = new Heat(light), flakes = new Flakes(scene, light);
+const drone = new Drone(), hud = new Hud(), air = new Air(renderer), light = new Light(renderer, air, strong ? 4096 : 2048, OPEN), sky = new Sky(scene, air, light.uniforms), body = new Body(light), ears = new Ears(), finish = new Finish(renderer, light), heat = new Heat(light), flakes = new Flakes(scene, light);
 drone.kind = FLEET[0];
 scene.add(body);
 resize();
@@ -669,6 +669,7 @@ function askKey(why) {
   curtain('DRONE SIM', '', why);
   $('keyform').hidden = false;
   $('noKey').onclick = () => maps('open');
+  api('open/ahead?lat=42.650&lon=-73.757').catch(() => {}); // while somebody reads this, our server gets what the first place without a key is made of
   $('keyform').onsubmit = async (e) => { e.preventDefault(); try { await api('key', { method: 'POST', body: { key: $('key').value } }); location.reload(); } catch (no) { $('keysay').textContent = no.message; } };
 }
 
@@ -1091,6 +1092,7 @@ function credits(t) {
 }
 
 const shotReady = () => timer.end();
+let scouted = 0; // on the map without Google: when the laser scans around the drone were last asked for
 let frames = 0, since = performance.now(), loop = 0;
 function frame(t) { loop = 0; if (vr.on || making) return; loop = requestAnimationFrame(frame); if (pace.due(t)) picture(t); } // with the headset on the screen rests
 /** One picture for the screen: everything moves on, then it is drawn. */
@@ -1245,6 +1247,7 @@ function onward(t) {
     ears.water(...(wreck.on ? wreck.rush(camera.position) : [0, 999]));
     wreck.wash = blows();
     wreck.tick(dt, drone, !drone.crashed && !slewing, light.uniforms.airSun.value, ray); light.update(scene, camera.position, noShadow());
+    if (OPEN && t > scouted) { scouted = t + 700; const e = world.toEarth(drone.pos); world.open.at(e.lat, e.lon); wreck.scout(drone); }
     if (gala) festive(dt, air.night ?? 0);
   }
   if (world) { world.beat = vr.on ? 0.6 * vr.beat : pace.every * (pace.refresh || 8); world.batch.gentle = vr.on; world.batch.fade(); }
@@ -1825,7 +1828,7 @@ function show(dt, how) {
 // ------------------------------------------------ DJI RC 2
 
 const RC = { off: 'Plug it in with a data cable and switch it on, then press CONNECT.', opening: 'Opening...', live: 'Flying with it. The left dial tilts the camera, the right one zooms.', silent: 'Connected, but it sends no sticks. Is it switched on?',
-  driver: 'Windows has no driver for its sticks yet. That is a one-time step: see RC 2 in README.md.', gone: 'Unplugged.', nousb: 'Only Chrome and Edge can read it.' };
+  driver: 'Windows has no driver for its sticks yet. That is a one-time step: see With a DJI RC 2 in docs/MANUAL.md.', gone: 'Unplugged.', nousb: 'Only Chrome and Edge can read it.' };
 function rcState() { const s = RC[input.rc2.state]; if ($('rcsay').textContent !== s) $('rcsay').textContent = s; }
 
 // ------------------------------------------------ start
@@ -1921,6 +1924,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
         snap: (p) => ears.hit(0.9, 8, far(p), slowly()),
         crash: (p) => ears.hit(1, 8, far(p), slowly()),
       } });
+      wreck.aloft = () => skyhigh.busy;
       wreck.birds = (look) => { const a = skyhigh.aimed(wreck.into(look.eye), wreck.toward(look.dir)); return a && { id: a.plane.id, prey: (s) => wreck.spot(a.plane.p.map((x, k) => x + a.plane.v[k] * Math.min(s, 20))) }; };
       wreck.birdAt = (id, s) => skyhigh.ahead(id, s);
     }
@@ -1992,7 +1996,7 @@ coldbricksThemes($('theme'), () => { green = css('--ok'); paint(); course?.color
     requestAnimationFrame(frame);
     await areas.load();
     const want = new URLSearchParams(location.search).get('area');
-    const first = areas.list[0], here = !OPEN || !first || covered(first.start ?? first.spot) ? first : areas.list.find((a) => a.id === 'chicago-river') ?? areas.list.find((a) => covered(a.start ?? a.spot)) ?? first; // without Google the first flight is not over Paris
+    const first = areas.list[0], here = !OPEN || !first || covered(first.start ?? first.spot) ? first : areas.list.find((a) => a.id === 'corning-tower') ?? areas.list.find((a) => a.id === 'chicago-river') ?? areas.list.find((a) => covered(a.start ?? a.spot)) ?? first; // without Google the first flight is not over Paris
     await Promise.all([drones, go(areas.list.find((a) => a.id === want) ?? here)]);
     setTimeout(() => wreck.prime(scene, camera, finish), 1500);
   } catch (err) {

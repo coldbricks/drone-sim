@@ -6,6 +6,8 @@ import { beside, within } from './real.js';
 const S = 0.6, G = 3, FINE = 20; // meters: a cell of the crowns, a cell of the ground, and so many steps in a meter when a point is kept
 const LOW = 2.4, HIGH = 60; // what is lower is a bush or a car
 export const KINDS = ['round', 'tall', 'spruce', 'slim'];
+/** The greens of the trees on the map without Google. The last one is for spruces. shells.js makes their shape, light.js their leaves. */
+export const GREENS = [[80, 110, 60], [66, 97, 54], [93, 121, 67], [52, 80, 56]];
 
 export class Canopy {
   /** wide, deep: how large the piece of land is, in meters. Places are counted from its corner in the northwest: x to the east, z to the south. */

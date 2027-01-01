@@ -9,7 +9,7 @@ import { circle, tank, vat } from './tanks.js';
 import { build } from './vehicles.js';
 import { cap, BACK, FURNITURE, chimney, dice, framed, joists, lean, trusses } from './house.js';
 import { Kit, MADE, SKIN, kit } from './kit.js';
-import { joined, level, over, paints, roofs, spots, strips } from './roof.js';
+import { joined, level, shaded, over, paints, roofs, spots, strips } from './roof.js';
 import { span } from './spans.js';
 
 const { concrete, wood, steel, glass, brick, plaster, sheet, stone } = MADE;
@@ -247,7 +247,8 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
   let seen = b.scan?.h ? spots(b.scan).map(([x, z, h]) => [...own([x, z]), h]) : null; // how high the laser saw it
   if (seen && level(seen, 0.6) < 1.6) seen = null; // it was not there yet
   if (b.kind === 'canopy') { const high = seen?.map((q) => q[2]).filter((y) => y > 3.6).sort((x, y) => x - y); return overPumps(b, p, mid, a, high?.length > 6 ? high[high.length >> 1] : b.h, seed); }
-  if (seen) b = { ...b, h: b.floors > 5 || (pieces.length && !yard) ? b.h : level(seen, 0.85) + (b.from || 0), floors: b.floors > 5 ? b.floors : null };
+  const under = seen && !pieces.length && !(b.floors > 5) && Math.abs(areaOf(p)) < 400 && (!b.kind || ['house', 'shed', 'flats'].includes(b.kind)) ? shaded(seen, b.h - (b.from || 0), b.kind === 'house') : null; // a tree stands over it
+  if (under) { seen = seen.filter((q) => q[2] < under + 2.5); b = { ...b, h: under + (b.from || 0) }; } else if (seen) b = { ...b, h: b.floors > 5 || (pieces.length && !yard) ? b.h : level(seen, 0.85) + (b.from || 0), floors: b.floors > 5 ? b.floors : null };
   let kind = b.kind || (size < 45 ? 'shed' : size < 330 && !(b.h > 13) && !(b.floors > 3) ? 'house' : size > 2500 && !(b.h > 14) ? 'works' : 'office');
   if (kind === 'flats' && (seen ? size < 420 && b.h < 13.5 : size < 320 && !(b.h > 10.5)) && !(b.floors > 3)) kind = 'house';
   if (kind === 'house' && (size > 520 || b.h > 14.5 || b.floors > 4)) kind = 'flats';

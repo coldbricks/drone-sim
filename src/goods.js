@@ -1,6 +1,6 @@
 // Real furniture instead of plain boxes. The physics knows a sofa as a few boxes (THINGS in house.js); what one sees is a model out of web/goods that tools/goods.mjs
 // has cut along those boxes, and every piece goes where its box goes. So it stands there in one piece, and comes apart with its stuffing showing.
-import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, RepeatWrapping, ShaderMaterial, Vector4 } from 'three';
+import { BufferAttribute, DoubleSide, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, RepeatWrapping, ShaderMaterial, Vector3, Vector4 } from 'three';
 import { HIGH, LESS, SEEN, TREES, WIDE } from './grow.js';
 import { GOODS, PIECES, SKIN } from './kit.js';
 import { PROPS, pictureOf } from './props.js';
@@ -12,14 +12,14 @@ const MOST = 256; // so many of each kind at most
 const FAR = [0.022, 0.065]; // from where on a tree is one with fewer twigs: when a dot of the picture covers so many meters there
 
 /** What color one of our trees gets: the one Google's tree has there in the picture from above, as bright as leaves are. at: x and z in the frame. */
-export const DYED = /* glsl */`uniform sampler2D crowns; uniform vec4 crownBox;
+export const DYED = /* glsl */`uniform sampler2D crowns; uniform vec4 crownBox; uniform vec3 crownTone;
   vec3 dyed(vec2 at) { vec4 c = textureLod(crowns, (at - crownBox.xy) * vec2(1., -1.) * crownBox.z + vec2(0., 1.), 1.8); float l = dot(c.rgb, vec3(.3, .59, .11)) / max(c.a, .01);
     vec3 h = c.rgb / max(c.a, .01) / max(l, 1e-4) / mix(vec3(1.), vec3(.85, .985, 1.34), 1. - smoothstep(.03, .14, l)); h /= max(dot(h, vec3(.3, .59, .11)), 1e-3); // a dark wood is blue only because the sky lights its shade, and that comes on top again here
-    return crownBox.w > .5 && min(c.r, min(c.g, c.b)) > 0. && c.a > .5 ? sqrt(max(vec3(0.), mix(vec3(1.), h, 1.25)) * clamp(.1 * pow(l / .12, l < .12 ? 1.2 : .5), .035, .16)) : vec3(0.); }`;
+    return crownBox.w > .5 && min(c.r, min(c.g, c.b)) > 0. && c.a > .5 ? sqrt(max(vec3(0.), mix(vec3(1.), h, 1.25)) * clamp(.1 * pow(l / .12, l < .12 ? 1.2 : .5), .035, .16) * crownTone) : vec3(0.); }`;
 
 /** All the models there are, and which of them stand where. */
 export class Goods {
-  crowns = { crowns: { value: null }, crownBox: { value: new Vector4() }, dyes: { value: null } }; // dyes: see dyes.js; the picture from above that the trees have their colors from: its corner in the northwest, one over how wide it is, and 1 if there is one
+  crowns = { crowns: { value: null }, crownBox: { value: new Vector4() }, crownTone: { value: new Vector3(1, 1, 1) }, dyes: { value: null } }; // dyes: see dyes.js; the picture from above that the trees have their colors from: its corner in the northwest, one over how wide it is, and 1 if there is one
   ready = false; // not before the graphics card has translated them
   #kinds = []; // what of each kind there is: { first: the numbers of their first boxes, g }
 
@@ -89,7 +89,7 @@ export class Goods {
 
   /** Leaves: the sun shines through them, the ones inside get less of it, and how they face the light has more to do with the crown than with the twig. */
   #leafy(map, normalMap) {
-    const m = new MeshStandardMaterial({ map, normalMap, roughness: 0.6, metalness: 0, side: DoubleSide, alphaTest: 0.4, depthWrite: false }); // #early() has done that
+    const m = new MeshStandardMaterial({ map, normalMap, roughness: 0.78, metalness: 0, side: DoubleSide, alphaTest: 0.4, depthWrite: false }); // #early() has done that
     m.alphaToCoverage = true;
     this.light.dress(m);
     const dressed = m.onBeforeCompile;
@@ -106,13 +106,13 @@ export class Goods {
           leaf0 = vMapUv.x > .2188;
           if (leaf0) {
             diffuseColor.a = cover(diffuseColor.a, vMapUv, vViewPosition);
-            vec3 c0 = diffuseColor.rgb; if (dot(vDye.rgb, vec3(1.)) > 0.) c0 = mix(c0, vDye.rgb * vDye.rgb * dot(c0, vec3(.3333)) / .085, .85);
-            diffuseColor.rgb = c0 * (.82 + .36 * vDye.a); thin0 = c0 * vec3(1.25, 1.2, .6);
+            vec3 c0 = diffuseColor.rgb; if (dot(vDye.rgb, vec3(1.)) > 0.) c0 = mix(c0, vDye.rgb * vDye.rgb * .74 * pow(dot(c0, vec3(.3333)) / .085, .6), .85);
+            diffuseColor.rgb = c0 * (.82 + .36 * vDye.a); thin0 = c0 * vec3(.95, 1.1, .5);
           } else { diffuseColor.a = 1.; diffuseColor.rgb *= vec3(.62, .56, .5); }`)
         .replace('#include <normal_fragment_maps>', `vec4 m0 = texture2D(normalMap, vNormalMapUv); vec2 xy0 = m0.xy * 2. - 1.; vec3 n0 = normalize(vNormal);
           normal = normalize(tbn[0] * xy0.x * (leaf0 ? .75 : 1.) + tbn[1] * xy0.y * (leaf0 ? .75 : 1.) + n0 * sqrt(max(.08, 1. - dot(xy0, xy0)))); ownShut = vDeep * mix(.45, 1., m0.b);`)
         .replace('#include <lights_fragment_maps>', `if (leaf0) { vec3 l0 = directLight.direction, sun0 = directLight.color * RECIPROCAL_PI; float d0 = dot(normal, l0); // around the edge of the light, and through the leaf
-            reflectedLight.directDiffuse += sun0 * (diffuseColor.rgb * (max(0., (d0 + .35) / 1.35) - max(0., d0)) + thin0 * (.35 * max(0., -d0) + .9 * pow(max(0., dot(-geometryViewDir, l0)), 5.))) * mix(.5, 1., vDeep); }\n#include <lights_fragment_maps>`);
+            reflectedLight.directDiffuse += sun0 * (diffuseColor.rgb * (max(0., (d0 + .35) / 1.35) - max(0., d0)) + thin0 * (.2 * max(0., -d0) + .3 * pow(max(0., dot(-geometryViewDir, l0)), 5.))) * mix(.3, 1., vDeep); }\n#include <lights_fragment_maps>`);
     };
     m.customProgramCacheKey = () => 'leaves';
     return m;

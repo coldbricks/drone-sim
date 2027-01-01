@@ -193,6 +193,19 @@ class Lists(unittest.TestCase):
         self.assertEqual(len(server.square(ROW, COL)), 2)
         self.assertTrue(server.listed(ROW, COL)[1])
 
+    def test_the_tower_of_the_first_flight_is_itself_with_half_a_list_and_stands_there_once_with_all_of_it(self):
+        tower = {"features": [structure(7263582, box(LON, LAT), "Government", "General Services", 161)]}
+        self.answers = {server.FEMA: tower}
+        self.assertEqual([(b["id"], b["kind"], b["floors"], b["h"]) for b in server.square(ROW, COL)], [("w1298617146", "office", 44, 181)])
+        settled()
+        server.WAIT.clear()
+        overpass._down.clear()
+        self.answers = {server.OSM: {"elements": [way(1298617146, box(LON, LAT), building="office", building_levels="44")]}, server.FEMA: tower}
+        server.square(ROW, COL)
+        settled()
+        self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1298617146"])
+        self.assertTrue(server.listed(ROW, COL)[1])
+
     def test_a_tower_gets_its_parts(self):
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT, .0006, .0006), building="office"), way(2, box(LON + .0001, LAT + .0001, .0003, .0003), building_part="yes", height="90", min_height="12"), way(3, box(LON + .0001, LAT + .0001, .0003, .0003), building_part="roof", height="95")]}, server.FEMA: {"features": []}}
         (b,) = server.square(ROW, COL)
@@ -293,11 +306,91 @@ class Lists(unittest.TestCase):
         self.assertEqual(self.asked, [])
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house")]}, server.FEMA: {"features": []}, server.NYS: b"\xff\xd8" + bytes(70_000)}
         server.square(ROW, COL)
-        self.assertEqual(server.aerial(ROW, COL)[:2], b"\xff\xd8")
-        self.assertIn("-73.8004%2C42.6596%2C-73.7896%2C42.6704", self.asked[-1])  # the corners of the square, not of what one looks at
+        self.assertEqual(server.aerial(ROW, COL)[:4], b"4JPG")
+        boxes = [[float(v) for v in urllib.parse.parse_qs(urllib.parse.urlparse(u).query)["bbox"][0].split(",")] for u in self.asked if u.startswith(server.NYS)]
+        (west, south), (east, north) = server.mercator(-73.8004, 42.6596), server.mercator(-73.7896, 42.6704)  # the corners of the square, not of what one looks at
+        self.assertEqual(len(boxes), 4, "in four parts at the same time")
+        for got, want in zip((min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)), (west, south, east, north)):
+            self.assertAlmostEqual(got, want, delta=.02)
+        self.assertAlmostEqual(sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes), (east - west) * (north - south), delta=100)  # without a gap, and nothing twice
         before = len(self.asked)
-        self.assertEqual(server.aerial(ROW, COL)[:2], b"\xff\xd8")
+        self.assertEqual(server.aerial(ROW, COL)[:4], b"4JPG")
         self.assertEqual(len(self.asked), before)  # it is kept
+
+    def test_what_takes_long_is_on_its_way_and_is_only_asked_for_once(self):
+        begun, door = [], threading.Event()
+
+        def work():
+            begun.append(1)
+            door.wait(5)
+            return "there"
+        for _ in range(3):
+            with self.assertRaises(server.Refused) as no:
+                server.soon(("test", 1), work, .02)
+            self.assertEqual(no.exception.status, 503)
+        door.set()
+        for _ in range(200):
+            if not server.ONWAY:
+                break
+            time.sleep(.01)
+        self.assertEqual((len(begun), server.ONWAY), (1, {}))
+        self.assertEqual(server.soon(("test", 1), work, 2), "there")
+
+        def tired():
+            raise TimeoutError("they did not answer")
+        with self.assertRaises(TimeoutError):  # it gave up by itself: that is an answer, too
+            server.soon(("test", 2), tired, 2)
+
+    def test_what_is_there_does_not_wait_and_what_nobody_wants_anymore_is_not_asked_for(self):
+        self.addCleanup(overpass._down.clear)
+        door, asked = threading.Event(), []
+
+        def get(url, *_, **__):
+            asked.append(url)
+            door.wait(5)
+            return None, b'{"elements": [1]}', None
+        late = lambda: overpass.ask(get, "?")
+        for k in range(6):  # two at a time are asked for, and the others stand in line
+            with self.assertRaises(server.Refused):
+                server.soon(("late", k), late, .01)
+        t = time.time()
+        self.assertEqual(server.soon(("there", 1), lambda: "there", 2), "there")
+        self.assertLess(time.time() - t, .5)
+        for k, job in list(server.ONWAY.items()):
+            job.wanted -= 0 if k == ("late", 5) else 60  # only the last one is asked for again and again
+        jobs = list(server.ONWAY.values())
+        door.set()
+        for job in jobs:
+            job.exception(5)
+        self.assertEqual(len(asked), 3, "the two that were on their way already, and the one that somebody still waits for")
+
+    def test_a_page_that_says_sorry_is_not_the_fault_of_whoever_asked(self):
+        self.addCleanup(overpass._down.clear)
+        with self.assertRaises(OSError):
+            overpass.ask(lambda *_, **__: (None, b"<html>The server is probably too busy</html>", None), "?")
+
+    def test_the_four_parts_in_order_and_who_did_not_answer_is_asked_last(self):
+        asked, (a, b) = [], server.NAIP
+
+        def get(url, limit=0, data=None, patience=0, headers=None):
+            service = url.split("?")[0]
+            asked.append(service)
+            if service == a:
+                raise TimeoutError("busy")
+            x0, y0, x1, y1 = (float(v) for v in urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["bbox"][0].split(","))
+            return url, b"\xff\xd8" + struct.pack("<2d", x0, y1) + bytes(20_000), {}
+        real, server.get = server.get, get
+        self.addCleanup(setattr, server, "get", real)
+        self.addCleanup(server.TIRED.clear)
+        got = server.from_above(4188, -8766)  # Chicago
+        long = struct.unpack("<4I", got[4:20])
+        self.assertEqual((got[:4], long, len(got)), (b"4JPG", (20_018,) * 4, 20 + sum(long)))
+        corners = [struct.unpack("<2d", got[20 + k * 20_018 + 2:20 + k * 20_018 + 18]) for k in range(4)]
+        self.assertTrue(corners[0][0] == corners[2][0] < corners[1][0] == corners[3][0] and corners[0][1] == corners[1][1] > corners[2][1] == corners[3][1], "northwest, northeast, southwest, southeast")
+        self.assertIn(a, asked)
+        asked.clear()
+        server.from_above(4189, -8766)
+        self.assertEqual(set(asked), {b}, "the other one is not even tried again")
 
     def test_a_slow_photo_does_not_hold_up_the_others_and_comes_only_once(self):
         now, most, asked, door = [0], [0], [], threading.Lock()

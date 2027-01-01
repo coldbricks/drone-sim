@@ -6,6 +6,7 @@ REST, BUSY, MOST = 300, 180, 900  # seconds: one that did not answer comes last,
 QUIET = 45  # and when not one of them answered, nobody is asked for that long: whoever asks meanwhile hears so at once
 _down, _busy = {}, {}  # until when
 TURN = threading.BoundedSemaphore(2)  # no more than two questions at once: that is what they grant everybody
+MINE = threading.local()  # .wanted(): does anybody still wait for what this thread is about to ask?
 
 
 class Tired(OSError):
@@ -23,6 +24,8 @@ def peace(err):
 def ask(get, question, patience=25, most=60_000_000):
     """The elements they know. get: like the one in server.py. Raises what the first one had to say if none of them answers."""
     with TURN:
+        if not getattr(MINE, "wanted", lambda: True)():
+            raise OSError("Nobody waits for that anymore")
         return _ask(get, question, patience, most)
 
 
@@ -44,4 +47,6 @@ def _ask(get, question, patience, most):
         return found
     if first and not spoke and any(_busy.get(h, 0) <= time.time() for h in HOSTS):  # those that only have too much to do said for how long
         _down["all"] = time.time() + QUIET
+    if first and not isinstance(first, OSError):  # a page that says sorry, where there should have been numbers
+        raise OSError("The public map services gave an answer that makes no sense") from first
     raise first or OSError("The public map services have too much to do right now")

@@ -61,7 +61,7 @@ export class Town {
     this.#join();
     if (better.length) this.changed(better);
     const next = squares.find((s) => performance.now() > (this.#dull.get(`${s}`) ?? 0));
-    if (next && !this.#reading) this.#reading = this.read(...next).catch((err) => { this.blind = err.message; }).then((known) => { if (!known) this.#dull.set(`${next}`, performance.now() + 600000); for (const l of this.#lists) if ((known || l.squares.length > 1) && l.squares.some((s) => `${s}` === `${next}`)) l.stale = true; }).finally(() => { this.#reading = null; });
+    if (next && !this.#reading) this.#reading = this.read(...next).catch((err) => { this.blind = err.message; }).then((known) => { if (known) this.scanned?.(...next); else this.#dull.set(`${next}`, performance.now() + 600000); for (const l of this.#lists) if ((known || l.squares.length > 1) && l.squares.some((s) => `${s}` === `${next}`)) l.stale = true; }).finally(() => { this.#reading = null; });
   }
 
   /** All that is known, in one. */

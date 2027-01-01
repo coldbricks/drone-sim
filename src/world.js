@@ -52,6 +52,14 @@ export class World extends Touch {
       const position = Float32Array.from(plain(g.attributes.position)), uv = g.attributes.uv ? Float32Array.from(plain(g.attributes.uv, 2)) : new Float32Array(position.length / 3 * 2), index = g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: position.length / 3 }, (_, i) => i);
       return this.work({ job: 'face', position, uv, index, up, deep }, [position.buffer, uv.buffer, index.buffer]);
     }));
+    if (open) this.open.take = (tile, meshes) => this.batch.redo(tile, meshes, (old) => { // a piece of the map that was made once more, see open.js
+      for (const m of old) { this.solids.delete(m); if (old === meshes) { m.material.map?.image?.close?.(); m.material.map?.dispose(); m.material.dispose(); } }
+      this.near = this.near.filter((s) => !old.includes(s.mesh)); // the drone must not bump into what is not there anymore
+      setTimeout(() => { for (const { geometry: g } of old) { g.dispose(); for (const k of Object.keys(g.attributes)) g.deleteAttribute(k); g.setIndex(null); g.userData = {}; } }, 20000); // the library still holds on to it, so its numbers are thrown away here. But not right now: somebody may be reading them
+      if (old === meshes) return;
+      for (const m of meshes) { m.userData.late = true; this.#take(m); }
+      this.#changed = true;
+    });
     tiles.registerPlugin(this.regions = new LoadRegionPlugin());
     // Full detail around the drone and under it, also where the camera does not look: that is what it can hit.
     this.bubble = new SphereRegion({ errorTarget: 1.5 });
@@ -75,7 +83,7 @@ export class World extends Touch {
     tiles.downloadQueue.maxJobsPerOrigin = 40;
     this.hurry(true);
     tiles.addEventListener('load-model', ({ scene: s, tile }) => { s.traverse((m) => { if (m.isMesh) this.#take(m); }); this.batch.expect(tile); });
-    tiles.addEventListener('dispose-model', ({ scene: s }) => s.traverse((m) => this.solids.delete(m)));
+    tiles.addEventListener('dispose-model', ({ scene: s }) => s.traverse((m) => { this.solids.delete(m); if (m.userData.late) { m.geometry.dispose(); m.material.map?.image?.close?.(); m.material.map?.dispose(); m.material.dispose(); } })); // late: the library does not know about these
     // A tile that did not come is asked for again, a few times and ever more patiently, or there would be a hole for good. Not the root of the map: asking for that counts as a map load.
     tiles.addEventListener('load-error', ({ tile, error }) => {
       this.error = error;

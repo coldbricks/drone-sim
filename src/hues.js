@@ -1,6 +1,6 @@
 // What color the walls of a house have in Google's picture, so that ours get the same. All of it stays on the graphics card: it looks at the four sides of the house without any light on them, and what most of a wall
 // is like ends up as one dot of a tiny picture. blocks.js colors the boards with it.
-import { FloatType, HalfFloatType, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, RGBAFormat, Scene, ShaderMaterial, WebGLRenderTarget } from 'three';
+import { Color, FloatType, HalfFloatType, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, RGBAFormat, Scene, ShaderMaterial, WebGLRenderTarget } from 'three';
 
 const WIDE = 48, HIGH = 16, MOST = 64; // dots of one wall, and how many houses at most
 
@@ -11,7 +11,8 @@ export class Hues {
   #cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   #m = new Matrix4();
 
-  constructor(renderer) {
+  /** more: how much brighter than in the picture they are. */
+  constructor(renderer, more = 1.22) {
     this.renderer = renderer;
     this.target = new WebGLRenderTarget(MOST, 1, { type: FloatType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });
     this.#cam.matrixAutoUpdate = false;
@@ -24,7 +25,7 @@ export class Hues {
         for (int j = 0; j < ${HIGH}; j++) for (int i = 0; i < ${4 * WIDE}; i++) { vec4 t = texelFetch(sides, ivec2(i, j), 0); if (t.a > .5) { float l = dot(t.rgb, L) / max(mean, .001), k = smoothstep(.7, 1.05, l) * (1. - smoothstep(2., 3.2, l)) * (t.g > 1.07 * max(t.r, t.b) ? .1 : 1.); sum += k * t.rgb; w += k;
           float r = smoothstep(1.1, 1.35, t.r / max(t.g, .001)) * smoothstep(.85, 1.1, t.r / max(t.b, .001)) * smoothstep(.45, .8, l) * (1. - smoothstep(2., 3.2, l)); sum1 += r * t.rgb; w1 += r; } }
         float red = smoothstep(.12, .25, w1 / max(n, 1.)); sum = mix(sum, sum1, red); w = mix(w, w1, red); // nothing but brick and brown stone is that red: then what lies in the shade, blue from the sky, has no say
-        gl_FragColor = n > ${(0.12 * 4 * WIDE * HIGH).toFixed(1)} && w > 8. ? vec4(clamp(sum / w * 1.22, .03, .86), 1.) : vec4(0.);
+        gl_FragColor = n > ${(0.12 * 4 * WIDE * HIGH).toFixed(1)} && w > 8. ? vec4(clamp(sum / w * ${more.toFixed(2)}, .03, .86), 1.) : vec4(0.);
       }` })));
     this.flat.children[0].frustumCulled = false;
   }
@@ -60,6 +61,21 @@ export class Hues {
     target.scissor.copy(target.viewport);
     renderer.setRenderTarget(target);
     renderer.render(this.flat, cam);
+    renderer.setRenderTarget(was);
+    this.#known.set(id, dot);
+    return dot;
+  }
+
+  /** A color somebody knows without looking: red, green, blue, linear. */
+  set(id, [r, g, b]) {
+    const { renderer, target } = this, was = renderer.getRenderTarget(), old = renderer.getClearColor(new Color()), alpha = renderer.getClearAlpha(), dot = this.#known.get(id) ?? this.#next++ % MOST;
+    for (const [k, d] of this.#known) if (d === dot) this.#known.delete(k);
+    target.scissorTest = true;
+    target.scissor.set(dot, 0, 1, 1);
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(new Color().setRGB(r, g, b), 1);
+    renderer.clear(true, false, false);
+    renderer.setClearColor(old, alpha);
     renderer.setRenderTarget(was);
     this.#known.set(id, dot);
     return dot;

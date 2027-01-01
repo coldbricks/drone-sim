@@ -11,7 +11,7 @@ export async function readScan(row, col) {
   const key = `${row}_${col}`;
   if (performance.now() - (tries.get(key) ?? -Infinity) < 600000) return false; // not again for ten minutes, or for one when one of the two lists of buildings did not answer
   tries.set(key, performance.now());
-  const where = `row=${row}&col=${col}`, [{ buildings }, points, photo] = await Promise.all([lane('maps', () => get(`square?${where}`, 'json')).catch((err) => { if (err.status === 404) tries.set(key, performance.now() - 540000); throw err; }), lane('photos', () => get(`scan?${where}`, 'arrayBuffer')).catch((err) => { if (err.status === 404) return null; throw err; }), lane('photos', () => get(`aerial?${where}`, 'blob')).catch((err) => (err.status === 404 ? null : lane('photos', () => get(`aerial?${where}`, 'blob')))).catch(() => null)]); // without a photo the roofs get a usual color
+  const where = `row=${row}&col=${col}`, [{ buildings }, points, photo] = await Promise.all([lane('maps', () => get(`square?${where}`, 'json')).catch((err) => { if (err.status === 404) tries.set(key, performance.now() - 540000); throw err; }), lane('points', () => get(`scan?${where}`, 'arrayBuffer')).catch((err) => { if (err.status === 404) return null; throw err; }), lane('photos', () => get(`aerial?${where}`, 'blob'), key).catch((err) => (err.status === 404 ? null : lane('photos', () => get(`aerial?${where}`, 'blob'), key))).catch(() => null)]); // without a photo the roofs get a usual color
   let homes = {}, trees = null, rings = {}; // no scan there: the server should know that, too
   if (points || (photo && buildings.length)) { // also where no house stands: there are trees
     const w = new Worker('scan-worker.js', { type: 'module' });

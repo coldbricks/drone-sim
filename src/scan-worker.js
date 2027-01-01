@@ -1,6 +1,7 @@
 // Reads the laser scan of a square of the map, some millions of points, and finds out how high every house is, all over its roof, how the bare ground lies
 // around it, where the trees stand (canopy.js), and from the aerial photo what color that roof has, spot by spot. This runs once for a square, the server keeps the answer (server.py). The points come as LAZ files one after the other,
 // places in the measure of web maps, heights in meters.
+import { whole } from './fromabove.js';
 import createLazPerf from 'laz-perf/lib/worker/laz-perf.js';
 import { Canopy, KINDS } from './canopy.js';
 import { match } from './footprint.js';
@@ -147,7 +148,7 @@ function bare(h, r) {
 }
 
 async function look(photo, row, col) {
-  const b = await createImageBitmap(photo), c = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true }), x0 = col / 100 - ROOM, y0 = yOf(row / 100 - ROOM), y1 = yOf(row / 100 + 0.01 + ROOM);
+  const b = await whole(photo), c = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true }), x0 = col / 100 - ROOM, y0 = yOf(row / 100 - ROOM), y1 = yOf(row / 100 + 0.01 + ROOM);
   c.drawImage(b, 0, 0);
   const { data, width, height } = c.getImageData(0, 0, b.width, b.height);
   return { data, at: (lon, lat) => { const i = Math.floor((lon - x0) / (0.01 + 2 * ROOM) * width), j = Math.floor((y1 - yOf(lat)) / (y1 - y0) * height); return i < 0 || j < 0 || i >= width || j >= height ? -1 : 4 * (j * width + i); } };

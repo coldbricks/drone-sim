@@ -33,13 +33,14 @@ const PASSES = {
       vec3 w = vec3((e.z - f.z) * d.y - (g.y - h.y) * d.z, (g.x - h.x) * d.z - (a.z - b.z) * d.x, (a.y - b.y) * d.x - (e.x - f.x) * d.y); gl_FragColor = vec4(w, length(w));
     }`,
   // the air carries itself along; heat lifts it, dust weighs it down, swirls get back what the coarse cells swallow
-  blow: /* glsl */`uniform sampler2D wind, dust, spin; uniform float dt, wild; uniform vec3 breeze;
+  blow: /* glsl */`uniform sampler2D wind, dust, spin; uniform float dt, wild, loft; uniform vec3 breeze;
     void main() {
       vec3 c = here(); if (solid(c)) { gl_FragColor = vec4(0.); return; }
       vec3 v = one(wind, c).xyz; v = at(wind, c - .5 * dt * v / cell).xyz; vec4 n = at(wind, c - dt * v / cell), d = one(dust, c), w = one(spin, c);
       vec3 g = vec3(one(spin, c + X).w - one(spin, c - X).w, one(spin, c + Y).w - one(spin, c - Y).w, one(spin, c + Z).w - one(spin, c - Z).w) / cell; float l = length(g);
       if (l > 1e-4) n.xyz += dt * (.42 + 1.3 * wild) * min(cell.x, 1.2) * cross(g / l, w.xyz);
-      n.y += dt * (17. * d.z - 1.05 * min(d.x, 1.5) + 1.6 * min(d.y, 1.)); n.xyz = mix(breeze, n.xyz, exp(-.22 * dt)); n.w *= exp(-7. * dt);
+      n.y += dt * (17. * d.z - 1.05 * (1. - .7 * min(loft, 1.)) * min(d.x, 1.5) + (1.6 + 11. * loft) * min(d.y, 1.)); // loft: gas that does not glow anymore is still warm, and in a really big cloud it stays so for a while
+      n.xyz = mix(breeze, n.xyz, exp(-.22 * dt)); n.w *= exp(-7. * dt);
       float fast = length(n.xyz); if (fast > 55.) n.xyz *= 55. / fast; gl_FragColor = n;
     }`,
   // where more flows in than out
@@ -149,6 +150,7 @@ export class Smoke {
   live = 0; // until when (in seconds of the smashing) there may be something in the air
   on = false;
   wild = 0; // right after a blast the air whirls more, 0 to 1
+  loft = 0; // how warm the smoke of a really big explosion still is, 0 to 1: it lifts itself up, rolls in on itself, and becomes a mushroom
   fuel = 0; // how much of what burns is gas or oil, 0 to 1. A lot of it has not burned out yet when it is already high up: over a tank the flames are fifty meters high, over a sofa two
   #owed = 0;
   #pushed = 0; // how much room the small puffs of this step took, and how much dust they brought: thousands at once would blow up a balloon
@@ -180,7 +182,7 @@ export class Smoke {
     this.heights.needsUpdate = true;
     this.matrix = new Matrix4();
     const lit = light.uniforms, u = this.u = { cell: { value: new Vector3(1, 1, 1) }, corner: { value: new Vector3() }, floorMap: { value: this.heights }, wind: { value: null }, dust: { value: null }, older: { value: null }, moved: { value: null }, spin: { value: null }, push: { value: null }, more: { value: null }, shine: { value: this.shine.texture }, rowed: { value: this.rowed.texture }, thick: { value: this.thick.texture }, span: { value: this.span.texture },
-      dt: { value: STEP }, wild: { value: 0 }, cool: { value: 1 }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, drag: { value: 0 }, calm: { value: 1 }, steps: { value: 88 }, thin: { value: new Vector4(1, 1, 1, 1) }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
+      dt: { value: STEP }, wild: { value: 0 }, loft: { value: 0 }, cool: { value: 1 }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, drag: { value: 0 }, calm: { value: 1 }, steps: { value: 88 }, thin: { value: new Vector4(1, 1, 1, 1) }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
     for (const k of ['sunBox', 'sunDepth', 'shadeSize', 'shadeEye', 'ndc', 'heatOn', 'warmth', 'blockBox', 'blockDepth', 'blockOn', 'blockTop', 'blockPlan', 'sunLight', 'skyLight', 'expose', 'lift', 'flash', 'flashLight']) u[k] = lit[k];
     const quad = (code) => new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `${CELLS}\n${code}`, depthTest: false, depthWrite: false, blending: NoBlending }));
     this.passes = Object.fromEntries(Object.entries(PASSES).map(([k, code]) => [k, quad(code)]));
@@ -248,7 +250,7 @@ export class Smoke {
     renderer.setRenderTarget(was);
     this.#n = this.#pushed = this.#dusted = 0;
     this.live = this.#owed = 0;
-    this.fuel = 0;
+    this.fuel = this.loft = 0;
     this.on = false;
   }
 
@@ -311,6 +313,7 @@ export class Smoke {
     const { renderer, u, wind, dust, push } = this, auto = renderer.autoClear;
     u.wild.value = this.wild;
     u.cool.value = 1 - 0.64 * Math.min(1, this.fuel);
+    u.loft.value = this.loft;
     renderer.autoClear = false;
     if (this.#n) {
       const g = this.balls.geometry;
@@ -356,7 +359,7 @@ export class Smoke {
     this.#owed = Math.min(this.#owed + dt, 2.5 * STEP);
     const was = this.renderer.getRenderTarget();
     let went = 0;
-    while (this.#owed >= STEP) { this.#owed -= STEP; this.fan?.(STEP); this.#step(); went++; }
+    while (this.#owed >= STEP) { this.#owed -= STEP; this.fan?.(STEP); this.#step(); this.loft *= Math.exp(-STEP / 11); went++; }
     if (went) { u.dust.value = this.dust[1].texture; this.#to(this.shine, 'shine'); u.wind.value = this.wind[0].texture; this.#ends(); }
     this.renderer.setRenderTarget(was);
     u.between.value = this.#owed / STEP;

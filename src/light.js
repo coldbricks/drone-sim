@@ -8,6 +8,8 @@ import { DEVELOP } from './develop.js';
 import { GAP } from './gap.js';
 import { WARM, heatUniforms } from './heat.js';
 import { GLOW, Glow } from './glow.js';
+import { GREENS } from './canopy.js';
+import { PAINT } from './facade.js';
 import { SNOW, snowUniforms } from './snow.js';
 
 const WHITE = [0.94, 1.03, 0.95]; // Google's cameras see a little too much red and blue there
@@ -204,6 +206,9 @@ const FRAGMENT = /* glsl */`
   uniform mat4 sunBox[4], photoBox[4]; uniform sampler2DShadow sunDepth, photoDepth;
   uniform vec3 white; uniform float shadows, lift, expose; uniform vec4 drone;
   const vec3 LUMA = vec3(.2126, .7152, .0722);
+  #ifdef LEAFY
+  const vec3 GREENS[4] = vec3[4](${GREENS.map((c) => `vec3(${c.map((v) => ((0.8 * v / 255) ** 2.2).toFixed(4))})`)});
+  #endif
   ${AIR_PARS} ${SH} ${DEVELOP}
 
   ${OPEN}
@@ -276,7 +281,23 @@ const FRAGMENT = /* glsl */`
     float most = mix(mix(.26, .080, strong), .032, leaf * smoothstep(.09, .06, dot(b, LUMA)));
     most = mix(most, .022, max(.9 * tree, wild * smoothstep(.9, .7, cool) * smoothstep(1.5, 1.25, red))); pale = dot(c, LUMA);
     c *= pale < most ? 1. : (most + most * .6 * (1. - exp(-(pale - most) / (most * .6)))) / pale;
-    if (drawn > 0.) { c = mix(vec3(dot(ink0, LUMA)), ink0, .82) * vec3(.16, .172, .199); /* a camera set for daylight: white is white in the sun */ tree = leaf = wrap = lit = 0.; free = 1.; }
+    if (drawn > 0.) { c = mix(vec3(dot(ink0, LUMA)), ink0, ${PAINT.keep}) * vec3(${PAINT.tone.join()}); /* a camera set for daylight: white is white in the sun */ tree = leaf = wrap = lit = 0.; free = 1.; }
+    #ifdef LEAFY
+    // A crown is a few round shells with leaves painted on them. What makes it a tree: light and dark tufts, leaves, and an edge with gaps in it. Far away, where a tuft is smaller than a dot of the picture, it stays a ball.
+    float foot1 = length(fwidth(p)); vec3 green1 = GREENS[clamp(int(at.x * 512. / 56.), 0, 3)]; // see ROOM in plot.js
+    if (wild > .97 && foot1 < .8) {
+      vec3 q1 = p * vec3(1.05, 1.3, 1.05); float near1 = smoothstep(.8, .3, foot1), fine1 = smoothstep(.26, .09, foot1), leaf1 = smoothstep(.07, .025, foot1), tuft1 = snowGrain(q1);
+      if (fine1 > 0.) { tuft1 = mix(tuft1, .55 * tuft1 + .45 * snowGrain(p * 3.1 + 17.), fine1); c = mix(c, mix(vec3(dot(green1, LUMA)), green1, .82) * vec3(.16, .172, .199), .8 * fine1); }
+      if (leaf1 > 0.) tuft1 = mix(tuft1, .36 * tuft1 + .34 * snowGrain(p * 6.1 + 41.) + .3 * smoothstep(.2, .8, snowGrain(p * 13.7 + 5.)), leaf1);
+      tuft1 = mix(tuft1, clamp(.5 + (tuft1 - .5) * 1.6, 0., 1.), max(fine1, leaf1)); // several of them on top of each other are all gray
+      float rim1 = -dot(n, normalize(way)); // below zero it already faces away: that would be a dark line around the tree
+      #if LEAFY > 1
+      if (rim1 < (.45 + 1.2 * (1. - snowGrain(p * .47 + 71.))) * (1. - tuft1) * near1) discard;
+      #endif
+      c *= mix(vec3(1.), mix(vec3(.2, .26, .3), vec3(1.78, 1.74, 1.38), tuft1 * (.45 + .55 * tuft1)), near1); // what is on top is young and yellow, and deep inside it is dark
+      n = normalize(n + near1 * 1.15 * (vec3(snowGrain(q1 + 31.), .35 + snowGrain(q1 + 57.), snowGrain(q1 + 83.)) - .5) + leaf1 * .9 * (vec3(snowGrain(p * 8.1 + 3.), .5, snowGrain(p * 8.1 + 23.)) - .5));
+    }
+    #endif
     #ifdef BARE
     { float w = 1.; vec2 uv0 = vec2(gl_FragCoord.xy) / size; if (only > .5 && only < 1.5) { float y = texture(ground, uv0).r; w = y > 0. && abs(dot(p, level.xyz) + level.w + 5000. - y) < .45 ? 1. : 0.; } else if (only > 1.5 && only < 2.5) w = abs(n.y) < .55 ? 1. : 0.; gl_FragColor = layer < 0. ? vec4(0.) : vec4(only > .5 ? c * 3.14159265 : seen0, 1.) * w; return; } // trees keep the color of the photo: their light says more about them than about the sun
     #endif
@@ -480,7 +501,8 @@ export class Light {
   drawn = 0;
 
   /** size: how many pixels every shadow map has along a side. */
-  constructor(renderer, air, size = 2048) {
+  /** leafy: is this the map without Google? Then its trees get their leaves here. */
+  constructor(renderer, air, size = 2048, leafy = false) {
     this.renderer = renderer;
     this.air = air;
     const u = this.uniforms = { ...air.uniforms, veil: { value: new Vector3(...VEIL) }, white: { value: new Vector3(...WHITE) }, expose: { value: 1 }, windows: { value: -1 }, outages: { value: Array.from({ length: OUTAGES }, () => new Vector4()) }, shadows: { value: 1 }, lift: { value: 2.2 }, drone: { value: new Vector4() }, shadeSize: { value: size }, shadeEye: { value: new Vector3() }, ndc: { value: new Vector2(2, -1) }, lampAt: { value: new Vector4(0, 0, 0, 0.9) }, lampWay: { value: new Vector3(0, -1, 0) }, lampLight: { value: new Vector3() }, ...heatUniforms(), ...snowUniforms(), flash: { value: new Vector4(0, 0, 0, 1) }, flashLight: { value: new Vector3() }, marks: { value: Array.from({ length: MARKS }, () => new Vector4()) }, soots: { value: new Float32Array(MARKS) }, marked: { value: 0 }, cooling: { value: 0 }, lake: { value: new Vector4(0, 0, 0, 1e9) } };
@@ -498,8 +520,9 @@ export class Light {
     u.hollow = { value: 0 }; // is Google's picture open somewhere, see setHoles()
     // the last ones: they take everything the others put into the uniforms. A shader that may leave out spots costs twice as much, because the card cannot skip what is hidden
     // behind something else anymore. So only the few tiles that need it are drawn with the second one (onedraw.js): those that just change, and those with holes in them.
-    this.stack = this.#material(this.map, { STACK: 1 });
-    this.stackSoft = this.#material(this.map, { STACK: 1, FADE: 1 });
+    this.stack = this.#material(this.map, leafy ? { STACK: 1, LEAFY: 1 } : { STACK: 1 });
+    this.stackSoft = this.#material(this.map, leafy ? { STACK: 1, FADE: 1, LEAFY: 2 } : { STACK: 1, FADE: 1 });
+    this.stackLeaf = leafy ? this.#material(this.map, { STACK: 1, LEAFY: 2 }) : null; // and the closest trees of the map without Google, which have gaps too: after everything else, so only what one sees of them has to be worked out
   }
 
   /** From now on there may be holes in Google's buildings (gap.js). */

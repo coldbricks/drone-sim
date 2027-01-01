@@ -22,6 +22,15 @@ export function paints({ x, z, s, nx, nz, p }) {
 /** The height that so much of a list lies under. */
 export const level = (list, part = 0.5) => { const l = list.map((p) => p[2]).sort((a, b) => a - b); return l[Math.min(l.length - 1, Math.floor(l.length * part))]; };
 
+/** A small house under a tree: the laser saw leaves far above its roof, and hardly two of them level with each other. Without this a garden shed becomes a tower. Gives how high the house probably is, or nothing if that was all roof. said: what the lists say, home: if they say it is a house. */
+export function shaded(list, said = 0, home = false) {
+  const all = list.filter((q) => q[2] > 2), at = (part) => level(all, part); // what is lower is the yard: many outlines are off by a meter or two
+  if (all.length < 12) return null;
+  const top = at(0.85), low = at(0.1), most = at(0.4);
+  if ((top - at(0.25) < 4 && !(home && top > 11)) || all.filter((q) => Math.abs(q[2] - top) < 0.8).length > 0.3 * all.length) return null;
+  return said > low && said < top ? said : home && most > 9.5 ? Math.max(3, Math.min(9.5, low)) : most;
+}
+
 /** The kinds of roof: how high each is at a spot, 0 at the walls to 1 at the top. u, v: -1 to 1 across the box, a, b: half of how long and how deep it is. */
 const FORMS = [
   ['flat', 0, () => 0], ['gable', 0, (u, v) => 1 - Math.abs(v)], ['gable', 1, (u) => 1 - Math.abs(u)], ['hip', 0, (u, v, a, b) => Math.min(1, (1 - Math.abs(u)) * a / Math.min(a, b), (1 - Math.abs(v)) * b / Math.min(a, b))],

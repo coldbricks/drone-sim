@@ -144,7 +144,7 @@ export class Curb {
       this.#squares.set(next[0], { things, wires: d.wires.map((w) => ({ at: w, a: null, b: null })), later: Boolean(d.later) });
       this.trouble = null;
       this.#all();
-    }).catch((e) => { this.trouble = String(e.message ?? e); }).finally(() => { this.#busy = false; this.#due = 0; });
+    }).catch((e) => { this.trouble = String(e.message ?? e); if (/on its way/.test(this.trouble)) this.#asked.set(next[0], performance.now() + 8000); }).finally(() => { this.#busy = false; this.#due = 0; });
   }
 
   /** How high the ground is under one of them, and how it slopes. Where the physics knows the ground it is that one, else what one sees: a look down from a bit over where the maps say it is. A car or a hedge that sticks out there is not the ground. */

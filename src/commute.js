@@ -85,7 +85,7 @@ export class Commute {
       Promise.all([this.get('roads', row, col), this.get('ground', row, col).catch(() => null)]).then(([roads, ground]) => {
         this.#squares.set(k, { roads, ground: ground && { row, col, y: ground }, at: this.#run });
         if (this.#want.includes(k)) this.#soon();
-      }).catch((e) => { this.told?.({ trouble: String(e.message ?? e) }); }).finally(() => { this.#busy--; this.#fetch(); });
+      }).catch((e) => { const why = String(e.message ?? e); if (/on its way|\b503\b/.test(why)) this.#asked.set(k, Date.now() + 8000); this.told?.({ trouble: why }); }).finally(() => { this.#busy--; this.#fetch(); });
     }
   }
 

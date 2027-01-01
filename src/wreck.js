@@ -15,6 +15,7 @@ import { SOUND } from './fleet.js';
 import { Gap, REACH as WIDEST } from './gap.js';
 import { MOST as TREES, REACH, RIM, bed, between2, deck, floor, footprints, hedge, holes, lined, plant, rim } from './grove.js';
 import { approach, lies, ramped, steps } from './doors.js';
+import { wallColor } from './facade.js';
 import { Hues } from './hues.js';
 import { Street } from './street.js';
 import { EARTH, HEAVY, LEAF, MADE, OIL, SKIN, TAR, WALL } from './kit.js';
@@ -265,6 +266,8 @@ export class Wreck {
     const cube = chances();
     this.gap = world.gap = new Gap(renderer, cube, fine ? 20 : 8);
     this.town = new Town(ask, { read: readScan, changed: (ids) => this.#forget(ids), over: (lat, lon) => this.#ask({ do: 'spans', lat, lon }, this.cook).then((d) => d.spans) });
+    this.town.scanned = (row, col) => world.open?.anew(row, col); // now the map shows the trees, too
+    if (world.open) world.open.free = (lat, lon, far) => this.#untouched(lat, lon, far);
     light.useGap(this.gap);
     const { group } = this, steel = new MeshStandardMaterial({ roughness: 0.32, metalness: 0.95 }), rope = new MeshStandardMaterial({ color: 0x2b2d30, roughness: 0.7 });
     for (const m of [steel, rope]) light.dress(m);
@@ -277,9 +280,10 @@ export class Wreck {
     this.street = new Street(light, this.skins, cube, this.gap.uniforms);
     this.under = soil && new Under(soil);
     this.aside = new Aside(Array.from({ length: fine ? (MANY ? 3 : 6) : 1 }, () => new Blocks(light, this.skins, cube, this.gap.uniforms)));
-    this.hues = new Hues(renderer);
+    this.hues = new Hues(renderer, world.open ? 1 : undefined); // Google's picture shows walls darker than they are
     for (const b of [this.blocks, this.street.blocks, ...this.aside.shelves]) b.uniforms.hues.value = this.hues.texture;
     this.dyes = new Dyes(renderer, this.blocks.goods.crowns);
+    if (world.open) this.blocks.goods.crowns.crownTone.value.set(0.52, 0.66, 0.72); // there they stand among trees of that map, which are darker than Google's
     this.blocks.goods.crowns.dyes.value = this.dyes.texture;
     this.balls = new InstancedMesh(new SphereGeometry(1, 48, 28), steel, BALLS + 2 + LYING);
     this.balls.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -415,9 +419,9 @@ export class Wreck {
     return m;
   }
 
-  /** The spot on Earth everything is counted from. It stays for as long as something is there, or on its way: a bomb that falls from high up would go off a mile away. */
+  /** The spot on Earth everything is counted from. It stays for as long as something is there, or on its way: a bomb that falls from high up would go off a mile away, and smoke, the pieces of a plane and whoever hangs on a parachute would be gone all at once. */
   #anchor(pos) {
-    if (this.anchored && (this.own.length || this.#balls.size || this.#loose.size || this.#waking.size || this.#moving || this.#building || this.#planting || this.#held || this.film || this.#in(pos).setY(0).length() < (this.#scars() ? WIDEST - HALF : 1225))) return;
+    if (this.anchored && (this.own.length || this.#balls.size || this.#loose.size || this.#waking.size || this.#moving || this.#building || this.#planting || this.#held || this.film || this.#in(pos).setY(0).length() < (this.#scars() || this.smoke.shows || this.aloft?.() ? WIDEST - HALF : 1225))) return;
     if (!this.#idle()) for (const b of [...this.built]) this.#drop(b);
     const e = this.world.toEarth(pos), was = this.anchored ? this.group.matrixWorld.clone() : null;
     if (was) this.#only();
@@ -430,6 +434,7 @@ export class Wreck {
     this.#frames++;
     this.tape.clear(null, this.marks);
   }
+  aloft = null; // is anything of a plane still coming down? See skyhigh.js
   #frames = 0; // how many times that has been another spot
   #held = 0; // so many are just getting something ready, and count on it
 
@@ -437,6 +442,11 @@ export class Wreck {
   #around2(spot, near, sure) { this.under?.near(spot.lat, spot.lon); return this.town.look(spot, near, sure); }
   /** The same for a spot of the frame that something is on its way to: nobody may forget who stands there. */
   #listed(p, near) { return this.#around2(this.world.toEarth(this.#out(new Vector3(p.x, p.y, p.z))), near, true); }
+
+  /** Nothing of ours stands or lies within so many meters. Otherwise the picture has to stay as it is there: the holes in it fit. */
+  #untouched(lat, lon, far) { if (!this.touched && !this.#fronts.size && !this.#stumps.size) return true; const p = this.#in(this.world.toWorld(lat, lon, 0)).clone(), near = (x, z, r) => Math.hypot(x - p.x, z - p.z) < 0.75 * far + r; return !this.built.some((b) => near(b.at[0], b.at[2], (b.size ?? 20) + 25)) && !this.aside.list.some(({ item: b }) => near(b.at[0], b.at[2], (b.size ?? 20) + 25)) && !this.pits.some((q) => near(q.x, q.z, q.wide1 + 10)) && ![...this.#fronts.values()].some((f) => near(f.home?.x ?? p.x, f.home?.z ?? p.z, 30)); }
+  /** On the map without Google the laser scans around the drone are read also while the weapons are safe: without them there are no trees. */
+  scout({ pos, vel }) { if (!this.on && !this.film && vel.length() < 60) this.town.look(this.world.toEarth(_v.copy(pos).addScaledVector(vel, 2))); }
 
   /** What stands there without the trees. */
   get own() { return this.built.filter((b) => !b.trees && !b.car); }
@@ -1176,6 +1186,7 @@ export class Wreck {
       smoke.wild = 1;
       if (gas) smoke.fuel = Math.max(smoke.fuel, up ? 1 : 0.7);
       const vast = S > 45; // a really big one: the limit on how hard the air may swell is made for all the others
+      if (vast) { smoke.loft = 1; smoke.fuel = Math.max(smoke.fuel, 0.6); }
       smoke.add([x, y, z], 0.1 * S * (wet ? 0.6 : 1), { heat: 1.9, soot: wet ? 0 : 0.7, swell: vast ? 22 : 16 });
       for (let k = 0; k < (vast ? 15 : 7) * less; k++) blow(away(low ? any(0, 0.8) : any(-0.7, 0.9)), any(0.05, vast ? 0.3 : 0.17) * S, any(0.055, 0.12) * S, any(0.3, 0.9) * S, { heat: 1.7, soot: 1.5, swell: vast ? any(20, 30) : any(6, 24) }); // several hearts, or it blows up like a balloon
       for (let k = 0; k < 16 * less; k++) { // tongues that shoot out of it, thinner and faster toward their tips
@@ -1411,13 +1422,13 @@ export class Wreck {
 
   /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. */
   #air(p, boom = 0, least = 0) {
-    const { smoke } = this, S = burns(boom), wide = Math.max(least, S && 10 + 1.6 * S), tall = Math.max(S && 12 + 1.8 * S, least && Math.min(160, 45 + 1.4 * least)); // over tanks it burns fifty meters high
+    const { smoke } = this, S = burns(boom), vast = S > 45, wide = Math.max(least, S && (vast ? 2.3 * S : 10 + 1.6 * S)), tall = Math.max(S && (vast ? 5.2 * S : 12 + 1.8 * S), least && Math.min(160, 45 + 1.4 * least)); // over tanks it burns fifty meters high, and what comes of a really big one climbs for a long time
     if (boom < 17 && this.#taken()) return; // a tower comes down right now
-    if (smoke.holds(p.x, p.y, p.z) && (smoke.on || (smoke.box.high >= 0.8 * tall && smoke.box.half >= 0.8 * wide))) return;
+    if (smoke.holds(p.x, p.y, p.z) && ((smoke.on && !MANY) || (smoke.box.high >= 0.8 * tall && smoke.box.half >= 0.8 * wide))) return; // a fire that is larger than its box gets straight sides. The cloud that is there stays where it is, see KEEPS in smoke.js
     let near = null, best = 30;
     for (const b of this.own) { const d = Math.hypot(p.x - b.at[0], p.z - b.at[2]) - b.size; if (d < best) { best = d; near = b; } }
     const dip = 0.16 * boom;
-    let box = near ? [near.at, Math.min(125, Math.max(22, wide, near.size + 13, 0.68 * near.tall + near.size * 0.6)), Math.max(tall, 1.25 * near.tall + 12)] : [[p.x, p.y, p.z], Math.max(24, wide), Math.max(24, tall)];
+    let box = near ? [near.at, Math.min(vast ? 180 : 125, Math.max(22, wide, near.size + 13, 0.68 * near.tall + near.size * 0.6)), Math.max(tall, 1.25 * near.tall + 12)] : [[p.x, p.y, p.z], Math.max(24, wide), Math.max(24, tall)];
     const [[x, y, z], half, high] = box; // dust runs down a slope and over the edge of a deck, so its floor is where the lowest street is
     let low = y;
     for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) low = Math.min(low, this.#landAt(x + 0.25 * i * half, z + 0.25 * j * half) ?? y);
@@ -3120,8 +3131,10 @@ export class Wreck {
   }
 
   /** The color of its walls, from Google's picture. It has to be whole there for that. */
-  #paint(home, { poly, turn, floors, H }, top) {
-    if (this.world.open && floors > 4) return -1; // that one is painted like ours, see looks() in facade.js
+  #paint(home, shape, top) {
+    const { poly, turn, floors, H } = shape, known = this.world.open && floors > 4 && wallColor(shape); // that one is painted like ours, see looks() in facade.js, and most of its wall is windows
+    if (known) return this.hues.set(home.id, known);
+    if (this.world.open && floors > 4) return -1;
     const X = poly.map((p) => p[0]), Z = poly.map((p) => p[1]);
     return this.hues.take(home.id, this.group.matrixWorld, { x: home.x, y: top, z: home.z, turn, lo: [Math.min(...X), Math.min(...Z)], hi: [Math.max(...X), Math.max(...Z)], high: floors * H }, (target, cam) => this.terrain.plain(target, cam, this.light));
   }
@@ -3961,7 +3974,7 @@ export class Wreck {
     if (now < r.next) return;
     r.next = now + 15;
     const from = this.#in(_w.copy(drone.pos)).clone(), d = ray.dir.clone().applyQuaternion(_q.setFromRotationMatrix(_inv)), at = this.#aim(ray.eye, ray.dir), end = at?.clone() ?? this.#in(_v.copy(ray.eye)).clone().addScaledVector(d, 1800);
-    from.addScaledVector(d, 0.1).addScaledVector(_up, -0.5);
+    if (ray.eye.distanceTo(drone.pos) > 0.8) from.addScaledVector(d, 0.35).addScaledVector(_up, -0.08); else from.addScaledVector(d, 0.1).addScaledVector(_up, -0.5); // who sees the drone sees it come out of its nose, who looks out of it sees it start below
     const a = from.toArray(), b = end.toArray(), way = end.clone().sub(from).normalize();
     beams.put(a, b, { wide: 0.1, color: [1, 0.2, 0.05], clock: this.clock, name: 'laser' });
     this.fire.on = true;
@@ -4190,7 +4203,7 @@ export class Wreck {
   /** A blast in the middle of the air, or wherever somebody wants one. p: in the frame, boom: { reach, out, tear, fire }: fire is how large it looks, when that is not the reach. */
   pops(p, boom) {
     const now = performance.now(), looks = boom.fire ?? boom.reach;
-    this.#air(new Vector3(...p), looks);
+    this.#air(new Vector3(...p), looks, boom.gas && looks > 14 ? 2.4 * burns(looks) : 0); // a tank of oil
     this.#bang({ p, ...boom, reach: looks });
     this.#early.push({ p, until: now + 2600 });
     this.#posted.push({ p, ...boom, t: now });
@@ -5159,7 +5172,7 @@ export class Wreck {
       things.remove(bare, lines2, hedge2);
       const mesh = this.world.batch?.mesh, had = mesh?.material;
       if (!mesh) { this.primed = null; return; }
-      mesh.material = [light.stack, light.stackSoft];
+      mesh.material = [light.stack, light.stackSoft, light.stackLeaf].filter(Boolean);
       const tiles = seen(mesh);
       mesh.material = light.holes;
       const shade = go(mesh, light.blocks.target);

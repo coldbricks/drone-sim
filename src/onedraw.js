@@ -55,7 +55,7 @@ export class OneDraw {
   hidden = new Set(); // tiles out of view, the longest hidden first. They keep their slot for a quick look back.
   taken = 0; // slots in use
   #slots = new Map(); // tile -> its slots, one per mesh
-  #held = Array(ROOM).fill(null); // per slot: { at, rows, count, packed, earth: its matrix in Google's own frame, ball }
+  #held = Array(ROOM).fill(null); // per slot: { at, rows, count: how many corners, solid: how many of them before the trees begin, packed, earth: its matrix in Google's own frame, ball }
   #free = Array.from({ length: ROOM }, (_, i) => ROOM - 1 - i);
   #shown = new Uint8Array(ROOM);
   #rows = new Rows(high);
@@ -67,6 +67,7 @@ export class OneDraw {
   #key = new Float64Array(ROOM);
   #order = [];
   #coming = new Set(); // loaded, but not on the graphics card yet
+  #again = new Map(); // tiles that were made once more: what belongs there from now on
   #better = new Set(); // got better photos than the ones on the graphics card
   #late = new Set(); // the same, and they should be in the picture already
   #grade = new Float32Array(ROOM).fill(1); // per slot: 1 it is all there, below 1 how much of it already is, 1 to 2: how much of it is gone
@@ -83,7 +84,8 @@ export class OneDraw {
     g.boundingSphere = new Sphere();
     g.addGroup(0, Infinity, 0);
     g.addGroup(0, Infinity, 1);
-    const m = this.mesh = new Stack(g, [light.stack, light.stackSoft]);
+    if (light.stackLeaf) g.addGroup(0, Infinity, 2);
+    const m = this.mesh = new Stack(g, light.stackLeaf ? [light.stack, light.stackSoft, light.stackLeaf] : [light.stack, light.stackSoft]);
     m.frustumCulled = m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false; // its places are in the scene already
     m._matricesTexture = data(this.#places, 3, ROOM, RGBAFormat, FloatType);
     m._indirectTexture = data(null, ROW, high, RGBAIntegerFormat, UnsignedIntType);
@@ -121,9 +123,12 @@ export class OneDraw {
   sight = Infinity; // and nothing farther away than this, in fog and falling snow
   gentle = false; // for a headset: each tile that goes onto the graphics card takes a third of a millisecond there, and a picture that comes late is felt
 
-  /** The closest first, in two goes: the plain ones, then those that change or have holes. Anything else that is drawn with them (shadows, heights) gets all in one, in any order. */
+  /** So many meters away one still sees the gaps in a tree. They cost the card something, see light.js. */
+  get leaves() { return this.gentle ? 100 : 180; }
+
+  /** The closest first, in two goes: the plain ones, then those that change or have holes. On the map without Google the trees close by come last, see light.js. Anything else that is drawn with them (shadows, heights) gets all in one, in any order. */
   #list(camera, material, turn) {
-    const { light, mesh } = this, which = material === light.stack ? 0 : material === light.stackSoft ? 1 : 2, starts = mesh._multiDrawStarts, counts = mesh._multiDrawCounts, shown = this.#shown, grade = this.#grade, held = this.#held, balls = this.#balls, key = this.#key, order = this.#order;
+    const { light, mesh } = this, trees = material === light.stackLeaf && turn > 0, which = material === light.stack || trees ? 0 : material === light.stackSoft ? 1 : 2, starts = mesh._multiDrawStarts, counts = mesh._multiDrawCounts, shown = this.#shown, grade = this.#grade, held = this.#held, balls = this.#balls, key = this.#key, order = this.#order;
     mesh._multiDrawCount = 0;
     if (which === 2 && turn) return;
     _f.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
@@ -131,19 +136,19 @@ export class OneDraw {
     const now = this.cover === null ? 0 : performance.now();
     order.length = 0;
     for (let id = 0; id < ROOM; id++) {
-      if (!shown[id]) continue;
+      if (!shown[id] || (trees && held[id].solid === held[id].count)) continue;
       const o = 4 * id, cx = balls[o], cy = balls[o + 1], cz = balls[o + 2], r = balls[o + 3];
       if (which < 2) { let special = grade[id] !== 1; for (let h = 0; h < holes.length && !special; h += 4) special = (cx - holes[h]) ** 2 + (cy - holes[h + 1]) ** 2 + (cz - holes[h + 2]) ** 2 < (r + holes[h + 3]) ** 2; if (special !== (which === 1)) continue; }
       let out = which < 2 && this.cover !== null && this.#covered(id, now);
       for (let k = 0; k < 6 && !out; k++) { const { normal: q, constant } = P[k]; out = q.x * cx + q.y * cy + q.z * cz + constant < -r; }
       if (out) continue;
       key[id] = Math.hypot(cx - ex, cy - ey, cz - ez) - r;
-      if (which < 2 && key[id] > this.sight) continue;
+      if (which < 2 && key[id] > (trees ? Math.min(this.leaves, this.sight) : this.sight)) continue;
       order.push(id);
     }
     if (which < 2) order.sort((a, b) => key[a] - key[b]);
     let n = 0;
-    for (const id of order) { starts[n] = held[id].at * ROW; counts[n++] = held[id].count; }
+    for (const id of order) { const { at, count, solid } = held[id], from = trees ? solid : 0; starts[n] = at * ROW + from; counts[n++] = (which || trees || !light.stackLeaf || key[id] > this.leaves ? count : solid) - from; }
     mesh._multiDrawCount = n;
   }
 
@@ -210,20 +215,43 @@ export class OneDraw {
     if (!meshes.length || this.taken + meshes.length > ROOM || meshes.some((m) => !m.geometry.userData.packed)) return false;
     scene.updateMatrixWorld(true);
     this.#slots.set(tile, ids);
-    for (const m of meshes) {
-      const { packed } = m.geometry.userData, rows = packed.corners.length / (4 * ROW), at = this.#find(rows, tile);
-      if (at < 0) { this.#drop(tile); return false; }
-      const id = this.#free.pop(), earth = m.matrixWorld.clone(), pic = data(packed.corners, ROW, rows, RGBAIntegerFormat, UnsignedIntType), { map } = m.material;
-      if (scene.parent) earth.premultiply(this.tiles.group.matrixWorldInverse);
-      this.#held[id] = { at, rows, count: packed.count, packed, earth, ball: m.geometry.boundingSphere };
-      this.taken++;
-      ids.push(id);
-      mark(packed, id);
-      this.renderer.copyTextureToTexture(pic, this.mesh._indirectTexture, null, _at.set(0, at));
-      this.#place(id);
-      if (map) { if (!this.arrayTarget) this.#stack(map); this.#photo(map, id, m.userData.panes); }
-    }
+    for (const m of meshes) { const id = this.#lay(m, tile); if (id < 0) { this.#drop(tile); return false; } ids.push(id); }
     return true;
+  }
+
+  /** One of its parts gets a slot. Gives its number, or -1 when there is no room. */
+  #lay(m, tile) {
+    const { scene } = tile.engineData, { packed } = m.geometry.userData, rows = packed.corners.length / (4 * ROW), at = this.#free.length ? this.#find(rows, tile) : -1;
+    if (at < 0) return -1;
+    const id = this.#free.pop(), earth = m.matrixWorld.clone(), pic = data(packed.corners, ROW, rows, RGBAIntegerFormat, UnsignedIntType), { map } = m.material;
+    if (scene.parent) earth.premultiply(this.tiles.group.matrixWorldInverse);
+    this.#held[id] = { at, rows, count: packed.count, solid: packed.solid ?? packed.count, packed, earth, ball: m.geometry.boundingSphere };
+    this.taken++;
+    mark(packed, id);
+    this.renderer.copyTextureToTexture(pic, this.mesh._indirectTexture, null, _at.set(0, at));
+    this.#place(id);
+    if (map) { if (!this.arrayTarget) this.#stack(map); this.#photo(map, id, m.userData.panes); }
+    return id;
+  }
+  #give(id) { const h = this.#held[id]; this.#rows.give(h.at, h.rows); this.#held[id] = null; this.#shown[id] = 0; this.#grade[id] = 1; this.#free.push(id); this.taken--; }
+
+  /** A tile that is there was made once more, with other walls and other trees. Between two pictures the new one takes its place. done(old): these are not needed anymore, which are the new ones if it did not work out. */
+  redo(tile, meshes, done) { this.#again.set(tile, { meshes, done }); }
+  #redo(tile, { meshes, done }) {
+    const scene = tile.engineData?.scene, old = [], ids = this.#slots.get(tile), now = [], put = (out, into) => { for (const m of out) scene.remove(m); for (const m of into) scene.add(m); scene.updateMatrixWorld(true); };
+    scene?.traverse((m) => { if (m.isMesh) old.push(m); });
+    if (!old.length || old.some((m) => m.userData.google || m.parent !== scene)) return void done(meshes); // it is gone, or there was no room for it and it is drawn on its own
+    put(old, meshes);
+    if (ids) {
+      for (const m of meshes) { const id = this.#lay(m, tile); if (id < 0) break; now.push(id); }
+      if (now.length < meshes.length) { for (const id of now) this.#give(id); put(meshes, old); return void done(meshes); }
+      for (const id of now) { this.#shown[id] = this.#shown[ids[0]]; this.#grade[id] = this.#grade[ids[0]]; }
+      this.#slots.set(tile, now);
+      for (const id of ids) this.#give(id);
+      this.grades.needsUpdate = true;
+      this.light.changed();
+    }
+    done(old);
   }
 
   /** Lets go of a tile's slots. A slot that is given to another tile begins whole. */
@@ -231,7 +259,7 @@ export class OneDraw {
     const ids = this.#slots.get(tile);
     if (!ids) return;
     if (this.swaps.there.has(tile)) this.swaps.drop(tile);
-    for (const id of ids) { const h = this.#held[id]; this.#rows.give(h.at, h.rows); this.#held[id] = null; this.#shown[id] = 0; this.#grade[id] = 1; this.#free.push(id); this.taken--; }
+    for (const id of ids) this.#give(id);
     this.#slots.delete(tile);
     this.hidden.delete(tile);
   }
@@ -318,6 +346,7 @@ export class OneDraw {
       if (!tile.engineData?.scene || !tile.traversal?.used || visibleTiles.has(tile) || this.#slots.has(tile) || this.taken > ROOM - 60) continue;
       if (this.#put(tile)) { this.hidden.add(tile); left--; }
     }
+    for (const [tile, what] of this.#again) { if (left-- <= 0 || performance.now() > end) return; this.#again.delete(tile); this.#redo(tile, what); }
     for (const tile of this.#better) { if (left-- <= 0 || performance.now() > end) return; this.#better.delete(tile); this.#photos(tile); }
   }
 
@@ -341,7 +370,7 @@ export class OneDraw {
   /** How many slots are in the picture. */
   get used() { return this.taken - this.hidden.size + this.#late.size; }
 
-  disposeTile(tile) { this.#coming.delete(tile); this.#better.delete(tile); this.#late.delete(tile); tile.engineData.scene?.traverse((m) => m.isMesh && this.#google(m)); this.swaps.drop(tile); this.#drop(tile); }
+  disposeTile(tile) { this.#coming.delete(tile); this.#better.delete(tile); const a = this.#again.get(tile); if (a) { this.#again.delete(tile); a.done(a.meshes); } this.#late.delete(tile); tile.engineData.scene?.traverse((m) => m.isMesh && this.#google(m)); this.swaps.drop(tile); this.#drop(tile); }
 
   /** Keeps some slots free for what comes into view next. The others stay filled: a quick look back costs nothing then. */
   tidy(free = 160) { for (const tile of this.hidden) { if (this.taken <= ROOM - free) return; if (!this.swaps.there.has(tile)) this.#drop(tile); } }
