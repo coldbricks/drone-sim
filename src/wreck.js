@@ -45,6 +45,7 @@ import { Bill } from './bill.js';
 import { FLAME, ROCKET, Trail } from './puffs.js';
 import { Rocket } from './rocket.js';
 import { Thrown } from './thrown.js';
+import { gale } from './twister.js';
 import { Blaze } from './blaze.js';
 import { EDGE, LOT, Pit, blown, fallen, paved } from './pits.js';
 import { Tape } from './tape.js';
@@ -55,7 +56,9 @@ export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
 const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
-export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true }, rocket: true }];
+export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true }, rocket: true }, { name: 'CLUSTER', mass: 430, r: 0.26, color: 0xcfc9b4, boom: { reach: 5.5, out: 18 }, split: { n: 26, high: 64, wide: 26 } }, { name: 'LASER', mass: 0, color: 0xff5a26, laser: 5 }, { name: 'ROD', mass: 9000, r: 0.15, color: 0xffd9a0, boom: { reach: 13, out: 32 }, rod: true }, { name: 'THE BIG ONE', mass: 9800, r: 0.62, color: 0x4d5235, boom: { reach: 48, out: 46 } }, { name: 'BLACK HOLE', mass: 3000, r: 0.34, color: 0x050507, boom: { reach: 9, out: 12 }, hole: { reach: 46, long: 7 } }, { name: 'TORNADO', mass: 0, color: 0x8a8f94, twister: { r: 15, v: 98, long: 30, speed: 13 } }];
+/** Where a blow is: one spot, or every few meters along a line. */
+const along = ({ p, to }) => { if (!to) return [p]; const n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - p[k])) / 3)); return Array.from({ length: n + 1 }, (_, j) => p.map((v, k) => v + (to[k] - v) * j / n)); };
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
 const BLOW = 75; // how fast the blow goes through the street, in m/s
@@ -980,9 +983,10 @@ export class Wreck {
     const mine = bang && !this.film ? this.#posted.findIndex((q) => Math.hypot(...q.p.map((x, j) => x - bang.p[j])) < 0.5) : -1; // everybody has seen that one already, no matter how long the physics took
     if (mine >= 0) this.#posted.splice(mine, 1);
     if (bang && !this.film) { this.#blows.push({ ...bang, t: performance.now() }); if (this.#blows.length > 200) this.#blows.shift(); this.#hurts(bang, seen); }
+    if (bang?.quiet) bang = null; // that one has a look of its own
     if (bang) { // the hole comes before anything lands there
       const { p: [x, y, z], reach, gas } = bang, tree = this.film ? null : this.#boiled.find((s) => !s.up && Math.hypot(s.x - x, s.z - z) < 2.5);
-      if (!gas) { const size = blown(reach, y - this.#floor(x, z, y) - 0.13 * reach); if (this.film || (this.#on(x, z) && (!size || this.#known({ x, z }, 2.1 * size.r + 5)))) this.#crater(x, z, size); else this.#undug.push({ x, y, z, reach, t: performance.now() }); } // right at the rim of what it knows it has to get to know more first
+      if (!gas) { const size = blown(Math.min(24, reach), y - this.#floor(x, z, y) - 0.13 * reach); if (this.film || (this.#on(x, z) && (!size || this.#known({ x, z }, 2.1 * size.r + 5)))) this.#crater(x, z, size); else this.#undug.push({ x, y, z, reach, t: performance.now() }); } // right at the rim of what it knows it has to get to know more first
       if (tree) { tree.up = true; const r = Math.min(2.6, 0.7 + 0.07 * tree.t.h); this.#crater(tree.x, tree.z, { r, deep: 0.45 * r }); } // its roots come out
     }
     this.#knocks(hits);
@@ -1169,13 +1173,14 @@ export class Wreck {
       const { smoke } = this, blow = ([u, v, w], f, r, s, o) => smoke.add([x + f * u, y + f * v, z + f * w], r, { ...o, v: [s * u, s * v, s * w] });
       smoke.wild = 1;
       if (gas) smoke.fuel = Math.max(smoke.fuel, up ? 1 : 0.7);
-      smoke.add([x, y, z], 0.1 * S * (wet ? 0.6 : 1), { heat: 1.9, soot: wet ? 0 : 0.7, swell: 16 });
-      for (let k = 0; k < 7 * less; k++) blow(away(low ? any(0, 0.8) : any(-0.7, 0.9)), any(0.05, 0.17) * S, any(0.055, 0.12) * S, any(0.3, 0.9) * S, { heat: 1.7, soot: 1.5, swell: any(6, 24) }); // several hearts, or it blows up like a balloon
+      const vast = S > 45; // a really big one: the limit on how hard the air may swell is made for all the others
+      smoke.add([x, y, z], 0.1 * S * (wet ? 0.6 : 1), { heat: 1.9, soot: wet ? 0 : 0.7, swell: vast ? 22 : 16 });
+      for (let k = 0; k < (vast ? 15 : 7) * less; k++) blow(away(low ? any(0, 0.8) : any(-0.7, 0.9)), any(0.05, vast ? 0.3 : 0.17) * S, any(0.055, 0.12) * S, any(0.3, 0.9) * S, { heat: 1.7, soot: 1.5, swell: vast ? any(20, 30) : any(6, 24) }); // several hearts, or it blows up like a balloon
       for (let k = 0; k < 16 * less; k++) { // tongues that shoot out of it, thinner and faster toward their tips
         const w = away(low ? any(0.05, 1) : any(-0.8, 1)), s = S * any(0.6, 1) * any(0.8, 1.9), r = any(0.6, 1.2) * S;
         for (let n = 0; n < 4; n++) blow(w, (0.12 + 0.085 * n) * S, (0.07 - 0.011 * n) * r, s * (0.7 + 0.32 * n), { heat: 1.45 - 0.16 * n, soot: 2 });
       }
-      if (low && !wet) for (let k = 0; k < 34; k++) { const a = 2 * Math.PI * (k + Math.random()) / 34, s = S * any(1, 2), f = any(0.18, 0.4) * S; smoke.add([x + f * Math.cos(a), floor + 0.05 * S, z + f * Math.sin(a)], any(0.05, 0.085) * S, { dust: 0.16, tone: 0.2, v: [s * Math.cos(a), 0.03 * s, s * Math.sin(a)] }); } // a flat ring of dust that runs out over the ground
+      if (low && !wet) for (let k = 0; k < 34; k++) { const a = 2 * Math.PI * (k + Math.random()) / 34, s = S * any(1, 2), f = any(0.18, 0.4) * S; smoke.add([x + f * Math.cos(a), floor + 0.05 * S, z + f * Math.sin(a)], any(0.05, 0.085) * S, { dust: vast ? 0.8 : 0.16, soot: vast ? 0.01 : 0, tone: 0.2, v: [s * Math.cos(a), 0.03 * s, s * Math.sin(a)] }); } // a flat ring of dust that runs out over the ground
     } else {
       for (let k = 0; k < 26; k++) { const a = Math.random() * 2 * Math.PI, up = Math.random(), s = reach * (0.5 + 0.9 * Math.random()); dust.send(x + r(), y + r() * 0.6, z + r(), s * Math.cos(a) * Math.sqrt(1 - up * up), s * (0.25 + up), s * Math.sin(a) * Math.sqrt(1 - up * up), reach * (0.22 + 0.2 * Math.random()), 2, at, 0.7 + 0.8 * Math.random()); }
       for (let k = 0; k < 18; k++) dust.send(x + 2 * r(), y + r(), z + 2 * r(), reach * 0.35 * r(), reach * (0.35 + 0.5 * Math.random()), reach * 0.35 * r(), reach * (0.25 + 0.2 * Math.random()), 1.5, at + 0.08, 3 + 3 * Math.random());
@@ -1281,6 +1286,33 @@ export class Wreck {
   /** Does fine dust lie there? Around a crater, where something came down, and on bare soil. */
   #dusty(x, z) { return this.marks.some((m) => !m.foam && Math.hypot(m.p[0] - x, m.p[2] - z) < 1.1 * m.r) || this.pits.some((p) => p.on && Math.hypot(p.x - x, p.z - z) < 2.4 * p.wide1); }
 
+  /** A tower that comes down: every floor that is pressed flat blows its air out of the windows below, with all the dust in it. The cloud swallows what falls, and where it hits the ground it runs along the streets, brighter and lower.
+   *  Measured in films of real ones: 25 floors are gone in 3.5 seconds, the cloud is half again as wide as the tower, and the wave along the ground does 10 to 15 meters a second. */
+  #holder = null; // the tower that has the air to itself, and until when
+  #thick(dt, live) {
+    const { older: a, newer: b } = this;
+    for (const q of live) {
+      if (!(q.tall > 16) || !(q.n > 600)) continue;
+      const f = q.falls ??= { much: 0, next: 0, low: 0 }, going = [];
+      let n = 0;
+      for (let k = 0; k < 40; k++) { const i = q.first + Math.floor(Math.random() * q.n), o = 8 * i, v = (b[o + 1] - a[o + 1]) / dt; if (b[o + 3] > 0.75 || b[o + 1] < -4000) continue; n++; if (v < -4 && v > -70) going.push(o); }
+      f.much += ((n ? going.length / n : 0) - f.much) * Math.min(1, dt / 0.25);
+      if (f.much < 0.05) continue;
+      if (f.much > 0.1 && !this.film && !(this.#holder && this.#holder.q !== q && this.#holder.until > this.clock)) { this.#holder = { q, until: this.clock + 5 }; if (this.clock > (f.box ?? -1)) { f.box = this.clock + 2; this.#cloud(q); } } // its dust needs all of the air there is, and keeps it until it is down
+      if ((f.next += dt) < 0.045 || !going.length) continue;
+      f.next = 0;
+      const [x, y, z] = q.at, low = Math.min(...going.map((o) => b[o + 1])), wide = Math.max(1.8, Math.min(6.5, 0.16 * q.size)), strong = Math.min(1, 0.45 + 1.8 * f.much);
+      for (let k = 0; k < 6; k++) { const o = going[Math.floor(Math.random() * going.length)], t = Math.atan2(b[o + 2] - z, b[o] - x) + 1.2 * (Math.random() - 0.5), out = 3 + 7 * Math.random(); this.#puff(b[o], b[o + 1], b[o + 2], wide * (0.6 + 0.6 * Math.random()), { dust: 0.85 * strong, soot: 0.012, tone: 0.1, swell: 1.5, v: [out * Math.cos(t), -5, out * Math.sin(t)] }, 0.8); }
+      for (let k = 0, left = 5; k < 50 && left > 0; k++) { // out of the windows of the floors that are next
+        const o = 8 * (q.first + Math.floor(Math.random() * q.n)), u = b[o] - x, w = b[o + 2] - z, r = Math.hypot(u, w), out = 15 + 12 * Math.random();
+        if (b[o + 3] !== 0 || r < 0.5 * q.size || b[o + 1] > low + 3 || b[o + 1] < low - 16 || b[o + 1] < y + 2) continue;
+        left--;
+        this.#puff(b[o] + u / r, b[o + 1], b[o + 2] + w / r, 1.5 + 0.8 * Math.random(), { dust: 0.9 * strong, soot: 0.01, tone: 0.1, v: [out * u / r, 0.5, out * w / r] }, 0.6);
+      }
+      if (low < y + Math.max(9, 0.3 * q.tall)) for (let k = 0; k < 6; k++) { const t = 2 * Math.PI * Math.random(), r = q.size * (0.7 + 0.5 * Math.random()), u = x + r * Math.cos(t), w = z + r * Math.sin(t), out = 11 + 10 * Math.random(); this.#puff(u, this.#floor(u, w, y) + 1.6, w, wide * (0.5 + 0.5 * Math.random()), { dust: 0.95 * strong, soot: 0.006, tone: 0.3, swell: 1.2, v: [out * Math.cos(t), 1.2, out * Math.sin(t)] }, 0.8); }
+    }
+  }
+
   /** What falls drags air and dust along, what burns gives off flames and smoke. Once per step. */
   #stir(dt) {
     const { smoke, older: a, newer: b } = this, L = this.blocks.look.image.data, at = this.#t1;
@@ -1295,6 +1327,7 @@ export class Wreck {
       if (m === LEAF) { if (Math.random() < 0.6) this.bits.burst(2, [b[o], b[o + 1], b[o + 2]], [0.4 * L[l], 0.4 * L[l + 1], 0.4 * L[l + 2]], null, v.map((x) => 0.5 * x), 1.5, 0.07, 0.2, LEAF, this.#floor(b[o], b[o + 2], b[o + 1]), at); continue; } // a crown loses leaves on the way down
       smoke.add([b[o], b[o + 1], b[o + 2]], 0.35 + 0.6 * Math.cbrt(bulk), { v: v.map((x) => 0.4 * x), dust: DUSTY.has(m) ? 0.14 : 0.05, tone: m === MADE.brick ? 0.85 : m === MADE.wood ? 0.35 : 0.05 });
     }
+    if (this.moving) this.#thick(dt, live);
     smoke.wild = smoke.wild > 0.02 ? smoke.wild * Math.exp(-dt / 0.7) : 0;
     smoke.fuel = this.#fires.some((f) => f.oil && at > f.from + 0.3 && at < f.until - 3) ? 1 : smoke.fuel > 0.02 ? smoke.fuel * Math.exp(-dt / 1.6) : 0;
     const all = this.#fires.length, few = Math.min(64, all), more = Math.min(6, all / Math.max(1, few)), hot = 9 * more ** 0.3 * (1 - 0.3 * Math.min(1, all / 60)), black = 0.9 * more ** 0.85 * (1 + 1.5 * Math.min(1, all / 60)), oily = 7 * more ** 0.8, first = Math.floor(Math.random() * all); // a house has hundreds of flames: every time some of them speak for all. The more of it burns, the less air is left for the flames: then it makes black smoke instead
@@ -1372,6 +1405,7 @@ export class Wreck {
   /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. */
   #air(p, boom = 0, least = 0) {
     const { smoke } = this, S = burns(boom), wide = Math.max(least, S && 10 + 1.6 * S), tall = Math.max(S && 12 + 1.8 * S, least && Math.min(160, 45 + 1.4 * least)); // over tanks it burns fifty meters high
+    if (this.#holder?.until > this.clock && boom < 17) return; // a tower comes down right now
     if (smoke.holds(p.x, p.y, p.z) && (smoke.on || (smoke.box.high >= 0.8 * tall && smoke.box.half >= 0.8 * wide))) return;
     let near = null, best = 30;
     for (const b of this.own) { const d = Math.hypot(p.x - b.at[0], p.z - b.at[2]) - b.size; if (d < best) { best = d; near = b; } }
@@ -1395,6 +1429,13 @@ export class Wreck {
 
   /** The same, but on a lake it is under the water: crumbs and sparks do not lie on it. */
   #bed(x, z, y) { const water = this.#swims(x, z); return water ? water.y - 1.5 : this.#footing(x, z, y); }
+  /** The ground itself, no matter what stands there, for what comes through a roof at y. */
+  #cellar(x, z, y) {
+    const l = this.#on(x, z)?.land, f = this.#floor(x, z, y), bare = l?.bare ? this.#landAt(x, z, { ...l, px: l.bare }) : null;
+    if (bare !== null) return Math.min(f, bare);
+    const home = this.town.near(x, z, 1)[0]?.home, tall = (home && this.town.plan(home)?.tall) || 0;
+    return Math.min(f, y > f - 3 ? f - tall : f);
+  }
   /** The ground below something that blows up. Where a house stands that the physics does not have yet, it takes the roof for the ground: not for somebody who hits its wall. */
   #footing(x, z, y) {
     const f = this.#floor(x, z, y), l = f > y + 2.5 ? this.#on(x, z)?.land : null;
@@ -2940,7 +2981,7 @@ export class Wreck {
   #crumbles(item, cooked = this.cooked.get(item.kind)) {
     const { kind, at, home, turn } = item, list = this.#missed(item), one = this.#owed.get(kind), now = performance.now();
     if (!cooked || !list.length || this.film || item.first !== undefined || (cooked.n > 5000 && now - (one?.t ?? list[0].t) < 2500)) return false;
-    const had = this.#halfway(kind), blows = [...(had?.item.blows ?? []), ...list].slice(-24), { look, n } = cooked, base = stood(look, at, turn), seed = [...kind].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 9973, 7), { pose, how, wait, tip, down, wide } = crumble({ look, base, blows: blows.map((q) => this.#bites(item, q)).map(({ p, reach, far }) => ({ p, reach: far ?? reach })), floor: (x, z) => this.#floor(x, z, at[1]), seed });
+    const had = this.#halfway(kind), blows = [...(had?.item.blows ?? []), ...list].slice(-24), { look, n } = cooked, base = stood(look, at, turn), seed = [...kind].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 9973, 7), { pose, how, wait, tip, down, wide } = crumble({ look, base, blows: blows.map((q) => this.#bites(item, q)).map(({ p, reach, far, to }) => ({ p, reach: far ?? reach, to })), floor: (x, z) => this.#floor(x, z, at[1]), seed });
     this.#felt.set(kind, now);
     this.#owed.delete(kind);
     if (down < 4) return false; // it only felt a breeze
@@ -3438,10 +3479,11 @@ export class Wreck {
   /** What blew up beside a house or a grove, and it does not know that yet. at: where it stands, size: how wide the trees are. */
   #missed({ kind, home, trees, at, size, tall }) {
     const past = this.#felt.get(kind) ?? -Infinity;
-    return this.film || (!home && !trees) ? [] : this.#blows.filter(({ p: [x, y, z], reach, t }) => t > past && y < at[1] + tall + reach && (home ? (within(home.out, x, z) ? 0 : beside(home.out, x, z)) : Math.hypot(x - at[0], z - at[2]) - size) < reach);
+    return this.film || (!home && !trees) ? [] : this.#blows.filter((q) => q.t > past && along(q).some(([x, y, z]) => y < at[1] + tall + q.reach && (home ? (within(home.out, x, z) ? 0 : beside(home.out, x, z)) : Math.hypot(x - at[0], z - at[2]) - size) < q.reach));
   }
   /** What blew up on the skin of a house, or right beside it, does so in its wall or its roof: the picture and the house we build are not on the inch the same, and a blow that comes late cannot find that out by itself. */
   #bites({ home, at, tall }, q) {
+    if (q.to) return q; // a line goes through the wall anyway
     const { p: [x, y, z], reach } = q, near = 0.5 * reach, top = at[1] + tall - 0.8, inside = Boolean(home?.out) && within(home.out, x, z); // on a steep street the roof in the picture may be yards higher than ours
     if (!home?.out || y > top + 0.8 + (inside ? Math.max(6, 1.1 * reach) : near) || y < at[1] - 3) return q;
     if (!inside && beside(home.out, x, z) > near) return q;
@@ -3454,7 +3496,7 @@ export class Wreck {
     this.#felt.set(item.kind, performance.now());
     this.#owed.delete(item.kind);
     if (list.length) { item.struck = performance.now(); item.waits = (item.waits ?? 0) + Math.min(8, list.length); }
-    if (list.length) this.worker.postMessage({ do: 'strike', first: item.first, list: list.slice(-8).map((q) => this.#bites(item, q)).map(({ p, reach, out, far, tear, lift }) => ({ p, reach, out, far, tear, lift })) });
+    if (list.length) this.worker.postMessage({ do: 'strike', first: item.first, list: list.slice(-8).map((q) => this.#bites(item, q)).map(({ p, reach, out, far, tear, lift, to, whirl, pull }) => ({ p, reach, out, far, tear, lift, to, whirl, pull })) });
   }
   #owed = new Map(); // houses something hit while there was no room for them in the physics: name -> { h, to, t, near: how close it was, tries }
   #nextOwed = 0;
@@ -3467,7 +3509,7 @@ export class Wreck {
   #ruined(name) { return this.aside.list.find((r) => r.item.flat && r.item.home && r.item.kind === name && (r.item.ruin || r.lost >= 0.5 * r.item.n)) ?? null; }
   /** One that lies aside, and there is no room for it: what the blows do to what is left of it. */
   #breaks(r, blows) {
-    const { item, look, site } = r, { kind, at, turn } = item, now = performance.now(), seed = [...kind].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 9973, 7), { pose, how, wait, tip, down } = crumble({ look, base: r.pose, blows: blows.map((q) => this.#bites(item, q)).map(({ p, reach, far }) => ({ p, reach: far ?? reach })), floor: (x, z) => this.#floor(x, z, at[1]), seed });
+    const { item, look, site } = r, { kind, at, turn } = item, now = performance.now(), seed = [...kind].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 9973, 7), { pose, how, wait, tip, down } = crumble({ look, base: r.pose, blows: blows.map((q) => this.#bites(item, q)).map(({ p, reach, far, to }) => ({ p, reach: far ?? reach, to })), floor: (x, z) => this.#floor(x, z, at[1]), seed });
     this.#felt.set(kind, now);
     this.#owed.delete(kind);
     if (down < 4) return;
@@ -3490,13 +3532,14 @@ export class Wreck {
   }
   /** Whoever stands within reach of something that blew up, and is not in the physics by then, gets its share as soon as there is room. seen: what the physics knew when it happened. */
   #hurts(bang, seen = Infinity) {
-    const { p: [x, y, z], reach } = bang;
-    for (const { home, part, name, far } of this.#targets({ x, y, z }, { boom: { reach: reach / 1.1 } })) {
+    const { reach } = bang, met = new Map();
+    for (const [x, y, z] of along(bang)) for (const q of this.#targets({ x, y, z }, { boom: { reach: reach / 1.1 }, all: bang.reach > 20 })) if (!(met.get(q.name)?.far <= q.far)) met.set(q.name, { ...q, x, y, z });
+    for (const { home, part, name, far, x, y, z } of met.values()) {
       const up = this.built.find((b) => b.kind === name && b.first !== undefined); // one that is still looking for room may not find any
       if (up) up.struck = performance.now(); // it may take a while until one sees that
-      if (up && up.stamp > seen) { const { p, reach: big, out, far: all, tear, lift } = this.#bites(up, bang); this.#felt.set(name, performance.now()); up.waits = (up.waits ?? 0) + 1; this.worker.postMessage({ do: 'strike', first: up.first, list: [{ p, reach: big, out, far: all, tear, lift }] }); } // it came a moment after that
+      if (up && up.stamp > seen) { const { p, reach: big, out, far: all, tear, lift, to, whirl, pull } = this.#bites(up, bang); this.#felt.set(name, performance.now()); up.waits = (up.waits ?? 0) + 1; this.worker.postMessage({ do: 'strike', first: up.first, list: [{ p, reach: big, out, far: all, tear, lift, to, whirl, pull }] }); } // it came a moment after that
       const ruin = !up && this.#ruined(name);
-      if (ruin) { this.#breaks(ruin, [{ p: bang.p, reach, far: bang.far }]); continue; }
+      if (ruin) { this.#breaks(ruin, [{ p: bang.p, reach, far: bang.far, to: bang.to }]); continue; }
       if (up || this.#owed.has(name) || (this.#ruins.has(name) && !this.#lies(name) && !this.#halfway(name))) continue;
       const top = this.#lots.get(home.id)?.top ?? this.#around(home);
       if (top === null || y < top + this.town.plan(home).tall + reach) this.#owed.set(name, { h: { home, part, name }, to: new Vector3(x, y, z), t: performance.now(), near: far / reach, tries: 0 });
@@ -3563,7 +3606,7 @@ export class Wreck {
     if (g) {
       const here = this.#undug.filter((q) => this.#on(q.x, q.z) === g && this.#known(q, this.#margin(q)));
       this.#undug = this.#undug.filter((q) => !here.includes(q));
-      for (const { x, y, z, reach } of here) this.#crater(x, z, blown(reach, y - this.#floor(x, z, y) - 0.13 * reach));
+      for (const { x, y, z, reach } of here) this.#crater(x, z, blown(Math.min(24, reach), y - this.#floor(x, z, y) - 0.13 * reach));
       return;
     }
     if (!this.#undug.length || now < this.#nextDig || this.#moving || this.film) return;
@@ -3658,6 +3701,8 @@ export class Wreck {
     if (this.cut()) return;
     const { arm } = this, boom = this.#boom(arm);
     if (arm.quake) return this.quake(ray, drone);
+    if (arm.laser) return this.#shines(arm, drone);
+    if (arm.twister) return this.#spins(arm, ray, drone);
     this.#anchor(drone.pos);
     const from = { pos: drone.pos.clone() }, look = { eye: ray.eye.clone(), dir: ray.dir.clone() }, aim = this.#aim(look.eye, look.dir) ?? (arm.row ? this.#in(this.#ahead(look.dir, drone) ?? drone.pos).clone() : null), bird = arm.row || arm.flare ? null : this.birds?.(look) ?? null, prey = !arm.row && aim && !bird ? this.prey?.(look) : null;
     const shot = arm.row ? null : arm.rocket ? this.#launches(look, from, arm, boom, bird, aim) : bird ? this.#leads(look, from, arm, boom, bird) : this.#release(look, from, arm, boom, aim, prey);
@@ -3756,6 +3801,8 @@ export class Wreck {
   #goesOff(shot) {
     const p = shot.at(shot.hit), now = performance.now(), { boom } = shot;
     shot.off = { p, v: shot.way(shot.hit), at: now };
+    if (shot.arm.hole) { this.#yawns(p, shot.arm); return; }
+    if (shot.arm.rod && !shot.small) { this.#bores(shot, p); return; }
     this.#air(new Vector3(...p), boom.reach);
     this.#bang({ p, ...boom });
     this.#early.push({ p, until: now + 2600 });
@@ -3763,6 +3810,175 @@ export class Wreck {
   }
   /** What it hit gets the blow. */
   #after({ off: { p, v }, arm: { mass, name, tons }, r, boom }) { const l = Math.hypot(...v) || 1; this.#ghost(p, v.map((x) => x / l), Math.min(140, l), { mass, r, boom, name: name ?? `${tons} TONS` }); }
+  /** A blow with a look of its own: along a line, or one nobody sees. */
+  #sends(bang) { const q = { ...bang, quiet: true }; this.#posted.push({ ...q, t: performance.now() }); this.worker.postMessage({ do: 'blast', ...q }); }
+  /** A cluster bomb opens on its way down. Every one that was in it falls by itself and goes off by itself. */
+  #splits(s) {
+    const p = s.at(), v = s.way(), { n, wide } = s.arm.split, long = Math.max(0.7, s.left), any = Math.random;
+    this.#loose.delete(s.id);
+    for (let k = 0; k < n; k++) { // as evenly as the seeds of a sunflower, and then a bit of luck
+      const a = 2.39996 * k + 0.5 * any(), far = wide * Math.sqrt((k + 0.5) / n) / long * (0.85 + 0.3 * any()), id = ++this.#ball;
+      this.#loose.set(id, new Thrown({ id, since: performance.now(), p, v: [0.9 * v[0] + far * Math.cos(a), v[1] + 5 * any() - 2, 0.9 * v[2] + far * Math.sin(a)], r: 0.1, arm: { ...s.arm, r: 0.1 }, boom: s.boom, small: true }));
+    }
+    this.#aloft = Math.max(this.#aloft, this.clock + rested.s + long + 2);
+    const mid = s.hit < Infinity ? s.at(s.hit) : [p[0] + v[0] * long, this.#floor(p[0], p[2], p[1]), p[2] + v[2] * long], half = 1.5 * wide + 9, b = this.smoke.box; // the air for all of them: each by itself would get a corner that only holds one cloud
+    if (!(this.smoke.on && b && b.half > 0.8 * half && this.smoke.holds(...mid))) this.#box(mid, half, 1.7 * half);
+    for (let k = 0; k < 14; k++) this.dust.send(...p, 9 * (any() - 0.5) + 0.6 * v[0], 6 * (any() - 0.5) + 0.6 * v[1], 9 * (any() - 0.5) + 0.6 * v[2], 1.1, 0.6, this.#t1, 0.9);
+    this.bits.burst(24, p, [0.3, 0.3, 0.3], null, v.map((x) => 0.7 * x), 12, 0.13, 0.25, MADE.sheet, this.#lands(p[0], p[2], p[1]), this.#t1);
+    this.told.pops?.(this.#out(_v.fromArray(p)).clone());
+  }
+  /** The rod is through all of it, from the roof into the ground, before anybody hears it. Then the ground under it goes up. */
+  #bores(shot, p) {
+    const { boom, arm } = shot, low = this.#cellar(p[0], p[2], p[1]), v = shot.way(shot.hit), l = Math.hypot(...v), to = [p[0], low, p[2]], id = ++this.#ball, sky = p.map((x, k) => x - v[k] / l * 2400);
+    this.sums.start({ name: arm.name, kg: arm.mass, v: l, id }, this.#t1);
+    this.#air(_v.fromArray(to), boom.reach, Math.max(24, 0.5 * (p[1] - low)));
+    if (p[1] > low + 4) this.#sends({ p, to: [to[0], low - 3, to[2]], reach: 11, out: 30, tear: 0.9, lift: [0, 3, 0] });
+    for (const [wide, color, long] of [[2.2, [1, 0.72, 0.42], 0.9], [0.4, [0.75, 0.55, 1], 3.2]]) { this.fire.beams.put(sky, to, { wide, color, long, clock: this.clock }); this.tape.note(this.clock, 'beam', sky, to, { wide, color, long }); }
+    this.fire.on = true;
+    for (let y = p[1]; y > low + 3; y -= 4) { this.dust.send(p[0], y, p[2], 16 * (Math.random() - 0.5), 2, 16 * (Math.random() - 0.5), 2.2, 2.6, this.#t1, 1.6); if (this.smoke.holds(p[0], y, p[2])) this.smoke.add([p[0], y, p[2]], 2.4, { dust: 0.9, heat: 0.5, swell: 9 }); }
+    this.flashes({ p, r: 16, light: 90, long: 0.2 });
+    this.#loose.set(id, new Thrown({ id, since: performance.now(), p: [to[0], low + 0.9, to[2]], v: [0, 0, 0], hit: 0.07, r: 0.15, arm, boom, small: true }));
+  }
+  /** The black hole that is there right now: { p, from, long, reach }, or null. */
+  void = null;
+  #yawns(p, { name, mass, hole: { reach, long } }) {
+    const at = [p[0], Math.max(p[1] + 5, this.#cellar(p[0], p[2], p[1]) + 15), p[2]], id = ++this.#ball;
+    this.sums.start({ name, kg: mass, v: 0, id }, this.#t1);
+    this.void = { p: at, from: this.clock, long, reach };
+    this.#air(_v.fromArray(at), 7, 0.9 * reach);
+    this.#needs({ x: p[0], z: p[2] }, 1000 * long + 4000);
+    this.tape.note(this.clock, 'hole', at, long, reach);
+    this.worker.postMessage({ do: 'hole', p: at, long, reach, eats: 3.4 });
+    const bang = { p, reach: 0.62 * reach, out: 2, tear: 0.3, quiet: true };
+    this.#blows.push({ ...bang, t: performance.now() });
+    this.#hurts(bang); // everybody around gets into the physics, as far as there is room, and then it pulls at them as well
+    this.told.hole?.(this.#out(_v.fromArray(at)).clone(), long);
+  }
+  /** What falls into it: dust in circles, faster and faster, and the light of its disk lies on everything around. */
+  #feeds() {
+    const h = this.void, t = this.clock - h.from, [x, y, z] = h.p, any = Math.random;
+    if (t > h.long + 0.5) { this.void = null; return; }
+    if (this.clock < (h.next ?? 0) || t > h.long) return;
+    h.next = this.clock + 0.05;
+    const k = Math.min(1, t / 2), far = h.reach * (0.25 + 0.6 * k);
+    this.flashes({ p: [x, y - 2, z], r: 16, light: 15 * k, long: 0.13 });
+    for (let i = 0; i < 6; i++) {
+      const a = 2 * Math.PI * any(), r = far * (0.35 + 0.65 * any()), c = Math.cos(a), s = Math.sin(a), up = 0.5 * r * (any() - 0.6), v = 0.95 * r;
+      if (this.smoke.holds(x + r * c, y + up, z + r * s)) this.smoke.add([x + r * c, y + up, z + r * s], 1 + 0.06 * far, { dust: 0.22 * k, tone: 0.3, v: [v * (-0.8 * c - 0.9 * s), -0.8 * up, v * (-0.8 * s + 0.9 * c)] });
+    }
+  }
+  /** How the black hole looks right now: { at: where in the scene, r: how wide the part is no light comes back from, t: for how many seconds it has been there }, or null. */
+  get dark() {
+    const h = this.void, t = h ? this.clock - h.from : 0;
+    if (!h || t < 0 || t > h.long + 0.1) return null;
+    const grows = Math.min(1, t / 1.6), ends = Math.max(0, Math.min(1, (h.long - t) / 0.35));
+    return { at: this.#out(_v.fromArray(h.p)).clone(), r: 3.1 * grows * (2 - grows) * ends, t };
+  }
+  /** Which way it pulls at a spot of the scene, in meters per second and second, into out. */
+  pulls(pos, out) {
+    const h = this.void, t = h ? this.clock - h.from : -1;
+    out.set(0, 0, 0);
+    if (!h || t < 0 || t > h.long) return out;
+    const q = this.#in(_v.copy(pos)), d = [h.p[0] - q.x, h.p[1] - q.y, h.p[2] - q.z], far = Math.hypot(...d) || 1, k = Math.max(0, 1 - far / (1.5 * h.reach)) * Math.min(1, t / 2);
+    return out.set(...d).transformDirection(this.group.matrixWorld).multiplyScalar(40 * k * k);
+  }
+
+  /** The tornado that is there right now: see gale() in twister.js, and since when, for how long. */
+  twister = null;
+  /** It touches down a little beside the spot one looks at, and goes where the cross goes. Once more, and another one takes its place. */
+  #spins({ name, twister: { r, v, long, speed } }, ray, drone) {
+    const me = this.#in(_w.copy(drone.pos)).clone(), d = ray.dir.clone().applyQuaternion(_q.setFromRotationMatrix(_inv)), flat = d.clone().setY(0).normalize(), aim = this.#aim(ray.eye, ray.dir) ?? me.clone().addScaledVector(flat, 180), side = Math.random() < 0.5 ? -1 : 1, x = aim.x + 30 * flat.x - 55 * side * flat.z, z = aim.z + 30 * flat.z + 55 * side * flat.x;
+    this.sums.start({ name, kg: 0, v: 0, id: ++this.#ball }, this.#t1);
+    this.twister = { x, z, r, v: 0, most: v, low: this.#cellar(x, z, aim.y + 30), high: 0, way: [0, 0], speed, from: this.clock, long, t: 0, there: 0 };
+    this.twister.high = this.twister.low + 300;
+    this.told.twister?.(long);
+  }
+  #gusts = [0, 0, 0];
+  /** Once per picture, while it is there: where it goes, and what it gets hold of. ray: where one looks. */
+  #twists(dt, ray, film) {
+    const s = this.twister, t = s.t = this.clock - s.from, now = performance.now(), { smoke } = this;
+    if (t > s.long || t < -0.5) { this.twister = null; this.fire.twister.show(null); if (!film) { this.worker.postMessage({ do: 'storm' }); this.tape.note(this.clock, 'calm'); this.told.twister?.(0); } return; }
+    s.there = Math.min(1, t / 3.2, (s.long - t) / 3);
+    s.v = s.most * Math.min(1, t / 3.5, (s.long - t) / 2.5) ** 0.7;
+    this.fire.twister.show(s);
+    this.fire.on = true;
+    if (film) return;
+    if (now > (s.looks ?? 0) && ray) { s.looks = now + 120; const at = this.#aim(ray.eye, ray.dir, false); if (at) s.to = [at.x, at.z]; }
+    if (s.to) { // it has a mind of its own, but it likes the cross
+      const a = s.to[0] - s.x, b = s.to[1] - s.z, far = Math.hypot(a, b) || 1, fast = s.speed * Math.min(1, 0.25 + far / 40), sway = 0.55 * Math.sin(0.9 * t) + 0.3 * Math.sin(2.3 * t + 1), u = (a - sway * b) / far * fast, w = (b + sway * a) / far * fast, k = 1 - Math.exp(-0.8 * dt);
+      s.way = [s.way[0] + (u - s.way[0]) * k, s.way[1] + (w - s.way[1]) * k];
+    }
+    s.x += s.way[0] * dt;
+    s.z += s.way[1] * dt;
+    s.low += (this.#cellar(s.x, s.z, s.low + 12) - s.low) * (1 - Math.exp(-2 * dt));
+    s.high = s.low + 300;
+    if (now > (s.says ?? 0)) { s.says = now + 30; this.worker.postMessage({ do: 'storm', at: { x: s.x, z: s.z, r: s.r, v: s.v, low: s.low, high: s.high, way: s.way } }); }
+    if (now > (s.noted ?? 0)) { s.noted = now + 90; this.tape.note(this.clock, 'twist', { x: s.x, z: s.z, r: s.r, low: s.low, there: s.there }); }
+    if (now > (s.takes ?? 0) && s.v > 30) { // the houses it is about to get to come into the physics, and whoever finds no room there comes down without it
+      s.takes = now + 260;
+      const p = new Vector3(s.x + 1.6 * s.way[0], s.low + 4, s.z + 1.6 * s.way[1]), bang = { p: [s.x, s.low + 5, s.z], reach: 0.85 * s.r, out: 9, tear: 0.3, quiet: true };
+      this.#needs(p, 4000);
+      if (!this.#known(p, 40)) this.#go(p.clone(), 1200, 40).catch(() => {});
+      for (const { home, far } of this.town.near(p.x, p.z, 1.7 * s.r).slice(0, 5)) { const part = this.town.part(home, p.x, p.z), name = `${home.id}/${part}`; if (this.town.plan(home) && !this.#there(name) && !this.#owed.has(name)) { this.#wake({ home, part, name }, p, far < s.r, 1500, 1); break; } }
+      if (now > (s.hits ?? 0)) { s.hits = now + 900; this.#blows.push({ ...bang, t: now }); if (this.#blows.length > 200) this.#blows.shift(); this.#hurts(bang); this.told.tears?.(this.#out(_v.set(s.x, s.low + 1, s.z)).clone(), s.r); }
+      this.#air(_v.set(s.x, s.low + 8, s.z), 0, 62);
+    }
+    if (now > (s.dusts ?? 0) && s.v > 20) {
+      s.dusts = now + 45;
+      for (let i = 0; i < 9; i++) {
+        const a = 2 * Math.PI * Math.random(), r = s.r * (0.5 + 1.5 * Math.random()), p = [s.x + r * Math.cos(a), s.low + 1 + 14 * Math.random() ** 2, s.z + r * Math.sin(a)], v = gale(s, p, this.#gusts).map((q) => 0.5 * q);
+        if (smoke.holds(...p)) smoke.add(p, 2.2 + 3 * Math.random(), { dust: 0.34, tone: 0.55, v });
+      }
+    }
+  }
+  /** How the wind blows at a spot of the scene, into out, or null: there is none. */
+  wind2(pos, out) {
+    const s = this.twister;
+    if (!s || s.v < 5) return null;
+    const q = this.#in(_v.copy(pos));
+    if (Math.hypot(q.x - s.x, q.z - s.z) > 260 || q.y > s.high) return null;
+    return out.set(...gale(s, [q.x, q.y, q.z], this.#gusts)).applyQuaternion(_q.setFromRotationMatrix(this.group.matrixWorld));
+  }
+
+  #ray = null; // the beam that cuts: { until, next, told, arm }
+  /** A beam out of the drone that cuts whatever the cross is on, as long as it shines. Once more, and it shines longer. */
+  #shines(arm) {
+    this.#ray = { until: performance.now() + 1000 * arm.laser, next: 0, told: 0, arm, since: this.#ray?.since ?? performance.now() };
+    this.sums.start({ name: arm.name, kg: 0, v: 0, id: ++this.#ball }, this.#t1);
+    this.told.laser?.(arm.laser);
+  }
+  /** Once per picture. ray: where one looks. */
+  #cuts(ray, drone) {
+    const r = this.#ray, now = performance.now(), { beams } = this.fire;
+    if (now > r.until || !ray || !this.on) { this.#ray = null; this.worker.postMessage({ do: 'ray' }); beams.off('laser', this.clock); this.tape.note(this.clock, 'dark'); return; }
+    if (now < r.next) return;
+    r.next = now + 15;
+    const from = this.#in(_w.copy(drone.pos)).clone(), d = ray.dir.clone().applyQuaternion(_q.setFromRotationMatrix(_inv)), at = this.#aim(ray.eye, ray.dir), end = at?.clone() ?? this.#in(_v.copy(ray.eye)).clone().addScaledVector(d, 1800);
+    from.addScaledVector(d, 0.1).addScaledVector(_up, -0.5);
+    const a = from.toArray(), b = end.toArray(), way = end.clone().sub(from).normalize();
+    beams.put(a, b, { wide: 0.1, color: [1, 0.2, 0.05], clock: this.clock, name: 'laser' });
+    this.fire.on = true;
+    if (!at) { this.worker.postMessage({ do: 'ray' }); return; }
+    const deep = at.clone().addScaledVector(way, 120), low = this.#footing(b[0], b[2], b[1]);
+    if (deep.y < low - 1) deep.copy(at).addScaledVector(way, Math.max(0.6, (at.y - low + 1) / Math.max(0.02, -way.y)));
+    const p = at.clone().addScaledVector(way, -0.8).toArray(), to = deep.toArray();
+    this.worker.postMessage({ do: 'ray', p, to, reach: 1.5, out: 1.8, eats: 0.42 });
+    if (now > r.told) { // who is not in the physics yet gets there, and the sparks fly
+      r.told = now + 110;
+      const bang = { p, to, reach: 1.5, out: 1.8, tear: 0.95, quiet: true };
+      this.#needs({ x: b[0], z: b[2] }, 2500);
+      this.#blows.push({ ...bang, t: now });
+      if (this.#blows.length > 200) this.#blows.shift();
+      this.#hurts(bang);
+      this.#air(_v.copy(at), 7);
+      if (this.smoke.holds(...b)) this.smoke.add(b, 0.9, { heat: 1.1, soot: 0.5, dust: 0.1, v: [0, 3, 0], swell: 3 });
+      this.fire.land(_v.copy(at));
+      this.fire.embers.burst(34, b, 0.25, way.toArray().map((x) => -7 * x), 9, 0.4, 0.03, 1.5, this.#lands(b[0], b[2], b[1]), this.#t1, 1.3);
+      this.flashes({ p: a.map((x, k) => b[k] - 0.5 * way.getComponent(k)), r: 5, light: 26, long: 0.14 });
+      this.tape.note(this.clock, 'laser', a, b);
+      this.told.burns?.(this.#out(_v.fromArray(b)).clone());
+    }
+  }
   #posted = []; // what was told to blow up, and the physics has not said yet that it did: { p, reach, ..., t }
   /** A ball nobody sees brings a blow to a spot. d: which way it comes. What blows up does so right there: whatever it hit may be gone by now, and then it would fly on. */
   #ghost(p, d, speed, { mass, r, boom, name }) {
@@ -3877,15 +4093,23 @@ export class Wreck {
       hit = path.length() / 155;
       v.fromArray(toward(from.toArray(), spot.toArray(), hit));
     }
+    if (arm.rod) { // a pole of tungsten from orbit: it comes straight down at two miles a second, through the roof over what one aims at
+      const way = dir.clone().applyQuaternion(_q.setFromRotationMatrix(_inv)).setY(0).normalize(), spot = (to ?? from.clone().addScaledVector(way, 60)).clone().addScaledVector(way, 2), up = this.world.floorAt(...((q) => [q.x, q.z])(this.#out(_v.copy(spot))));
+      if (Number.isFinite(up)) spot.y = Math.max(spot.y, this.#in(this.#out(_v.copy(spot)).setY(up)).y);
+      hit = 0.5;
+      from.copy(spot).add(_w.set(70, 1700, -45));
+      v.fromArray(toward(from.toArray(), spot.toArray(), hit));
+    }
     const id = ++this.#ball, shot = new Thrown({ id, since: performance.now(), p: from.toArray(), v: v.toArray(), hit, r, arm, boom });
     this.#loose.set(id, shot);
     if (arm.name === 'METEOR') { this.fire.comet(id, from.toArray(), r, this.clock); this.told.falls?.(hit); }
+    if (arm.rod) this.told.falls?.(hit);
     return shot;
   }
 
   /** The physics takes it over, wherever it is by now. aim: what it goes for. */
   #pass(shot, aim, prey) {
-    if (shot.rocket) return; // it goes all the way by itself
+    if (shot.rocket || shot.arm.rod || shot.arm.split || shot.arm.hole || shot.small) return; // it goes all the way by itself
     const { id, r, arm, boom, left } = shot, name = arm.name ?? `${arm.tons} TONS`;
     if (!this.#loose.has(id)) return; // it lies there already
     if (boom && !shot.off && left < shot.stop + 2 * AHEAD) this.#goesOff(shot); // too close: the physics would not catch it before it is in the ground
@@ -4018,7 +4242,7 @@ export class Wreck {
 
   /** The real houses something thrown at a spot can break: the one that is hit, and for what blows up all around it, the closest first. */
   #targets(p, arm) {
-    const boom = this.#boom(arm), reach = boom ? boom.reach * 1.1 : 2.5, many = boom ? (boom.reach > 15 && this.fine ? 8 : 5) : 1, out = [];
+    const boom = this.#boom(arm), reach = boom ? boom.reach * 1.1 : 2.5, many = arm.all ? 60 : boom ? (boom.reach > 15 && this.fine ? 8 : 5) : 1, out = [];
     for (const { home, far: off } of this.town.near(p.x, p.z, reach)) {
       if (off < 1 && !boom && !this.#meant(home, p)) continue;
       const shape = this.town.plan(home), c = Math.cos(shape.turn), s = Math.sin(shape.turn), u = (p.x - home.x) * c - (p.z - home.z) * s, v = (p.x - home.x) * s + (p.z - home.z) * c;
@@ -4149,6 +4373,8 @@ export class Wreck {
     this.#before = new Map();
     this.#balls.clear();
     this.#lively = [];
+    this.void = this.#ray = this.twister = null;
+    this.fire.twister.show(null);
     if (!aside) { this.#blows = []; this.#felt.clear(); this.#owed.clear(); this.#undug = []; }
     for (const mesh of this.#parts.values()) this.group.remove(mesh);
     this.#parts.clear();
@@ -4587,7 +4813,9 @@ export class Wreck {
   /** What is written down beside the physics. */
   #noted({ t, what, with: w }) {
     if (what === 'strike') { this.raid = { flight: w[0], from: t - RUN.first }; this.#says.strike?.(this.raider()); return; }
-    if (what === 'burn') { if (t + w[1] > this.clock) this.#fires.push({ i: w[0], from: t, until: t + w[1], r: w[2], oil: w[3], up: w[4], off: w[5] }); else this.#char(w[0]); } else if (what === 'air') this.#box(...w); else if (what === 'comet') this.fire.comet(...w, t); else this.#says[what]?.(...w);
+    if (what === 'burn') { if (t + w[1] > this.clock) this.#fires.push({ i: w[0], from: t, until: t + w[1], r: w[2], oil: w[3], up: w[4], off: w[5] }); else this.#char(w[0]); } else if (what === 'air') this.#box(...w);
+    else if (what === 'twist') { this.twister = { ...this.twister, from: t - (this.twister?.t ?? 0), long: 1e9, most: 0, way: [0, 0], ...w[0] }; this.twister.t = this.clock - (this.twister.born ??= t); this.fire.twister.show(this.twister); this.fire.on = true; } else if (what === 'calm') { this.twister = null; this.fire.twister.show(null); }
+    else if (what === 'beam') { this.fire.beams.put(w[0], w[1], { ...w[2], clock: t }); this.fire.on = true; } else if (what === 'laser') { this.fire.beams.put(w[0], w[1], { wide: 0.1, color: [1, 0.2, 0.05], clock: t, name: 'laser' }); this.fire.on = true; } else if (what === 'dark') this.fire.beams.off('laser', t); else if (what === 'hole') this.void = { p: w[0], from: t, long: w[1], reach: w[2] }; else if (what === 'comet') this.fire.comet(...w, t); else this.#says[what]?.(...w);
   }
 
   /** Goes to another moment: from the beginning, and quickly through all that happened until then. The dust of the last second or two is really blown up, so the air is not clean there. */
@@ -4731,6 +4959,7 @@ export class Wreck {
     this.#pay();
     this.#digs2();
     this.#relieve();
+    let seeks = 7; // so many of a whole swarm look for their ground in one picture
     for (const s of this.#loose.values()) {
       if (s.off) { if (!s.busy) this.#loose.delete(s.id); continue; } // everybody has seen it. What it broke is still to come
       if (now - s.since > 1000 * (Math.min(s.hit, 60) + 25) && !s.sent && !s.busy) { this.#loose.delete(s.id); continue; }
@@ -4739,11 +4968,16 @@ export class Wreck {
       if (s.past && now > s.past) { s.past = 0; this.#ends(s); }
       s.step(dt);
       if (s.rocket) this.#jets(s, s.at(), dt);
+      if (s.arm.split && !s.small && !s.off && (s.left < 0.25 || (s.hit < Infinity && s.at()[1] - s.at(s.hit)[1] < s.arm.split.high && s.t > 0.35))) { this.#splits(s); continue; }
+      if (s.small && s.hit === Infinity && seeks-- > 0) this.#ends(s);
       if (s.waits) s.stuck ??= now;
       if (s.stray ? s.left <= 0 : s.waits && now - s.stuck > 5000) this.#arrives(s); else if (s.due) this.#goesOff(s);
     }
     if (hand?.kind.tough) this.#clearing(hand); else if (hand) { this.#heading(hand); this.#rattle(hand); }
     if (hand) this.#close(hand);
+    if (this.#ray) this.#cuts(ray, drone);
+    if (this.void) this.#feeds();
+    if (this.twister) this.#twists(dt, ray, film);
     this.#share(dt);
     this.load = this.#awake && !this.#dozes ? dt / wall * (0.12 * (1.9 + this.#here / 18000) + 0.1) : 0;
     const asks = { wall, dt, p: hand && this.#in(hand.pos).toArray(), v: hand && _v.copy(hand.vel).applyQuaternion(_q.setFromRotationMatrix(_inv)).toArray(), wide: hand?.kind.hole ?? 0.24 };

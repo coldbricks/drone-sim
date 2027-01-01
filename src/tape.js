@@ -1,6 +1,8 @@
 // What happened, so one can watch it again: every step of the physics as it came, with only what moved in it, and beside it what was thrown, what stood there, and where the drone and the camera were.
 // No picture in here. wreck.js runs a tape through the same code as the real thing, so dust, fire and noise come by themselves.
-const N = 32768, HIDDEN = -5000; // things there can be (smash.wgsl.js), and how low those lie that are not there
+import { SIZES } from './smash.wgsl.js';
+
+const N = SIZES.things, HIDDEN = -5000; // things there can be: a strong card has twice as many. And how low those lie that are not there
 const GRAIN = 1 / 64; // finer steps go together, in seconds
 const LEAD = 2.2; // so many seconds before it begins are kept, too: the way there
 const PLACE = 4e-4, TURN = 4e-4; // what moved less stays where it was: meters, and parts of a turn

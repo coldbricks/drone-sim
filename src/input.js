@@ -57,7 +57,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.metaKey) this.#down.clear(); // a Mac never says when the others are let go while that one is down
       if (e.ctrlKey || e.altKey || e.metaKey || (typing(e) && e.code !== 'Escape')) return;
-      if (DRONE[e.code]) { this.#down.add(e.code); e.preventDefault(); } else if (ACTIONS[e.code]) { e.preventDefault(); if (!e.repeat || ACTIONS[e.code] === 'earlier' || ACTIONS[e.code] === 'later') act(ACTIONS[e.code]); }
+      if (DRONE[e.code]) { this.#down.add(e.code); e.preventDefault(); } else if (ACTIONS[e.code]) { const what = e.shiftKey && e.code === 'KeyM' ? 'arms' : ACTIONS[e.code]; e.preventDefault(); if (!e.repeat || what === 'earlier' || what === 'later') act(what); }
     });
     addEventListener('keyup', (e) => this.#down.delete(e.code));
     addEventListener('blur', () => this.#down.clear());

@@ -10,7 +10,7 @@ const LAST = COLORS - 4, SPILL = COLORS - 1; // whose turn it is: up to LAST the
 const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000, AIRY = 0x400000, SWAYS = 0x800000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: (MOST + WIRES) * 64, marks: MOST * 20 + WIRES * 4, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
-const LAND = 12, BLAST = LAND + 4 * PLACES, END = BLAST + 12 + BIG, AT = { big: BLAST + 12, rope: END, tune: END + 4, room: END + 12, late: END + 28, base: END + 32, tears: END + 36, seas: END + 40, all: END + 40 + 4 * Math.ceil(PLACES / 4) }; // where what is in `now`, see Now in smash.wgsl.js
+const LAND = 12, BLAST = LAND + 4 * PLACES, END = BLAST + 24 + BIG, AT = { storm: BLAST + 16, big: BLAST + 24, rope: END, tune: END + 4, room: END + 12, late: END + 28, base: END + 32, tears: END + 36, seas: END + 40, all: END + 40 + 4 * Math.ceil(PLACES / 4) }; // where what is in `now`, see Now in smash.wgsl.js
 const WET = 65536, NOWHERE = [0, 0, 0, 0]; // the bed of a lake is written so much higher into the map: one number says both
 const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things']);
 const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'guys', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
@@ -419,8 +419,10 @@ export class Smash {
   /** The lowest ground there is anywhere. */
   get low() { return this.#land.reduce((m, l, k) => (l[3] ? Math.min(m, this.#lows[k]) : m), Infinity); }
 
-  /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. only: [from, to], just these things feel it, or everybody. */
-  burst(p, reach, v, out, tear = 0.55, over = -1e6, only = [0, 0]) { this.#blast = [...this.#near(p), reach, ...v, out, tear, over, ...only]; }
+  /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. only: [from, to], just these things feel it, or everybody. to: it bursts along a whole line from p to there. whirl: how fast it goes around, in meters per second. pull: what is heavy feels it just as much as what is light. */
+  burst(p, reach, v, out, tear = 0.55, over = -1e6, only = [0, 0], { to = null, whirl = 0, pull = false } = {}) { this.#blast = { is: [...this.#near(p), reach, ...v, out, ...only, whirl, pull ? 1 : 0, ...(to ? [...this.#near(to), 1] : [0, 0, 0, 0])], tears: [tear, over] }; }
+
+  storm = null; // a tornado: { x, z, r, v, low, high, way: [x, z] }, see gale()
 
   /** Another stage on the same graphics card, with its own things and ground. */
   twin() { const s = new Smash(this.device); Object.assign(s, { programs: this.programs, kinds: this.kinds, wide: this.wide }); s.#join(); return s; }
@@ -455,8 +457,9 @@ export class Smash {
     f[11] = tune.calm;
     f.set(this.#land.flatMap(([x, z, cell, is]) => [x - this.mid[0], z - this.mid[1], cell, is]), LAND);
     f.set(this.seas.map((y) => y ?? -1e6), AT.seas);
-    f.set([...(this.#blast?.slice(0, 8) ?? new Array(8).fill(0)), ...(this.#blast?.slice(10) ?? [0, 0]), 0, 0], BLAST);
-    f.set([...(this.#blast?.slice(8, 10) ?? [0, 0]), ...this.tune.bars], AT.tears);
+    f.set(this.#blast?.is ?? new Array(16).fill(0), BLAST);
+    { const s = this.storm, m = s && this.#near([s.x, 0, s.z]); f.set(s ? [m[0], m[2], s.r, s.v, s.low, s.high, ...s.way] : new Array(8).fill(0), AT.storm); }
+    f.set([...(this.#blast?.tears ?? [0, 0]), ...this.tune.bars], AT.tears);
     u.set(big, AT.big);
     f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], AT.rope);
     u.set(room, AT.room);

@@ -125,6 +125,17 @@ every 0.4 seconds. That made 3,375 explosions. Not one of them got lost, and the
 **Shoot down a plane.** Point the cross at one and it gets a frame: the weapon goes to where the plane will be, and a **MISSILE** chases it. The plane comes apart where it was hit. Nose, wings and tail each fly on by their own shape and weight, burning,
 with a trail of smoke, and do to a house what something that heavy does. Everybody gets out: count the parachutes. The same missile works on buildings. START OVER puts the planes back into the sky.
 
+**Six more weapons.** The list opens with Shift + M, or a click on the name in the bar.
+
+| | |
+|---|---|
+| **CLUSTER** | One bomb that opens on its way down into 26. A whole row of houses |
+| **LASER** | Cuts for five seconds. Drag the cross through a tower, and what is above the cut comes down |
+| **ROD** | A tungsten pole out of orbit, two miles a second. Through every floor of a skyscraper, from the roof into the cellar |
+| **THE BIG ONE** | Twenty-one thousand pounds. The whole block, and a mushroom cloud |
+| **BLACK HOLE** | Seven seconds. It bends the light the way Einstein has it, with a glowing disk around it, and takes the houses |
+| **TORNADO** | Two hundred miles an hour, for half a minute. It follows the cross, and trees circle in it |
+
 **The smoke stays.** Bomb five places and there is a cloud over every one of them, drifting with the wind, for more than half a minute.
 
 **Skyscrapers, too.** One meteor tears a gash over a dozen floors. The second one is too much: what is left there buckles, everything above tips toward the hole, comes down floor by floor and takes the rest along, in a cloud of
@@ -422,6 +433,7 @@ No controller? The keyboard and mouse do everything, and **K** shows all keys.
 | Throw it at the cross, or cut the ball on the cable loose | RB | Click, space |
 | Slow motion | Hold LB | T |
 | What to throw | D-pad left, right | M |
+| All weapons, as a list | | Shift + M |
 | Build something: once to see it, again to put it there | A | B, or click |
 | What to build, while it is see-through | D-pad left, right | Wheel, [ ] |
 | Everything explodes, or only bombs | | F6 |
@@ -548,7 +560,7 @@ smaller shadow maps.
 | VR | `vr.js` both eyes and both hands, `seat.js` where one sits, `cabin.js` screen, menu and labels, `board.js` what is written on, `wishes.js` how one likes to see it, `slices.js` work on the side, only when there is time for it, `readback.js` numbers from the graphics card without waiting for it |
 | Light | `air.js` sun and sky, `clock.js` which sun when, `sunfit.js` reads the sun off the pictures, `light.js` shadows, `finish.js` the last steps of a picture, `snow.js` |
 | Heat | `heat.js` temperatures and palettes |
-| The sky | `storms.py` gets NOAA's radar pictures, `storms.js` knows what their colors mean, `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `skyhigh.js` what happens when one is hit, `skyfall.js` and `downed.js` how its parts fall, `chutes.js` the parachutes, `rocket.js` how a missile flies, `puffs.js` the smoke behind it, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `voice.js` and `phrases.js` yours, `bank.js` new sentences out of old ones, `glass.js` the head-up display, `skylist.js` the window. `made.js` makes a sky up, `tracon.js` is the controller who works it, `wings.js` how the planes fly, `roster.js` who they are, `clearances.js` what is said, `news.js` flies the helicopter of the news. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
+| The sky | `storms.py` gets NOAA's radar pictures, `storms.js` knows what their colors mean, `skies.js` holds it together, `traffic.js` where the planes are between two reports, `planes.js` draws them, `skyhigh.js` what happens when one is hit, `skyfall.js` and `downed.js` how its parts fall, `chutes.js` the parachutes, `rocket.js` how a missile flies, `puffs.js` the smoke behind it, `beams.js` laser and light trail, `twister.js` the tornado, `tags.js` and `letters.js` what is written next to them, `sky.js` whose air it is and who complains, `walls.js` the glass, `radio.js` the voice, `voice.js` and `phrases.js` yours, `bank.js` new sentences out of old ones, `glass.js` the head-up display, `skylist.js` the window. `made.js` makes a sky up, `tracon.js` is the controller who works it, `wings.js` how the planes fly, `roster.js` who they are, `clearances.js` what is said, `news.js` flies the helicopter of the news. The server asks for all of it in `sky.py`. `tools/planes.mjs` makes the planes |
 | Traffic | `roads.py` asks for the maps and counts, `roads.js` makes lanes and lights of them, `drivers.js` who drives and how, `calls.js` who comes when something blows up, `ways.js` how they get there, `sirens.js` what one hears of it, `commute.js` and `roads-worker.js` their thread, `cars.js` draws them, `roadway.js` holds it together, `operator.js` the page of whoever watches, `lots.js` who is parked where, `crash.js` where a car becomes a heap of parts |
 | Rescue | `rescue.js` the rules, `search.js` the game, `animals.js` the animals |
 | Wreck | `plans.js` what can be built, `real.js` how a real building is built, `church.js` a church, `spans.js` a bridge, `tanks.js` oil tanks and silos, `landmarks.js` those with a plan of their own, `kit.js` what it is all built with, `glue.js` where it holds together, `smash.wgsl.js` the physics, `smash.js` feeds it, `settle.js` lets a building find its rest, `desk.js` who waits for which answer, `wreck.js` what one sees of it, `blocks.js`, `goods.js` furniture and cars, `pits.js` craters, `skins.js`, `smoke.js`, `wash.js` what the propellers do to the air, `fire.js`, `dust.js`, `ears.js` what one hears, `wreck-worker.js` and `cook-worker.js` the threads beside the picture, `steady.js` even movement |

@@ -339,7 +339,7 @@ const coldbricksThemes = (() => {
 <div class="window strip" id="wreck" hidden>
  <span class="group"><button data-act="kindBack" aria-label="What to build: the one before"><kbd data-key="[" data-pad="" data-pick="◀" data-game="◀"></kbd><i>◀</i></button><button data-act="build" id="kind"></button><button data-act="kind" aria-label="What to build: the next one"><kbd data-key="]" data-pad="" data-pick="▶" data-game="▶"></kbd><i>▶</i></button></span>
  <button data-act="build"><kbd data-key="B" data-pad="A"></kbd>BUILD</button><button data-act="throw"><kbd data-key="CLICK" data-pad="RB" data-game="RT"></kbd><span id="throwing">THROW</span></button>
- <span class="group"><button data-act="lighter" aria-label="What to throw: the one before"><kbd data-key="−" data-pad="◀" data-pick="" data-game="▼"></kbd><i>◀</i></button><button data-act="heavier"><kbd data-key="M" data-pad="▶" data-pick="" data-game="▲"></kbd><span id="mass"></span></button></span>
+ <span class="group"><button data-act="lighter" aria-label="What to throw: the one before"><kbd data-key="−" data-pad="◀" data-pick="" data-game="▼"></kbd><i>◀</i></button><button data-act="arms" title="All of them (Shift + M)"><span id="mass"></span></button><button data-act="heavier" aria-label="What to throw: the next one"><kbd data-key="M" data-pad="▶" data-pick="" data-game="▲"></kbd><i>▶</i></button></span>
  <button data-act="again"><kbd data-key="⌫" data-pad="X"></kbd>BACK UP</button><button data-act="slow" id="slow"><kbd data-key="T" data-pad="LB" data-game="LT"></kbd>SLOW</button><button data-act="hot" id="hot" title="Everything explodes: balls, cars, trees, houses"><kbd data-key="F6" data-pad=""></kbd>EXPLOSIVE</button><button data-act="dares"><kbd data-key="F4" data-pad=""></kbd><span id="dareCount">DARES</span></button><button data-act="sound" id="sound"><kbd data-key="J" data-pad=""></kbd>SOUND</button><button data-act="clear"><kbd data-key="Z" data-pad=""></kbd>CLEAR</button><button data-act="over" title="Everything stands again, and the drone is back at the start"><kbd data-key="F10" data-pad=""></kbd>START OVER</button><button data-act="replay" id="again2"><kbd data-key="P" data-pad="HOLD X"></kbd>WATCH AGAIN</button>
 </div>
 <canvas id="onair" aria-label="What the news says about it" hidden></canvas>
@@ -406,6 +406,10 @@ const coldbricksThemes = (() => {
  <p class="small">A round goes from the first throw until everything stands up again. The bill is what it would take to have it all back new.</p>
 </div></aside>
 
+<aside class="window" id="arms" hidden><div class="title"><span>WEAPONS</span><button data-act="back" title="Esc">×</button></div><div class="body">
+ <ul id="armList"></ul>
+</div></aside>
+
 <aside class="window" id="fleet" hidden><div class="title"><span>DRONES</span><button data-act="back" title="Esc">×</button></div><div class="body">
  <ul id="fleetList"></ul>
  <h2>YOUR OWN</h2>
@@ -464,7 +468,8 @@ const coldbricksThemes = (() => {
  <tr><td>Zoom</td><td>D-pad up, down</td><td>+ −</td></tr>
  <tr><td>Throw it at the cross</td><td>RB</td><td>Click, space</td></tr>
  <tr><td>Slow motion</td><td>Hold LB</td><td>T</td></tr>
- <tr><td>What to throw: balls, a bomb, a meteor, an earthquake</td><td>D-pad left, right</td><td>M</td></tr>
+ <tr><td>What to throw: balls, bombs, a meteor, a missile, a laser, a tornado and more</td><td>D-pad left, right</td><td>M</td></tr>
+ <tr><td>All weapons, as a list</td><td></td><td>Shift + M</td></tr>
  <tr><td>What to build, once A was pressed</td><td>D-pad left, right</td><td>Wheel, [ ]</td></tr>
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
  <tr><td>Everything explodes, or only bombs do</td><td></td><td>F6</td></tr>
@@ -490,7 +495,8 @@ const coldbricksThemes = (() => {
  <tr><td>Up, down</td><td>RB, LB</td><td>E, Q</td></tr>
  <tr><td>Throw it at the cross</td><td>RT</td><td>Click, space</td></tr>
  <tr><td>Slow motion</td><td>Hold LT</td><td>T</td></tr>
- <tr><td>What to throw: balls, a bomb, a meteor, an earthquake</td><td>D-pad up, down</td><td>M</td></tr>
+ <tr><td>What to throw: balls, bombs, a meteor, a missile, a laser, a tornado and more</td><td>D-pad up, down</td><td>M</td></tr>
+ <tr><td>All weapons, as a list</td><td></td><td>Shift + M</td></tr>
  <tr><td>What to build</td><td>D-pad left, right</td><td>Wheel, [ ]</td></tr>
  <tr><td>Build it: once to see it, again to put it there</td><td>A</td><td>B, or click</td></tr>
  <tr><td>Everything explodes, or only bombs do</td><td></td><td>F6</td></tr>

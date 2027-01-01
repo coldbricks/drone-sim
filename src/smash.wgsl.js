@@ -21,7 +21,8 @@ struct Now { // the same for all steps of one go
   stiff: f32, grow: f32, fade: f32, settle: u32, // how stiff a joint is to begin with, how fast things get stiffer, how fast they forget that, 1 while a new building finds its rest
   push: vec4f, // gravity, and an earthquake; how much of a small swing dies in every step
   land: array<vec4f, PLACES>, // pictures of the ground, wherever something breaks: x and z of the corner, size of a cell, 1 if it is there
-  blast: array<vec4f, 3>, // where and how far, which way and how fast, and who feels it: from one thing up to another, or everybody
+  blast: array<vec4f, 4>, // where and how far, which way and how fast, then who feels it: from one thing up to another, or everybody, how fast it whirls, and whether it pulls like a weight does, and last where it ends when it is a line
+  storm: array<vec4f, 2>, // a tornado: where its middle is, how wide its core is and how fast the wind goes there, then how high the ground is, how high it reaches, and how fast all of it moves
   big: array<vec4u, ${S.big / 4}>, // what is too large for the cells, or too heavy for its neighbors. Whatever finds no place here is looked for in the cells like everything else
   rope: vec4f, // which thing hangs, how long; how many colors get a turn of their own; how far to go past the balance
   tune: vec4f, // stiffness to begin with and at most, how much force is remembered, how fast forces learn
@@ -135,10 +136,19 @@ fn front(t: Thing, a: mat3x3f, way: vec3f) -> f32 { if (t.ball > 0.) { return 3.
   }
   let quick = max(length(m.l.xyz) + length(m.a.xyz) * length(t.half), 0.);
   if (now.blast[0].w > 0. && i > 1u && feels(i)) { // something burst here: it throws everything around it out of the way
-    let d = x.p.xyz - now.blast[0].xyz; let far = length(d); let k = 1. - far / now.blast[0].w;
+    let d = x.p.xyz - heart(x.p.xyz); let far = length(d); let k = 1. - far / now.blast[0].w;
     if (k > 0.) { // pressure is a force for every square meter: a sheet of drywall is gone long before a pillar moves
       let light = sqrt(150. * front(t, a, d / max(far, 1e-3)) / t.mass); let gets = select(clamp(light, .8, 2.6), clamp(light, .08, 1.), t.ball > 0.) * select(1., .6, (t.kind & 0x800000u) != 0u); // the wind goes through a mast
-      m.l = vec4f(m.l.xyz + k * gets * (now.blast[1].xyz * select(0., 1., d.y >= now.tears.y) + now.blast[1].w * d / (far + .2)), m.l.w); motion[i] = m;
+      if (now.blast[2].w > 0.) { // what pulls like a weight does that to a pillar just like to a sheet of paper, and holds back whatever flies past it
+        m.l = vec4f(m.l.xyz * (1. - .06 * k) + k * (now.blast[1].xyz + now.blast[1].w * d / (far + .2) + now.blast[2].z * vec3f(d.z, 0., -d.x) / (far + .2)), m.l.w); motion[i] = m;
+      } else {
+      m.l = vec4f(m.l.xyz + k * gets * (now.blast[1].xyz * select(0., 1., d.y >= now.tears.y) + now.blast[1].w * d / (far + .2) + now.blast[2].z * vec3f(d.z, 0., -d.x) / (far + .2)), m.l.w); motion[i] = m; }
+    }
+  }
+  if (now.storm[0].w > 0. && i > 1u) { // the wind pushes at whatever stands in it, and what is light goes along
+    let q = x.p.xz - now.storm[0].xy; if (dot(q, q) < 62500. && x.p.y < now.storm[1].y) {
+      let rel = gale(x.p.xyz) - m.l.xyz; let fast = length(rel); let held = select(1., .5, length(m.l.xyz) < 1.5); // in a house that still stands most of it has walls around it
+      if (fast > 6.) { m.l = vec4f(m.l.xyz + min(.3, h * .66 * fast * held * front(t, a, rel / fast) / t.mass) * rel, m.l.w); motion[i] = m; }
     }
   }
   atomicStore(&marks[4u * THINGS + i], bitcast<u32>(max(quick, length(m.l.xyz))));
@@ -149,6 +159,13 @@ fn front(t: Thing, a: mat3x3f, way: vec3f) -> f32 { if (t.ball > 0.) { return 3.
 }
 
 /** The cells go on without an end, and after a mile their numbers begin anew: two things that far apart may have the same one, and never touch. */
+/** The closest spot of what bursts: one point, or somewhere along a line. */
+fn heart(p: vec3f) -> vec3f { let a = now.blast[0].xyz; if (now.blast[3].w == 0.) { return a; } let u = now.blast[3].xyz - a; return a + clamp(dot(p - a, u) / max(dot(u, u), 1e-6), 0., 1.) * u; }
+/** The wind of a tornado at a spot, against the clock as seen from above, as it is north of the equator. The same as in twister.js. */
+fn gale(p: vec3f) -> vec3f {
+  let s = now.storm[0]; let q = p.xz - s.xy; let r = max(length(q), .5); let u = q / r; let high = max(0., p.y - now.storm[1].x); let turns = s.w * select(pow(s.z / r, .7), r / s.z, r < s.z);
+  return vec3f(u.y, 0., -u.x) * turns - vec3f(u.x, 0., u.y) * turns * (.15 + .5 * exp(-high / 30.)) + vec3f(now.storm[1].z, s.w * .5 * exp(-r * r / (1.7 * s.z * s.z)), now.storm[1].w);
+}
 fn feels(i: u32) -> bool { let who = now.blast[2]; return who.y == 0. || (f32(i) >= who.x && f32(i) < who.y); }
 fn cellOf(p: vec3f) -> vec3i { return vec3i(floor((p - vec3f(0., now.base.x, 0.)) / CELL)); }
 fn packed(c: vec3i) -> u32 { let k = vec3u(c) & vec3u(1023u); return k.x | (k.y << 10u) | (k.z << 20u); }
@@ -384,7 +401,7 @@ fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
   let a = holds[k].a; let b = holds[k].b; if (!alive(a) || (b > 0u && !alive(b))) { holds[k].n = 0u; return; }
   let xa = pose[a]; let xb = pose[b]; let g = glue[k]; let n = turn(xa.q, g.normal.xyz); let t1 = side1(n); let t2 = cross(n, t1); let unit = holds[k].unit;
   holds[k].normal = n;
-  if (now.blast[0].w > 0. && feels(a)) { let p = xa.p.xyz + turn(xa.q, g.la[0].xyz) - now.blast[0].xyz; let near = length(p) / (now.blast[0].w * now.tears.x); if (near < 1.) { if (g.normal.w < 0. && near > .6) { split(k); } else if (g.normal.w < .1 || near < .5) { tear(k); return; } } } // steel buckles where concrete is gone, and a bit farther away that hangs on its bars
+  if (now.blast[0].w > 0. && feels(a)) { let c = xa.p.xyz + turn(xa.q, g.la[0].xyz); let near = length(c - heart(c)) / (now.blast[0].w * now.tears.x); if (near < 1.) { if (g.normal.w < 0. && near > .6) { split(k); } else if (g.normal.w < .1 || near < .5) { tear(k); return; } } } // steel buckles where concrete is gone, and a bit farther away that hangs on its bars
   for (var x = 0u; x < holds[k].n; x++) {
     let ra = turn(xa.q, g.la[x].xyz); var rb = g.lb[x].xyz; if (b > 0u) { rb = turn(xb.q, rb); }
     let d = xa.p.xyz + ra - xb.p.xyz - rb; let o = holds[k].at[x];

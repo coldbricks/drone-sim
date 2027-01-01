@@ -64,9 +64,35 @@ const UP = /* glsl */`
     return sum / all;
   }`;
 
+/** A black hole in the picture. The way of every bit of light that comes close to it is worked out step by step, as Einstein has it, and so the glowing disk around it shows up over and under the dark part, too, and the city behind it is a ring.
+ *  Lengths are in units of the radius from which nothing comes back. hole: its middle as the camera sees it, and that radius, holeUp: the axis of its disk, and for how long it has been there. */
+const HOLE = /* glsl */`
+  uniform vec4 hole, holeUp;
+  /** at: where in the picture, z: how far away it is what stands there, spot: where its light really comes from. Gives what glows on the way, and how much of the rest gets here. */
+  vec4 bent(vec2 at, float z, inout vec2 spot) {
+    vec3 way = normalize(vec3((at * 2. - 1. + mid) * open, -1.)), up = holeUp.xyz; float R = hole.w, t = dot(way, hole.xyz), b = length(hole.xyz - way * t) / R, front = z / -way.z;
+    vec4 out1 = vec4(0., 0., 0., 1.); if (t < 0. || b > 16. || front < t - 9. * R) return out1; if (abs(front - t) < 5. * R && b < 9.) front = t + 5. * R; // what is that close to it is as good as gone, and covers nothing anymore
+    float far = max(0., t - R * sqrt(256. - b * b)); vec3 p = (way * far - hole.xyz) / R, v = way, k = cross(p, v), side = normalize(cross(up, abs(up.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.))), side2 = cross(up, side); float h = dot(k, k); bool gone = false;
+    for (int i = 0; i < 64; i++) {
+      float r = length(p), dt = clamp(.13 * r, .05, 1.8); if (far > front) return vec4(out1.rgb, out1.a); // a wall is in front of it
+      vec3 q = p + v * dt; v += -1.5 * h * p / (r * r * r * r * r) * dt; float a = dot(p, up), c = dot(q, up);
+      if (a * c < 0.) { // through the disk: hot inside, slower and redder farther out, and brighter on the side that comes toward us
+        vec3 x = mix(p, q, a / (a - c)); float d = length(x); if (d > 2.2 && d < 8.) {
+          float w = atan(dot(x, side2), dot(x, side)) + holeUp.w * 5.5 * pow(2.2 / d, 1.5), g = .52 + .48 * sin(w * 2. + 5. * log(d)) * sin(w * 5. - 11. * log(d) + 1.3), hot = pow(2.2 / d, 1.7), ends = smoothstep(2.2, 2.7, d) * smoothstep(8., 4.5, d), toward = dot(normalize(cross(up, x)), -normalize(v)), fast = .52 * sqrt(2.2 / d);
+          float see = clamp(ends * g * 1.15, 0., 1.); out1.rgb += out1.a * see * mix(vec3(1., .20, .025), vec3(1., .70, .36), hot) * 4.6 * hot * pow(1. / (1. - fast * toward), 3.); out1.a *= 1. - .82 * see;
+        }
+      }
+      p = q; far += dt * R; r = length(p); if (r < 1.) { gone = true; break; } if (r > 16.2 && dot(p, v) > 0.) break;
+    }
+    if (gone) return vec4(out1.rgb, 0.);
+    vec3 end = hole.xyz + p * R + normalize(v) * max(front - far, 12. * R); if (end.z < -.1) { vec2 s = (end.xy / -end.z / open - mid) * .5 + .5; s = abs(s); s = 1. - abs(1. - s); spot = mix(at, clamp(s, 0., 1.), smoothstep(16., 12., b)); }
+    out1.rgb += vec3(1., .42, .14) * .5 * exp(-max(0., b - 2.6) * .9) * step(t, front + R);
+    return out1;
+  }`;
+
 const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP} ${HAND}
   uniform sampler2D pic, smoke, shade, glow; uniform float smoking, shading, streaks, own, changing; uniform vec2 dots, px; uniform mat4 before; // before: from a spot in this picture to where it was in the one before
-  uniform vec2 taste; uniform vec4 wave; uniform vec2 open, mid, push; // wave: the middle of a wave of pressure as the camera sees it, and how wide it is by now, push: how thick it is and how hard it bends the light
+  uniform vec2 taste; uniform vec4 wave; uniform vec2 open, mid, push; ${HOLE} // wave: the middle of a wave of pressure as the camera sees it, and how wide it is by now, push: how thick it is and how hard it bends the light
   /** Where one tile takes the place of another, the two share the pixels, grain by grain (light.js). Evenly over three by three pixels both are there at once, and it is a soft change. Only what stands behind such a tile shines through it. */
   vec3 even(vec4 c, float z) {
     ivec2 at = ivec2(spot / px), end = textureSize(pic, 0) - 1; float m = clamp(2. - 2. * c.a, 0., 1.), all = 1.; vec3 sum = max(c.rgb, vec3(0.));
@@ -83,7 +109,8 @@ const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP} ${HAND}
       vec3 way = normalize(vec3((spot0 * 2. - 1. + mid) * open, -1.)); float t = dot(way, wave.xyz), d = length(wave.xyz - way * t), k = (wave.w - d) / push.x, deep = sqrt(max(0., wave.w * wave.w - d * d));
       if (d < wave.w + push.x) { ring = (exp(-k * k * 2.2) + .35 * exp(-pow(k - 1.6, 2.) * 1.4)) * smoothstep(0., 2.5 * push.x, z0 - (t - deep) * -way.z); vec2 off = spot0 * 2. - 1. + mid - wave.xy / -wave.z / open; spot += normalize(off + 1e-5) * ring * push.y / open.y * .5; }
     }
-    float z = ring > .01 ? away(spot) : z0; vec4 raw0 = textureLod(pic, spot, 0.); vec3 c = changing > 0. ? even(raw0, z) : max(raw0.rgb, vec3(0.));
+    vec4 dark = vec4(0., 0., 0., 1.); if (hole.w > 0.) dark = bent(spot0, z0, spot);
+    float z = ring > .01 || hole.w > 0. ? away(spot) : z0; vec4 raw0 = textureLod(pic, spot, 0.); vec3 c = changing > 0. ? even(raw0, z) : max(raw0.rgb, vec3(0.));
     if (streaks > 0. && z > own) { // at high speed everything draws a streak, but for the drone itself
       vec4 was = before * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * ndc.x + ndc.y, 1.); vec2 go = (spot - (was.xy / was.w * .5 + .5)) * streaks; float l = length(go); if (l > .06) go *= .06 / l;
       if (l > 5e-4) { vec3 sum = c; float all = 1., n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); for (int i = 0; i < 12; i++) { vec2 at = spot + go * ((float(i) + n) / 12. - .5); if (away(at) < own) continue; sum += textureLod(pic, at, 0.).rgb; all++; } c = sum / all; }
@@ -94,6 +121,7 @@ const LAST = /* glsl */`${DEPTH} ${DEVELOP} ${UP} ${HAND}
       if (behind > z * 1.04) s = mix(s, up(smoke, behind), .5); // the rim of something: half of this pixel is what stands behind it, and there is smoke in front of that
       c = c * s.a + s.rgb;
     }
+    if (hole.w > 0.) c = c * dark.a + dark.rgb;
     c *= 1. + min(ring * push.y * 3., .25);
     vec3 g = vec3(0.); for (int l = 0; l < 6; l++) { vec2 o = exp2(float(l)) * .5 / dots; g += (textureLod(glow, spot + o, float(l)).rgb + textureLod(glow, spot - o, float(l)).rgb + textureLod(glow, spot + vec2(o.x, -o.y), float(l)).rgb + textureLod(glow, spot + vec2(-o.x, o.y), float(l)).rgb) * .25 * (l < 2 ? .10 : .055); }
     vec3 seen = develop((c + g) * taste.x); if (taste.y != 1.) seen = max(mix(vec3(dot(seen, vec3(.2126, .7152, .0722))), seen, taste.y), vec3(0.));
@@ -155,7 +183,7 @@ export class Finish {
     this.exact = exact;
     ndc.value.set(exact ? 1 : 2, exact ? 0 : -1);
     const u = this.u = { pic: { value: null }, depth: { value: null }, smoke: { value: null }, shade: { value: null }, glow: { value: null }, raw: { value: 0 }, ndc, lens: { value: new Vector2() }, small: { value: new Vector2() }, open: { value: new Vector2() }, mid: { value: new Vector2() }, beam: { value: new Vector4() }, beamWay: { value: new Vector3() }, beamIs: { value: new Vector3(1, 1, 1) }, dusk: { value: new Vector2() }, taste: TASTE, px: { value: new Vector2() }, dots: { value: new Vector2() }, zone: { value: new Vector4() }, smoking: { value: 0 }, shading: { value: 0 },
-      wave: { value: new Vector4() }, push: { value: new Vector2(1, 0) }, streaks: { value: 0 }, own: { value: 0 }, changing: { value: 0 }, before: { value: new Matrix4() }, cold: { value: null }, chip: { value: new Vector2(1280, 720) }, span: { value: new Vector2(0, 30) }, palette: { value: 0 }, tick: { value: 0 }, hotFrom: { value: 20 } };
+      hole: { value: new Vector4() }, holeUp: { value: new Vector4(0, 1, 0, 0) }, wave: { value: new Vector4() }, push: { value: new Vector2(1, 0) }, streaks: { value: 0 }, own: { value: 0 }, changing: { value: 0 }, before: { value: new Matrix4() }, cold: { value: null }, chip: { value: new Vector2(1280, 720) }, span: { value: new Vector2(0, 30) }, palette: { value: 0 }, tick: { value: 0 }, hotFrom: { value: 20 } };
     this.quads = Object.fromEntries(Object.entries({ SHADE, SOFTEN, GLOW, LAST, CHIP, FIELDS, HEAT }).map(([k, fragmentShader]) => [k, new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader, depthTest: false, depthWrite: false, blending: NoBlending }))]));
     this.fields = new WebGLRenderTarget(64, 36, { type: FloatType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false });
   }
@@ -215,7 +243,7 @@ export class Finish {
 
   /** smoke: what is in the air. zone: { at, r }, where things are close together, in the scene, or null. ready: is called right before it goes to the screen. streaks: how long the streaks are, in pictures like this one, own: how far away the drone itself reaches. changing: whether tiles are just taking the place of others.
    *  to: a picture to draw into instead of the screen, second: it is the same moment as the last one, only for the other eye. measure: may the heat camera look how warm it is? beam: { from, way, wide, color }, what a hand points at, dusk: [to the sides, everywhere], how dark it gets. */
-  draw(scene, camera, smoke, zone, { streaks = 0, own = 0, heat = null, ready = null, changing = false, wave = null, to = null, second = false, beam = null, dusk = null, measure = !second } = {}) {
+  draw(scene, camera, smoke, zone, { streaks = 0, own = 0, heat = null, ready = null, changing = false, wave = null, hole = null, to = null, second = false, beam = null, dusk = null, measure = !second } = {}) {
     const { renderer, u } = this;
     this.fit();
     this.#scene(scene, camera);
@@ -250,6 +278,7 @@ export class Finish {
     u.own.value = own;
     u.changing.value = changing ? 1 : 0;
     if (wave) { u.wave.value.set(..._v.copy(wave.at).applyMatrix4(camera.matrixWorldInverse).toArray(), wave.r); u.push.value.set(wave.thick, wave.hard); if (u.wave.value.z > -1) u.wave.value.w = 0; } else u.wave.value.w = 0; // wave: { at, r, thick, hard }, in the scene
+    if (hole) { u.hole.value.set(..._v.copy(hole.at).applyMatrix4(camera.matrixWorldInverse).toArray(), hole.r); u.holeUp.value.set(..._v.set(0.34, 0.9, 0.27).normalize().transformDirection(camera.matrixWorldInverse).toArray(), hole.t); } else u.hole.value.w = 0; // hole: { at, r, t }, in the scene
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (streaks && this.#seen) u.before.value.copy(_m).invert().premultiply(this.#was);
     this.#was.copy(_m);

@@ -8,17 +8,19 @@ const CELL = 2.5, HIGH = 1.5, GRID = 1, RIM = 34, HEAP = 0.62, G = 9.81; // mete
 const SOFT = [];
 for (const [name, v] of Object.entries({ brick: 0.86, concrete: 0.7, wood: 0.95, steel: 0.52, plastic: 1, glass: 1.35, stone: 0.76, plaster: 1, sheet: 0.86 })) SOFT[MADE[name]] = v;
 const turned = ([ax, ay, az, aw], [bx, by, bz, bw]) => [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
+/** The closest spot of a blow: one point, or somewhere along a line (to). */
+const heart = ({ p, to }, x, y, z) => { if (!to) return p; const a = to[0] - p[0], b = to[1] - p[1], c = to[2] - p[2], t = Math.max(0, Math.min(1, ((x - p[0]) * a + (y - p[1]) * b + (z - p[2]) * c) / (a * a + b * b + c * c || 1))); return [p[0] + t * a, p[1] + t * b, p[2] + t * c]; };
 /** Every piece has a luck of its own, k: for what. The next blow finds the same pieces lying in the same places. */
 const lucky = (seed) => (i, k) => { const v = Math.sin(12.9898 * i + 78.233 * k + seed) * 43758.5453; return v - Math.floor(v); };
 
-/** look: sixteen numbers per piece, base: where each of them stands, eight numbers (see stood() in aside.js), blows: [{ p, reach }], floor(x, z): how high the ground is, seed: a number for this house.
+/** look: sixteen numbers per piece, base: where each of them stands, eight numbers (see stood() in aside.js), blows: [{ p, reach, to: where it ends when it went along a line }], floor(x, z): how high the ground is, seed: a number for this house.
  *  Gives { pose: where all of them lie in the end, how: 0 it stays, 1 it is thrown out, 2 it falls, 3 it tips over with everything around it (tip: around what), wait: after how many seconds it begins to, down: how many are not in their place, wide: how far the heap reaches from the middle of the house }. */
 export function crumble({ look, base, blows, floor, seed = 1 }) {
   const n = look.length / 16, pose = base.slice(), how = new Uint8Array(n), wait = new Float32Array(n), luck = lucky(seed), gauss = (i, k) => luck(i, k) + luck(i, k + 1) + luck(i, k + 2) - 1.5, low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   for (let o = 0; o < 8 * n; o += 8) for (let k = 0; k < 3; k++) { low[k] = Math.min(low[k], base[o + k]); high[k] = Math.max(high[k], base[o + k]); }
   const made = (i) => look[16 * i + 3], bulk = (i) => look[16 * i] * look[16 * i + 1] * look[16 * i + 2], of = new Int32Array(n), hard = new Float32Array(n).fill(2), often = new Uint8Array(n); // often: so many blows got to it
   for (let i = 0; i < n; i++) for (let b = 0; b < blows.length; b++) { // how far a piece is from a blow: from its closest edge, more or less. A large plate counts as soon as part of it does
-    const { p, reach } = blows[b], d = Math.max(0, Math.hypot(base[8 * i] - p[0], base[8 * i + 1] - p[1], base[8 * i + 2] - p[2]) - 0.2 * Math.max(look[16 * i], look[16 * i + 2])) / reach;
+    const { reach } = blows[b], p = blows[b].to ? heart(blows[b], base[8 * i], base[8 * i + 1], base[8 * i + 2]) : blows[b].p, d = Math.max(0, Math.hypot(base[8 * i] - p[0], base[8 * i + 1] - p[1], base[8 * i + 2] - p[2]) - 0.2 * Math.max(look[16 * i], look[16 * i + 2])) / reach;
     if (d < hard[i]) { hard[i] = d; of[i] = b; }
     if (d < 1.25 * (SOFT[made(i)] ?? 0.8)) often[i]++;
   }
@@ -108,7 +110,7 @@ export function crumble({ look, base, blows, floor, seed = 1 }) {
     let x = base[o], z = base[o + 2];
     const y = base[o + 1], under = heap[at(x, z)], falls = Math.max(0, y - under);
     if (how[i] === 1) {
-      const { p, reach } = blows[of[i]], far = reach * (0.15 + 1.5 * luck(i, 4) ** 2 * (1.15 - Math.min(1, hard[i]))) + Math.min(9, 0.35 * Math.sqrt(falls)), dx = x - p[0] + 0.4 * reach * gauss(i, 20), dz = z - p[2] + 0.4 * reach * gauss(i, 23), l = Math.hypot(dx, dz) || 1;
+      const { reach } = blows[of[i]], p = heart(blows[of[i]], x, y, z), far = reach * (0.15 + 1.5 * luck(i, 4) ** 2 * (1.15 - Math.min(1, hard[i]))) + Math.min(9, 0.35 * Math.sqrt(falls)), dx = x - p[0] + 0.4 * reach * gauss(i, 20), dz = z - p[2] + 0.4 * reach * gauss(i, 23), l = Math.hypot(dx, dz) || 1;
       x += dx / l * far;
       z += dz / l * far;
     } else { // the higher the house, the farther its heap runs out over the street

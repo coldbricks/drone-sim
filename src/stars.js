@@ -1,5 +1,6 @@
 // Who gets a shot of his own when one watches it again: whatever flew off in the most ridiculous way. A toilet bowl over the fence beats a chair leg that went farther.
 import { GOODS, PIECES } from './kit.js';
+import { SIZES } from './smash.wgsl.js';
 
 // What the pieces of a thing are called, in the order in which house.js and kit.js build them, and how much one wants to see that fly.
 const WHO = {
@@ -36,7 +37,7 @@ const LEAST = 5, SEEN = 2.5, INSIDE = 0.25; // so many meters it has to go to be
 
 /** The star of a take of a tape (tape.js), or null when nothing much flew: { name, far, high, fast: meters and meters per second, out: did it leave the house, from, to: when, at(t): where }. */
 export function star(tape, take) {
-  const { frames } = tape, k0 = Math.max(0, tape.at(take.from)), all = new Map(), mark = new Uint8Array(32768);
+  const { frames } = tape, k0 = Math.max(0, tape.at(take.from)), all = new Map(), mark = new Uint8Array(SIZES.things);
   for (const c of tape.stage(k0)) for (let i = 0; i < c.n; i++) {
     const style = c.looks[16 * i + 13] >> 10, who = style >= PIECES ? WHO[GOODS[Math.floor(style / PIECES) - 1]]?.(style % PIECES) : null;
     if (!who) continue;

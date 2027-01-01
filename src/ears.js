@@ -519,6 +519,51 @@ export class Ears {
     n.start(t, Math.random() * 1.5); n.stop(t + long + 0.05);
   }
 
+  #roars = null;
+  /** A tornado sounds like a freight train that does not pass. wind: how fast it blows right here, in m/s, far: how far away it is, in meters. Tell it once per picture, 0 and it is over. */
+  storm(wind, far) {
+    if (!this.on || !this.#plays) return;
+    const c = this.ctx, t = c.currentTime, loud = far < 900 ? 1.5 * Math.min(1, 90 / (far + 50)) : 0;
+    if (!this.#roars) {
+      if (!loud) return;
+      const g = c.createGain(), low = c.createBiquadFilter(), high = c.createBiquadFilter(), gh = c.createGain(), n = c.createBufferSource(), m = c.createBufferSource(), o = c.createOscillator(), og = c.createGain();
+      g.gain.value = 1e-4; gh.gain.value = 0;
+      for (const s of [n, m]) Object.assign(s, { buffer: this.noise, loop: true });
+      n.playbackRate.value = 0.5; low.type = 'lowpass'; low.frequency.value = 180; low.Q.value = 1.2; high.type = 'bandpass'; high.Q.value = 2.2; high.frequency.value = 700;
+      o.type = 'sine'; o.frequency.value = 7.5; og.gain.value = 60; o.connect(og).connect(low.frequency);
+      n.connect(low).connect(g); m.connect(high).connect(gh).connect(g); g.connect(this.bus.crash);
+      n.start(); m.start(0, 1); o.start();
+      this.#roars = { g, low, high, gh, all: [n, m, o] };
+    }
+    const r = this.#roars;
+    r.g.gain.setTargetAtTime(Math.max(1e-4, loud), t, 0.35);
+    r.low.frequency.setTargetAtTime(130 + 900 * Math.min(1, 40 / (far + 10)), t, 0.3);
+    r.gh.gain.setTargetAtTime(Math.min(0.8, wind / 75), t, 0.15);
+    r.high.frequency.setTargetAtTime(320 + 12 * wind, t, 0.15);
+    if (!loud) { r.off ??= t + 2; if (t > r.off) { for (const s of r.all) s.stop(); r.g.disconnect(); this.#roars = null; } } else r.off = undefined;
+  }
+
+  /** The beam that cuts: a hum that bites, with a crackle on top. long: seconds. */
+  beam(long, slow = 1) {
+    if (!this.on || !this.#plays) return;
+    const c = this.ctx, t = this.#now, g = this.#from(0, t, long + 0.2, [[0.05, 0.5], [long - 0.1, 0.45], [long + 0.1, 0]]), shape = c.createWaveShaper(), low = c.createBiquadFilter();
+    shape.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 5));
+    low.type = 'lowpass'; low.frequency.value = 2600; low.Q.value = 2;
+    shape.connect(low).connect(g);
+    for (const [f, loud, type] of [[58, 0.5, 'sawtooth'], [87.3, 0.35, 'sawtooth'], [174.9, 0.16, 'square'], [2210, 0.02, 'sine']]) { const o = c.createOscillator(), og = c.createGain(); o.type = type; o.frequency.setValueAtTime(f * 1.9 * slow, t); o.frequency.exponentialRampToValueAtTime(f * slow, t + 0.09); og.gain.value = loud; o.connect(og).connect(shape); o.start(t); o.stop(t + long + 0.2); }
+    const n = c.createBufferSource(), band = c.createBiquadFilter(), ng = c.createGain(); Object.assign(n, { buffer: this.noise, loop: true }); n.playbackRate.value = slow; band.type = 'bandpass'; band.frequency.value = 3900; band.Q.value = 0.8; ng.gain.value = 0.22;
+    n.connect(band).connect(ng).connect(g); n.start(t, Math.random()); n.stop(t + long + 0.2);
+  }
+
+  /** A black hole: everything hums lower and lower, the air rushes in, and then it is silent for a breath. far: meters, long: seconds. */
+  hole(far, long, slow = 1) {
+    if (!this.on || !this.#plays) return;
+    const c = this.ctx, all = long / (0.3 + 0.7 * slow), t = this.#now + far / SOUND, loud = Math.min(1, 90 / (far + 40)), g = this.#from(0, t, all + 0.1, [[0.4, 0.35 * loud], [0.75 * all, loud], [all - 0.25, 1.1 * loud], [all - 0.06, 0]]);
+    for (const [f, to, much] of [[62, 27, 0.9], [93.5, 31, 0.5], [41, 20, 0.8]]) { const o = c.createOscillator(), og = c.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + all); og.gain.value = much; o.connect(og).connect(g); o.start(t); o.stop(t + all + 0.1); }
+    const n = c.createBufferSource(), band = c.createBiquadFilter(), ng = c.createGain(); Object.assign(n, { buffer: this.noise, loop: true }); band.type = 'bandpass'; band.Q.value = 1.1; band.frequency.setValueAtTime(260, t); band.frequency.exponentialRampToValueAtTime(1500, t + all); ng.gain.setValueAtTime(0.1, t); ng.gain.linearRampToValueAtTime(0.9, t + all);
+    n.connect(band).connect(ng).connect(g); n.start(t, Math.random()); n.stop(t + all + 0.1);
+  }
+
   /** A mortar throws a shell of fireworks up: a short dull thump. far: meters, inch: how wide it is. */
   lift(far, inch, side = 0) {
     if (!this.on || !this.#plays) return;

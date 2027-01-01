@@ -1,8 +1,10 @@
 // What glows when something blows up: thousands of embers, and what falls from the sky with its tail of fire and smoke. None of it is simulated: every ember only knows where, when and
 // how fast it began, and the graphics card works out from that where it is now. All of it is laid over the dust, in the small picture the dust is painted in, so it costs next to nothing.
 import { AddEquation, BufferAttribute, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
+import { Beams } from './beams.js';
 import { lands, rested } from './dust.js';
 import { Puffs } from './puffs.js';
+import { Twister } from './twister.js';
 
 const MOST = 6000, PIECES = 160, TRAILS = 4, _v = new Vector3();
 
@@ -205,7 +207,9 @@ export class Fire {
     this.comets = Array.from({ length: TRAILS }, () => new Comet(shared, lit));
     this.puffs = new Puffs(shared, lit, { before: BEFORE, noise: NOISE, over: OVER });
     this.embers.renderOrder = 3;
-    this.scene.add(this.puffs, this.trails, this.embers, ...this.comets);
+    this.beams = new Beams(shared, { before: BEFORE, over: OVER });
+    this.twister = new Twister(shared, lit, { before: BEFORE, over: OVER });
+    this.scene.add(this.twister, this.puffs, this.trails, this.embers, this.beams, ...this.comets);
   }
   #next = 0;
 
@@ -250,14 +254,16 @@ export class Fire {
   tick(clock) {
     this.shared.clock.value = clock;
     if (this.puffs.busy) { this.puffs.send(); if (clock > this.puffs.last) this.puffs.clear(); else this.on = true; }
+    if (this.twister.visible) this.on = true;
+    if (this.beams.busy(clock)) this.on = true; else if (this.beams.geometry.instanceCount) this.beams.clear();
     if (!this.on) return;
     for (const c of this.comets) { if (c.visible && c.own.flies.value && clock > c.own.when.value.y + 1.5) c.own.flies.value = 0; /* nobody has seen it for a while */ if (c.visible && !c.own.flies.value && clock > c.own.when.value.y + 24) c.visible = false; }
     if (this.embers.geometry.instanceCount && clock > this.embers.last + 0.5) this.embers.clear();
     if (this.trails.geometry.instanceCount && clock > this.trails.last) this.trails.clear();
-    this.on = Boolean(this.embers.geometry.instanceCount + this.trails.geometry.instanceCount) || this.puffs.busy || this.comets.some((c) => c.visible);
+    this.on = Boolean(this.embers.geometry.instanceCount + this.trails.geometry.instanceCount) || this.puffs.busy || this.twister.visible || this.beams.busy(clock) || this.comets.some((c) => c.visible);
   }
 
-  clear() { this.embers.clear(); this.trails.clear(); this.puffs.clear(); for (const c of this.comets) { c.visible = false; c.own.flies.value = 0; } this.on = false; }
+  clear() { this.embers.clear(); this.trails.clear(); this.puffs.clear(); this.beams.clear(); this.twister.show(null); for (const c of this.comets) { c.visible = false; c.own.flies.value = 0; } this.on = false; }
 
   /** Has the graphics card translate all of it before the first explosion needs it. */
   warm(target, camera, finish) {
@@ -269,7 +275,7 @@ export class Fire {
   #tie(finish) { // the numbers of the last steps are looked up right there
     if (this.#tied === finish) return;
     this.#tied = finish;
-    for (const m of [this.puffs, this.embers, this.trails, ...this.comets.flatMap((c) => [c.smoke, c.fire])]) for (const k of ['depth', 'lens', 'ndc']) m.material.uniforms[k] = finish[k];
+    for (const m of [this.puffs, this.embers, this.trails, this.beams, this.twister, ...this.comets.flatMap((c) => [c.smoke, c.fire])]) for (const k of ['depth', 'lens', 'ndc']) m.material.uniforms[k] = finish[k];
   }
 
   /** Lays it over the dust. target: the small picture of the dust, veil: the same before it was smoothed, frame: the matrix of the frame, box: where the dust is, finish: the numbers of the last steps (finish.js). */

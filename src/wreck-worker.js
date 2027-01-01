@@ -19,6 +19,7 @@ const cracks = []; // panes a blow of air breaks: { i, at }
 const TANK = { reach: 8, out: 21, tear: 0.28 }; // what is in a car: it throws everything around, but it does not cut through a column like a bomb
 const PUMP = { reach: 6.6, out: 16, tear: 0.24, gas: true, wait: 1.3 }; // a gas pump that was torn off burns first, for up to so many seconds: so they go one after the other, all along the row
 const belated = []; // a building that came a moment too late for a blast gets its share of it: { p, reach, out, tear, lift, first }
+let ray = null, hole = null; // a beam that cuts: { p, to, reach, out, eats }, and a black hole: { p, long, reach, eats, t }, see below
 const bombs = new Map(), fuses = [], blasts = []; // what blows up when it breaks or hits something: place among the things -> { reach, out, p, v }
 const built = [], spare = [], land = new Array(PLACES).fill(null); // land: the ground at every place the physics knows: { x, z, half, y, hard, wet }
 const aside = new Map(); // number -> a building that left for a while, with all that became of it: see lift() and back()
@@ -133,6 +134,38 @@ const place = (x, z) => { let best = null, low = Infinity; for (const l of land)
 /** How high the ground is at a spot, or null where nobody knows. */
 const floor = (x, z, l = place(x, z)) => { const i = l ? Math.floor((x - l.x + l.half) / (2 * l.half) * GRID) : -1, j = l ? Math.floor((z - l.z + l.half) / (2 * l.half) * GRID) : -1; return i < 0 || j < 0 || i >= GRID || j >= GRID ? null : l.y[j * GRID + i]; };
 
+const turned = ([x, y, z, w], [a, b, c]) => { const t = [2 * (y * c - z * b), 2 * (z * a - x * c), 2 * (x * b - y * a)]; return [a + w * t[0] + y * t[2] - z * t[1], b + w * t[1] + z * t[0] - x * t[2], c + w * t[2] + x * t[1] - y * t[0]]; };
+/** What gets into a beam or into a black hole is gone. And when the hole had enough, it lets go of the rest at once. */
+function swallowed({ pose, n }) {
+  const gone = [];
+  if (ray) {
+    const [x, y, z] = ray.p, [a, b, c] = ray.to.map((v, k) => v - ray.p[k]), l = a * a + b * b + c * c || 1, r = ray.eats * ray.eats, had = new Set();
+    for (const h of built) { // what it goes through is cut, no matter where it hits it: a pillar in its middle as well as at its foot
+      const size = h.sizes ??= new Float32Array(h.pack.thing instanceof ArrayBuffer ? h.pack.thing : h.pack.thing.buffer, h.pack.thing.byteOffset ?? 0);
+      for (let k = 0; k < h.n; k++) {
+        const i = h.first + k, o = 8 * i, s = 16 * k;
+        had.add(i);
+        if (pose[o + 3] > 0.75) continue;
+        const u = pose[o] - x, v = pose[o + 1] - y, w = pose[o + 2] - z, t = Math.max(0, Math.min(1, (u * a + v * b + w * c) / l)), far = Math.hypot(u - t * a, v - t * b, w - t * c);
+        if (far > Math.hypot(size[s], size[s + 1], size[s + 2]) + 0.1) continue;
+        const q = [-pose[o + 4], -pose[o + 5], -pose[o + 6], pose[o + 7]], [ox, oy, oz] = turned(q, [-u, -v, -w]), [dx, dy, dz] = turned(q, [a, b, c]);
+        let near = 0, end = 1;
+        for (const [e, d, g] of [[ox, dx, size[s] + 0.12], [oy, dy, size[s + 1] + 0.12], [oz, dz, size[s + 2] + 0.12]]) { if (Math.abs(d) < 1e-6) { if (Math.abs(e) > g) end = -1; continue; } const m = (-g - e) / d, j = (g - e) / d; near = Math.max(near, Math.min(m, j)); end = Math.min(end, Math.max(m, j)); }
+        if (near <= end) gone.push(i);
+      }
+    }
+    for (let i = 2, o = 16; i < n; i++, o += 8) { if (pose[o + 3] > 0.75 || had.has(i)) continue; const u = pose[o] - x, v = pose[o + 1] - y, w = pose[o + 2] - z, t = Math.max(0, Math.min(1, (u * a + v * b + w * c) / l)); if ((u - t * a) ** 2 + (v - t * b) ** 2 + (w - t * c) ** 2 < r) gone.push(i); }
+  }
+  if (hole) {
+    const [x, y, z] = hole.p, r = (hole.eats * Math.min(1, 0.3 + hole.t)) ** 2;
+    for (let i = 2, o = 16; i < n; i++, o += 8) if (pose[o + 3] <= 0.75 && (pose[o] - x) ** 2 + (pose[o + 1] - y) ** 2 + (pose[o + 2] - z) ** 2 < r) gone.push(i);
+    if (hole.t >= hole.long) { const { p, reach } = hole; hole = null; blasts.push({ p, reach: 0.42 * reach, far: 0.8 * reach, out: 34, tear: 0.5 }); }
+  }
+  const live = gone.filter((i) => !bombs.has(i) && ![...single.values()].includes(i));
+  if (live.length) S.smash(live);
+}
+
+
 const jobs = {
   /** One building leaves for a while, because the physics is needed somewhere else: all of it is kept just as it lies there now. What still falls is down then. id: the number to ask for it again. Gives where every piece is. It has to be cleared away after that. */
   async lift({ first, id }) {
@@ -220,9 +253,20 @@ const jobs = {
   /** That building was not there yet when these blew up beside it. */
   strike({ first, list }) { belated.push(...list.map((q) => ({ ...q, first }))); if (list.length) wake(); },
   /** Something blew up there, and everybody has seen it already: now it breaks what stands around it, right at that spot. */
-  blast({ p, reach, out, tear }) {
-    blasts.push({ p, reach, out, far: reach, tear });
+  blast({ p, reach, out, tear, lift, to, whirl, pull, quiet }) {
+    blasts.push({ p, reach, out, far: reach, tear, lift, to, whirl, pull, quiet });
     for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * reach) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
+    wake();
+  },
+  /** A beam that cuts: along all of it everything comes loose, and what it touches is gone. Without p it is off. */
+  ray({ p, to, reach, out, eats }) { ray = p ? { p, to, reach, out, eats } : null; if (ray) wake(); },
+  /** A black hole opens at p: for so many seconds everything around it comes apart, falls into it and is gone. */
+  hole({ p, long, reach, eats }) { hole = { p, long, reach, eats, t: 0 }; wake(); },
+  /** The tornado is there now, or it is gone. Panes burst as soon as it gets close. */
+  storm({ at }) {
+    S.storm = at ?? null;
+    if (!at) return;
+    for (const b of built) for (const [i, q] of b.glass) if (Math.hypot(q[0] - at.x, q[2] - at.z) < 1.9 * at.r && q[1] < at.high && Math.random() < 0.08) cracks.push({ i, at: S.time + 0.1 * Math.random() });
     wake();
   },
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },
@@ -251,7 +295,7 @@ const jobs = {
   quake({ hard, long }) { quake = { hard, long, t: 0 }; wake(); },
   gone({ ids }) { sweep((id) => ids.includes(id)); },
   sweep({ balls, parts }) { sweep((id) => (id > 0 ? balls : parts)); },
-  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = belated.length = calm = 0; hung = -1; run = n; broken = flow = 0; lull = CALMED; least = Infinity; awake = burns = doze = false; notice = []; burst = quake = null; },
+  clear({ run: n }) { S.storm = null; cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = belated.length = calm = 0; hung = -1; run = n; broken = flow = 0; lull = CALMED; least = Infinity; awake = burns = doze = false; notice = []; burst = quake = ray = hole = null; },
   /** n steps. back: memory that can be used again. The next question may come while this one is still being worked on. */
   async tick({ n, p, v, wide, back, single: one = false }) {
     if (back) spare.push(back);
@@ -262,16 +306,23 @@ const jobs = {
     const began = performance.now(), mine = run;
     S.fly(p, v, wide);
     if (quake) { quake.t += n * STEP; const k = quake.hard * Math.min(1, quake.t * 2, (quake.long - quake.t) * 0.7), w = quake.t; S.push = k > 0 ? [k * (Math.sin(w * 13.1) + 0.7 * Math.sin(w * 21.7)), -9.81 + 0.4 * k * Math.sin(w * 17.3), k * (Math.cos(w * 11.3) + 0.7 * Math.sin(w * 24.1 + 1))] : [0, -9.81, 0]; if (k <= 0) quake = null; still = 0; }
+    if (S.storm) still = -20;
     const steps = n, did = [], bang = S.time >= calm ? blasts.shift() : undefined; // did: who got a blow it came too late for
     if (bang) { calm = S.time + 0.03; still = -90; } // even if nothing else moves: there is a crater to come, and a flash
-    if (bang) { const hard = bang.lift === undefined ? HARD : 1; S.burst(bang.p, bang.far, Array.isArray(bang.lift) ? bang.lift : [0, bang.lift ?? 0.3 * hard * bang.out, 0], hard * bang.out, bang.tear, bang.over); S.steps(1); n--; }
-    for (let k = 0; belated.length && (n > 1 || (n && !k)); k++) { const q = belated.shift(), b = built.find((x) => x.first === q.first), hard = q.lift === undefined ? HARD : 1; did.push(q.first); if (!b) continue; S.burst(q.p, q.far ?? q.reach, Array.isArray(q.lift) ? q.lift : [0, q.lift ?? 0.3 * hard * q.out, 0], hard * q.out, q.tear, undefined, [b.first, b.first + b.n]); S.steps(1); n--; still = -30; }
+    if (bang) { const hard = bang.lift === undefined && !bang.pull ? HARD : 1; S.burst(bang.p, bang.far, Array.isArray(bang.lift) ? bang.lift : [0, bang.lift ?? 0.3 * hard * bang.out, 0], hard * bang.out, bang.tear, bang.over, undefined, bang); S.steps(1); n--; }
+    for (let k = 0; belated.length && (n > 1 || (n && !k)); k++) { const q = belated.shift(), b = built.find((x) => x.first === q.first), hard = q.lift === undefined ? HARD : 1; did.push(q.first); if (!b) continue; S.burst(q.p, q.far ?? q.reach, Array.isArray(q.lift) ? q.lift : [0, q.lift ?? 0.3 * hard * q.out, 0], hard * q.out, q.tear, undefined, [b.first, b.first + b.n], q); S.steps(1); n--; still = -30; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
+    if (ray && n) { S.burst(ray.p, ray.reach, [0, 0.2, 0], ray.out, 0.95, undefined, undefined, { to: ray.to }); S.steps(1); n--; still = -20; }
+    if (hole && n) { // it grows, and whatever it gets hold of comes loose, circles around it and falls in
+      const dt = steps * STEP, k = Math.min(1, (hole.t += dt) / (0.55 * hole.long)), g = k * k * (3 - 2 * k);
+      S.burst(hole.p, hole.reach * (0.2 + 0.8 * g), [0, 0.7 * 9.81 * dt, 0], -62 * dt, 0.5, undefined, undefined, { whirl: 30 * dt, pull: true }); S.steps(1); n--; still = -60;
+    }
     if (cracks.length) { const now = cracks.filter((c) => c.at <= S.time + n * STEP).map((c) => c.i); if (now.length) { S.smash(now); cracks.splice(0, cracks.length, ...cracks.filter((c) => !now.includes(c.i))); } still = 0; }
     const rests = doze;
     if (rests) S.time += n * STEP; else if (n) S.steps(n, { single: one });
     const seen = stamp, r = await S.report(spare.pop()), now = performance.now(), snapped = S.wires.length ? S.snapped(r.hits) : [];
     if (rests) { r.hits = new Float32Array(0); r.broken = r.drone = 0; } // it would tell its last step again and again
+    if ((ray || hole) && mine === run) swallowed(r);
     if (mine !== run) return { time: r.time, pose: r.pose, hits: r.hits, n: r.n, awake }; // everything was cleared away in the meantime: nothing of this counts
     pressed += ((now - Math.max(began, done)) / (1000 * steps * STEP) - pressed) * 0.15;
     done = now;
