@@ -60,6 +60,7 @@ export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round
 /** Where a blow is: one spot, or every few meters along a line. */
 const along = ({ p, to }) => { if (!to) return [p]; const n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - p[k])) / 3)); return Array.from({ length: n + 1 }, (_, j) => p.map((v, k) => v + (to[k] - v) * j / n)); };
 const DUSTY = new Set([MADE.brick, MADE.concrete, MADE.stone, MADE.plaster]);
+const AIRS = 5.6; // a soft ball of air of radius r that swells by s a second, blown in 20 times a second, gives so many s * r^3 cubic meters a second
 const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
 const BLOW = 75; // how fast the blow goes through the street, in m/s
 const HOMES = MANY ? 22 : 14, FADE = 0.45; // so many real houses stand open at once, and how long Google's trees take to go, in seconds
@@ -248,6 +249,7 @@ export class Wreck {
   #rolls = 0; // how many balls it has
   #later = 0; // when to look who stands next to what broke
   aimed = null; // the real house one looks at: { home, part, name }
+  later = null; // a list: what the graphics card has to work out for the next picture goes there, and somebody does it when the last one is handed over
   load = 0; // how much of the graphics card the physics and the smoke need, 0 to 1. A guess from what was measured: a step takes 1.9 ms, and one more for 18,000 things
   behind = false; // the physics does not keep up: then there are fewer pictures (pace.js), so it gets its share of the graphics card
   #watch = { from: 0, asked: 0, newest: 0 };
@@ -1289,6 +1291,7 @@ export class Wreck {
   /** A tower that comes down: every floor that is pressed flat blows its air out of the windows below, with all the dust in it. The cloud swallows what falls, and where it hits the ground it runs along the streets, brighter and lower.
    *  Measured in films of real ones: 25 floors are gone in 3.5 seconds, the cloud is half again as wide as the tower, and the wave along the ground does 10 to 15 meters a second. */
   #holder = null; // the tower that has the air to itself, and until when
+  #taken(q = null) { const h = this.#holder; return Boolean(h) && h.q !== q && h.until > this.clock && h.until < this.clock + 6 && this.built.includes(h.q); } // the clock may have begun anew since then, or the tower is gone
   #thick(dt, live) {
     const { older: a, newer: b } = this;
     for (const q of live) {
@@ -1298,10 +1301,14 @@ export class Wreck {
       for (let k = 0; k < 40; k++) { const i = q.first + Math.floor(Math.random() * q.n), o = 8 * i, v = (b[o + 1] - a[o + 1]) / dt; if (b[o + 3] > 0.75 || b[o + 1] < -4000) continue; n++; if (v < -4 && v > -70) going.push(o); }
       f.much += ((n ? going.length / n : 0) - f.much) * Math.min(1, dt / 0.25);
       if (f.much < 0.05) continue;
-      if (f.much > 0.1 && !this.film && !(this.#holder && this.#holder.q !== q && this.#holder.until > this.clock)) { this.#holder = { q, until: this.clock + 5 }; if (this.clock > (f.box ?? -1)) { f.box = this.clock + 2; this.#cloud(q); } } // its dust needs all of the air there is, and keeps it until it is down
+      if (f.much > 0.1 && !this.film && !this.#taken(q)) { this.#holder = { q, until: this.clock + 5 }; if (this.clock > (f.box ?? -1)) { f.box = this.clock + 2; this.#cloud(q); } } // its dust needs all of the air there is, and keeps it until it is down
       if ((f.next += dt) < 0.045 || !going.length) continue;
       f.next = 0;
-      const [x, y, z] = q.at, low = Math.min(...going.map((o) => b[o + 1])), wide = Math.max(1.8, Math.min(6.5, 0.16 * q.size)), strong = Math.min(1, 0.45 + 1.8 * f.much);
+      const [x, y, z] = q.at, low = Math.min(...going.map((o) => b[o + 1])), rush = going.reduce((s, o) => s + (a[o + 1] - b[o + 1]) / dt, 0) / going.length;
+      // a building is nine tenths air, and all of that has to get out from under what comes down: for a tower that is a small storm, and it drives the dust ahead of it
+      const air = 0.9 * (1.15 * q.size) ** 2 * rush * Math.min(1, 2.2 * f.much), R = Math.max(4, 0.4 * q.size), under = Math.max(y + 0.5 * R, low - 0.5 * R);
+      for (let k = 0; k < 3; k++) { const t = 2 * Math.PI * (k + Math.random()) / 3; this.smoke.add([x + 0.45 * q.size * Math.cos(t), under, z + 0.45 * q.size * Math.sin(t)], R, { swell: air / (3 * R ** 3 * AIRS), free: true }); }
+      const wide = Math.max(1.8, Math.min(6.5, 0.16 * q.size)), strong = Math.min(1, 0.45 + 1.8 * f.much);
       for (let k = 0; k < 6; k++) { const o = going[Math.floor(Math.random() * going.length)], t = Math.atan2(b[o + 2] - z, b[o] - x) + 1.2 * (Math.random() - 0.5), out = 3 + 7 * Math.random(); this.#puff(b[o], b[o + 1], b[o + 2], wide * (0.6 + 0.6 * Math.random()), { dust: 0.85 * strong, soot: 0.012, tone: 0.1, swell: 1.5, v: [out * Math.cos(t), -5, out * Math.sin(t)] }, 0.8); }
       for (let k = 0, left = 5; k < 50 && left > 0; k++) { // out of the windows of the floors that are next
         const o = 8 * (q.first + Math.floor(Math.random() * q.n)), u = b[o] - x, w = b[o + 2] - z, r = Math.hypot(u, w), out = 15 + 12 * Math.random();
@@ -1405,7 +1412,7 @@ export class Wreck {
   /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. */
   #air(p, boom = 0, least = 0) {
     const { smoke } = this, S = burns(boom), wide = Math.max(least, S && 10 + 1.6 * S), tall = Math.max(S && 12 + 1.8 * S, least && Math.min(160, 45 + 1.4 * least)); // over tanks it burns fifty meters high
-    if (this.#holder?.until > this.clock && boom < 17) return; // a tower comes down right now
+    if (boom < 17 && this.#taken()) return; // a tower comes down right now
     if (smoke.holds(p.x, p.y, p.z) && (smoke.on || (smoke.box.high >= 0.8 * tall && smoke.box.half >= 0.8 * wide))) return;
     let near = null, best = 30;
     for (const b of this.own) { const d = Math.hypot(p.x - b.at[0], p.z - b.at[2]) - b.size; if (d < best) { best = d; near = b; } }
@@ -4419,6 +4426,7 @@ export class Wreck {
     for (const p of this.#tiles.splice(0)) p.off();
     this.#unground();
     this.smoke.box = null;
+    this.#holder = null;
     this.dust.clear(); // it is counted from the same spot as everything else
     this.gush.clear();
     this.marks = [];
@@ -5012,7 +5020,7 @@ export class Wreck {
     while (this.#rings.length && this.#rings.some((q) => q.at <= air)) { const i = this.#rings.findIndex((q) => q.at <= air), [q] = this.#rings.splice(i, 1); if (air - q.at < 1) this.told.hit(q.loud, MADE.glass, this.#out(_v.fromArray(q.p))); }
     if (this.#spouts.length) this.#spout();
     if (!film) this.#broken(air);
-    const tall = this.dust.material.uniforms.tall.value = (this.tall ?? this.renderer.domElement.height) * 0.5;
+    const tall = this.dust.material.uniforms.tall.value = this.bits.dots.value = (this.tall ?? this.renderer.domElement.height) * 0.5;
     if (this.gush.jets.length) this.gush.tick(Math.max(0, Math.min(0.1, air - this.#breath)), air, this.clock, Boolean(film));
     this.water.show(this.gush.spray(air), air, tall);
     this.fire.tick(air);
@@ -5022,7 +5030,8 @@ export class Wreck {
     this.#stains(Math.max(0, air - this.#breath));
     this.smoke.blows(this.wind);
     this.#blow(Math.max(0, air - this.#breath));
-    this.smoke.tick(Math.max(0, air - this.#breath), air, group.matrixWorld);
+    const gone = Math.max(0, air - this.#breath), card = (work) => { if (this.later) this.later.push(work); else work(); };
+    card(() => this.smoke.tick(gone, air, group.matrixWorld));
     this.#breath = air;
     if (!this.on) { this.#shaded = ''; light.blocks.draw(null, _v, 0, sun); return; }
     const ball = this.#single.get(this.#hung), hook = film ? film.hook : hand?.pos;
@@ -5033,7 +5042,7 @@ export class Wreck {
       this.rope.scale.set(1, far, 1);
       this.rope.quaternion.setFromUnitVectors(_up, to.sub(from).divideScalar(far || 1));
     }
-    this.#shadows(drone, sun);
+    card(() => this.#shadows(drone, sun));
   }
 
   #where(i, k, out) { const a = this.older, b = this.newer, o = 8 * i; return out.set(a[o] + (b[o] - a[o]) * k, a[o + 1] + (b[o + 1] - a[o + 1]) * k, a[o + 2] + (b[o + 2] - a[o + 2]) * k); }

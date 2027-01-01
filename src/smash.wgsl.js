@@ -49,6 +49,8 @@ fn back(q: vec4f, v: vec3f) -> vec3f { return turn(vec4f(-q.xyz, q.w), v); }
 fn axes(q: vec4f) -> mat3x3f { return mat3x3f(turn(q, vec3f(1., 0., 0.)), turn(q, vec3f(0., 1., 0.)), turn(q, vec3f(0., 0., 1.))); }
 fn many(q: vec4f, p: vec4f) -> vec4f { return vec4f(q.w * p.xyz + p.w * q.xyz + cross(q.xyz, p.xyz), q.w * p.w - dot(q.xyz, p.xyz)); }
 /** A direction along a surface, the other one is across it. Forces are remembered in these from step to step, so they must not jump when a wall or a floor trembles: that happens only at a slope of 75 degrees, where hardly anything is. The same as in smash.js. */
+/** Is that a number at all? Once in a hundred thousand steps the balance of a thing that is squeezed from all sides has none. Written down, it would spread from joint to joint, and a whole tower would be gone within a moment. Looked at bit by bit: a compiler may take it for granted that nothing like that exists. */
+fn sane(v: vec3f) -> bool { let b = bitcast<vec3u>(v) & vec3u(0x7f800000u); return b.x != 0x7f800000u && b.y != 0x7f800000u && b.z != 0x7f800000u; }
 fn side1(n: vec3f) -> vec3f { let v = select(vec3f(0., n.z, -n.y), vec3f(n.z, 0., -n.x), abs(n.y) < .25); return v * inverseSqrt(dot(v, v)); }
 `;
 
@@ -546,7 +548,8 @@ fn shatter(i: u32) { if (atomicExchange(&marks[2u * THINGS + i], 1u) == 0u) { hi
   if (i == 0u || i >= now.n) { return; }
   let t = things[i];
   if (!alive(i)) { if ((t.kind & 0xff00u) != 0u && (t.kind & 0x100000u) == 0u) { count(C_DOWN); } pose[i].p.w = 1.; return; } // gone: the picture leaves it out
-  let g = go[i]; let h = now.h; var m = motion[i]; stands(pose[i].p); let water = sea();
+  var g = go[i]; let h = now.h; var m = motion[i]; stands(pose[i].p); let water = sea();
+  if (!sane(g.l.xyz) || !sane(g.a.xyz) || !sane(m.l.xyz) || !sane(m.a.xyz)) { g = Step(vec4f(0., 0., 0., g.l.w), vec4f(0., 0., 0., g.a.w)); m = Motion(vec4f(0.), vec4f(0.)); motion[i] = m; } // see sane()
   if (i > 1u && now.settle == 0u && m.l.y < -1.5 && pose[i].p.y > water && pose[i].p.y + g.l.y <= water && soaked(pose[i].p.xyz, 1.)) { hit(vec3f(pose[i].p.x, water, pose[i].p.z), t.mass, (t.kind & 0xffu) | 0x400u, length(m.l.xyz), i); } // it falls in
   if (i > 1u) {
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
@@ -640,7 +643,7 @@ fn add(e: vec2u, x: u32, l0: vec3f, a0: vec3f, k0: f32, reach: f32) {
   // two halves: first how it turns, then how it moves
   let Ai = inv(A); let AB = Ai * B; let Bt = transpose(B); let y = inv(D - Bt * AB) * (ga - Bt * (Ai * gl)); let x = Ai * (gl - B * y);
   let far = select(mix(now.rope.w, 1., smoothstep(.001, .006, (length(l0) + length(a0)) * select(1., .27, now.settle > 0u))), 1., APART); // what stands goes a bit past the balance: its neighbors push back, and all of it gets there in fewer rounds. What is shaken or flies would only get faster that way, and shake off what is nailed to it
-  go[i] = Step(vec4f(l0 + far * x, me.l.w), vec4f(a0 + far * y, me.a.w));
+  if (sane(x) && sane(y)) { go[i] = Step(vec4f(l0 + far * x, me.l.w), vec4f(a0 + far * y, me.a.w)); }
 }`;
 
 /** The forces learn from what is still wrong, every point on its own. */
@@ -656,6 +659,7 @@ ${PRESS}
   if (x >= holds[k].n || (k >= BONDS && holds[k].fresh == 4.)) { return; } // a wire is a spring: how hard it pulls is known already
   let a = go[holds[k].a]; let b = go[holds[k].b]; let n = holds[k].normal; let t1 = side1(n); let t2 = cross(n, t1); let unit = holds[k].unit; let top = unit * now.tune.y;
   let p = holds[k].at[x]; let u = a.l.xyz + cross(a.a.xyz, p.ra) - b.l.xyz - cross(b.a.xyz, p.rb); let f = press(p, n, t1, t2, u, holds[k].grip, holds[k].pull, holds[k].shear, 0.);
+  if (!sane(f.f) || !sane(p.force)) { holds[k].at[x].force = vec3f(0.); return; }
   holds[k].at[x].force = mix(p.force, f.f, now.tune.w);
   if (f.kn > 0.) { holds[k].at[x].kn = min(p.kn + now.grow * unit * abs(f.f.x - p.force.x) / p.kn * 1000., top); }
   if (f.kt >= p.kt * .999) { holds[k].at[x].kt = min(p.kt + now.grow * unit * length(f.f.yz - p.force.yz) / max(p.kt, 1.) * 1000., top); }

@@ -1069,8 +1069,11 @@ function warn() {
 }
 
 // Loading and sorting run right after a picture is out, not while one is being made.
-const after = new MessageChannel();
+const after = new MessageChannel(), later = [];
+/** With a headset on the next moment is worked out while the card still draws the last one. What the card has to do for that comes after the picture is handed over, or the headset would wait for it, too. */
+function late() { while (later.length) later.shift()(); }
 after.port1.onmessage = () => {
+  late();
   if (vr.on) wreck?.push();
   if (due !== null) ahead(due);
   world?.update(camera, size, area?.ground === undefined ? null : drone);
@@ -1104,6 +1107,7 @@ let ready = null, due = null; // what the next picture in the headset shows, and
  *  Chrome does not hand a picture over before this function is through, and the physics would take the graphics card away from the eyes in the middle of it. */
 function both(t) {
   if (due !== null || !ready) ahead(due ?? t); // there was no time for it in between
+  late();
   timer.begin();
   show(ready.dt, ready.how);
   due = t;
@@ -1244,7 +1248,7 @@ function onward(t) {
     if (gala) festive(dt, air.night ?? 0);
   }
   if (world) { world.beat = vr.on ? 0.6 * vr.beat : pace.every * (pace.refresh || 8); world.batch.gentle = vr.on; world.batch.fade(); }
-  if (wreck) { wreck.smoke.still = (vr.on ? 1000 / vr.beat : pace.hz) < 100; wreck.smoke.few = vr.on; }
+  if (wreck) { wreck.smoke.still = (vr.on ? 1000 / vr.beat : pace.hz) < 100; wreck.smoke.few = wreck.bits.few = vr.on; wreck.later = vr.on && vr.waits ? later : null; }
   if (landing) landing.tick(dt, { eye: camera.position, now: t / 1000, dot: wreck.dot, sun: Math.min(1, Math.max(0, sunNow.height / 8)) });
   if (world) { const murk = light.uniforms.airMurk.value; Object.assign(world.batch, heat.on ? { cover: null, sight: Infinity } : { cover: landing?.soup.cover ?? null, sight: murk > 1e-4 ? 6.5 / murk : Infinity }); } // the heat camera looks through both
   if (skies) hud.turn = skies.east;

@@ -74,6 +74,25 @@ const PASSES = {
       d = clamp(d, lo, hi); vec3 e = min(c, N - c) / vec3(5., 4., 5.); if (c.y < N.y * .5) e.y = 1.; float edge = clamp(min(e.x, min(e.y, e.z)), 0., 1.), high = clamp((c.y / N.y - .55) / .45, 0., 1.); // it thins out toward the sides of the box, and long before it gets to the lid
       d.xw *= exp(-(.11 + .24 * smoothstep(.12, .0, d.x)) * dt); d.y *= exp(-(.07 + .14 * smoothstep(.10, .0, d.y)) * dt); d.z = max(0., d.z * exp(-1.15 * cool * dt) - .55 * cool * dt * d.z * d.z - .03 * dt); gl_FragColor = max(d, 0.) * mix(.90, 1., edge) * (1. - .025 * high * high);
     }`,
+  // where in the box there is anything at all. First for every row of every slice of it, along each of the three ways: how thick it gets there, and how fast the air goes
+  rows: /* glsl */`uniform sampler2D wind, dust;
+    void main() {
+      ivec2 p = ivec2(gl_FragCoord.xy); int i = p.x, way = p.y / 64; gl_FragColor = vec4(0.); if (i >= (way == 1 ? ${NY} : ${NX})) return; float a = float(p.y % 64), most = 0., fast = 0.;
+      for (int b = 0; b < 64; b++) { // two cells at once
+        float u = a * 2. + 1., v = float(b) * 2. + 1.; vec4 d = textureLod(dust, way == 0 ? sheet(vec2(float(i) + .5, v), a) : way == 1 ? sheet(vec2(u, v), float(i)) : sheet(vec2(v, float(i) + .5), a), 0.); most = max(most, max(d.x + d.y, .2 * d.z));
+      }
+      if (most > .0015) for (int b = 0; b < 16; b++) { float u = a * 2. + 1., v = float(b) * 8. + 4.; fast = max(fast, length(textureLod(wind, way == 0 ? sheet(vec2(float(i) + .5, v), a) : way == 1 ? sheet(vec2(u, v), float(i)) : sheet(vec2(v, float(i) + .5), a), 0.).xyz)); }
+      gl_FragColor = vec4(most, fast, 0., 1.);
+    }`,
+  // then for every slice
+  slices: /* glsl */`uniform sampler2D rowed; void main() { ivec2 p = ivec2(gl_FragCoord.xy); vec2 m = vec2(0.); for (int a = 0; a < 64; a++) m = max(m, texelFetch(rowed, ivec2(p.x, a + 64 * p.y), 0).rg); gl_FragColor = vec4(m, 0., 1.); }`,
+  // and then the first and the last slice with something in it
+  ends: /* glsl */`uniform sampler2D thick;
+    void main() {
+      vec3 lo = vec3(1e3), hi = vec3(-1e3); float fast = 0.;
+      for (int way = 0; way < 3; way++) for (int i = 0; i < 128; i++) { vec2 v = texelFetch(thick, ivec2(i, way), 0).rg; if (v.x > .0015) { lo[way] = min(lo[way], float(i)); hi[way] = max(hi[way], float(i) + 1.); fast = max(fast, v.y); } }
+      gl_FragColor = vec4(gl_FragCoord.x < 1. ? lo : hi, fast);
+    }`,
   // how much sun and how much sky gets to every cell
   shine: /* glsl */`precision highp sampler2DShadow; uniform sampler2D dust; uniform float dense; uniform vec3 sunWay; uniform mat4 toWorld, sunBox[4]; uniform sampler2DShadow sunDepth; ${OPEN} ${BLOCKS}
     void main() {
@@ -87,17 +106,18 @@ const PASSES = {
 
 /** What a look through the box sees: color, and how much of what lies behind is left. Half as fine as the picture. */
 const MARCH = /* glsl */`
-  varying vec2 spot; uniform sampler2D depth, wind, older, dust, shine; uniform highp sampler3D chances; uniform mat4 fromEye, toBox; uniform vec3 eye, sunWay, sunLight, skyLight[9], flashLight, flashAt; uniform vec4 flash, warmth; uniform vec2 ndc; uniform float heatOn, between, clock, expose, lift, jitter, dense, wild, drag, calm, steps; uniform vec4 thin; // drag: for so many seconds everything went on as it did when the cloud was left alone, calm: how much of that is left, thin: what is left of dust, soot, heat
+  varying vec2 spot; uniform sampler2D depth, wind, older, dust, shine, span; uniform highp sampler3D chances; uniform mat4 fromEye, toBox; uniform vec3 eye, sunWay, sunLight, skyLight[9], flashLight, flashAt; uniform vec4 flash, warmth; uniform vec2 ndc; uniform float heatOn, between, clock, expose, lift, jitter, dense, wild, drag, calm, steps; uniform vec4 thin; // drag: for so many seconds everything went on as it did when the cloud was left alone, calm: how much of that is left, thin: what is left of dust, soot, heat
   vec4 grains(vec3 p) { vec3 i = floor(p), f = p - i; return textureLod(chances, (i + f * f * (3. - 2. * f) + .5) / 128., 0.); } // four at once
   float grain(vec3 p) { return grains(p).r; }
   /** Round billows with creases between them, and smaller ones on those: a cloud like a cauliflower. 0 in a crease, 1 on top. */
   const mat3 TWIST = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64); // every size turned another way, so no grid shows
-  float billow(vec3 p) { float a = grain(p); p = TWIST * p * 2.1 + 17.; float b = grain(p); p = TWIST * p * 2.2 + 5.; float c = grain(p); p = TWIST * p * 2.3 + 29.; return min(1., dot(abs(vec4(a, b, c, grain(p)) - .5), vec4(2.2, 1.4, .85, .5))); }
+  float billow(vec3 p) { float a = grain(p); p = TWIST * p * 2.1 + 17.; float b = grain(p); p = TWIST * p * 2.2 + 5.; float c = grain(p); p = TWIST * p * 2.3 + 29.; return min(1., dot(abs(vec4(a, b, c, grain(p)) - .5), vec4(1.95, 1.45, 1.05, .7))); }
   void main() {
     vec4 e = fromEye * vec4(spot * 2. - 1., textureLod(depth, spot, 0.).r * ndc.x + ndc.y, 1.); vec3 far = (toBox * vec4(e.xyz / e.w, 1.)).xyz, from = (toBox * vec4(eye, 1.)).xyz, way = far - from; float len = length(way); way /= len;
-    vec3 a = (corner - from) / way, b = (corner + N * cell - from) / way, lo = min(a, b), hi = max(a, b); float t0 = max(max(lo.x, max(lo.y, lo.z)), .05), t1 = min(min(hi.x, min(hi.y, hi.z)), len);
+    vec4 s0 = texelFetch(span, ivec2(0), 0), s1 = texelFetch(span, ivec2(1, 0), 0); vec3 more = vec3(6.) + s0.w * drag / cell; // only where there is something: most of the box is clear air
+    vec3 a = (corner + clamp(s0.xyz - more, vec3(0.), N) * cell - from) / way, b = (corner + clamp(s1.xyz + more, vec3(0.), N) * cell - from) / way, lo = min(a, b), hi = max(a, b); float t0 = max(max(lo.x, max(lo.y, lo.z)), .05), t1 = min(min(hi.x, min(hi.y, hi.z)), len);
     gl_FragColor = vec4(0., 0., 0., 1.); if (t1 <= t0) return;
-    float s = max(.62 * min(cell.x, cell.y) * 88. / steps, (t1 - t0) / steps), dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter), t = t0 + s * dice, left = 1., c = dot(way, sunWay), fine = .2 / max(cell.x, .85), wide = 4. * max(cell.x, cell.y); vec3 size = N * cell;
+    float s = max(.62 * min(cell.x, cell.y) * 88. / steps, (t1 - t0) / steps), dice = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter), t = t0 + s * dice, left = 1., c = dot(way, sunWay), fine = .2 / (.85 * pow(max(cell.x / .85, 1.), .62)), wide = 4. * max(cell.x, cell.y); vec3 size = N * cell;
     float forward = .55 + .45 * (1. - .36) / pow(1.36 - 1.2 * c, 1.5), soft = .75 + .25 * c * c; vec3 sum = vec3(0.), sky0 = max(skyLight[0], 0.), sky = mix(sky0, vec3(dot(sky0, vec3(.2126, .7152, .0722))), .75) * lift, sun = sunLight, bias = sunWay * .22; // looking toward the sun it glows
     float ph = fract(clock * .5), ph2 = fract(ph + .5), other = abs(1. - 2. * ph);
     for (int i = 0; i < 110; i++) { // h: how long this step is. Deep inside, where little shows, they are longer
@@ -108,11 +128,11 @@ const MARCH = /* glsl */`
       if (heatOn > .5) { float hot = clamp(d.z * 1.15 - .1, 0., 2.), k = min(.985, 1. - exp(-(d.x * .22 + d.y * .75) * dense * h) + min(.7, hot) * min(1., h)); sum.r += left * k * (warmth.x + 1. + 330. * hot); left *= 1. - k; t += h; continue; } // what it is made of is hot or not; dust hides little of the warmth behind it
       // finer billows than the cells can hold: they drift along with the air, and begin anew before they are drawn out
       vec3 v = at(wind, q).xyz * calm, p1 = (p - v * (ph - .5) * 2.) * fine + 3., p2 = (p - v * (ph2 - .5) * 2.) * fine + 41.; float n1 = billow(p1), n2 = billow(p2), n = mix(n1, n2, other), nl = other < .5 ? billow(p1 + bias) - n1 : billow(p2 + bias) - n2;
-      float pure = 1. - clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.), body = mix(smoothstep(.0, 1., all * 2.2), smoothstep(.10, 1.9, all * 1.7), pure); d.xyw *= max(0., mix((n - .32) * 2.7, .22 + 1.3 * n, body)); all = d.x + d.y * 1.9; // dust without soot is torn between its billows, too
-      float gone = 1. - exp(-all * 1.55 * dense * h); vec2 l = at(shine, was).rg; l *= clamp(vec2(.36, .55) + vec2(1.05, .75) * n - vec2(1.9, .8) * nl, .12, 1.6); // the side of a billow that faces the sun is brighter
-      float tone = d.w / max(d.x, 1e-4); vec3 tint = mix(mix(mix(vec3(.375, .35, .315), vec3(.39, .275, .21), clamp(tone, 0., 1.)), vec3(.80, .85, .87), clamp(2.5 * tone - 3.2, 0., 1.)), vec3(.055, .05, .047), clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.));
+      float pure = 1. - clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.), body = mix(smoothstep(.0, 1., all * 2.2), smoothstep(.10, 1.9, all * 1.7), pure); d.xyw *= max(0., mix((n - .32) * 2.7, .22 + 1.3 * n, body)); all = d.x + d.y * 1.9; all *= mix(1., mix(.45, 1., smoothstep(.04, .24, all)), pure); // dust without soot is torn between its billows, too, and where it is thin it is thinner still: a cloud of it has an edge
+      float gone = 1. - exp(-all * 1.55 * dense * h); vec2 l = at(shine, was).rg; l *= mix(clamp(vec2(.36, .55) + vec2(1.05, .75) * n - vec2(1.9, .8) * nl, .12, 1.6), clamp(vec2(.10, .34) + vec2(1.20, .95) * n - vec2(3.1, 1.2) * nl, .05, 1.5), pure); // the side of a billow that faces the sun is brighter, and dust has deep creases
+      float tone = d.w / max(d.x, 1e-4); vec3 tint = mix(mix(mix(vec3(.36, .345, .32), vec3(.39, .275, .21), clamp(tone, 0., 1.)), vec3(.80, .85, .87), clamp(2.5 * tone - 3.2, 0., 1.)), vec3(.055, .05, .047), clamp(d.y * 1.9 / max(all, 1e-4), 0., 1.));
       vec3 day = mix(sun, vec3(dot(sun, vec3(.2126, .7152, .0722))) * vec3(1.05, 1., .93), .42 * pure); // dust without soot is bright and pale: light bounces around in it, and off the ground, before it is lost
-      float bent = mix(forward, soft, clamp(1. - l.r, 0., 1.)), fl = distance(p, flashAt); vec3 light = tint * mix(.33, .285, pure) * (day * (l.r * bent * mix(1., .80, pure) + mix(.13 * pow(max(l.r, 1e-3), .3), .02 + .11 * pow(max(l.r, 1e-3), .3), pure)) + sky * mix(.25 + .75 * l.g, (.58 + .45 * l.g) * (.42 + 1.05 * n), pure) + flashLight * flash.w * flash.w / (fl * fl + flash.w * flash.w) * .2) * expose;
+      float bent = mix(forward, soft, clamp(1. - l.r, 0., 1.)), fl = distance(p, flashAt); vec3 light = tint * mix(.33, .205, pure) * (day * (l.r * bent * mix(1., .80, pure) + mix(.13 * pow(max(l.r, 1e-3), .3), .02 + .11 * pow(max(l.r, 1e-3), .3), pure)) + sky * mix(.25 + .75 * l.g, (.50 + .55 * l.g) * (.22 + 1.35 * n), pure) + flashLight * flash.w * flash.w / (fl * fl + flash.w * flash.w) * .2) * expose;
       vec3 glow = vec3(0.); float heat = 0.;
       if (d.z > .03) { // flames lick upward: big tongues with small ones on them, and right after the blast all of it burns. Hot in the billows, dark in the creases: red, orange, yellow, and only the hottest almost white
         float hot0, c0 = max(cell.x, .5), lick = grains(p * vec3(.46, .20, .46) / c0 - vec3(0., clock * .9, 0.)).b + .55 * grains(p * vec3(1.25, .5, 1.25) / c0 - vec3(5., clock * 2.4, 2.)).g + .22 * grains(p * vec3(3.1, 1.3, 3.1) / c0 - vec3(1., clock * 5., 7.)).r;
@@ -136,6 +156,7 @@ export class Smoke {
   #n = 0;
   #frame = 0;
   #sheet = null;
+  #small = null;
   #clock = 0;
   old = []; // clouds that stand somewhere else: { dust, wind, shine, corner, cell, dense, from: since when nobody blows into it }
   #spare = []; // sheets for such a one
@@ -150,11 +171,15 @@ export class Smoke {
     this.more = sheet(RedFormat, NearestFilter);
     this.push = [sheet(RedFormat, NearestFilter), sheet(RedFormat, NearestFilter)];
     this.shine = sheet(RGFormat);
+    const small = this.#small = (w, h) => new WebGLRenderTarget(w, h, { type: HalfFloatType, minFilter: NearestFilter, magFilter: NearestFilter, depthBuffer: false, generateMipmaps: false });
+    this.rowed = small(NX, 192);
+    this.thick = small(NX, 3);
+    this.span = small(2, 1); // from where to where there is something in it, in cells
     this.heights = new DataTexture(new Float32Array(NX * NZ), NX, NZ, RedFormat, FloatType);
     this.heights.minFilter = this.heights.magFilter = NearestFilter;
     this.heights.needsUpdate = true;
     this.matrix = new Matrix4();
-    const lit = light.uniforms, u = this.u = { cell: { value: new Vector3(1, 1, 1) }, corner: { value: new Vector3() }, floorMap: { value: this.heights }, wind: { value: null }, dust: { value: null }, older: { value: null }, moved: { value: null }, spin: { value: null }, push: { value: null }, more: { value: null }, shine: { value: this.shine.texture },
+    const lit = light.uniforms, u = this.u = { cell: { value: new Vector3(1, 1, 1) }, corner: { value: new Vector3() }, floorMap: { value: this.heights }, wind: { value: null }, dust: { value: null }, older: { value: null }, moved: { value: null }, spin: { value: null }, push: { value: null }, more: { value: null }, shine: { value: this.shine.texture }, rowed: { value: this.rowed.texture }, thick: { value: this.thick.texture }, span: { value: this.span.texture },
       dt: { value: STEP }, wild: { value: 0 }, cool: { value: 1 }, breeze: { value: new Vector3(1.5, 0, 0.75) }, toWorld: { value: this.matrix }, sunWay: { value: new Vector3() }, chances: { value: chances }, between: { value: 1 }, clock: { value: 0 }, jitter: { value: 0 }, dense: { value: 1 }, drag: { value: 0 }, calm: { value: 1 }, steps: { value: 88 }, thin: { value: new Vector4(1, 1, 1, 1) }, depth: { value: null }, eye: { value: new Vector3() }, fromEye: { value: new Matrix4() }, toBox: { value: new Matrix4() }, flashAt: { value: new Vector3() } };
     for (const k of ['sunBox', 'sunDepth', 'shadeSize', 'shadeEye', 'ndc', 'heatOn', 'warmth', 'blockBox', 'blockDepth', 'blockOn', 'blockTop', 'blockPlan', 'sunLight', 'skyLight', 'expose', 'lift', 'flash', 'flashLight']) u[k] = lit[k];
     const quad = (code) => new FullScreenQuad(new ShaderMaterial({ uniforms: u, vertexShader: 'varying vec2 spot; void main() { spot = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `${CELLS}\n${code}`, depthTest: false, depthWrite: false, blending: NoBlending }));
@@ -187,8 +212,10 @@ export class Smoke {
 
   #to(target, pass) { this.renderer.setRenderTarget(target); this.passes[pass].render(this.renderer); }
 
+  #ends() { this.#to(this.rowed, 'rows'); this.#to(this.thick, 'slices'); this.#to(this.span, 'ends'); }
+
   /** Has the graphics card translate everything before it is needed. */
-  warm() { const was = this.renderer.getRenderTarget(); this.place([0, 0, 0], 40, 40); this.add([0, 2, 0], 2, { dust: 0.01 }); this.#step(); this.#to(this.shine, 'shine'); this.#leave(); this.box = null; this.clear(); this.renderer.setRenderTarget(was); }
+  warm() { const was = this.renderer.getRenderTarget(); this.place([0, 0, 0], 40, 40); this.add([0, 2, 0], 2, { dust: 0.01 }); this.#step(); this.#to(this.shine, 'shine'); this.#ends(); this.#leave(); this.box = null; this.clear(); this.renderer.setRenderTarget(was); }
 
   /** Nothing is in the air anymore, anywhere. */
   clear() { this.#spare.push(...this.old); this.old = []; this.#wipe(); }
@@ -200,10 +227,11 @@ export class Smoke {
   #leave() {
     const { u, old } = this;
     if (!this.box || !this.on || this.#clock > this.live - 12) return; // nearly nothing is left of it
-    const one = this.#spare.pop() ?? { dust: this.#sheet(), wind: this.#sheet(), shine: this.#sheet(RGFormat) };
+    const one = this.#spare.pop() ?? { dust: this.#sheet(), wind: this.#sheet(), shine: this.#sheet(RGFormat), span: this.#small(2, 1) };
     [one.dust, this.dust[1]] = [this.dust[1], one.dust];
     [one.wind, this.wind[0]] = [this.wind[0], one.wind];
     [one.shine, this.shine] = [this.shine, one.shine];
+    [one.span, this.span] = [this.span, one.span];
     u.shine.value = this.shine.texture;
     old.push(Object.assign(one, { corner: u.corner.value.clone(), cell: u.cell.value.clone(), dense: u.dense.value, from: this.#clock, breeze: u.breeze.value.clone() }));
     if (old.length > KEEPS) this.#spare.push(old.shift());
@@ -260,10 +288,10 @@ export class Smoke {
   /** Is a spot inside the box? */
   holds(x, y, z) { const b = this.box; return Boolean(b) && Math.abs(x - b.x) < b.half * 0.94 && Math.abs(z - b.z) < b.half * 0.94 && y < b.y + b.high * 0.96 && y > b.y - 3; }
 
-  /** Blows something in: a soft ball of radius r at x, y, z. v: how much faster the air gets there, swell: how fast it spreads, dust and soot: how thick, heat: how hot, tone: 0 gray, 1 brick red, 2 white as spray. */
-  add([x, y, z], r, { v = null, swell = 0, dust = 0, soot = 0, heat = 0, tone = 0 }) {
+  /** Blows something in: a soft ball of radius r at x, y, z. v: how much faster the air gets there, swell: how fast it spreads, dust and soot: how thick, heat: how hot, tone: 0 gray, 1 brick red, 2 white as spray. free: somebody knows how much air it really is, and it does not count toward what all the others may push. */
+  add([x, y, z], r, { v = null, swell = 0, dust = 0, soot = 0, heat = 0, tone = 0, free = false }) {
     if (!this.holds(x, y, z)) return false;
-    if (swell && swell < 20 && (this.#pushed += swell * r ** 3) > 500) swell = 0;
+    if (swell && swell < 20 && !free && (this.#pushed += swell * r ** 3) > 500) swell = 0;
     if (dust && !soot && !heat && (this.#dusted += dust * r ** 3) > 160 && Math.random() > 0.1) return true;
     const { cell: { value: c }, corner: { value: o } } = this.u, a = this.balls.geometry.attributes, least = 0.9 * Math.max(c.x, c.y);
     if (r < least) { const k = (r / least) ** 2; r = least; dust *= k; soot *= k; heat *= k ** 0.5; } // a small puff in a coarse box is a thin one
@@ -329,7 +357,7 @@ export class Smoke {
     const was = this.renderer.getRenderTarget();
     let went = 0;
     while (this.#owed >= STEP) { this.#owed -= STEP; this.fan?.(STEP); this.#step(); went++; }
-    if (went) { u.dust.value = this.dust[1].texture; this.#to(this.shine, 'shine'); }
+    if (went) { u.dust.value = this.dust[1].texture; this.#to(this.shine, 'shine'); u.wind.value = this.wind[0].texture; this.#ends(); }
     this.renderer.setRenderTarget(was);
     u.between.value = this.#owed / STEP;
     u.clock.value = clock;
@@ -337,8 +365,9 @@ export class Smoke {
 
   /** Paints it into a small picture. depth: how far away everything else is. second: the same moment once more, for the other eye: the grain has to be the same. */
   draw(target, camera, depth, second = false) {
-    const { u, renderer, old } = this, now = () => { u.older.value = this.dust[0].texture; u.dust.value = this.dust[1].texture; u.wind.value = this.wind[0].texture; u.shine.value = this.shine.texture; };
+    const { u, renderer, old } = this, now = () => { u.older.value = this.dust[0].texture; u.dust.value = this.dust[1].texture; u.wind.value = this.wind[0].texture; u.shine.value = this.shine.texture; u.span.value = this.span.texture; }, fine = this.few ? 60 : 88;
     u.depth.value = depth;
+    u.steps.value = fine;
     now();
     u.eye.value.setFromMatrixPosition(camera.matrixWorld);
     u.fromEye.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
@@ -358,6 +387,7 @@ export class Smoke {
         u.older.value = u.dust.value = o.dust.texture;
         u.wind.value = o.wind.texture;
         u.shine.value = o.shine.texture;
+        u.span.value = o.span.texture;
         cell.value.copy(o.cell).multiplyScalar(g);
         corner.value.set(at.x - half, at.y, at.z - half);
         const less = 1 / (g * g);
@@ -366,13 +396,13 @@ export class Smoke {
         between.value = 1;
         drag.value = (1 - Math.exp(-DRAG * t)) / DRAG;
         calm.value = Math.exp(-DRAG * t);
-        steps.value = Math.max(28, Math.min(88, 0.35 * lens * half / far));
-      } else { now(); corner.value.copy(mine.corner); cell.value.copy(mine.cell); dense.value = mine.dense; between.value = mine.between; drag.value = 0; calm.value = 1; thin.value.set(1, 1, 1, 1); steps.value = 88; }
+        steps.value = Math.max(28, Math.min(fine, 0.35 * lens * half / far));
+      } else { now(); corner.value.copy(mine.corner); cell.value.copy(mine.cell); dense.value = mine.dense; between.value = mine.between; drag.value = 0; calm.value = 1; thin.value.set(1, 1, 1, 1); steps.value = fine; }
       renderer.setRenderTarget(target); // so that the same material gets the other numbers
       this.marches.render(renderer);
     }
     now();
-    corner.value.copy(mine.corner); cell.value.copy(mine.cell); dense.value = mine.dense; between.value = mine.between; drag.value = 0; calm.value = 1; thin.value.set(1, 1, 1, 1); steps.value = 88;
+    corner.value.copy(mine.corner); cell.value.copy(mine.cell); dense.value = mine.dense; between.value = mine.between; drag.value = 0; calm.value = 1; thin.value.set(1, 1, 1, 1);
     renderer.autoClear = auto;
   }
 }

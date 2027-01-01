@@ -136,6 +136,10 @@ with a trail of smoke, and do to a house what something that heavy does. Everybo
 | **BLACK HOLE** | Seven seconds. It bends the light the way Einstein has it, with a glowing disk around it, and takes the houses |
 | **TORNADO** | Two hundred miles an hour, for half a minute. It follows the cross, and trees circle in it |
 
+**Dust like in the films.** A building is nine tenths air, and all of it has to get out from under what comes down: for a
+tower that is some twenty thousand cubic meters a second. That is what drives the dust out of the windows below and along
+the streets, here as in real demolitions. The clouds are gray, full of creases, and dark on the side away from the sun.
+
 **The smoke stays.** Bomb five places and there is a cloud over every one of them, drifting with the wind, for more than half a minute.
 
 **Skyscrapers, too.** One meteor tears a gash over a dozen floors. The second one is too much: what is left there buckles, everything above tips toward the hole, comes down floor by floor and takes the rest along, in a cloud of
