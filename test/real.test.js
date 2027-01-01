@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glueUp } from '../src/glue.js';
 import { MADE, SKIN, hold } from '../src/kit.js';
-import { apart, areaOf, beside, cover, measured, onto, openings, outer, raise, survey, within } from '../src/real.js';
+import { apart, areaOf, beside, cover, measured, onto, openings, outer, plainer, raise, survey, within } from '../src/real.js';
 import { over } from '../src/roof.js';
 import { lookDown } from './above.js';
 
@@ -28,6 +28,7 @@ for (const [kind, floors] of [['house', 2], ['shed', 1], ['flats', 4], ['office'
 });
 
 test('the same house comes out the same every time', () => {
+  { const r = survey({ id: 'w7', kind: 'flats', floors: 3 }, [[0, 0], [12, 0], [12, 11], [0, 11]]), n = [0, 1.5, 2].map((least) => raise(r, 0, least).length); assert.ok(n[0] > 1.5 * n[1] && n[0] > 2 * n[2] && n[2] > 300, `${n}: far away fewer pieces do`); }
   const one = () => JSON.stringify(raise(survey({ id: 'w42', kind: 'house' }, L)).map((b) => [b.p, b.s, b.m, b.skin, b.tint]));
   assert.equal(one(), one());
 });
@@ -151,4 +152,22 @@ test('the closest spot on an outline is on the outline, as far away as beside() 
   const ring = [[0, 0], [20, 0], [20, 8], [9, 8], [9, 15], [0, 15]];
   for (const [x, z] of [[-3, 4], [25, 9], [10, 12], [4, 7], [9, 15], [30, -10], [12, 7.5]]) { const [u, v] = onto(ring, x, z); assert.ok(beside(ring, u, v) < 1e-9); assert.ok(Math.abs(Math.hypot(u - x, v - z) - beside(ring, x, z)) < 1e-9); }
   assert.deepEqual(onto(ring, 5, -2), [5, 0]);
+});
+
+test('a tower keeps its real corners, and loses the bay windows', () => {
+  const bays = []; // a tower of 40 by 30 meters with a bay window every four meters
+  for (const [a, b] of [[[0, 0], [40, 0]], [[40, 0], [40, 30]], [[40, 30], [0, 30]], [[0, 30], [0, 0]]]) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], out = [u[1], -u[0]], at = (t, d) => [a[0] + t * u[0] + d * out[0], a[1] + t * u[1] + d * out[1]];
+    bays.push(at(0, 0));
+    for (let t = 2; t + 2 < l; t += 4) bays.push(at(t, 0), at(t, 0.8), at(t + 2, 0.8), at(t + 2, 0));
+  }
+  assert.ok(bays.length > 120);
+  const p = plainer(bays, 26);
+  assert.ok(p.length <= 26 && p.length >= 4, `${p.length} corners`);
+  assert.ok(Math.abs(Math.abs(areaOf(p)) / 1200 - 1) < 0.08, `${Math.abs(areaOf(p))} square meters`);
+  for (const [x, z] of p) assert.ok(x > -1.2 && x < 41.2 && z > -1.2 && z < 31.2);
+  const box = [[0, 0], [40, 0], [40, 30], [0, 30]];
+  assert.deepEqual(plainer(box, 26), box, 'whoever has few keeps them');
+  const s = survey({ id: 'w5', kind: 'office', h: 180, floors: 47, ring: bays }, bays), n = raise(measured(s)).length;
+  assert.ok(n < 14000, `${n} pieces`);
 });

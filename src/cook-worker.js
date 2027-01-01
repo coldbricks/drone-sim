@@ -44,9 +44,9 @@ async function breathe() {
   return 1;
 }
 
-/** real: { plan, part } of one that stands on the map (town.js), or one of the plans. */
+/** real: { plan, part, least, most } of one that stands on the map (town.js), see raise() in real.js, or one of the plans. */
 async function cook(kind, real = null) {
-  const t0 = performance.now(), plan = PLANS[kind] ?? RIDES[kind] ?? steel(kind), shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part) : grove(real.trees), t1 = performance.now(), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true, least: Math.min(60, 18 + 6 * shape.floors) } : {})), breathe }), { at, n } = c, t2 = performance.now();
+  const t0 = performance.now(), plan = PLANS[kind] ?? RIDES[kind] ?? steel(kind), shape = real?.plan ? measured(real.plan) : null, blocks = plan ? plan.blocks() : shape ? raise(shape, real.part, real.least, real.most) : grove(real.trees), t1 = performance.now(), c = await settle(stage, blocks, { ...(plan ?? (shape ? { firm: shape.firm, sound: true, least: Math.min(60, 18 + 6 * shape.floors) } : {})), breathe }), { at, n } = c, t2 = performance.now();
   if (real?.trees) { // they found their rest on level ground, each of them stands as high as the ground is there
     blocks.forEach((b, i) => { at[8 * i + 1] += b.up; });
     for (const b of c.bonds) if (b.b < 0) b.lb = b.lb.map(([x, y, z]) => [x, y + blocks[b.a].up, z]);
@@ -79,6 +79,8 @@ const jobs = {
   async front({ real }) {
     return line.put(null, async () => { const shape = measured(real.plan), { blocks } = outside(raise(shape, real.part)); return { look: looks(blocks, null, shape), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)), shape }; });
   },
+  /** Only its pieces, right now, while something else finds its rest: for a house that comes down without the physics, see crumble.js. */
+  rough({ real }) { const shape = measured(real.plan), blocks = raise(shape, real.part, real.least, real.most); return { rough: { rough: true, n: blocks.length, look: looks(blocks, null, shape), tall: Math.max(...blocks.map((b) => b.p[1] + b.s[1] / 2)), opens: shape.floors < 5 ? [] : openings(shape, blocks), shape } }; }, // of a tall one most of the picture may stay
   async cook({ kind, real }) { await begin; return { cooked: await line.put(kind, () => cook(kind, real)) }; },
 };
 

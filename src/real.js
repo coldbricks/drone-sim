@@ -57,6 +57,32 @@ export function cover(p, rim, [x0, z0, dx, dz], [i0, k0, i1, k1], f) {
   }
 }
 
+/** The same, but only the cells outside of it, less than rim from the wall. What lies inside costs nothing. */
+export function fringe(p, rim, [x0, z0, dx, dz], [i0, k0, i1, k1], f) {
+  const w = i1 - i0 + 1, h = k1 - k0 + 1, E = 1e-6;
+  if (w < 1 || h < 1) return;
+  const far = new Float32Array(w * h), some = [], cuts = Array.from({ length: h }, () => []), one = (v) => (v > 0 ? (v < 1 ? v : 1) : 0); // far: one more than how far it is, squared
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [a, b] = p[j], [c, d] = p[i], u = c - a, v = d - b, l = u * u + v * v;
+    for (let k = Math.max(k0, Math.ceil((Math.min(b, d) - rim - z0) / dz - E)), last = Math.min(k1, Math.floor((Math.max(b, d) + rim - z0) / dz + E)); k <= last; k++) {
+      const z = z0 + k * dz, o = (k - k0) * w - i0, s = v ? a + u * one((z - rim - b) / v) : a, t = v ? a + u * one((z + rim - b) / v) : c;
+      if ((d > z) !== (b > z)) cuts[k - k0].push((a - c) * (z - d) / (b - d) + c);
+      for (let q = Math.max(i0, Math.ceil((Math.min(s, t) - rim - x0) / dx - E)), end = Math.min(i1, Math.floor((Math.max(s, t) + rim - x0) / dx + E)); q <= end; q++) {
+        const x = x0 + q * dx, m = l ? one(((x - a) * u + (z - b) * v) / l) : 0, e = x - a - m * u, g = z - b - m * v, r = e * e + g * g + 1, was = far[o + q];
+        if (r >= rim * rim + 1) continue;
+        if (!was) some.push(o + q);
+        if (!was || r < was) far[o + q] = r;
+      }
+    }
+  }
+  for (const c of some) {
+    const q = c % w, k = (c - q) / w, x = x0 + (q + i0) * dx;
+    let past = 0;
+    for (const u of cuts[k]) if (u > x) past++;
+    if (past % 2 === 0) f(q + i0, k + k0, x, z0 + (k + k0) * dz, Math.sqrt(Math.max(0, far[c] - 1)));
+  }
+}
+
 /** Without corners that are none: never farther than `off` from where the line really runs (Douglas and Peucker), and without edges too short to matter. */
 function tidy(p, least = 0.7, off = 0.25) {
   const n = p.length, far = (a, b, c) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return l ? Math.abs(cross2(a, b, c)) / l : Math.hypot(c[0] - a[0], c[1] - a[1]); }, keep = new Uint8Array(n);
@@ -100,6 +126,30 @@ function square(p, tilt = 0.16, most = 0.5) {
     if (bad >= 0) { for (const i of [bad, (bad + n - 1) % n]) if (!loose.has(i)) { loose.add(i); again = true; } if (!again) return p; }
   }
   return out;
+}
+
+/** A tall house needs its real corners, and not one for every bay window: each of them costs a post in every storey, and all the floors get cut at it. So many at most: the shortest walls go first, and the longer one of their neighbors goes on in its line. */
+export function plainer(p, most) {
+  let q = p.map((x) => [...x]);
+  const line = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, l]; };
+  while (q.length > most) {
+    const n = q.length, at = (k) => q[(k + n) % n];
+    let i = 0, least = Infinity;
+    for (let k = 0; k < n; k++) { const l = line(at(k), at(k + 1))[2]; if (l < least) { least = l; i = k; } }
+    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], u = line(a, b), v = line(c, d), same = u[0] * v[0] + u[1] * v[1], put = (k, x) => { q[(k + n) % n] = x; };
+    let gone = [i, (i + 1) % n];
+    if (same > 0.9) { // a step: both walls go on in one line
+      if (u[2] >= v[2]) { const t = (d[0] - a[0]) * u[0] + (d[1] - a[1]) * u[1]; put(i + 2, [a[0] + t * u[0], a[1] + t * u[1]]); } else { const t = (a[0] - d[0]) * v[0] + (a[1] - d[1]) * v[1]; put(i - 1, [d[0] + t * v[0], d[1] + t * v[1]]); }
+    } else if (same > -0.9) { // a corner that is cut off: where the two walls would meet, if that is close
+      const k = u[0] * v[1] - u[1] * v[0], m = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2], w = ((c[0] - a[0]) * v[1] - (c[1] - a[1]) * v[0]) / (k || 1), x = [a[0] + w * u[0], a[1] + w * u[1]];
+      put(i, Math.abs(k) > 0.2 && Math.hypot(x[0] - m[0], x[1] - m[1]) < 1.5 * least + 1 ? x : m);
+      gone = [(i + 1) % n];
+    } // and what only sticks out, or in, goes as a whole
+    const left = q.filter((_, k) => !gone.includes(k)), next = tidy(left, 0.3, 0.15);
+    q = next.length < 4 ? left : next;
+    if (q.length < 5) break;
+  }
+  return Math.abs(areaOf(q)) > 0.8 * Math.abs(areaOf(p)) && Math.abs(areaOf(q)) < 1.2 * Math.abs(areaOf(p)) ? q : p;
 }
 
 /** The same outline, d meters further in. */
@@ -221,6 +271,7 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
     if (tiles(p, 4).reduce((sum, [x, z, w, d]) => sum + (layers.some((q) => within(q.poly, x, z)) ? w * d : 0), 0) < 0.55 * (size - (b.open ?? 0))) layers = null; // they do not make up the whole of it
     else { floors = Math.max(1, Math.round((top - base) / H)); H = (top - base) / floors; layers = stacked(layers, H, floors); }
   }
+  if (floors > 8) { p = plainer(p, floors > 24 ? 26 : 36); if (layers) layers = layers.map((q) => (q.poly.length > 26 ? { ...q, poly: plainer(q.poly, 26) } : q)); }
   p = inset(p, kind === 'house' ? 0.4 : kind === 'shed' ? 0.25 : 0.12); // outlines are drawn along the roof
   return { id: b.id, name: b.name, kind, at: mid, turn: -a, poly: p, floors, H, rise, tall: floors * H + rise + (rise ? 0.4 : 0.8), base: 0.25, dye: b.scan?.p ? { x: b.scan.x, z: b.scan.z, s: b.scan.s, nx: b.scan.nx, nz: b.scan.nz, p: b.scan.p } : null, seen: seen && ['house', 'shed', 'church'].includes(kind) ? seen : null, step: b.scan?.s ?? 0, size, seed, made: b.made ?? '', old: Boolean(b.old), layers, firm: kind === 'house' || kind === 'shed' ? 2 : 1, parts: parts(p, kind, floors, size) };
 }
@@ -371,18 +422,18 @@ const BOARDS = new Set([SKIN.siding, SKIN.brick, SKIN.stucco]), FACES = new Set(
 /** Does this piece get the color the walls of its building have in Google's picture, see hues.js? The last layer of a wooden house, and the front of everything larger, unless that is of glass. */
 export const outer = (b, house) => (house ? b.lay === 2 && BOARDS.has(b.skin) : b.dress ?? (b.out === 4 && FACES.has(b.skin) && !(b.skin === SKIN.front && b.m === sheet)));
 
-/** The blocks of one part, as fine as there is room for. */
-export function raise(r, part = 0) {
-  if (r.kind === 'house' || r.kind === 'shed') return painted(fit(kit((k) => home(k, r))()), r);
+/** The blocks of one part, as fine as there is room for. least: how large its panels are at least, in meters, and most: how many pieces it has at most, when it is broken far away or among many others. */
+export function raise(r, part = 0, least = 0, most = BUDGET) {
+  if (r.kind === 'house' || r.kind === 'shed') return painted(fit(kit((k) => { k.wide = least > 1.8 ? 2 : least > 1.2 ? 1.5 : 1; home(k, r); })()), r);
   if (r.kind === 'egg') return kit((k) => egg(k, r, { tiles }))(); // every piece of it fits already
   if (r.kind === 'bridge') return kit((k) => span(k, r))();
   if (r.kind === 'canopy') return kit((k) => canopy(k, r, (k2, ...what) => { const from = k2.list.length; build(k2, ...what); for (const b of k2.list.slice(from)) b.ride = true; }))();
   if (r.kind === 'tank') { const list = kit((k) => tank(k, r))(), lids = list.filter((b) => b.lid); for (const b of lids) b.skin = SKIN.bitumen; painted(list, r); for (const b of lids) b.skin = SKIN.paint; return list; } // the photo knows what color it is from above
   let last = null;
   for (const c of [1.15, 1.5, 2, 2.7, 3.6, 4.6, 5.35]) {
-    if (r.size * r.floors / (r.parts.length * c * c) > BUDGET * 0.7 && c < 5) continue;
+    if (c < least || (r.size * r.floors / (r.parts.length * c * c) > most * 0.7 && c < 5)) continue;
     last = kit((k) => (r.kind === 'works' ? hall : r.kind === 'church' ? church : storeys)(k, r, r.parts[part], c))();
-    if (last.length < BUDGET) break;
+    if (last.length < most) break;
   }
   return painted(fit(last), r);
 }
@@ -538,12 +589,12 @@ function home(k, { poly: p, floors, H, rise, seed, kind, made, base = 0.25, wing
         for (let n = Math.max(1, Math.floor(w.l / 2.7)), i = 0; i < n; i++) { const at = w.l * (i + 0.5) / n - 0.5, big = !f && roll() < 0.3; if (w.l < 2 || roll() < 0.12 || holes.some((g) => at < g.at + g.w + 0.3 && at + (big ? 1.7 : 1.1) > g.at - 0.3)) continue; win(at, big && w.l / n > 2.6 ? 1.6 : 1, big ? 0.6 : 0.85, big ? 1.5 : 1.25, big && w.l / n > 2.6 ? 2 : 1); }
         holes.sort((a, b) => a.at - b.at);
       }
-      framed(k, w.a, w.b, y, inner, { holes: holes.filter((g) => g.at > 0.2 && g.at + g.w < w.l - 0.2), siding: side, inside: shed ? null : pick([0xa39f92, 0x9aa19a, 0xa3a097]), roll, below: f ? deck : 0, filled: !shed });
+      framed(k, w.a, w.b, y, inner, { holes: holes.filter((g) => g.at > 0.2 && g.at + g.w < w.l - 0.2), siding: side, inside: shed ? null : pick([0xa39f92, 0x9aa19a, 0xa3a097]), roll, below: f ? deck : 0, filled: !shed && k.wide < 1.4 });
     }
     if (!shed) rooms.forEach(({ box: [x0, z0, x1, z1], floors: up }, n) => {
       if (up <= f) return;
       const w = x1 - x0 - 2 * S, d = z1 - z0 - 2 * S, a = [x0 + S, z0 + S], inside = pick([0xa39f92, 0x9aa19a, 0xa3a097]), wide = w >= d, m = [(x0 + x1) / 2, (z0 + z1) / 2];
-      const wall = (u, v, at) => { const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l > 1.6) framed(k, u, v, y, inner, { holes: [{ at: Math.max(0.3, Math.min(l - 1.3, l * at)), w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 }); };
+      const wall = (u, v, at) => { const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l > 1.6) framed(k, u, v, y, inner, { holes: [{ at: Math.max(0.3, Math.min(l - 1.3, l * at)), w: 0.9, y: 0, h: 2.05 }], inside, roll, gap: 0.55 * k.wide }); };
       if (cellar) { if (Math.min(w, d) > 5) wall(wide ? [a[0], m[1] + 0.063] : [m[0] - 0.063, a[1]], wide ? [a[0] + w, m[1] + 0.063] : [m[0] - 0.063, a[1] + d], 0.25); } else if (Math.min(w, d) > 5) { // the wall in the middle that carries the floor, and one across on both sides of it
         if (wide) { wall([a[0], m[1] + 0.063], [a[0] + w, m[1] + 0.063], 0.25); wall([m[0] - 0.4 - w * 0.1, z1 - S], [m[0] - 0.4 - w * 0.1, m[1] + 0.064], 0.3); wall([m[0] + w * 0.12, m[1] - 0.063], [m[0] + w * 0.12, a[1]], 0.3); } else { wall([m[0] - 0.063, a[1]], [m[0] - 0.063, a[1] + d], 0.25); wall([a[0], m[1] + d * 0.1], [m[0] - 0.064, m[1] + d * 0.1], 0.3); wall([m[0] + 0.063, m[1] - d * 0.12], [x1 - S, m[1] - d * 0.12], 0.3); }
       } else if (n && !f) wall(wide ? [m[0], z1 - S] : [a[0], m[1]], wide ? [m[0], a[1]] : [x1 - S, m[1]], 0.3);
@@ -621,12 +672,19 @@ const STYLES = {
 };
 const SKINS = { brick: [brick, SKIN.brick], oldbrick: [brick, SKIN.oldbrick], palebrick: [brick, SKIN.palebrick], panels: [concrete, SKIN.panels], stucco: [brick, SKIN.stucco], bands: [concrete, SKIN.panels], glass: [concrete, SKIN.panels], fins: [stone, SKIN.panels], ashlar: [stone, SKIN.ashlar] };
 
-function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, c) {
-  const roll = dice(seed), tower = floors > 8, list = STYLES[kind] ?? STYLES.office; // the same dice for every part, so they match
+const TINTS = { fins: 0xd9d6cc, glass: 0x20282d };
+/** What the walls of one with several floors look like: [style, color]. The map without Google paints them the same way, see facade.js. roll: its dice, see dice(). */
+export function dressed({ floors, kind, made = '', old }, roll) {
+  const tower = floors > 8, list = STYLES[kind] ?? STYLES.office, cut = /stone|marble|granite/i.test(made);
   let [style, tint] = tower && kind !== 'flats' ? [['fins', 0xd9d6cc], ['glass', 0x20282d], ['bands', 0xb8b4aa], ['fins', 0xcfc8b8]][Math.floor(roll() * 4)] : list[Math.floor(roll() * list.length)];
-  const cut0 = /stone|marble|granite/i.test(made);
-  if (/brick/i.test(made)) style = old ? 'oldbrick' : 'brick'; else if (/glass/i.test(made)) style = 'glass'; else if (cut0) style = 'fins';
-  if (old && kind !== 'parking' && !/glass|brick/i.test(made)) [style, tint] = cut0 || kind === 'office' || tower ? ['ashlar', [0xc9c0ab, 0xb9ae98, 0xc4bcae][Math.floor(roll() * 3)]] : ['oldbrick', 0]; // the state house of 1899 is no tower of glass
+  const said = /brick/i.test(made) ? (old ? 'oldbrick' : 'brick') : /glass/i.test(made) ? 'glass' : cut ? 'fins' : style; // what the list says goes before luck, and brings its own color along
+  if (said !== style) [style, tint] = [said, TINTS[said] ?? 0];
+  if (old && kind !== 'parking' && !/glass|brick/i.test(made)) [style, tint] = cut || kind === 'office' || tower ? ['ashlar', [0xc9c0ab, 0xb9ae98, 0xc4bcae][Math.floor(roll() * 3)]] : ['oldbrick', 0]; // the state house of 1899 is no tower of glass
+  return [style, tint];
+}
+
+function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, c) {
+  const roll = dice(seed), tower = floors > 8, [style, tint] = dressed({ floors, kind, made, old }, roll); // the same dice for every part, so they match
   const [m, skin] = SKINS[style], open = kind === 'parking', slab = tower ? 0.28 : 0.22, t = m === brick ? 0.3 : 0.2, cut = Math.min(5.5, Math.max(1, c)), high0 = c > 2.6 && floors > 5 && !open, rowH = m === brick ? Math.min(1.3, Math.max(0.5, c * 0.42)) : Math.min(2, Math.max(0.8, c * 0.6));
   const frame = paint(style === 'glass' ? 0x2b3034 : 0x6d7074, steel, { firm: 0.35 }), inside = { inner: SKIN.paint, innerTint: 0xa8a69c }, wall = { m, skin, tint, ...inside }, bare = { ...wall, inner: undefined, innerTint: undefined, out: 6 };
   const cover = open ? { skin: SKIN.formed } : { skin: [SKIN.carpet, SKIN.floor, SKIN.tile][Math.floor(roll() * 3)], tint: [0x4f5760, 0x5a5348, 0x46505a][Math.floor(roll() * 3)], inner: SKIN.ceiling, innerTint: 0xaeaca4 };
@@ -658,7 +716,7 @@ function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, 
     }
     return views.get(key);
   };
-  const fine = c < 2.2, rows = Math.max(1, Math.round(H / (m === brick ? 1.1 : 2.2)));
+  const fine = c < 2.2, rows = c > 4 ? 1 : Math.max(1, Math.round(H / (m === brick ? 1.1 : 2.2)));
   levels.forEach(({ poly, from }, j) => { if (!from) { const first = levels.filter((o, i) => i < j && !o.from); for (const [x, z, a, b] of tiles(poly, c, box)) if (!first.some((o) => within(o.poly, x, z))) k.one([x, 0.1, z], [a, 0.2, b], { m: concrete, ...cover, firm: 1.5, out: 2 }); } });
   levels.forEach(({ poly, from, to, hall }, j) => {
     const above = (x, z) => layers && levels.some((o) => o.from <= to && o.to > to && within(o.poly, x, z));

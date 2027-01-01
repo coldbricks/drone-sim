@@ -6,9 +6,9 @@ import { GAP_AT } from './gap.js';
 import { Goods } from './goods.js';
 import { LEAF, MADE, PIECES, SIGNS, SKIN, WALL } from './kit.js';
 import { PHOTO } from './skins.js';
-import { SIZES } from './smash.wgsl.js';
+import { MANY, SIZES } from './smash.wgsl.js';
 
-export const MOST = SIZES.things, PADS = 8, PAD0 = MOST - PADS, SITES = 24; // the last places are for the concrete under buildings
+export const MOST = SIZES.things, PADS = 8, PAD0 = MOST - PADS, SITES = MANY ? 32 : 24; // the last places are for the concrete under buildings
 /** The number of a site as a part of what a thing looks like: four bits below, the fifth one far above, where nothing else is. */
 export const slot = (n) => (n & 15) + (n >> 4) * 2 ** 23;
 const WIDE = 512;
@@ -34,8 +34,10 @@ export function chances(n = 128) {
   return t;
 }
 
+let signs = null;
 /** What the signs say, one below the other, the first one at the bottom. */
 function lettering() {
+  if (signs) return signs;
   const c = document.createElement('canvas'), g = c.getContext('2d'), w = 1024, h = 512;
   c.width = w;
   c.height = h * SIGNS.length;
@@ -55,7 +57,7 @@ function lettering() {
   });
   const t = new CanvasTexture(c);
   t.anisotropy = 8;
-  return t;
+  return signs = t;
 }
 
 /** A box whose sides are cut into this many pieces along x, y and z: a torn one needs some for its ragged edges, a round one to bend. Along what is long most of the cuts lie near its ends. */

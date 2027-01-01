@@ -68,7 +68,7 @@ export async function above({ lat, lon, b }, room) {
   const c = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
   c.drawImage(all, i0, j0, w, h, 0, 0, w, h);
   const { data } = c.getImageData(0, 0, w, h);
-  return (x, z) => { const u = between(px(x) - i0 - 0.5, 0, w - 1.001), v = between(py(z) - j0 - 0.5, 0, h - 1.001), i = Math.floor(u), j = Math.floor(v), a = u - i, d = v - j, o = 4 * (j * w + i), e = w > 1 ? 4 : 0, f = h > 1 ? 4 * w : 0; return [0, 1, 2].map((k) => (data[o + k] * (1 - a) + data[o + e + k] * a) * (1 - d) + (data[o + f + k] * (1 - a) + data[o + f + e + k] * a) * d); };
+  return (x, z) => { const u = between(px(x) - i0 - 0.5, 0, w - 1.001), v = between(py(z) - j0 - 0.5, 0, h - 1.001), i = Math.floor(u), j = Math.floor(v), a = u - i, d = v - j, o = 4 * (j * w + i), e = w > 1 ? 4 : 0, f = h > 1 ? 4 * w : 0; const p = (1 - a) * (1 - d), q = a * (1 - d), r = (1 - a) * d, s = a * d, at = (k) => data[k] * p + data[k + e] * q + data[k + f] * r + data[k + e + f] * s; return [at(o), at(o + 1), at(o + 2)]; };
 }
 
 /** What the photo was multiplied with so that the usual roof is gray (balance() in scan-worker.js), found again by comparing the roof with its colors in the list. */
@@ -94,12 +94,13 @@ export function outward(out, x, z, room) {
 
 /** The photo around a spot, an area of 1.4 m: its color, and how much it differs in there. A driveway is smooth, a bush without leaves is not. */
 export function patch(look, x, z) {
-  const all = [];
-  for (const [a, b] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7], [0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]]) all.push(look(x + a, z + b));
-  const rgb = [0, 1, 2].map((k) => all.reduce((n, c) => n + c[k], 0) / all.length), light = all.map((c) => c[0] + c[1] + c[2]), mean = light.reduce((a, b) => a + b, 0) / all.length;
-  return { rgb, rough: Math.sqrt(light.reduce((n, v) => n + (v - mean) ** 2, 0) / all.length) / Math.max(mean, 1) };
+  const n = AROUND.length, light = new Float64Array(n), rgb = [0, 0, 0];
+  let mean = 0, off = 0;
+  for (let i = 0; i < n; i++) { const c = look(x + AROUND[i][0], z + AROUND[i][1]); rgb[0] += c[0] / n; rgb[1] += c[1] / n; rgb[2] += c[2] / n; mean += (light[i] = c[0] + c[1] + c[2]) / n; }
+  for (let i = 0; i < n; i++) off += (light[i] - mean) ** 2;
+  return { rgb, rough: Math.sqrt(off / n) / Math.max(mean, 1) };
 }
-
+const AROUND = [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7], [0.5, 0.5], [-0.5, 0.5], [0.5, -0.5], [-0.5, -0.5]];
 /** What grows or lies at some spots: for each { rgb: its color in full light, grass: how much of it is lawn }. seen: from patch(), or null; k: see gain(). The photo was taken in April, with long shadows and trees without leaves.
  *  So what is dark becomes like most of the rest, what is neither green nor smooth is lawn with branches over it, and lawns get as green as they are in summer. wild: 1 where there is no house, so what is pale is dry grass and not a driveway, or 0.5 under trees, where only what is yellow is. */
 export function surfaces(seen, k = [1, 1, 1], wild = 0) {

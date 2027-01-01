@@ -95,6 +95,14 @@ export class Bill {
     return it;
   }
 
+  /** What it cost so far does not count anymore: it comes once more, and all of it with it. */
+  undo(b) {
+    const it = this.#items.get(b), h = b?.home && this.homes.get(b.home.id), sum = it ? it.cost.reduce((s, v, k) => s + (it.lost[k] ? v : 0), 0) : 0;
+    this.#items.delete(b);
+    this.total -= sum;
+    if (h) { h.cost -= sum; h.parts.delete(b.kind); }
+  }
+
   /** A large building stands there in parts: they count together. */
   #home(b, it, more) {
     const h = this.homes.get(b.home.id) ?? this.homes.set(b.home.id, { id: b.home.id, kind: b.home.b?.kind, x: b.home.x, z: b.home.z, cost: 0, parts: new Map() }).get(b.home.id);
@@ -112,4 +120,4 @@ export class Bill {
 }
 
 /** Dollars the way a newspaper writes them. */
-export const dollars = (x) => (x < 1000 ? `$${Math.round(x)}` : x < 1e6 ? `$${(Math.round(x / 100) * 100).toLocaleString('en-US')}` : `$${(x / 1e6).toFixed(x < 1e7 ? 2 : 1)} MILLION`);
+export const dollars = (x) => (x < 1000 ? `$${Math.round(x)}` : x < 1e6 ? `$${(Math.round(x / 100) * 100).toLocaleString('en-US')}` : x < 9.995e8 ? `$${(x / 1e6).toFixed(x < 1e7 ? 2 : 1)} MILLION` : `$${(x / 1e9).toFixed(2)} BILLION`);

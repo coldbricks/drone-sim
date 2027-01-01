@@ -4,6 +4,7 @@ import { steel } from '../src/masts.js';
 import { PLANS } from '../src/plans.js';
 import { settle } from '../src/settle.js';
 import { Smash } from '../src/smash.js';
+import { SIZES } from '../src/smash.wgsl.js';
 
 const far = (blocks, r, first) => Math.max(...blocks.map((b, i) => { const o = 8 * (first + i); return Math.hypot(b.p[0] - r.pose[o], b.p[1] - r.pose[o + 1], b.p[2] - r.pose[o + 2]); }));
 
@@ -57,11 +58,9 @@ window.alone = async () => {
   // a river beside a bank: concrete goes down in it, a beam of wood swims, steel plate goes down slowly, and beside it nothing changes
   S.clear();
   const bed = new Float32Array(N * N);
-  const lake = new Float32Array(N * N); // and a dry hole, just as deep, on the other side
+  const lake = new Uint8Array(N * N); // and a dry hole, just as deep, on the other side
   for (let z = 0; z < N; z++) for (let x = 0; x < 512; x++) { bed[z * N + x] = -5; lake[z * N + x] = 1; if (x > 100) bed[z * N + x + 512] = -5; }
-  S.ground(bed, -128, -128, 0.25);
-  S.water(lake);
-  S.sea = 0;
+  S.ground(bed, -128, -128, 0.25, 0, lake, 0);
   const box = (x, m, dense, s = [1, 0.5, 1]) => S.put({ p: [x, 4, 0], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], s, mass: 1000 * dense * s[0] * s[1] * s[2], made: m, grip: 0.6 }), fell = [box(-20, MADE.concrete, 2.4), box(-14, MADE.wood, 0.5), box(-8, MADE.sheet, 0.4), box(20, MADE.concrete, 2.4), box(50, MADE.wood, 0.5)], went = [];
   for (let k = 0; k < 60; k++) { S.steps(12); const { hits } = await S.report(); for (let i = 0; i < hits.length; i += 7) if (hits[i + 4] & 0x400) went.push(fell.indexOf(hits[i + 6])); if (k === 14) await look('steel plate goes down slowly', fell[2], (q) => q[1] < -0.2 && q[1] > -4.4); }
   await look('concrete in a river', fell[0], (q) => Math.abs(q[1] + 4.75) < 0.1);
@@ -70,8 +69,18 @@ window.alone = async () => {
   await look('concrete beside it', fell[3], (q) => Math.abs(q[1] - 0.25) < 0.05);
   await look('wood in a dry hole beside it', fell[4], (q) => Math.abs(q[1] + 4.75) < 0.05);
   if (went.sort().join() !== '0,1,2') wrong.push(`into the river fell ${went.join()}`);
-  S.sea = null;
   S.ground(new Float32Array(N * N), -128, -128, 0.25);
+  // two more places far away, one of them on a hill and one with a river: whatever comes down there lies on the ground of that place, all at the same time
+  S.clear();
+  S.ground(new Float32Array(N * N).fill(40), 700 - 128, -900 - 128, 0.25, 3);
+  S.ground(new Float32Array(N * N).fill(-25), -1500 - 128, 400 - 128, 0.25, 7, new Uint8Array(N * N).fill(1), -20);
+  const three = [[0, 0, 0], [700, 40, -900], [-1500, -20, 400]].map(([x, y, z]) => [S.put({ ...ball, p: [x, y + 5, z], v: [2, 0, 0] }), S.put({ p: [x + 6, y + 4, z], q: [0, 0, 0, 1], v: [0, 0, 0], w: [0, 0, 0], s: [1, 0.5, 1], mass: 250, made: MADE.wood, grip: 0.6 })]);
+  for (let k = 0; k < 40; k++) S.steps(12);
+  for (const [k, [name, x, y, z, float]] of [['here', 0, 0, 0], ['on the hill', 700, 40, -900], ['in the river', -1500, -25, 400, 5]].entries()) {
+    await look(`a ball ${name}`, three[k][0], (q) => Math.abs(q[1] - y - 0.31) < 0.06 && Math.abs(q[0] - x) < 9 && Math.abs(q[2] - z) < 0.5);
+    await look(`a beam ${name}`, three[k][1], (q) => Math.abs(q[1] - y - (float ?? 0.25)) < 0.13 && Math.abs(q[0] - x - 6) < 0.5);
+  }
+  for (const k of [3, 7]) S.noGround(k);
   // after everything was cleared away the drone still pushes, and the ground does not go on shaking
   const push = async () => { const k = S.put({ ...ball, ball: 0.31, mass: 5, p: [3, 0.31, 0], v: [0, 0, 0] }); for (let s = 0, x = 0; s < 60; s++) { x += 0.1; S.fly([x, 0.4, 0], [12, 0, 0], 0.5); S.steps(1); } const [x] = await S.read('pose', 32 * k, 32); return x; };
   S.clear();
@@ -215,7 +224,7 @@ window.wired = async (name, slope = 0) => {
   const put = () => { S.clear(); S.late = 0; const first = S.place(pack, { at: [4, slope, -3], turn: 0.8, group: 1 }); S.steps(1, { dry: true }); return first; }, top = (r, first) => [0, 1, 2].map((k) => r.pose[8 * (first + peak) + k] - [4, slope, -3][k]);
   const run = async (sec, first) => { let broken = 0; const snapped = []; let r; for (let k = 0; k < sec * 10; k++) { S.steps(12); r = await S.report(); broken += r.broken; snapped.push(...S.snapped(r.hits)); } return { r, broken, snapped, top: top(r, first) }; };
   let first = put();
-  const high = blocks[peak].p[1], still = await run(6, first), load = await S.read('marks', 5 * 32768 * 4, 4 * S.wires.length);
+  const high = blocks[peak].p[1], still = await run(6, first), load = await S.read('marks', 5 * SIZES.things * 4, 4 * S.wires.length);
   if (Math.hypot(still.top[0], still.top[2]) > 0.05 || Math.abs(still.top[1] - high) > 0.1 || still.broken || still.snapped.length) wrong.push(`does not stand still: ${still.top.map((v) => v.toFixed(2))}, ${still.broken} joints, ${still.snapped.length} wires`);
   if (load.some((v, k) => !(v > 0.01 * wires[k].pull && v < 0.2 * wires[k].pull))) wrong.push(`its wires carry ${[...load].map((v) => Math.round(v / 1000))} kN`);
   first = put();

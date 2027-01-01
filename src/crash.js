@@ -97,10 +97,10 @@ export class Crash {
   #look() {
     const { wreck, roadway } = this, s = wreck.known;
     this.near = [];
-    if (!s) return;
+    if (!s.length) return;
     this.#frame();
-    const pairs = new Map();
-    for (const b of roadway.cars.around(_m, s.x, s.z, s.half - 6)) { this.near.push(b); if (b.kind === 4 || b.kind === 6) { const o = pairs.get(b.born); if (o) { o.pair = b; b.pair = o; } else pairs.set(b.born, b); } }
+    const pairs = new Map(), had = new Set();
+    for (const { x, z, half } of s) for (const b of roadway.cars.around(_m, x, z, half - 6)) { if (had.has(b.id)) continue; had.add(b.id); this.near.push(b); if (b.kind === 4 || b.kind === 6) { const o = pairs.get(b.born); if (o) { o.pair = b; b.pair = o; } else pairs.set(b.born, b); } }
   }
 
   /** Falling and flying pieces that come down on somebody. */
@@ -138,10 +138,10 @@ export class Crash {
   /** What lies on the road goes to the drivers. */
   #walls() {
     const { wreck, roadway } = this, here = wreck.rubble(1), far = wreck.left?.() ?? [];
-    if (!here && !far.length) { if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ grids: null }); } return; }
+    if (!here.length && !far.length) { if (this.#walled) { this.#walled = false; this.what = null; roadway.walls({ grids: null }); } return; }
     this.#walled = true;
-    this.what = new Set([...(here?.what ?? []), ...far.map((r) => r.what)]);
-    const back = _m.copy(roadway.group.matrixWorld).invert().multiply(wreck.group.matrixWorld), grids = [...(here ? [here] : []), ...far.map((r) => ({ ...r, on: r.on.slice() }))].map(({ box, cell, n, on }) => { const mid = _o.set((box[0] + box[2]) / 2, 0, (box[1] + box[3]) / 2).applyMatrix4(back), h = (box[2] - box[0]) / 2; return { box: [mid.x - h, mid.z - h, mid.x + h, mid.z + h], cell, n, on }; }); // from the frame of the smashing to that of the traffic
+    this.what = new Set([...here.flatMap((r) => [...r.what]), ...far.map((r) => r.what)]);
+    const back = _m.copy(roadway.group.matrixWorld).invert().multiply(wreck.group.matrixWorld), grids = [...here, ...far.map((r) => ({ ...r, on: r.on.slice() }))].map(({ box, cell, n, on }) => { const mid = _o.set((box[0] + box[2]) / 2, 0, (box[1] + box[3]) / 2).applyMatrix4(back), h = (box[2] - box[0]) / 2; return { box: [mid.x - h, mid.z - h, mid.x + h, mid.z + h], cell, n, on }; }); // from the frame of the smashing to that of the traffic
     roadway.walls({ grids }, grids.map((g) => g.on.buffer));
   }
 

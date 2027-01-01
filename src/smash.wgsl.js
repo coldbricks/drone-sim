@@ -5,28 +5,32 @@
 
 import { AIR } from './fall.js';
 
-export const SIZES = { things: 32768, bonds: 98304, contacts: 131072, cells: 262144, entries: 524288, pairs: 262144, hash: 524288, hits: 1024, big: 64, colors: 16, grid: 1024, cell: 1.5, near: 32, wires: 192 };
+/** A strong graphics card holds twice as many pieces, and four times as many joints between them: a wooden house has more than three for each of its pieces, and a street full of them ran out of joints first. That has to be known before anything else is read: the page says it in card.js, and the physics has it in its name. */
+export const MANY = globalThis.MANY ?? (typeof WorkerGlobalScope !== 'undefined' && globalThis.name === 'many');
+const twice = MANY ? 2 : 1;
+export const SIZES = { things: twice * 32768, bonds: twice * twice * 98304, contacts: twice * 131072, cells: 262144, entries: twice * 524288, pairs: twice * 262144, hash: 524288, hits: twice * 1024, big: 64, colors: 16, grid: 1024, cell: 1.5, near: 32, wires: 192, places: 12 };
 const S = SIZES;
 
 const HEAD = /* wgsl */`
 const THINGS = ${S.things}u; const BONDS = ${S.bonds}u; const CONTACTS = ${S.contacts}u; const CELLS = ${S.cells}u; const ENTRIES = ${S.entries}u; const PAIRS = ${S.pairs}u; const HASH = ${S.hash}u; const HITS = ${S.hits}u;
-const NONE = 0xffffffffu; const GLASS = 5u; const LAST = ${S.colors - 4}u; const SPILL = ${S.colors - 1}u; const GRID = ${S.grid}; const CELL = ${S.cell};
+const PLACES = ${S.places}; const WET = 65536.; const NONE = 0xffffffffu; const GLASS = 5u; const LAST = ${S.colors - 4}u; const SPILL = ${S.colors - 1}u; const GRID = ${S.grid}; const CELL = ${S.cell};
 const NEAR = ${S.near}u; const FIRST = 2u * (BONDS + CONTACTS); const SIDE = FIRST + THINGS; const TOTAL = SIDE + NEAR * THINGS; const TURNS = TOTAL + 1u; // LAST, and two more after it: the turns of what is large. SPILL: the very last one, for what found no place in its own. Then: where in links the first bonds, the holds side by side, the number of contacts, and the things of every color are
 
 struct Now { // the same for all steps of one go
   h: f32, n: u32, bonds: u32, nbig: u32,
   stiff: f32, grow: f32, fade: f32, settle: u32, // how stiff a joint is to begin with, how fast things get stiffer, how fast they forget that, 1 while a new building finds its rest
   push: vec4f, // gravity, and an earthquake; how much of a small swing dies in every step
-  land: array<vec4f, 2>, // two pictures of the ground: x and z of the corner, size of a cell, 1 if it is there
-  blast: array<vec4f, 2>, // where and how far, which way and how fast
+  land: array<vec4f, PLACES>, // pictures of the ground, wherever something breaks: x and z of the corner, size of a cell, 1 if it is there
+  blast: array<vec4f, 3>, // where and how far, which way and how fast, and who feels it: from one thing up to another, or everybody
   big: array<vec4u, ${S.big / 4}>, // what is too large for the cells, or too heavy for its neighbors. Whatever finds no place here is looked for in the cells like everything else
   rope: vec4f, // which thing hangs, how long; how many colors get a turn of their own; how far to go past the balance
   tune: vec4f, // stiffness to begin with and at most, how much force is remembered, how fast forces learn
   apart: vec4f, // of an overlap: which part of it goes in one step, how stiff, how fast at most, how much may stay
   room: array<vec4u, 4>, // for how many things of each color there is time
-  late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that. z: how high the water stands, if w is above 0
+  late: vec4f, // once the worst is over: how hard wood rubs on wood. So much of every turn dies in a second, or a frame rocks on its last nail for a minute. y: 0 to 1, how tight everything is held that still trembles after that
   base: vec4f, // x: how low the cells begin: the land may lie anywhere, from the bottom of a canyon to its rim. y: how many wires hold something up, see guys()
   tears: vec4f, // x: within which part of its reach a blast tears every joint, y: only what is at least so high above it gets thrown up. z, w: how much of what a joint of concrete held its bars hold, pulled and sideways
+  seas: array<vec4f, ${Math.ceil(S.places / 4)}>, // how high the water stands at each of these places, far below everything where there is none
 }
 struct Pose { p: vec4f, q: vec4f }
 struct Motion { l: vec4f, a: vec4f } // meters and radians per second; l.w: how fast it fell a step ago
@@ -85,18 +89,15 @@ fn count(c: u32) { atomicAdd(&out[c], 1u); }
 
 // ------------------------------------------------ the ground
 
+var<private> field: i32; // which of the pictures of the ground counts for the thing one looks at
+/** The one whose middle is the closest: the page picks it the same way (on() in wreck.js). Beyond all of them the ground goes on as it is at the rim. */
+fn stands(p: vec4f) { field = -1; var low = 1e9; for (var k = 0; k < PLACES; k++) { let l = now.land[k]; let r = .5 * f32(GRID) * l.z; let d = max(abs(p.x - l.x - r), abs(p.z - l.y - r)); if (l.w > 0. && d < low) { low = d; field = k; } } }
+/** One of its heights. The bed of a lake or a river is written so much higher that one sees it is one. */
+fn bed(i: vec2i) -> f32 { let h = textureLoad(land, i, field, 0).r; return select(h, h - WET, h > .5 * WET); }
 fn height(x: f32, z: f32) -> f32 {
-  var best = -1e6;
-  for (var k = 0; k < 2; k++) {
-    let l = now.land[k];
-    if (l.w == 0.) { continue; }
-    let c = clamp(vec2f(x - l.x, z - l.y) / l.z - .5, vec2f(0.), vec2f(f32(GRID) - 1.001)); let inside = all(vec2f(x - l.x, z - l.y) >= vec2f(0.)) && all(vec2f(x - l.x, z - l.y) <= vec2f(f32(GRID) * l.z));
-    if (k == 1 && !inside) { continue; }
-    let i = vec2i(floor(c)); let f = c - floor(c);
-    let a = textureLoad(land, i, k, 0).r; let b = textureLoad(land, i + vec2i(1, 0), k, 0).r; let d = textureLoad(land, i + vec2i(0, 1), k, 0).r; let e = textureLoad(land, i + vec2i(1, 1), k, 0).r;
-    best = mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
-  }
-  return best;
+  if (field < 0) { return -1e6; }
+  let l = now.land[field]; let c = clamp(vec2f(x - l.x, z - l.y) / l.z - .5, vec2f(0.), vec2f(f32(GRID) - 1.001)); let i = vec2i(floor(c)); let f = c - floor(c);
+  return mix(mix(bed(i), bed(i + vec2i(1, 0)), f.x), mix(bed(i + vec2i(0, 1)), bed(i + vec2i(1, 1)), f.x), f.y);
 }
 fn slope(x: f32, z: f32) -> vec3f { let e = .3; return normalize(vec3f(height(x - e, z) - height(x + e, z), 2. * e, height(x, z - e) - height(x, z + e))); }
 
@@ -110,9 +111,11 @@ fn wayOut(p: vec3f) -> Out {
 }
 
 /** Is there water on the map? A deep hole beside a lake has none. */
-fn wet(x: f32, z: f32) -> bool { let l = now.land[0]; let i = vec2i(floor(vec2f(x - l.x, z - l.y) / max(l.z, 1e-6))); return l.w > 0. && all(i >= vec2i(0)) && all(i < vec2i(GRID)) && textureLoad(land, i, 2, 0).r > .5; }
+fn wet(x: f32, z: f32) -> bool { let l = now.land[field]; let i = vec2i(floor(vec2f(x - l.x, z - l.y) / l.z)); return all(i >= vec2i(0)) && all(i < vec2i(GRID)) && textureLoad(land, i, field, 0).r > .5 * WET; }
+/** How high the water stands around there. */
+fn sea() -> f32 { if (field < 0) { return -1e6; } return now.seas[field / 4][field % 4]; }
 /** Is it in a lake or a river? The ground lies far under the water there (wreck-worker.js), so a cellar right beside it stays dry. */
-fn soaked(p: vec3f, tall: f32) -> bool { return now.late.w > 0. && p.y - tall < now.late.z && height(p.x, p.z) < now.late.z - 3.5 && wet(p.x, p.z); }
+fn soaked(p: vec3f, tall: f32) -> bool { let s = sea(); return s > -1e5 && p.y - tall < s && height(p.x, p.z) < s - 3.5 && wet(p.x, p.z); }
 
 /** How much of a thing one sees from a direction, in square meters. a: its axes. */
 fn front(t: Thing, a: mat3x3f, way: vec3f) -> f32 { if (t.ball > 0.) { return 3.14 * t.ball * t.ball; } return 4. * (t.half.y * t.half.z * abs(dot(a[0], way)) + t.half.x * t.half.z * abs(dot(a[1], way)) + t.half.x * t.half.y * abs(dot(a[2], way))); }
@@ -124,14 +127,14 @@ fn front(t: Thing, a: mat3x3f, way: vec3f) -> f32 { if (t.ball > 0.) { return 3.
   if (i >= now.n) { return; }
   atomicStore(&marks[i], links[FIRST + i].x); // contacts come in front of the bonds
   if (i == 0u || !alive(i)) { go[i] = Step(vec4f(0.), vec4f(0.)); boxes[i] = Box(vec3f(1e9), 0., vec3f(-1e9), 0.); return; }
-  let t = things[i]; let x = pose[i]; var m = motion[i]; let h = now.h; let a = axes(x.q); let tall = select(abs(a[0].y) * t.half.x + abs(a[1].y) * t.half.y + abs(a[2].y) * t.half.z, t.ball, t.ball > 0.);
+  let t = things[i]; let x = pose[i]; var m = motion[i]; let h = now.h; let a = axes(x.q); let tall = select(abs(a[0].y) * t.half.x + abs(a[1].y) * t.half.y + abs(a[2].y) * t.half.z, t.ball, t.ball > 0.); stands(x.p);
   if (i > 1u && soaked(x.p.xyz, tall)) { // water carries it, more or less, and slows it down. What is hollow fills up
     let bulk = select(8. * t.half.x * t.half.y * t.half.z, 4.19 * t.ball * t.ball * t.ball, t.ball > 0.); let made = t.kind & 0xffu; let dense = max(t.mass / max(1000. * bulk, 1e-6), select(.3, 1.25, made == 3u || made == GLASS || made == 8u));
-    let part = clamp((now.late.z - x.p.y + tall) / (2. * tall), 0., 1.); let less = exp(-h * part * (.7 + .55 * length(m.l.xyz) / (dense * max(tall, .05))));
+    let part = clamp((sea() - x.p.y + tall) / (2. * tall), 0., 1.); let less = exp(-h * part * (.7 + .55 * length(m.l.xyz) / (dense * max(tall, .05))));
     m = Motion(vec4f(m.l.xyz * less + vec3f(0., h * 9.81 * part / dense, 0.), m.l.w), vec4f(m.a.xyz * exp(-h * part * 2.2), m.a.w)); motion[i] = m;
   }
   let quick = max(length(m.l.xyz) + length(m.a.xyz) * length(t.half), 0.);
-  if (now.blast[0].w > 0. && i > 1u) { // something burst here: it throws everything around it out of the way
+  if (now.blast[0].w > 0. && i > 1u && feels(i)) { // something burst here: it throws everything around it out of the way
     let d = x.p.xyz - now.blast[0].xyz; let far = length(d); let k = 1. - far / now.blast[0].w;
     if (k > 0.) { // pressure is a force for every square meter: a sheet of drywall is gone long before a pillar moves
       let light = sqrt(150. * front(t, a, d / max(far, 1e-3)) / t.mass); let gets = select(clamp(light, .8, 2.6), clamp(light, .08, 1.), t.ball > 0.) * select(1., .6, (t.kind & 0x800000u) != 0u); // the wind goes through a mast
@@ -145,8 +148,10 @@ fn front(t: Thing, a: mat3x3f, way: vec3f) -> f32 { if (t.ball > 0.) { return 3.
   let far = h * m.l.xyz; boxes[i] = Box(x.p.xyz - e + min(far, vec3f(0.)), t.big, x.p.xyz + e + max(far, vec3f(0.)), 0.);
 }
 
-fn cellOf(p: vec3f) -> vec3i { return clamp(vec3i(floor((p - vec3f(now.land[0].x, now.base.x, now.land[0].y)) / CELL)), vec3i(0), vec3i(1023)); }
-fn packed(c: vec3i) -> u32 { return u32(c.x) | (u32(c.y) << 10u) | (u32(c.z) << 20u); }
+/** The cells go on without an end, and after a mile their numbers begin anew: two things that far apart may have the same one, and never touch. */
+fn feels(i: u32) -> bool { let who = now.blast[2]; return who.y == 0. || (f32(i) >= who.x && f32(i) < who.y); }
+fn cellOf(p: vec3f) -> vec3i { return vec3i(floor((p - vec3f(0., now.base.x, 0.)) / CELL)); }
+fn packed(c: vec3i) -> u32 { let k = vec3u(c) & vec3u(1023u); return k.x | (k.y << 10u) | (k.z << 20u); }
 fn bucket(c: u32) -> u32 { var h = c * 0x9E3779B1u; h ^= h >> 15u; h *= 0x85EBCA77u; h ^= h >> 13u; return h % CELLS; }
 
 @compute @workgroup_size(64) fn insert(@builtin(global_invocation_id) id: vec3u) {
@@ -346,7 +351,7 @@ fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
 @compute @workgroup_size(64) fn stand(@builtin(global_invocation_id) id: vec3u) { // on the ground
   let i = id.x;
   if (i < 2u || i >= now.n || !alive(i)) { return; }
-  let t = things[i]; let x = pose[i]; let room = .02 + min(now.h * length(motion[i].l.xyz), .5); let top = boxes[i];
+  let t = things[i]; let x = pose[i]; let room = .02 + min(now.h * length(motion[i].l.xyz), .5); let top = boxes[i]; stands(x.p);
   if (top.lo.y > height(x.p.x, x.p.z) + 12.) { return; }
   if (t.ball > 0.) {
     let o = wayOut(x.p.xyz - vec3f(0., t.ball, 0.)); let g = height(x.p.x, x.p.z); let n = slope(x.p.x, x.p.z); let gap = (x.p.y - g) * n.y - t.ball;
@@ -379,7 +384,7 @@ fn hit(p: vec3f, energy: f32, what: u32, speed: f32, who: u32) {
   let a = holds[k].a; let b = holds[k].b; if (!alive(a) || (b > 0u && !alive(b))) { holds[k].n = 0u; return; }
   let xa = pose[a]; let xb = pose[b]; let g = glue[k]; let n = turn(xa.q, g.normal.xyz); let t1 = side1(n); let t2 = cross(n, t1); let unit = holds[k].unit;
   holds[k].normal = n;
-  if (now.blast[0].w > 0.) { let p = xa.p.xyz + turn(xa.q, g.la[0].xyz) - now.blast[0].xyz; let near = length(p) / (now.blast[0].w * now.tears.x); if (near < 1.) { if (g.normal.w < 0. && near > .6) { split(k); } else if (g.normal.w < .1 || near < .5) { tear(k); return; } } } // steel buckles where concrete is gone, and a bit farther away that hangs on its bars
+  if (now.blast[0].w > 0. && feels(a)) { let p = xa.p.xyz + turn(xa.q, g.la[0].xyz) - now.blast[0].xyz; let near = length(p) / (now.blast[0].w * now.tears.x); if (near < 1.) { if (g.normal.w < 0. && near > .6) { split(k); } else if (g.normal.w < .1 || near < .5) { tear(k); return; } } } // steel buckles where concrete is gone, and a bit farther away that hangs on its bars
   for (var x = 0u; x < holds[k].n; x++) {
     let ra = turn(xa.q, g.la[x].xyz); var rb = g.lb[x].xyz; if (b > 0u) { rb = turn(xb.q, rb); }
     let d = xa.p.xyz + ra - xb.p.xyz - rb; let o = holds[k].at[x];
@@ -524,8 +529,8 @@ fn shatter(i: u32) { if (atomicExchange(&marks[2u * THINGS + i], 1u) == 0u) { hi
   if (i == 0u || i >= now.n) { return; }
   let t = things[i];
   if (!alive(i)) { if ((t.kind & 0xff00u) != 0u && (t.kind & 0x100000u) == 0u) { count(C_DOWN); } pose[i].p.w = 1.; return; } // gone: the picture leaves it out
-  let g = go[i]; let h = now.h; var m = motion[i];
-  if (i > 1u && now.settle == 0u && now.late.w > 0. && m.l.y < -1.5 && pose[i].p.y > now.late.z && pose[i].p.y + g.l.y <= now.late.z && soaked(pose[i].p.xyz, 1.)) { hit(vec3f(pose[i].p.x, now.late.z, pose[i].p.z), t.mass, (t.kind & 0xffu) | 0x400u, length(m.l.xyz), i); } // it falls in
+  let g = go[i]; let h = now.h; var m = motion[i]; stands(pose[i].p); let water = sea();
+  if (i > 1u && now.settle == 0u && m.l.y < -1.5 && pose[i].p.y > water && pose[i].p.y + g.l.y <= water && soaked(pose[i].p.xyz, 1.)) { hit(vec3f(pose[i].p.x, water, pose[i].p.z), t.mass, (t.kind & 0xffu) | 0x400u, length(m.l.xyz), i); } // it falls in
   if (i > 1u) {
     let fast = length(m.a.xyz); if (fast > 40.) { m.a *= 40. / fast; }
     let slow = exp(-h * (t.drag + ${AIR})); let calm = select(1., .9, now.settle > 0u);

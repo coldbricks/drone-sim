@@ -238,12 +238,12 @@ export class Curb {
   /** Once per picture, after the physics: whoever is about to be hit goes over to it. drone: a tough one runs them down. */
   meet(now, drone) {
     const { wreck } = this, s = wreck.known;
-    if (!this.on || !this.draw.ready || !this.#frame || !wreck.on || wreck.failed || !s) { this.#blasts = []; return; }
+    if (!this.on || !this.draw.ready || !this.#frame || !wreck.on || wreck.failed || !s.length) { this.#blasts = []; return; }
     if (now > this.#where) { // who the physics could take: this changes slowly
       this.#where = now + 350;
       const m = _m.copy(wreck.group.matrixWorld).invert().multiply(this.group.matrixWorld).clone(), turn = Math.atan2(m.elements[8], m.elements[10]);
       this.#cells.clear();
-      this.#here = this.#near.filter((t) => t.ok && t.off === undefined).map((t) => { const p = _v.set(t.x, t.y, t.z).applyMatrix4(m); return { t, name: t.name, x: p.x, y: p.y, z: p.z, turn: t.turn + turn }; }).filter((o) => Math.abs(o.x - s.x) < s.half - 10 && Math.abs(o.z - s.z) < s.half - 10);
+      this.#here = this.#near.filter((t) => t.ok && t.off === undefined).map((t) => { const p = _v.set(t.x, t.y, t.z).applyMatrix4(m); return { t, name: t.name, x: p.x, y: p.y, z: p.z, turn: t.turn + turn }; }).filter((o) => s.some((g) => Math.abs(o.x - g.x) < g.half - 10 && Math.abs(o.z - g.z) < g.half - 10));
       for (const o of this.#here) { const r = SHAPES[o.name].wide + 0.6; for (let i = Math.floor((o.x - r) / CELL); i <= Math.floor((o.x + r) / CELL); i++) for (let j = Math.floor((o.z - r) / CELL); j <= Math.floor((o.z + r) / CELL); j++) { const k = i * 8192 + j; (this.#cells.get(k) ?? this.#cells.set(k, []).get(k)).push(o); } }
       const far = new Map(); for (const t of this.#near) if (t.ok && t.d < 200) far.set(t.name, Math.min(far.get(t.name) ?? 200, t.d)); const need = [...far.keys()].filter((n) => !wreck.garaged(n) && !this.#ordered.has(n)).sort((a, b) => far.get(a) - far.get(b)); // what is around the drone, the closest first: the physics itself only comes along once somebody throws something
       if (need.length) { for (const n of need) this.#ordered.add(n); wreck.garage(need).finally(() => { for (const n of need) this.#ordered.delete(n); }); } // whatever did not work out is ordered once more

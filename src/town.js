@@ -8,15 +8,18 @@ import { circle } from './tanks.js';
 import { ground } from './yard.js';
 
 const TILE = 60; // meters: a large parking lot is done piece by piece
-const FAR = 110; // meters: once the drone is that far from where it last asked, it asks again
+const FAR = 110; // meters: once a spot is that far from all that was asked for, it is asked for as well
+const REACH = 180, MOST = 24, ASKS = 4; // meters: so far a list goes from its spot, see buildings() in server.py. So many of them are kept, and so many are asked for at the same time
+const CELL = 64, square = (i, j) => (i + 32768) * 65536 + j + 32768; // meters: houses are looked up in squares that wide, and that is the number of one
 const north = 110950, east = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
 
 export class Town {
   lots = []; // parking lots: { ring, aisles }, [lon, lat] each
   trees = []; // [lon, lat, how high, how wide, where the crown begins, which kind] each, from the laser scan
   homes = new Map(); // id -> { id, lat, lon, shape, x, z, out }: out is the outline as it lies in the frame
-  #at = null;
-  #asking = null;
+  #lists = []; // what is known so far, around several spots: { number, lat, lon, homes, trees, lots, box, squares, stale: it is asked for once more, used }
+  #asks = []; // what is being asked for right now: { lat, lon, done }
+  #count = 0;
   #frame = 0;
 
   #reading = null;
@@ -25,29 +28,73 @@ export class Town {
   /** ask(lat, lon): the list around a spot. read(row, col): has the laser scan of a square read (scan.js). changed(ids): what is known about these houses is better now. over(lat, lon): the bridges around it, see spans.js. */
   constructor(ask, { read = async () => false, changed = () => {}, over = async () => [] } = {}) { this.ask = ask; this.read = read; this.changed = changed; this.over = over; }
 
-  /** Finds out what stands around a spot on Earth. Does nothing as long as it is still close to the last one. */
-  look({ lat, lon }) {
-    if (this.#asking || (this.#at && Math.hypot((lat - this.#at.lat) * north, (lon - this.#at.lon) * east(lat)) < FAR) || performance.now() < (this.again ?? 0)) return this.#asking;
-    const at = { lat, lon }, over = this.over(lat, lon).catch(() => []), soon = Promise.race([over, new Promise((ok) => { setTimeout(ok, 1500, null); })]); // the houses do not wait for the bridges
-    return this.#asking = Promise.all([this.ask(lat, lon), soon]).then(([{ buildings, trees = [], lots = [], new: more = [], later = false }, bridges]) => {
-      this.#at = at;
-      if (later) setTimeout(() => { if (this.#at === at) this.#at = null; }, 12000); // a better list is on its way
-      if (!bridges) over.then((l) => { if (l.length && this.#at === at) this.#at = null; }); // and are asked for again once they are there
-      const now = new Map(), better = [];
-      for (const b of buildings) { const old = this.homes.get(b.id); if (old && !old.busy && ((b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g))) || (b.moved && !old.b.moved) || (b.kind === 'canopy' && old.b.kind !== 'canopy'))) better.push(b.id); now.set(b.id, old && !better.includes(b.id) ? old : this.#home(b)); } // what stands open already stays as it is
-      for (const s of bridges ?? []) now.set(s.id, this.homes.get(s.id) ?? bridge(s));
-      if (!bridges) for (const h of this.homes.values()) if (h.b.kind === 'bridge') now.set(h.id, h);
-      this.homes = now;
-      this.#farms();
-      this.trees = trees;
-      this.lots = lots;
-      this.lost = null;
-      if (better.length) this.changed(better);
-      const next = more.find((s) => performance.now() > (this.#dull.get(`${s}`) ?? 0));
-      if (next && !this.#reading) this.#reading = this.read(...next).catch((err) => { this.blind = err.message; }).then((known) => { if (!known) this.#dull.set(`${next}`, performance.now() + 600000); if (known || more.length > 1) this.#at = null; }).finally(() => { this.#reading = null; });
-    }, (err) => { this.lost = err.message; this.again = performance.now() + 15000; }).finally(() => { this.#asking = null; });
+  /** Finds out what stands around a spot on Earth, unless that is known. What was found out about other spots stays: something may be on its way there. near: so close to it, in meters, an older list has to begin. sure: if there is a lot to ask it waits for its turn, or else it leaves it at that. */
+  look({ lat, lon }, near = FAR, sure = false) {
+    const away = (s) => Math.hypot((lat - s.lat) * north, (lon - s.lon) * east(lat)), closest = (list) => list.reduce((a, s) => (away(s) < near && (!a || away(s) < away(a)) ? s : a), null), known = closest(this.#lists.filter((l) => !l.stale)), asked = known ? null : closest(this.#asks);
+    if (known) { known.used = performance.now(); return null; }
+    if (asked) return asked.done;
+    if (performance.now() < (this.again ?? 0)) return null;
+    if (this.#asks.length >= ASKS) return sure ? Promise.race(this.#asks.map((a) => a.done)).then(() => this.look({ lat, lon }, near, sure)) : null;
+    const over = this.over(lat, lon).catch(() => []), soon = Promise.race([over, new Promise((ok) => { setTimeout(ok, 1500, null); })]), one = { lat, lon, done: null }; // the houses do not wait for the bridges
+    one.done = Promise.all([this.ask(lat, lon), soon]).then(([list, bridges]) => this.#learn(one, list, bridges, over), (err) => { this.lost = err.message; this.again = performance.now() + 15000; }).finally(() => { this.#asks = this.#asks.filter((a) => a !== one); });
+    this.#asks.push(one);
+    return one.done;
   }
 
+  /** A list came. The newest one knows best what stands where it looked. */
+  #learn({ lat, lon }, { buildings, trees = [], lots = [], new: squares = [], later = false }, bridges, over) {
+    const dy = REACH / north, dx = REACH / east(lat), inside = ([x, y]) => Math.abs(y - lat) < dy && Math.abs(x - lon) < dx, better = [], homes = new Map();
+    const broken = [...this.homes.values()].filter((h) => h.busy && h.b.kind !== 'bridge'), there = (b) => { if (!broken.length || this.homes.has(b.id)) return false; const n = b.ring.length, x = b.ring.reduce((s, p) => s + p[0], 0) / n, y = b.ring.reduce((s, p) => s + p[1], 0) / n; return broken.some((h) => Math.abs(h.b.ring[0][1] - y) < 0.004 && within(h.b.ring, x, y)); }; // the other list calls the same house something else, and it lies in ruins already
+    for (const b of buildings) { if (there(b)) continue; const old = this.homes.get(b.id), now = old && !old.busy && ((b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g))) || (b.moved && !old.b.moved) || (b.kind === 'canopy' && old.b.kind !== 'canopy')); if (now) better.push(b.id); homes.set(b.id, old && !now ? old : this.#home(b)); } // what stands open already stays as it is
+    for (const s of bridges ?? []) homes.set(s.id, this.homes.get(s.id) ?? bridge(s));
+    for (const l of this.#lists) {
+      for (const [id, h] of [...l.homes]) if (homes.has(id)) l.homes.set(id, homes.get(id)); else if (h.b.kind !== 'bridge' && !h.busy && h.b.ring.every(inside)) l.homes.delete(id);
+      l.trees = l.trees.filter((t) => !inside(t));
+      l.lots = l.lots.filter((o) => !inside(o.ring[0]));
+    }
+    const list = { number: ++this.#count, lat, lon, homes, trees, lots, box: trees.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)], [Infinity, Infinity, -Infinity, -Infinity]), squares, stale: false, used: performance.now() };
+    this.#lists = [...this.#lists.filter((l) => Math.hypot((l.lat - lat) * north, (l.lon - lon) * east(lat)) > 25 && (l.homes.size || l.trees.length || l.lots.length)), list];
+    while (this.#lists.length > MOST) { const old = this.#lists.slice(0, -1).reduce((a, l) => (l.used < a.used ? l : a)); this.#lists = this.#lists.filter((l) => l !== old); }
+    if (later) setTimeout(() => { list.stale = true; }, 12000); // a better one is on its way
+    if (!bridges) over.then((l) => { if (l.length) list.stale = true; }); // and are asked for again once they are there
+    this.lost = null;
+    this.#join();
+    if (better.length) this.changed(better);
+    const next = squares.find((s) => performance.now() > (this.#dull.get(`${s}`) ?? 0));
+    if (next && !this.#reading) this.#reading = this.read(...next).catch((err) => { this.blind = err.message; }).then((known) => { if (!known) this.#dull.set(`${next}`, performance.now() + 600000); for (const l of this.#lists) if ((known || l.squares.length > 1) && l.squares.some((s) => `${s}` === `${next}`)) l.stale = true; }).finally(() => { this.#reading = null; });
+  }
+
+  /** All that is known, in one. */
+  #join() {
+    const homes = new Map();
+    for (const l of this.#lists) for (const [id, h] of l.homes) homes.set(id, h);
+    for (const h of this.homes.values()) if (h.busy && !homes.has(h.id)) homes.set(h.id, h); // whatever is broken stays
+    this.homes = homes;
+    this.trees = this.#lists.flatMap((l) => l.trees);
+    this.lots = this.#lists.flatMap((l) => l.lots);
+    this.#farms();
+  }
+
+  /** What is known about a place of the frame: another word as soon as that is more. */
+  known(x, z, reach) { return this.#lists.filter((l) => { const [a, b] = this.#spot(l); return Math.max(Math.abs(a - x), Math.abs(b - z)) < REACH + reach; }).map((l) => l.number).join(); }
+
+  /** Where in the frame somebody is who knows where on Earth that is. */
+  #spot(o) { if (o.spot?.frame !== this.#frame) { const [x, z] = this.place(o.lat, o.lon); o.spot = { frame: this.#frame, x, z }; } return [o.spot.x, o.spot.z]; }
+
+  /** The houses by where they stand, so that nobody has to go through all of them. */
+  #grid() {
+    const { homes } = this;
+    if (this.#cells?.homes === homes && this.#cells.frame === this.#frame) return this.#cells.map;
+    const map = new Map();
+    for (const h of homes.values()) {
+      const [x, z] = this.#spot(h), r = h.wide ??= 14 + h.b.ring.reduce((m, [lon, lat]) => Math.max(m, Math.hypot((lon - h.lon) * east(h.lat), (lat - h.lat) * north)), 0); // it may stand a few meters beside that, see align()
+      for (let i = Math.floor((x - r) / CELL); i <= (x + r) / CELL; i++) for (let j = Math.floor((z - r) / CELL); j <= (z + r) / CELL; j++) { const k = square(i, j), l = map.get(k); if (l) l.push(h); else map.set(k, [h]); }
+    }
+    this.#cells = { homes, frame: this.#frame, map };
+    return map;
+  }
+  #cells = null;
+  #round = 0;
   /** Round outlines close to each other are tanks, whatever else the lists call them. */
   #farms() {
     const round = [];
@@ -59,10 +106,10 @@ export class Town {
   }
 
   /** Asks again next time. */
-  forget() { this.homes = new Map(); this.#at = null; }
+  forget() { this.homes = new Map(); this.trees = this.lots = this.#lists = []; }
 
   /** All of them are whole again, and may get better. */
-  rest() { for (const h of this.homes.values()) h.busy = false; this.#at = null; }
+  rest() { for (const h of this.homes.values()) h.busy = false; for (const l of this.#lists) l.stale = true; }
 
   #home(b) { const [lon, lat] = b.ring[0]; return { id: b.id, lat, lon, b, frame: -1 }; }
 
@@ -95,7 +142,8 @@ export class Town {
 
   /** The lists and Google's pictures lie a meter or two beside each other, in a whole neighborhood by about the same, and every kind of list by its own measure. This moves a house, as it is, by the small step with which its walls stand where the ground drops. high(x, z): how high it is there, or null. */
   async align(home, high, map) {
-    const N = 7, W = 2 * N + 1, STEP = 0.5, of = (h) => (h.b.moved ? 2 : h.b.id[0] === 'f' ? 1 : 0), around = [...this.homes.values()].filter((h) => h.b.kind !== 'bridge' && !h.none && of(h) === of(home) && this.put(h).out.length && Math.hypot(h.x - home.x, h.z - home.z) < Math.max(55, home.r + 20)).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
+    this.put(home);
+    const N = 7, W = 2 * N + 1, STEP = 0.5, of = (h) => (h.b.moved ? 2 : h.b.id[0] === 'f' ? 1 : 0), far = Math.max(55, home.r + 20), around = this.near(home.x, home.z, far).map((o) => o.home).filter((h) => h.b.kind !== 'bridge' && of(h) === of(home) && h.out.length && Math.hypot(h.x - home.x, h.z - home.z) < far).sort((a, b) => Math.hypot(a.x - home.x, a.z - home.z) - Math.hypot(b.x - home.x, b.z - home.z)).slice(0, 26);
     for (const h of around) {
       if (h.map === map) continue;
       const r = rest();
@@ -124,9 +172,11 @@ export class Town {
 
   /** The houses within reach of a spot, the closest first: { home, far }. far is 0 inside of one. */
   near(x, z, reach, all = false) { // all: also those where nothing stands in Google's picture, see none
-    const out = [];
-    for (const h of this.homes.values()) {
-      if (h.none && !all) continue;
+    const out = [], map = this.#grid(), round = ++this.#round;
+    if (!Number.isFinite(x + z)) return out;
+    for (let i = Math.floor((x - reach) / CELL); i <= (x + reach) / CELL; i++) for (let j = Math.floor((z - reach) / CELL); j <= (z + reach) / CELL; j++) for (const h of map.get(square(i, j)) ?? []) {
+      if (h.round === round || (h.none && !all)) continue;
+      h.round = round;
       const p = this.put(h);
       if (Math.hypot(p.x - x, p.z - z) > p.r + reach) continue;
       const far = within(p.out, x, z) ? 0 : beside(p.out, x, z);
@@ -136,8 +186,20 @@ export class Town {
   }
 
   /** The trees within reach of a spot, in the frame. */
-  wood(x, z, reach) { return this.trees.flatMap((t) => { const [lon, lat, h, r, base, kind] = t, [a, b] = this.place(lat, lon); return Math.hypot(a - x, b - z) < reach && !this.#bridged(lat, lon) && !this.#indoors(t) ? [{ x: a, z: b, h, r, base, kind }] : []; }); }
-
+  wood(x, z, reach) {
+    const out = [];
+    for (const l of this.#lists) {
+      const [cx, cz] = this.#spot(l), k = east(l.lat), far = reach + 4, [x0, y0, x1, y1] = l.box; // the frame lies a little turned there, but never by that much
+      if (!l.trees.length || cx + (x0 - l.lon) * k > x + far || cx + (x1 - l.lon) * k < x - far || cz - (y1 - l.lat) * north > z + far || cz - (y0 - l.lat) * north < z - far) continue;
+      for (const t of l.trees) {
+        const [lon, lat, h, r, base, kind] = t;
+        if (Math.abs(cx + (lon - l.lon) * k - x) > far || Math.abs(cz - (lat - l.lat) * north - z) > far) continue;
+        const [a, b] = this.place(lat, lon);
+        if (Math.hypot(a - x, b - z) < reach && !this.#bridged(lat, lon) && !this.#indoors(a, b)) out.push({ x: a, z: b, h, r, base, kind });
+      }
+    }
+    return out;
+  }
   /** Does the laser take something else for a house: a bridge, or a few vans on a parking lot? */
   mistaken(h) {
     if (h.b.id[0] !== 'l') return false;
@@ -149,19 +211,8 @@ export class Town {
     return Math.max((x1 - x0) * east(y), (y1 - y0) * north) < 14 && this.lots.some((l) => within(l.ring, x, y));
   }
 
-  /** Would a tree stand in a house? The laser took what is on that roof for a treetop, because the house was on no list yet. */
-  #indoors(tree) {
-    const { homes, trees } = this, S = 50;
-    if (this.#rooms?.homes !== homes || this.#rooms.trees !== trees) {
-      const cells = new Map(), out = new Set();
-      for (const h of homes.values()) { if (h.b.kind === 'bridge') continue; const p = this.put(h); for (let i = Math.floor((p.x - p.r) / S); i <= (p.x + p.r) / S; i++) for (let j = Math.floor((p.z - p.r) / S); j <= (p.z + p.r) / S; j++) { const key = i + ',' + j; (cells.get(key) ?? cells.set(key, []).get(key)).push(p.out); } }
-      for (const t of trees) { const [x, z] = this.place(t[1], t[0]); if (cells.get(Math.floor(x / S) + ',' + Math.floor(z / S))?.some((ring) => within(ring, x, z))) out.add(t); }
-      this.#rooms = { homes, trees, out };
-    }
-    return this.#rooms.out.has(tree);
-  }
-  #rooms = null;
-
+  /** Would a tree stand in a house there? The laser took what is on that roof for a treetop, because the house was on no list yet. */
+  #indoors(x, z) { return (this.#grid().get(square(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((h) => h.b.kind !== 'bridge' && within(this.put(h).out, x, z)); }
   /** Is there a bridge at a spot on Earth? The laser takes its lamps, its signs and its piers for trees. */
   #bridged(lat, lon) {
     if (this.#spans?.of !== this.homes) { // every few meters a point of it, in boxes of 12 meters

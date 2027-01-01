@@ -62,6 +62,7 @@ const grown = []; // the trees somebody has asked for already
 /** Cuts everything into pieces small enough to break. */
 export class Kit {
   list = [];
+  wide = 1; // how much larger the pieces of a wooden house are than they really would be: twice as large, there is a third as many
   joints = []; // where the pieces of a tree hold on to each other, see grow.js
   guys = []; // wires that hold it up: { i: which block, la: where on it, to: the spot in the ground, long: in meters, pull: how many newtons it holds }
   links = []; // pairs of blocks that hold on to each other over the ones in between: what sticks out far is stiffer like that
@@ -187,7 +188,7 @@ export class Kit {
   /** A board from point to point: t thick, w wide (that way lies `up`, more or less), in pieces no longer than `cut`, broken where chance has it. */
   board(a, b, [t, w], { up = [0, 1, 0], cut = 2.5, dice = Math.random, ...o } = {}) {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(...d), x = d.map((v) => v / l), k = up[0] * x[0] + up[1] * x[1] + up[2] * x[2], y0 = up.map((v, i) => v - k * x[i]), m = Math.hypot(...y0), y = y0.map((v) => v / m), z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
-    const q = facing(x, y, z), n = Math.max(1, Math.ceil(l / cut - 1e-6)), at = [0, ...Array.from({ length: n - 1 }, (_, i) => (i + 1 + (dice() - 0.5) * 0.5 * Math.min(1, n * cut / l - 1 + 0.3)) / n * l), l];
+    const q = facing(x, y, z), n = Math.max(1, Math.ceil(l / (cut *= this.wide) - 1e-6)), at = [0, ...Array.from({ length: n - 1 }, (_, i) => (i + 1 + (dice() - 0.5) * 0.5 * Math.min(1, n * cut / l - 1 + 0.3)) / n * l), l];
     for (let i = 0; i < n; i++) { const c = (at[i] + at[i + 1]) / 2 / l; this.one([a[0] + d[0] * c, a[1] + d[1] * c, a[2] + d[2] * c], [at[i + 1] - at[i], w, t], { q, m: wood, skin: SKIN.lumber, ...o }); }
     return this;
   }

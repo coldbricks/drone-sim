@@ -1,5 +1,5 @@
 """The physics on the real graphics card: every building has to stand by itself, lose something when a ball hits it, and stand again afterwards.
-Needs Chrome and Playwright.  python test/smash_in_chrome.py [house castle ...] [--plain: without subgroups]"""
+Needs Chrome and Playwright.  python test/smash_in_chrome.py [house castle ...] [--plain: without subgroups] [--many: twice as much room, as on a strong card]"""
 import functools, http.server, subprocess, sys, tempfile, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -14,7 +14,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def main(only, plain):
+def main(only, plain, many=False):
     awake()
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         subprocess.run(["node", "-e", f"import('esbuild').then(b=>b.build({{entryPoints:['test/smash_in_chrome.js'],bundle:true,format:'esm',target:'chrome120',outfile:{(Path(tmp) / 'page.js').as_posix()!r}}}))"], cwd=HERE.parent, check=True)
@@ -24,6 +24,8 @@ def main(only, plain):
         browser = p.chromium.launch(channel="chrome", headless=True, args=FLAGS)
         page, errors, bad = browser.new_page(), [], 0
         page.on("pageerror", lambda e: errors.append(str(e)))
+        if many:
+            page.add_init_script("globalThis.MANY = true")
         page.goto(f"http://127.0.0.1:{server.server_port}/")
         page.wait_for_function("()=>window.check")
         print("on", page.evaluate("(plain)=>start(plain)", plain), power())
@@ -73,4 +75,4 @@ def main(only, plain):
 
 
 if __name__ == "__main__":
-    sys.exit(main([a for a in sys.argv[1:] if not a.startswith("-")], "--plain" in sys.argv))
+    sys.exit(main([a for a in sys.argv[1:] if not a.startswith("-")], "--plain" in sys.argv, "--many" in sys.argv))

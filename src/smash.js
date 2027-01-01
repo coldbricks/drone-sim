@@ -1,16 +1,17 @@
 // Feeds the physics on the graphics card (smash.wgsl.js) and brings back where everything went. No picture in here: it runs in a worker.
 // One step is 1/120 s. When nothing moves anymore it stops, so what stands costs nothing.
-import { BALANCE, LEARN, SIZES, WGSL } from './smash.wgsl.js';
+import { MANY, BALANCE, LEARN, SIZES, WGSL } from './smash.wgsl.js';
 import { BARS, gives } from './tough.js';
 
 export const STEP = 1 / 120;
 const EASY = 0.03; // so much farther, in meters, a joint may give that was set aside and comes back: at first nothing leans on anything there, and for a few steps it carries more than its share
-const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG, wires: WIRES } = SIZES;
+const { things: MOST, bonds: BONDS, contacts: CONTACTS, hits: HITS, colors: COLORS, grid: GRID, big: BIG, wires: WIRES, places: PLACES } = SIZES;
 const LAST = COLORS - 4, SPILL = COLORS - 1; // whose turn it is: up to LAST the ordinary ones, then three for what is large, and the very last for what found no place in its own
 const FIRST = 2 * (BONDS + CONTACTS), TOTAL = FIRST + MOST * (1 + SIZES.near), NONE = 0xffffffff, HIT0 = 64, ALIVE = 0x10000, PART = 0x20000, APART = 0x40000, LEAFY = 0x80000, WILD = 0x100000, FELLED = 0x200000, AIRY = 0x400000, SWAYS = 0x800000;
 const BYTES = { pose: MOST * 32, motion: MOST * 32, go: MOST * 32, things: (MOST + WIRES) * 64, marks: MOST * 20 + WIRES * 4, boxes: MOST * 32, holds: (BONDS + CONTACTS) * 304, memory: CONTACTS * 4 * 48, glue: BONDS * 144, links: (TOTAL + 1 + COLORS * MOST) * 8,
   cells: SIZES.cells * 4, entries: SIZES.entries * 12, pairs: SIZES.pairs * 8, hash: SIZES.hash * 8, out: (HIT0 + 8 * HITS) * 4 };
-const AT = { big: 28, rope: 28 + BIG, tune: 32 + BIG, room: 40 + BIG, late: 56 + BIG, base: 60 + BIG, tears: 64 + BIG, all: 68 + BIG }; // where what is in `now`, see Now in smash.wgsl.js
+const LAND = 12, BLAST = LAND + 4 * PLACES, END = BLAST + 12 + BIG, AT = { big: BLAST + 12, rope: END, tune: END + 4, room: END + 12, late: END + 28, base: END + 32, tears: END + 36, seas: END + 40, all: END + 40 + 4 * Math.ceil(PLACES / 4) }; // where what is in `now`, see Now in smash.wgsl.js
+const WET = 65536, NOWHERE = [0, 0, 0, 0]; // the bed of a lake is written so much higher into the map: one number says both
 const ORDER = ['pose', 'motion', 'go', 'things', 'marks', 'boxes', 'holds', 'memory', 'glue', 'links', 'cells', 'entries', 'pairs', 'hash', 'out'], READ = new Set(['things']);
 const PROGRAMS = ['predict', 'insert', 'argsEntries', 'meet', 'meetBig', 'argsPairs', 'touch', 'stand', 'hang', 'guys', 'bind', 'argsContacts', 'color', 'ready', 'crack', 'keepInMind', 'speed', 'finish'];
 
@@ -45,6 +46,32 @@ export function laid({ n, m, thing, pose, motion, gone, hold }, floor) {
   return fell;
 }
 
+const LARGE = 5000, KEPT = MANY ? [14336, 65536] : [0, 0]; // the end of the store is only for what is large, like the highest tower in town: between all the rest there never would be so much room in one piece
+/** How many things and bonds there are for something with n things. */
+const upTo = (n) => (n < LARGE ? [MOST - KEPT[0], BONDS - KEPT[1]] : [MOST, BONDS]);
+/** Where n fit between those that are taken, [first, how many] each: what is large into the first gap, what is small into the smallest, so that the large ones stay whole. Behind all of them if there is none. */
+export function between(taken, n, from = 0) {
+  let best = null, least = Infinity;
+  for (const [a, long] of [...taken].sort((x, y) => x[0] - y[0])) {
+    if (a - from >= n && a - from < least) { best = from; least = a - from; if (n > 1500) break; }
+    from = Math.max(from, a + long);
+  }
+  return best ?? from;
+}
+
+/** Who has to go so that something with n things and m bonds fits between the rest: those with the fewest pieces. taken: [first, n, bond, bonds] each, may: the first things of those that can go, from: where the things begin. Null when that is not enough. */
+export function clearing(taken, may, n, m, from = 2, things = MOST, bonds = BONDS) {
+  const free = new Set(may), gaps = (k, lo, long, end) => {
+    if (!long) return [[]];
+    const all = taken.filter((r) => r[k + 1]);
+    return [lo, ...all.map((r) => r[k] + r[k + 1])].filter((a) => a >= lo && a + long <= end).map((a) => all.filter((r) => r[k] < a + long && r[k] + r[k + 1] > a)).filter((who) => who.every((r) => free.has(r[0])));
+  };
+  let best = null, least = Infinity;
+  const next = gaps(2, 0, m, bonds);
+  for (const p of gaps(0, from, n, things)) for (const q of next) { const who = new Set([...p, ...q]), cost = [...who].reduce((sum, r) => sum + r[1], 0); if (cost < least) { least = cost; best = [...who].map((r) => r[0]); } }
+  return best;
+}
+
 export class Smash {
   n = 2; // things so far, with the ground and the drone
   bonds = 0;
@@ -55,8 +82,8 @@ export class Smash {
   rope = null; // { i, length }
   wires = []; // what holds up a mast: { i, la: where it is fixed to that thing, to: the spot in the ground, long, pull: newtons, snapped }, or null where one was. See guys() in smash.wgsl.js
   push = [0, -9.81, 0];
-  low = 0; // the lowest ground there is
-  sea = null; // how high the water stands, if there is any: whatever lies more than 3.5 meters under that is under water
+  #lows = new Array(PLACES).fill(0); // the lowest ground there is at each of its places
+  seas = new Array(PLACES).fill(null); // how high the water stands there, if there is any: whatever lies more than 3.5 meters under that is under water
   late = 0; // 0 to 1: is the worst over? Then it goes by these rules, and things come to rest sooner. Up to 2: boards that are stuck in each other tremble, and are held tighter and tighter
   later = { stiff: 16, fade: 0.995, learn: 1, rub: 8 }; // rub: how hard wood rubs on wood, see the shader. A stronger calm on top of that would hold a floor in the air whose posts are gone
   flies = null; // where the drone is, and how large
@@ -71,7 +98,7 @@ export class Smash {
   turns = null; // how many things of each color there were lately
   #staging = [];
   #now = new ArrayBuffer(4 * AT.all);
-  #land = [[0, 0, 0, 0], [0, 0, 0, 0]];
+  #land = new Array(PLACES).fill(NOWHERE);
   #blast = null;
 
   /** Gets the graphics card ready. Throws when the browser has no WebGPU. */
@@ -94,7 +121,7 @@ export class Smash {
     this.b = Object.fromEntries(ORDER.map((name) => [name, device.createBuffer({ size: BYTES[name], usage: STORAGE | COPY_SRC | COPY_DST })]));
     this.b.now = device.createBuffer({ size: this.#now.byteLength, usage: UNIFORM | COPY_DST });
     this.b.args = device.createBuffer({ size: 48, usage: INDIRECT | COPY_DST });
-    this.map = device.createTexture({ size: [GRID, GRID, 3], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+    this.map = device.createTexture({ size: [GRID, GRID, PLACES], format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
     this.clear();
   }
 
@@ -218,8 +245,8 @@ export class Smash {
 
   /** Puts a pack among the things, and leaves it as it is. to: { at, turn: around the upright axis, group }. pack.mid: what its places are counted from, x and z in the frame. Returns the number of the first thing, or -1 when there is no room. */
   place(pack, to = null) {
-    const { device: { queue }, b } = this, { n, m } = pack, first = this.#gap(0, 2 + this.singles, n), k0 = this.#gap(2, 0, m);
-    if (first + n > MOST || k0 + m > BONDS) return -1;
+    const { device: { queue }, b } = this, { n, m } = pack, first = this.#gap(0, 2 + this.singles, n), k0 = this.#gap(2, 0, m), [things, bonds] = upTo(n);
+    if (first + n > things || k0 + m > bonds) return -1;
     this.ranges.push([first, n, k0, m]);
     this.last = k0; // where its bonds begin
     const thing = pack.thing.slice(0), pose = pack.pose.slice(), f = new Float32Array(thing), u = new Uint32Array(thing), [px, pz] = pack.mid ?? [0, 0], [x0, y0, z0] = this.#near(to?.at ?? [0, 0, 0]), moves = Boolean(to || x0 + px || z0 + pz), a = to?.turn ?? 0, [qx, qy, qz, qw] = to?.q ?? [0, Math.sin(a / 2), 0, Math.cos(a / 2)], turned = Boolean(to?.q || a), v = to?.v;
@@ -276,8 +303,10 @@ export class Smash {
   /** Adds many things at once, see pack. Returns the number of the first, or -1 when there is no room. */
   add(list, bonds = [], colors = null, wires = []) { return this.place(Smash.pack(list, bonds, colors, wires)); }
 
-  /** The first place where so many fit between those that are taken. k: 0 for things, 2 for bonds. */
-  #gap(k, from, n) { for (const r of this.ranges.filter((r) => r[k + 1]).sort((x, y) => x[k] - y[k])) { if (r[k] - from >= n) break; from = Math.max(from, r[k] + r[k + 1]); } return from; }
+  /** See above. */
+  clearing(n, m, may) { return clearing(this.ranges, may, n, m, 2 + this.singles, ...upTo(n)); }
+  /** Where so many fit between those that are taken: see between(). k: 0 for things, 2 for bonds. */
+  #gap(k, from, n) { return between(this.ranges.filter((r) => r[k + 1]).map((r) => [r[k], r[k + 1]]), n, from); }
   #ends() { this.n = this.ranges.reduce((n, r) => Math.max(n, r[0] + r[1]), 2 + this.singles); this.bonds = this.ranges.reduce((n, r) => Math.max(n, r[2] + r[3]), 0); }
 
   /** The leaves of a tree that comes down lie on what is under them from now on, see meets() in smash.wgsl.js. pack: with the tree in it, first and group: where place() put that, from and to: which of its things belong to this tree. */
@@ -370,24 +399,28 @@ export class Smash {
     queue.writeBuffer(this.b.motion, 32, new Float32Array([...v, 0, 0, 0, 0, 0]));
   }
 
-  /** The ground: GRID x GRID heights in rows from north to south, x and z of the corner, size of a cell. which: 0 the place itself, 1 a second spot that may lie elsewhere. */
-  ground(y, x, z, cell, which = 0) {
-    this.device.queue.writeTexture({ texture: this.map, origin: [0, 0, which] }, y, { bytesPerRow: GRID * 4 }, [GRID, GRID]);
+  /** The ground at one of its places: GRID x GRID heights in rows from north to south, x and z of the corner, size of a cell. which: the number of that place, they may lie anywhere. wet: where there is water, in the same rows, sea: how high it stands. */
+  ground(y, x, z, cell, which = 0, wet = null, sea = null) {
+    this.device.queue.writeTexture({ texture: this.map, origin: [0, 0, which] }, this.#soaked(y, wet), { bytesPerRow: GRID * 4 }, [GRID, GRID]);
+    if (!this.ranges.length && !this.flies && this.free.length === this.singles && this.#land.every((l, k) => k === which || !l[3])) this.mid = [x, z].map((v) => 16 * Math.round((v + GRID * cell / 2) / 16));
     this.#land[which] = [x, z, cell, 1];
-    if (which === 0 && !this.ranges.length && !this.flies && this.free.length === this.singles) this.mid = [x, z].map((v) => 16 * Math.round((v + GRID * cell / 2) / 16));
-    if (which === 0) { let low = Infinity; for (let i = 0; i < y.length; i += 41) if (y[i] < low && y[i] > -4000) low = y[i]; this.low = Number.isFinite(low) ? low : 0; }
+    this.seas[which] = wet ? sea : null;
+    let low = Infinity;
+    for (let i = 0; i < y.length; i += 41) if (y[i] < low && y[i] > -4000) low = y[i];
+    this.#lows[which] = Number.isFinite(low) ? low : 0;
   }
+  #soaked(y, wet) { if (!wet) return y; const all = y.slice(); for (let i = 0; i < all.length; i++) if (wet[i]) all[i] += WET; return all; }
 
   /** Only a piece of it, from this cell on. */
-  dig(y, i, j, w, h, which = 0) { this.device.queue.writeTexture({ texture: this.map, origin: [i, j, which] }, y, { bytesPerRow: w * 4 }, [w, h]); }
+  dig(y, i, j, w, h, which = 0, wet = null) { this.device.queue.writeTexture({ texture: this.map, origin: [i, j, which] }, this.#soaked(y, wet), { bytesPerRow: w * 4 }, [w, h]); }
 
-  /** Where there is water: 1 or 0, in the same rows. */
-  water(is) { this.device.queue.writeTexture({ texture: this.map, origin: [0, 0, 2] }, is, { bytesPerRow: GRID * 4 }, [GRID, GRID]); }
+  /** That place is not known anymore. */
+  noGround(which) { this.#land[which] = NOWHERE; this.seas[which] = null; }
+  /** The lowest ground there is anywhere. */
+  get low() { return this.#land.reduce((m, l, k) => (l[3] ? Math.min(m, this.#lows[k]) : m), Infinity); }
 
-  noGround(which) { this.#land[which] = [0, 0, 0, 0]; }
-
-  /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. */
-  burst(p, reach, v, out, tear = 0.55, over = -1e6) { this.#blast = [...this.#near(p), reach, ...v, out, tear, over]; }
+  /** Something bursts at p: within reach everything is torn loose and thrown along v, and away with `out` meters per second. only: [from, to], just these things feel it, or everybody. */
+  burst(p, reach, v, out, tear = 0.55, over = -1e6, only = [0, 0]) { this.#blast = [...this.#near(p), reach, ...v, out, tear, over, ...only]; }
 
   /** Another stage on the same graphics card, with its own things and ground. */
   twin() { const s = new Smash(this.device); Object.assign(s, { programs: this.programs, kinds: this.kinds, wide: this.wide }); s.#join(); return s; }
@@ -420,14 +453,15 @@ export class Smash {
     f[4] = to('stiff'); f[5] = tune.grow; f[6] = to('fade'); u[7] = settle ? 1 : 0; // a heap lies still when its joints are stiff and remember for long what they carry. In a hard hit that would make more energy than there is
     f.set(push, 8);
     f[11] = tune.calm;
-    f.set(this.#land.flatMap(([x, z, cell, is]) => [x - this.mid[0], z - this.mid[1], cell, is]), 12);
-    f.set(this.#blast?.slice(0, 8) ?? new Array(8).fill(0), 20);
-    f.set([...(this.#blast?.slice(8) ?? [0, 0]), ...this.tune.bars], AT.tears);
+    f.set(this.#land.flatMap(([x, z, cell, is]) => [x - this.mid[0], z - this.mid[1], cell, is]), LAND);
+    f.set(this.seas.map((y) => y ?? -1e6), AT.seas);
+    f.set([...(this.#blast?.slice(0, 8) ?? new Array(8).fill(0)), ...(this.#blast?.slice(10) ?? [0, 0]), 0, 0], BLAST);
+    f.set([...(this.#blast?.slice(8, 10) ?? [0, 0]), ...this.tune.bars], AT.tears);
     u.set(big, AT.big);
     f.set([rope?.i ?? 0, rope?.length ?? 0, this.#used(), tune.over], AT.rope);
     u.set(room, AT.room);
-    f.set([later.rub * Math.min(1, late), Math.max(0, late - 1), this.sea ?? 0, this.sea === null ? 0 : 1], AT.late);
-    f[AT.base] = this.low - 200;
+    f.set([later.rub * Math.min(1, late), Math.max(0, late - 1), 0, 0], AT.late);
+    f[AT.base] = Number.isFinite(this.low) ? this.low - 200 : -200;
     f[AT.base + 1] = this.wires.length;
     f.set([tune.start, tune.top, tune.hold, to('learn'), tune.apart, tune.firm, tune.quick, tune.touch], AT.tune);
     this.device.queue.writeBuffer(this.b.now, 0, this.#now);

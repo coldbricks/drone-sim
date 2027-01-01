@@ -91,6 +91,9 @@ test('glass costs more than drywall, and dollars look like dollars', () => {
   assert.equal(dollars(184230), '$184,200');
   assert.equal(dollars(1234567), '$1.23 MILLION');
   assert.equal(dollars(32.4e6), '$32.4 MILLION');
+  assert.equal(dollars(999.4e6), '$999.4 MILLION');
+  assert.equal(dollars(999.6e6), '$1.00 BILLION');
+  assert.equal(dollars(1035.6e6), '$1.04 BILLION');
 });
 
 const round = (more = {}) => ({ homes: new Map(), total: 0, cars: 0, thrown: 1, plain: true, light: false, far: {}, mover: null, lanes: 0, near: 4, ...more }), home = (more) => ({ all: 3000, down: 0, panes: 20, burst: 0, worth: 4e5, ...more });

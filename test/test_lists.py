@@ -173,15 +173,25 @@ class Lists(unittest.TestCase):
         server.square(ROW, COL)
         self.assertEqual(len(self.asked), 2, "it is kept, not asked again")
 
-    def test_one_list_alone_is_not_kept(self):
-        self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT), building="house")]}}
-        self.assertEqual(len(server.square(ROW, COL)), 1)
-        self.assertFalse((Path(TMP.name) / f"buildings/{ROW}_{COL}.json").exists())
-        self.answers = {}
-        self.assertEqual(len(server.square(ROW, COL)), 1, "for a moment it is remembered")
-        server.HALF[ROW, COL] = server.HALF[ROW, COL][0] - 91, "[]"
+    def test_one_list_alone_will_do_until_the_other_one_answers(self):
         with self.assertRaises(server.Refused):
-            server.square(ROW, COL)
+            server.square(ROW, COL)  # neither of them
+        house = {"elements": [way(1, box(LON, LAT), building="house")]}
+        server.WAIT.clear()
+        overpass._down.clear()
+        self.answers = {server.OSM: house}
+        self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1"])
+        self.assertFalse(server.listed(ROW, COL)[1], "it is known that this is not all of it")
+        self.answers = {}
+        self.assertEqual([b["id"] for b in server.square(ROW, COL)], ["w1"], "whoever asks next gets the same one: what one sees is what breaks")
+        settled()
+        server.WAIT.clear()
+        overpass._down.clear()
+        self.answers = {server.OSM: house, server.FEMA: {"features": [structure("a", box(LON, LAT), "Residential", "Single Family Dwelling", 7.5), structure("b", box(LON + .001, LAT), "Commercial", "Retail Trade", 12)]}}
+        server.square(ROW, COL)
+        settled()
+        self.assertEqual(len(server.square(ROW, COL)), 2)
+        self.assertTrue(server.listed(ROW, COL)[1])
 
     def test_a_tower_gets_its_parts(self):
         self.answers = {server.OSM: {"elements": [way(1, box(LON, LAT, .0006, .0006), building="office"), way(2, box(LON + .0001, LAT + .0001, .0003, .0003), building_part="yes", height="90", min_height="12"), way(3, box(LON + .0001, LAT + .0001, .0003, .0003), building_part="roof", height="95")]}, server.FEMA: {"features": []}}

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PerspectiveCamera, Matrix4, Vector3, Vector4 } from 'three';
-import { Aside, stood, struck } from '../src/aside.js';
+import { Aside, onTop, stood, struck } from '../src/aside.js';
 import { PAD0, SITES, slot } from '../src/blocks.js';
 
 const close = (a, b, e = 1e-5) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < e, `${a} and not ${b}`));
 /** A shelf that draws nothing, and remembers what it was told. */
 function shelf() {
   const data = (n) => ({ image: { data: new Float32Array(n * (PAD0 + SITES)) } }), all = (f) => ({ value: Array.from({ length: SITES }, f) });
-  return { look: data(16), newer: data(8), older: data(8), kins: new Map(), join(first, n, kin) { this.kins.set(first, kin); }, uniforms: { sites: all(() => new Vector4()), births: all(() => new Vector4()), paints: all(() => 0), veiled: all(() => 0), eyeAt: { value: new Vector3() }, clock: { value: 0 } }, runs: [], hides: null,
+  return { look: data(16), newer: Object.assign(data(8), { clearUpdateRanges() {}, addUpdateRange() {} }), older: data(8), kins: new Map(), join(first, n, kin) { this.kins.set(first, kin); }, uniforms: { sites: all(() => new Vector4()), births: all(() => new Vector4()), paints: all(() => 0), veiled: all(() => 0), eyeAt: { value: new Vector3() }, clock: { value: 0 } }, runs: [], hides: null,
     add(first, n) { this.runs.push([first, n]); }, drop(first) { this.runs = this.runs.filter((r) => r[0] !== first); }, clear() { this.runs = []; }, sorted(hide = null) { this.hides = hide && Uint8Array.from(hide); }, goods: { look() {} } };
 }
 /** A wall of n boxes, a meter each, in a row. gone: which of them are not there anymore. */
@@ -93,4 +93,51 @@ test('posts that are bent stay bent when they lie aside', () => {
   assert.equal(r.kin, kin, 'the whole list goes back into the physics with it');
   a.put(wall([40, 0, 0], 2));
   assert.equal(b.kins.get(5), null);
+});
+
+/** A house that fell down: n slabs, five lie on top of each other everywhere, and one of them still stands. */
+function heap(n, wide = 6) {
+  const look = new Float32Array(16 * n), pose = new Float32Array(8 * n);
+  for (let i = 0; i < n; i++) {
+    const k = i % 5, m = Math.floor(i / 5), x = (m % (2 * wide)) - wide + 0.5, z = Math.floor(m / (2 * wide)) - wide + 0.5;
+    look.set([1.1, 0.3, 1.1, 1, 0, 40, 0, 0, 0, 0, 0, 1], 16 * i);
+    pose.set([x, 0.15 + 0.3 * k, z, 0.3, 0, 0, 0, 1], 8 * i);
+  }
+  return { look, pose, at: [0, 0, 0] };
+}
+
+test('of a heap only what one can see is drawn: the top, the slope at its edge, and what still stands', () => {
+  const { look, pose, at } = heap(720), all = Array.from({ length: 720 }, (_, i) => i), some = onTop(look, pose, all, { at }), deep = (i) => 4 - (i % 5), edge = (i) => Math.max(Math.abs(pose[8 * i]), Math.abs(pose[8 * i + 2])) > 5;
+  assert.ok(some.length < 520 && some.length > 300, `${some.length}`);
+  for (const i of all) if (deep(i) < 2 || edge(i)) assert.ok(some.includes(i), `${i} is missing`); else if (deep(i) > 2) assert.ok(!some.includes(i), `${i} is hidden`);
+  for (let i = 0; i < 720; i++) look[16 * i + 5] = pose[8 * i + 1], look[16 * i + 4] = pose[8 * i], look[16 * i + 6] = pose[8 * i + 2];
+  assert.equal(onTop(look, pose, all, { at }).length, 720, 'nothing of it fell, so one can look into it');
+  assert.equal(onTop(look, pose, all.slice(0, 100), { at }).length, 100, 'a few pieces are not worth it');
+});
+
+test('something lies on a floor with a ceiling above it: that stays', () => {
+  const { look, pose, at } = heap(720);
+  for (let i = 0; i < 720; i++) if (i % 5 === 4) pose[8 * i + 1] = 7;
+  const some = onTop(look, pose, Array.from({ length: 720 }, (_, i) => i), { at });
+  assert.ok(some.filter((i) => i % 5 === 3).length === 144, 'one sees it from the side');
+});
+
+test('when there is no room left at all, the farthest ruin keeps its large pieces, and never goes', () => {
+  const a = new Aside([shelf()]), put = (x, n) => { const h = heap(n, Math.ceil(Math.sqrt(n / 20))); for (let i = 0; i < n; i++) { h.pose[8 * i] += x; h.look[16 * i] = 0.5 + (i % 7) / 5; } return a.put({ id: x, item: { at: [x, 0, 0], size: 20, tall: 4 }, look: h.look, pose: h.pose, site: [x, 0, 0, 0], down: n }); }, one = put(0, 2000), two = put(500, 2000), n = two.n;
+  assert.ok(a.squeeze([0, 0, 0]));
+  const left = a.list.find((r) => r.id === 500);
+  assert.ok(left.few && left.n <= Math.max(100, 0.2 * 2000) && left.n < n && a.list.includes(one) && left.pose.length === 8 * 2000, 'the physics gets all of it when somebody comes back');
+  assert.ok(a.squeeze([0, 0, 0]) && !a.squeeze([0, 0, 0]), 'then the next one, and then there is none left');
+  assert.equal(a.size, 2);
+});
+
+test('one more shelf is made before the last one is full', async () => {
+  const a = new Aside([shelf()]);
+  let n = 0;
+  a.more = () => { n++; if (a.shelves.length < 3) a.open(shelf()); };
+  a.put(wall([0, 0, 0], 10));
+  await new Promise((ok) => { setTimeout(ok, 5); });
+  assert.deepEqual([n, a.shelves.length], [1, 2]);
+  const big = Math.floor(PAD0 * 0.9);
+  assert.ok(a.put(wall([0, 0, 50], big)).on !== a.list[0].on || a.list.length === 2);
 });

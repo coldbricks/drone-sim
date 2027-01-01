@@ -2,6 +2,8 @@
 // picture that keeps it. All of it stays on the graphics card.
 import { BufferAttribute, BufferGeometry, HalfFloatType, NearestFilter, OrthographicCamera, Points, RGBAFormat, Scene, ShaderMaterial, WebGLRenderTarget } from 'three';
 import { DYED } from './goods.js';
+import { SEEN } from './grow.js';
+import { LEAF } from './kit.js';
 
 const WIDE = 256, MOST = WIDE * WIDE;
 
@@ -23,6 +25,9 @@ export class Dyes {
   warm() { const { renderer } = this, was = renderer.getRenderTarget(); renderer.setRenderTarget(this.target); renderer.compile(this.scene, this.#cam); renderer.setRenderTarget(was); }
 
   get texture() { return this.target.texture; }
+
+  /** The leaves among some pieces get theirs, as far as they have none yet. L: sixteen numbers per piece, from: the first one, n: how many, site: where all of it stands. */
+  give(L, from, n, [x, , z]) { const all = []; for (let k = from; k < from + n; k++) if (L[16 * k + 3] === LEAF && L[16 * k + 15] === SEEN) all.push(k); this.take(all.flatMap((k) => [x + L[16 * k + 4], z + L[16 * k + 6]])).forEach((v, j) => { L[16 * all[j] + 15] = v; }); }
 
   /** Looks up the colors at these spots of the frame: [x, z, x, z, ...]. Gives for each the number that says where it is from now on. The oldest ones are written over when there are too many. */
   take(spots) {

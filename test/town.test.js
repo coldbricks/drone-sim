@@ -1,7 +1,7 @@
 // What stands around the drone: asked for once, put where it belongs, better as soon as the laser scan was read.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measured } from '../src/real.js';
+import { beside, fringe, measured, within } from '../src/real.js';
 import { sections } from '../src/spans.js';
 import { Town } from '../src/town.js';
 
@@ -20,6 +20,34 @@ test('asks once for a place, and again when the drone is far from there', async 
   settled(t);
   assert.deepEqual(t.near(6, 4, 3).map((n) => [n.home.id, n.far]), [['a', 0]]);
   assert.deepEqual(t.near(24, 4, 30).map((n) => n.home.id), ['a', 'b']);
+});
+
+test('remembers what stands at several places: whoever looks somewhere else still hits what the bomb falls on', async () => {
+  const street = Array.from({ length: 30 }, (_, i) => house(`h${i}`, 60 * i, 0)), wood = Array.from({ length: 30 }, (_, i) => [LON + (60 * i + 30) / east, LAT, 9, 3, 1, 0]);
+  const near = (lon, lat, x) => Math.abs((x - lon) * east) < 180, t = new Town(async (lat, lon) => ({ buildings: street.filter((h) => near(lon, lat, h.ring[0][0])), trees: wood.filter(([x]) => near(lon, lat, x)) })), at = (x) => ({ lat: LAT, lon: LON + x / east });
+  settled(t);
+  await t.look(at(0));
+  const first = t.homes.get('h0'), known = t.known(0, 0, 128);
+  assert.deepEqual([t.near(1206, 4, 3).length, t.wood(1230, 0, 5).length], [0, 0]);
+  await Promise.all([600, 1200, 1700].map((x) => t.look(at(x)))); // all at the same time
+  assert.deepEqual([6, 606, 1206, 1686].map((x) => t.near(x, 4, 3).map((o) => o.home.id)), [['h0'], ['h10'], ['h20'], ['h28']]);
+  assert.deepEqual([30, 630, 1230, 1650].map((x) => t.wood(x, 0, 5).length), [1, 1, 1, 1]);
+  assert.equal(t.homes.get('h0'), first, 'it is the same house');
+  assert.equal(t.known(0, 0, 128), known, 'nothing new is known there');
+  assert.equal(new Set(t.trees.map(String)).size, t.trees.length, 'every tree once');
+  let more = 0;
+  t.ask = async () => { more++; return { buildings: [] }; };
+  assert.equal(await t.look(at(40)), null);
+  assert.equal(more, 0);
+  assert.ok(t.look(at(40), 30) instanceof Promise, 'unless somebody has to know it better');
+});
+
+test('a hundred places later the oldest are forgotten, but not what is broken', async () => {
+  const t = new Town(async (lat, lon) => ({ buildings: [house(`h${Math.round((lon - LON) * east / 500)}`, Math.round((lon - LON) * east), 0)] }));
+  settled(t);
+  for (let i = 0; i < 100; i++) { await t.look({ lat: LAT, lon: LON + 500 * i / east }, undefined, true); if (i === 3) t.homes.get('h3').busy = true; }
+  assert.ok(t.homes.size < 30 && t.homes.has('h3') && t.homes.has('h99') && !t.homes.has('h4'), `${t.homes.size}`);
+  assert.equal(t.near(1506, 4, 3).length, 1);
 });
 
 test('reads the scan of a square nobody has read, then knows the houses better, but not one that stands open', async () => {
@@ -78,7 +106,7 @@ test('a better outline takes the place of the old one, and what is only a shadow
   list = [{ ...house('f1', 6, 5), moved: true }, { ...house('f1-1', -20, 5), moved: true }, { ...house('f3', 86, 5), moved: true }];
   await t.look({ lat: LAT + 0.0015, lon: LON });
   settled(t);
-  assert.deepEqual([...t.homes.keys()], ['f1', 'f1-1', 'f3']);
+  assert.deepEqual([...t.homes.keys()].sort(), ['f1', 'f1-1', 'f3']);
   assert.deepEqual(changed, ['f1']);
   assert.ok(Math.abs(t.put(t.homes.get('f1')).corner[0] - 6) < 0.1 && Math.abs(t.put(t.homes.get('f3')).corner[0] - 80) < 0.1);
 });
@@ -120,4 +148,15 @@ test('parking lots come in pieces that cover all of them, once each and the clos
   assert.ok(few.length >= 1 && few.length < all.length && few.every((l, i) => !i || l.far >= few[i - 1].far));
   assert.equal(t.yards(-300, 0, 20).length, 0);
   assert.ok(t.parks(30, 10) && t.parks(175, 65) && t.parks(920, 15) && !t.parks(80, 10) && !t.parks(-300, 0)); // is there asphalt under this spot?
+});
+
+test('the strip along the walls of a house: the same squares as one by one, however crooked it is', () => {
+  const ring = [[3, 4], [31, 2], [33, 19], [22, 20.5], [21, 12], [12, 13], [13, 27], [2, 26]], rim = 3.2, cell = 0.25, grid = [cell / 2, cell / 2, cell, cell], box = [-20, -20, 160, 140], some = new Map();
+  fringe(ring, rim, grid, box, (i, j, x, z, far) => { some.set(`${i},${j}`, far); assert.ok(Math.abs(x - (i + 0.5) * cell) < 1e-9 && Math.abs(z - (j + 0.5) * cell) < 1e-9); });
+  let n = 0;
+  for (let i = box[0]; i <= box[2]; i++) for (let j = box[1]; j <= box[3]; j++) {
+    const x = (i + 0.5) * cell, z = (j + 0.5) * cell, far = beside(ring, x, z), is = !within(ring, x, z) && far < rim - 1e-4, had = some.get(`${i},${j}`);
+    if (is) { n++; assert.ok(Math.abs(had - far) < 2e-3, `${i}, ${j}: ${had} instead of ${far}`); } else if (far > rim + 1e-4 || within(ring, x, z)) assert.equal(had, undefined);
+  }
+  assert.ok(n > 5000);
 });

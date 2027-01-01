@@ -117,7 +117,14 @@ tanks: the roof sails off, the shell stands there and burns for minutes, black s
 real one: rubble rolls into it, traffic stops at its rim, and you can land a drone at the bottom. A road or a runway holds more back: there the hole is smaller, and slabs of asphalt stand up around it. Bomb a lake, and a white column of water stands there instead. What falls into a river sinks, except for wood and tires. Too much? **EXPLOSIVE** (F6) turns it off, and then only bombs explode.
 
 **What you wreck stays wrecked,** all over town. Fly across the river, smash something there, too, and come back: the first one still lies there as you left it, craters included, and it is solid again as soon as you get close. That
-goes for ten miles in every direction. A strong graphics card keeps some sixty houses in ruins and 160 craters, a small one about ten and 40. **START OVER** (F10) puts all of it back.
+goes for ten miles in every direction. A strong graphics card keeps well over a hundred houses in ruins and 160 craters, a small one about ten and 40. **START OVER** (F10) puts all of it back.
+
+**No duds.** Every weapon does its damage from any height, as fast as you can pull the trigger. The test for that: a thousand throws at buildings in and around Albany, in Seattle, Honolulu and Chattanooga, from 200 to 3,500 feet up, one
+every 0.4 seconds. That made 3,375 explosions. Not one of them got lost, and there was no building that was hit and had nothing missing.
+
+**Skyscrapers, too.** One meteor tears a gash over a dozen floors. The second one is too much: what is left there buckles, everything above tips toward the hole, comes down floor by floor and takes the rest along, in a cloud of
+its own dust. That is the 589-foot Corning Tower in Albany, with 13,000 pieces. When half a downtown falls at once and the graphics card runs out of room, the buildings that would have to wait come down by a simpler rule, worked out in a few hundredths
+of a second, instead of standing there as if nothing had happened.
 
 **Steel bends.** A stop sign folds over at its foot and stays bent, a lamp post kinks where the ball hit it, and a steel mast lies down in one piece. Concrete cracks first and then hangs on its reinforcing bars, until those give, too: slabs dangle from the
 floor above, and stubs of rusty steel stick out of what is left.

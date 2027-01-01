@@ -2,6 +2,8 @@
 // have real ones (real.js); this is what one sees of all the others. Runs in a worker, on a canvas.
 
 import { BANDS } from './fuel.js';
+import { dice } from './house.js';
+import { dressed } from './real.js';
 
 /** What each kind of building looks like: [the color of the wall, what it is made of, how wide and how high its windows are (parts of a floor), what is around them]. gap: from one window to the next, in meters, the same as in shells.js. */
 const LOOKS = {
@@ -15,14 +17,23 @@ const LOOKS = {
   works: { gap: 8, wall: ['#b8bcbd', '#c9c5b8', '#8d99a3', '#a49c8b', '#d8d7d2'], made: 'sheet', w: 2.4, h: [0.72, 0.86], trim: '#6e7376', few: 0.6 },
   parking: { gap: 6, wall: ['#b3afa5', '#a19d94'], made: 'slabs', w: 5.5, h: [0.38, 0.82], trim: '#8b8880', dark: true },
   canopy: { gap: 12, wall: BANDS.map(([, [wide]]) => `#${wide.toString(16).padStart(6, '0')}`), made: 'plain', w: 1, h: [0.4, 0.6], trim: '#cccccc', few: 0 },
+  fins: { gap: 1.5, wall: ['#d9d6cc'], made: 'stone', w: 0.75, h: [0.14, 0.92], run: '#25282a' }, // these three are for all with five floors or more, and look like the walls that break, see windows() in blocks.js
+  bands: { gap: 1.5, wall: ['#b8b4aa'], made: 'plain', w: 1.44, h: [0.25, 0.7], trim: '#33383b' },
+  holes: { gap: 2.8, wall: ['#8d4b3b'], made: 'brick', w: 1.3, h: [0.25, 0.7], trim: '#55534e' },
   church: { gap: 4, wall: ['#a39c8e', '#8a5444', '#c6c0b2', '#7d7a74'], made: 'stone', w: 1.1, h: [0.2, 0.85], trim: '#d2cec3', round: true },
 };
 
 const mix = (hex, k, add = 0) => { const n = parseInt(hex.slice(1), 16), f = (s) => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * k + add))); return `rgb(${f(16)},${f(8)},${f(0)})`; };
 
+const BRICKS = { brick: '#8d4b3b', oldbrick: '#7a4236', palebrick: '#b98f6d' };
+
 /** Which strip a building gets: { kind, color }. */
-export function looks({ kind, seed = 0, made = '', floors = 1, band }) {
+export function looks({ kind, seed = 0, made = '', floors = 1, band, old = false }) {
   if (kind === 'canopy') return { kind, color: band ?? 0, gap: LOOKS.canopy.gap };
+  if (floors > 4 && ['flats', 'office', 'school', 'shop'].includes(kind)) { // the same as when it breaks
+    const [style, tint] = dressed({ floors, kind, made, old }, dice(seed)), k = { fins: 'fins', bands: 'bands', glass: 'glass' }[style] ?? 'holes';
+    return { kind: k, color: k === 'glass' ? seed % LOOKS.glass.wall.length : tint ? `#${tint.toString(16).padStart(6, '0')}` : BRICKS[style] ?? BRICKS.brick, gap: LOOKS[k].gap };
+  }
   let k = LOOKS[kind] ? kind : 'office';
   if (/glass/.test(made) || (k === 'office' && floors > 7 && seed % 5 < 2)) k = 'glass';
   const { wall, stone } = LOOKS[k], brick = /brick/.test(made) && k === 'house' ? 6 : null;
@@ -46,7 +57,7 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll, glass, from = 0) {
     glass?.push([x0, y0, w, h / n - 1, PANE.LAMP]);
     return;
   }
-  const { gap, wall, made, w: wide, h: [lo, hi], trim, few = 1, dark, round } = LOOKS[kind], m = w / long, base = wall[color % wall.length], brick = made === 'brick' || (kind === 'house' && color === 6);
+  const { gap, wall, made, w: wide, h: [lo, hi], trim, few = 1, dark, round, run } = LOOKS[kind], m = w / long, base = typeof color === 'string' ? color : wall[color % wall.length], brick = (made === 'brick' && !(typeof color === 'string' && !Object.values(BRICKS).includes(color))) || (kind === 'house' && color === 6);
   g.save();
   g.beginPath(); g.rect(x0, y0, w, h); g.clip();
   g.fillStyle = base; g.fillRect(x0, y0, w, h);
@@ -59,13 +70,13 @@ function strip(g, x0, y0, w, h, { kind, color }, long, roll, glass, from = 0) {
     const seen = roll() < few, lit = roll();
     if (!seen) continue;
     const a = x0 + (c - wide / 2) * m, b = y0 + (1 - hi) * h, ww = wide * m, hh = (hi - lo) * h, t = Math.max(1, 0.09 * m);
-    g.fillStyle = trim; g.fillRect(a - t, b - t, ww + 2 * t, hh + 2.2 * t);
+    if (run) { g.fillStyle = run; g.fillRect(a, y0, ww, h); } else { g.fillStyle = trim; g.fillRect(a - t, b - t, ww + 2 * t, hh + 2.2 * t); }
     const sky = g.createLinearGradient(0, b, 0, b + hh), deep = dark ? 0.35 : 1;
     if (dark) { sky.addColorStop(0, '#15171a'); sky.addColorStop(1, '#2a2c2e'); } else if (made === 'glass') { sky.addColorStop(0, mix('#9db7c6', 0.72 + 0.3 * lit)); sky.addColorStop(1, mix('#3f535e', 0.8 + 0.3 * lit)); } else { sky.addColorStop(0, mix('#5e6f79', 0.55 + 0.5 * lit)); sky.addColorStop(0.55, mix('#2b343a', 0.8 + 0.3 * lit)); sky.addColorStop(1, '#1d2326'); }
     g.fillStyle = sky;
     if (round) { g.beginPath(); g.moveTo(a, b + hh); g.lineTo(a, b + ww / 2); g.arc(a + ww / 2, b + ww / 2, ww / 2, Math.PI, 0); g.lineTo(a + ww, b + hh); g.fill(); } else g.fillRect(a, b, ww, hh);
     if (!dark && glass && a + ww > x0 && a < x0 + w) glass.push([Math.max(x0, a), b, Math.min(a + ww, x0 + w) - Math.max(x0, a), hh, PANE.FIRST + PANE.STEP * ((k + from) % PANE.MOST)]);
-    if (!dark && made !== 'glass' && lit > 0.62) { g.fillStyle = `rgba(226,220,204,${0.35 + 0.4 * (lit - 0.62)})`; const d = (0.25 + 0.5 * roll()) * hh; g.fillRect(a, b, ww, d); } // a blind
+    if (!dark && !run && made !== 'glass' && lit > 0.62) { g.fillStyle = `rgba(226,220,204,${0.35 + 0.4 * (lit - 0.62)})`; const d = (0.25 + 0.5 * roll()) * hh; g.fillRect(a, b, ww, d); } // a blind
     g.fillStyle = trim;
     if (deep > 0.5) { const n = Math.max(1, Math.round(wide / 1.1)); for (let i = 1; i < n; i++) { g.fillRect(a + ww * i / n - t / 3, b, Math.max(0.8, t * 0.66), hh); if (glass && m > 6) glass.push([a + ww * i / n - t / 3, b, Math.max(1, t * 0.66), hh, 0]); } if (kind === 'house' || kind === 'flats') g.fillRect(a, b + hh * 0.5 - t / 3, ww, Math.max(0.8, t * 0.66)); }
     if (kind === 'house' && color % 3 === 0) { g.fillStyle = mix(base, 0.45); g.fillRect(a - t - 0.34 * m, b, 0.3 * m, hh); g.fillRect(a + ww + t + 0.04 * m, b, 0.3 * m, hh); } // shutters

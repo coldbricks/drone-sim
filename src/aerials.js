@@ -279,7 +279,7 @@ export class Aerials {
   /** Once per picture, after the physics: whoever is about to be hit goes over to it, and wires that something flew through are cut. drone: a tough one goes through anything. */
   meet(now, drone) {
     const { wreck } = this, s = wreck.known;
-    if (!this.on || !this.#frame || !wreck.on || wreck.failed || !s) return;
+    if (!this.on || !this.#frame || !wreck.on || wreck.failed || !s.length) return;
     const m = _m.copy(this.group.matrixWorld).invert().multiply(wreck.group.matrixWorld).clone(), turned = _q.setFromRotationMatrix(m).clone(), near = this.#near.filter((t) => t.spec && !t.roof && t.ok && t.d < 1800);
     for (const t of near) if (t.twin && t.d < 700) { const at = _v.set(t.x, t.y, t.z).applyMatrix4(this.group.matrixWorld).clone(); if (wreck.unveil(t.key, at, Math.max(t.twin.r + 1.6, wide(t.spec, 1) + 1.2), t.tall, Boolean(t.bare))) t.bare = true; } else if (t.bare && t.d > 1500 && t.off === undefined) { wreck.veil(t.key); t.bare = false; }
     const need = near.find((t) => t.d < 900 && t.off === undefined && !wreck.garaged(t.name) && !this.#ordered.has(t.name)); // what is around gets ready before anybody needs it, the closest first

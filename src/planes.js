@@ -3,10 +3,11 @@
 import { BufferAttribute, BufferGeometry, CircleGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, OneFactor, PlaneGeometry, Points, Quaternion, ShaderMaterial, Vector3, ZeroFactor } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { AIR_PARS } from './air.js';
+import { BUILD } from './downed.js';
 import { shape, tail } from './traffic.js';
 import { picture } from './pictures.js';
 
-const MOST = 48, FAR = 70; // so many of one kind at once; below so many pixels the light one will do
+const MOST = 48, TORN = 24, FAR = 70; // so many of one kind at once; below so many pixels the light one will do
 const RAD = Math.PI / 180, COLD = 8800; // meters: from there on it is cold enough for a trail, nearly always
 /** Where the tail begins, in lengths of the plane: [how far back, how high], and who really flies it the way it is painted. */
 const KINDS = {
@@ -63,8 +64,8 @@ export class Planes {
     return m;
   }
 
-  /** The surface of one kind: lit like everything else, with air in front of it. plain: a white one, whose tail gets the colors of its airline. */
-  #skin(map, { fin }, plain) {
+  /** The surface of one kind: lit like everything else, with air in front of it. plain: a white one, whose tail gets the colors of its airline. torn: { r, tail } for one that came apart (downed.js): only what is left of it can be seen, with ragged edges that burn, and one looks into it. */
+  #skin(map, { fin }, plain, torn = null) {
     const m = new MeshStandardMaterial({ map, roughness: 0.38, metalness: 0 }), { light } = this;
     m.userData.warm = { value: 4 };
     light.dress(m);
@@ -78,7 +79,26 @@ export class Planes {
         .replace('#include <map_fragment>', `#include <map_fragment>${plain ? '\n{ float back0 = fin.x + max(0., .06 - (vPart.y - fin.y)) * .9; diffuseColor.rgb *= vPart.z > back0 && vPart.y > fin.y && abs(vPart.x) < .02 ? vTail : vCoat; }' : ''}`)
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\nif (heatOn < .5) gl_FragColor.rgb = airBetween(gl_FragColor.rgb, inWorld - cameraPosition);');
     };
-    m.customProgramCacheKey = () => `plane ${plain}`;
+    if (torn) {
+      const whole = m.onBeforeCompile;
+      m.side = DoubleSide;
+      m.onBeforeCompile = (s) => {
+        whole(s);
+        Object.assign(s.uniforms, { build: { value: { x: torn.r, y: torn.tail, isVector2: true } }, glows: this.clock });
+        s.vertexShader = s.vertexShader.replace('attribute vec3 coat, tailed;', 'attribute vec3 coat, tailed; attribute vec4 has, wings; varying vec4 vHas, vWings;').replace('vPart = position;', 'vPart = position; vHas = has; vWings = wings;'); // has: from where to where of its hull, how much it burns, chance, wings: the same for the left and the right one
+        s.fragmentShader = s.fragmentShader.replace('uniform vec2 fin;', `uniform vec2 fin, build; uniform float glows; varying vec4 vHas, vWings;
+          float dice3(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+          float lump(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); return mix(mix(mix(dice3(i), dice3(i + vec3(1., 0., 0.)), f.x), mix(dice3(i + vec3(0., 1., 0.)), dice3(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(dice3(i + vec3(0., 0., 1.)), dice3(i + vec3(1., 0., 1.)), f.x), mix(dice3(i + vec3(0., 1., 1.)), dice3(i + 1.), f.x), f.y), f.z); }
+          float torn;`)
+          .replace('void main() {', `void main() {
+          { float n = (lump(vPart * 46. + vHas.w * 9.) - .5) * .05 + (lump(vPart * 150.) - .5) * .018, a = abs(vPart.x);
+            if (a > build.x * 1.06 && vPart.z < build.y) { vec2 w = vPart.x < 0. ? vWings.xy : vWings.zw; torn = min(a + n - w.x, w.y - a - n); if (w.x <= build.x) torn = a < build.x * 1.6 ? torn : w.y - a - n; } else torn = min(vPart.z + n - vHas.x, vHas.y - vPart.z - n);
+            if (torn < 0.) discard; }`)
+          .replace('#include <map_fragment>', '#include <map_fragment>\n{ float hot = vHas.z, soot = hot * smoothstep(.16, .0, torn) * (.55 + .6 * lump(vPart * 30. + 3.)) + hot * .35 * smoothstep(.45, .75, lump(vPart * vec3(9., 9., 4.) + vHas.w * 5.)); diffuseColor.rgb *= mix(1., .06, clamp(soot, 0., 1.)); if (!gl_FrontFacing) { float rib = smoothstep(.35, .5, abs(fract(vPart.z * 70.) - .5)) * .5 + smoothstep(.36, .5, abs(fract(atan(vPart.y, vPart.x) * 5.) - .5)) * .3; diffuseColor.rgb = mix(vec3(.10, .105, .08), vec3(.22, .23, .2), rib) * mix(1., .25, hot); } }')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n{ float e = vHas.z * smoothstep(.022, .0, torn) * (.35 + .9 * lump(vPart * 90. + vec3(0., 0., glows * 3.))); totalEmissiveRadiance += vec3(5., 1.25, .12) * e * e; if (!gl_FrontFacing) totalEmissiveRadiance += vec3(2.6, .62, .06) * vHas.z * smoothstep(.5, .85, lump(vPart * 26. + vec3(0., glows * 1.3, glows * -2.))); }');
+      };
+    }
+    m.customProgramCacheKey = () => `plane ${plain} ${Boolean(torn)}`;
     return m;
   }
 
@@ -113,9 +133,43 @@ export class Planes {
           fragmentShader: 'uniform vec3 sunLight; varying vec2 at; void main() { float r = length(at), a = atan(at.y, at.x), edge = fwidth(r); gl_FragColor = vec4(mix(vec3(.02), vec3(.5, .4, .06), smoothstep(.9, .93, r)) * (.2 + sunLight * .3), (.1 + .1 * pow(abs(cos(a)), 6.)) * smoothstep(1., 1. - 2. * edge - .01, r)); }' }), 4 * MOST), { frustumCulled: false, count: 0, renderOrder: 2 });
         this.group.add(k.parts.discs);
       }
-      Object.assign(k, { know, ready: true });
+      Object.assign(k, { know, map, ready: true });
     }).catch((err) => { k.lost = err.message; });
     return k;
+  }
+
+  clock = { value: 0 };
+  /** What is left of those that came apart. list: [{ model, paint, coat, back, long, has, burns, luck, m: how it lies, as a Matrix4 }]. */
+  broken(list, clock) {
+    this.clock.value = clock;
+    for (const k of this.#kinds.values()) if (k.torn) k.torn.count = 0;
+    for (const p of list) {
+      const k = this.#kind(p.model, p.paint);
+      if (!k.ready) continue;
+      const mesh = k.torn ??= this.#tear(k, p), i = mesh.count, { hull, left, right } = p.has, none = [9, 9], a = mesh.geometry.attributes;
+      if (i >= TORN) continue;
+      mesh.count++;
+      mesh.setMatrixAt(i, p.m);
+      a.coat.setXYZ(i, p.coat.r, p.coat.g, p.coat.b);
+      a.tailed.setXYZ(i, p.back.r, p.back.g, p.back.b);
+      a.has.setXYZW(i, ...(hull ? [hull[0] < -0.49 ? -1 : hull[0], hull[1] > 0.49 ? 1 : hull[1]] : none), p.burns, p.luck);
+      a.wings.setXYZW(i, ...(left ?? none), ...(right ?? none));
+    }
+    for (const { torn } of this.#kinds.values()) if (torn) { torn.visible = torn.count > 0; if (torn.count) for (const a of [torn.instanceMatrix, ...['coat', 'tailed', 'has', 'wings'].map((n) => torn.geometry.attributes[n])]) a.needsUpdate = true; }
+    if (list.length) this.group.visible = true;
+  }
+  #tear(k, { model, paint }) {
+    const g = k.know.body.clone(), a = (n) => new InstancedBufferAttribute(new Float32Array(n * TORN), n), { r, tail: from } = BUILD[model] ?? BUILD.a320;
+    for (const [name, n] of [['coat', 3], ['tailed', 3], ['has', 4], ['wings', 4]]) g.setAttribute(name, a(n));
+    const mesh = Object.assign(new InstancedMesh(g, this.#skin(k.map, KINDS[model], !paint && !['c172', 'c17'].includes(model), { r, tail: from }), TORN), { frustumCulled: false, count: 0 });
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.group.add(mesh);
+    return mesh;
+  }
+  /** What a plane looks like: how it is lit and colored, for broken(). */
+  looks(p) {
+    const is = painted(p), green = ['heli', 'as35'].includes(is.model) && (p.army || /^(H60|UH60|S70|H47|H53|H64)$/.test(p.type)), coat = green ? OLIVE : p.army || is.model === 'c130' && !p.call?.match(/^[A-Z]{3}\d/) ? GRAY : WHITE;
+    return { ...is, coat, back: green ? OLIVE : new Color(tail(p.call, p.army ? 0x767f86 : is.model === 'heli' || is.model === 'cl60' ? OWN[(parseInt(p.hex, 16) || 0) % OWN.length] : undefined)) };
   }
 
   #put(k, part, m, coat, tailed) {

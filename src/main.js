@@ -1,3 +1,4 @@
+import { drawn, nameOf as cardOf, strong as strongCard } from './card.js'; // before everything else
 import { Euler, LinearMipmapLinearFilter, PerspectiveCamera, Quaternion, SRGBColorSpace, Scene, Vector2, Vector3, WebGLRenderTarget, WebGLRenderer } from 'three';
 import { Air, PHOTO } from './air.js';
 import { Areas, api } from './areas.js';
@@ -64,7 +65,6 @@ import { SkyList, whereabouts } from './skylist.js';
 
 const $ = (id) => document.getElementById(id), RAD = Math.PI / 180;
 const WIDE = 0.6966; // half the width of the picture at 1 m: 82.1 degrees corner to corner on a 4:3 chip, the Mini 4 Pro's 24 mm lens
-const cardOf = (r) => { const gl = r.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'); return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''; };
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const agl = (m) => `${Math.round(m * hud.u.height[0])} ${hud.u.height[1]} AGL`; // over the ground, as pilots write it
 const HIGH = 3500 * 0.3048, TOO_HIGH = 4000 * 0.3048, LAST = 100 * 0.3048; // meters over the ground: from there on it loses parts, and that much higher it comes apart
@@ -84,7 +84,7 @@ const renderer = (() => {
   }
 })();
 renderer.debug.checkShaderErrors = typeof DEV !== 'undefined'; // asking for that takes ten milliseconds for every one of them, in the picture that needs it first
-const card = cardOf(renderer), strong = /RTX (50[789]|40[89]|A[56]000|[56]000)/.test(card) || /RX (79|90)[05-9]0/.test(card) || /M[2-9] (Max|Ultra)/.test(card); // what has room for finer shadows and more of the city
+const card = drawn(cardOf(renderer.getContext())), strong = strongCard(card); // what has room for finer shadows and more of the city
 const pace = new Pace(), timer = new Timer(renderer.getContext()), awake = new Awake();
 const met = new WeakSet();
 let known0 = 0;

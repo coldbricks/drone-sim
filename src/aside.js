@@ -1,10 +1,10 @@
-// The physics knows one place at a time. Whatever somebody built, broke or felled anywhere else stays in the picture just as it lies there, and goes back into the physics as soon as somebody comes close or throws
+// The physics knows a few places at a time. Whatever somebody built, broke or felled anywhere else stays in the picture just as it lies there, and goes back into the physics as soon as somebody comes close or throws
 // something at it (wreck.js). Here it is only drawn: with the same boxes and surfaces, but numbers of its own that never change.
 import { Frustum, Matrix4, Sphere } from 'three';
 import { PAD0, SITES, slot } from './blocks.js';
-import { SEEN } from './grow.js';
+import { falling } from './crumble.js';
 import { moved } from './kin.js';
-import { LEAF, PIECES } from './kit.js';
+import { MADE, PIECES } from './kit.js';
 
 /** How far along a line the closest of some pieces is, or `far` if there is none before that. P: where and how each one lies (eight numbers), L: how large it is (sixteen), from one number to before another. o, d: where the line begins, and its way (one meter long). */
 export function struck(P, L, from, to, [ox, oy, oz], [dx, dy, dz], far) {
@@ -31,33 +31,79 @@ export function stood(look, [x, y, z], turn) {
   return B;
 }
 
+/** Which pieces of something that fell down one can see: not those deep in a heap, with others on top of them and all around. What lies on a floor with a ceiling above it stays: one can look in there from the side.
+ *  look, pose: all of its pieces, which: the numbers of those that count, at, turn: where it stood. few: only the large ones on top, for when there is hardly any room left. */
+export function onTop(look, pose, which, { at, turn = 0 }, few = false) {
+  const n = which.length, model = (i) => look[16 * i + 13] >> 10 >= PIECES;
+  if (n < 200) return which;
+  const base = stood(look, at, turn), E = new Float32Array(3 * n);
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  which.forEach((i, k) => {
+    const o = 8 * i, [a, b, c, d] = [pose[o + 4], pose[o + 5], pose[o + 6], pose[o + 7]], [u, v, w] = [look[16 * i] / 2, look[16 * i + 1] / 2, look[16 * i + 2] / 2], x = pose[o], z = pose[o + 2];
+    const e = Math.abs(1 - 2 * (b * b + c * c)) * u + Math.abs(2 * (a * b - c * d)) * v + Math.abs(2 * (a * c + b * d)) * w, f = Math.abs(2 * (a * b + c * d)) * u + Math.abs(1 - 2 * (a * a + c * c)) * v + Math.abs(2 * (b * c - a * d)) * w, g = Math.abs(2 * (a * c - b * d)) * u + Math.abs(2 * (b * c + a * d)) * v + Math.abs(1 - 2 * (a * a + b * b)) * w;
+    E.set([e, f, g], 3 * k);
+    if (Math.hypot(x - at[0], z - at[2]) < 120) { x0 = Math.min(x0, x - e); z0 = Math.min(z0, z - g); x1 = Math.max(x1, x + e); z1 = Math.max(z1, z + g); }
+  });
+  const cell = 0.5, w = Math.ceil((x1 - x0) / cell) + 1, h = Math.ceil((z1 - z0) / cell) + 1, high = new Float32Array(w * h).fill(-1e9);
+  which.forEach((i, k) => { // what covers something: neither glass nor splinters, and nothing that only leans over it
+    const o = 8 * i, e = E[3 * k], f = E[3 * k + 1], g = E[3 * k + 2];
+    if (look[16 * i + 3] === MADE.glass || (f > 0.45 && Math.min(look[16 * i], look[16 * i + 1], look[16 * i + 2]) < 0.4)) return;
+    for (let q = Math.max(0, Math.ceil((pose[o] - e - x0) / cell - 0.5)), q1 = Math.min(w - 1, Math.floor((pose[o] + e - x0) / cell - 0.5)); q <= q1; q++) for (let r = Math.max(0, Math.ceil((pose[o + 2] - g - z0) / cell - 0.5)), r1 = Math.min(h - 1, Math.floor((pose[o + 2] + g - z0) / cell - 0.5)); r <= r1; r++) if (pose[o + 1] + f > high[r * w + q]) high[r * w + q] = pose[o + 1] + f;
+  });
+  const left = which.filter((i, k) => {
+    const o = 8 * i, top = pose[o + 1] + E[3 * k + 1];
+    if (model(i)) return !few;
+    if (Math.abs(pose[o] - base[o]) + Math.abs(pose[o + 1] - base[o + 1]) + Math.abs(pose[o + 2] - base[o + 2]) < 0.5) return true; // it is still in its place
+    const q0 = Math.floor((pose[o] - E[3 * k] - 0.4 - x0) / cell), q1 = Math.floor((pose[o] + E[3 * k] + 0.4 - x0) / cell), r0 = Math.floor((pose[o + 2] - E[3 * k + 2] - 0.4 - z0) / cell), r1 = Math.floor((pose[o + 2] + E[3 * k + 2] + 0.4 - z0) / cell);
+    if (q0 < 0 || r0 < 0 || q1 >= w || r1 >= h) return true;
+    for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) { const over = high[r * w + q] - top; if (over < 0.35 || over > 4) return true; }
+    return false;
+  });
+  if (!few) return left;
+  const large = (i) => { const s = [look[16 * i], look[16 * i + 1], look[16 * i + 2]].sort((p, q) => q - p); return s[0] * s[1]; };
+  return left.sort((p, q) => large(q) - large(p)).slice(0, Math.max(100, Math.ceil(0.2 * n))).sort((p, q) => p - q);
+}
+
 export class Aside {
   version = 0; // it is another one whenever something else lies there
   list = []; // the oldest first: { id, item, look, pose, site, paint, pad, down, on, first, n, slot }
   #eye = [1e9, 0, 0];
 
+  more = null; // makes one more shelf, and hands it to open()
+
   /** shelves: what draws them, see blocks.js. A strong graphics card has several: each has room for about ten houses. */
   constructor(shelves) { this.shelves = shelves; this.hidden = new Map(shelves.map((b) => [b, new Uint8Array(PAD0 + SITES)])); }
+
+  open(b) { this.shelves.push(b); this.hidden.set(b, new Uint8Array(PAD0 + SITES)); }
 
   #box = new Frustum();
   #m = new Matrix4();
   #ball = new Sphere();
-  #seen = '';
+  #seen = new Map(); // shelf -> who on it was in view
+  #stale = new Set(); // shelves that were sorted for another spot
 
-  /** What nobody looks at is not drawn: with thirty ruins that is most of it. view: the camera and the way from the frame into the scene, or null for everything. */
+  /** What nobody looks at is not drawn: with thirty ruins that is most of it. view: the camera and the way from the frame into the scene, or null for everything. Gives the shelves where it is not the same anymore. */
   #look(view) {
     view?.camera.updateMatrixWorld();
     if (view) this.#box.setFromProjectionMatrix(this.#m.multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse).multiply(view.frame), view.camera.coordinateSystem, view.camera.reversedDepth);
-    let key = `${this.version}:`;
-    for (const r of this.list) { r.shown = !view || this.#box.intersectsSphere(this.#ball.set(this.#ball.center.fromArray(r.item.at), r.spread)); key += r.shown ? 1 : 0; }
-    if (key === this.#seen) return false;
-    this.#seen = key;
-    for (const r of this.list) this.hidden.get(r.on).fill(r.shown ? 0 : 1, r.first, r.first + r.n);
+    const keys = new Map(), other = [];
+    for (const r of this.list) { r.shown = !view || this.#box.intersectsSphere(this.#ball.set(this.#ball.center.fromArray(r.item.at), r.spread)); keys.set(r.on, `${keys.get(r.on) ?? ''}${r.first}:${r.n}:${r.shown ? 1 : 0},`); }
+    for (const [b, key] of keys) if (this.#seen.get(b) !== key) other.push(b);
+    for (const r of this.list) if (other.includes(r.on)) this.hidden.get(r.on).fill(r.shown ? 0 : 1, r.first, r.first + r.n);
+    this.#seen = keys;
+    return other;
+  }
+  /** The farthest one from there that still has all its pieces keeps only the large ones on top. False if none has. */
+  squeeze([x, , z], dyes = null) {
+    const far = (r) => Math.hypot(r.item.at[0] - x, r.item.at[2] - z), r = this.list.filter((q) => !q.few && !q.item.trees && !q.item.car && q.n > 200).reduce((p, q) => (!p || far(q) > far(p) ? q : p), null);
+    if (!r) return false;
+    this.drop(r);
+    this.put({ ...r, few: true }, dyes);
     return true;
   }
 
   /** For their shadows all of them count. */
-  whole() { for (const b of this.shelves) b.sorted(); this.#seen = ''; }
+  whole() { for (const b of this.shelves) b.sorted(); this.#seen.clear(); }
 
   get size() { return this.list.length; }
   /** How many pieces are drawn. */
@@ -72,29 +118,35 @@ export class Aside {
 
   /** Keeps the picture of one. id: the number the physics has for it, item: see wreck.js, look: sixteen numbers per piece without the number of a site in them, pose: eight each, site: [x, y, z, turn], paint: see hues.js, pad: { look, pose } of the concrete under it,
    *  down: how many of its pieces are not in their place, dyes: what keeps the colors of trees. Gives what it knows of it, or null if there is no room. */
-  put({ id, item, look, pose, kin = null, site, paint = -1, pad = null, down = 0 }, dyes = null) {
-    const { list } = this, which = [];
-    for (let i = 0; i < look.length / 16; i++) if (look[16 * i + 13] >> 10 >= PIECES || (pose[8 * i + 3] <= 0.75 && pose[8 * i + 1] > -4000)) which.push(i); // the pieces of a model have to stay together
+  put({ id, item, look, pose, kin = null, site, paint = -1, pad = null, down = 0, few = false, fall = null, stand = null, least = 0 }, dyes = null) {
+    const { list } = this;
+    let which = [];
+    for (let i = 0; i < look.length / 16; i++) if (fall || look[16 * i + 13] >> 10 >= PIECES || (pose[8 * i + 3] <= 0.75 && pose[8 * i + 1] > -4000)) which.push(i); // the pieces of a model have to stay together
+    if (!fall && !item.trees && !item.car && down) which = onTop(look, pose, which, { at: site, turn: site[3] }, few);
     const n = which.length + (pad ? 1 : 0), free = (b) => { const mine = list.filter((r) => r.on === b), taken = new Set(mine.map((r) => r.slot)); return (item.car && mine.find((r) => r.item.car)?.slot) ?? Array.from({ length: SITES }, (_, i) => i).find((i) => !taken.has(i)); }, blocks = this.shelves.find((b) => this.#room(n, b) >= 0 && free(b) !== undefined);
-    if (!blocks) return null;
+    if (!blocks) return fall ? this.put({ id, item, look, pose, kin, site, paint, pad, down, few }, dyes) : null; // what is only seen while it falls does not have to be
     const first = this.#room(n, blocks), at = free(blocks), L = blocks.look.image.data, B = blocks.newer.image.data, u = blocks.uniforms; // all cars share one site
-    which.forEach((i, k) => { L.set(look.subarray(16 * i, 16 * i + 16), 16 * (first + k)); B.set(pose.subarray(8 * i, 8 * i + 8), 8 * (first + k)); });
+    which.forEach((i, k) => { L.set(look.subarray(16 * i, 16 * i + 16), 16 * (first + k)); B.set((fall?.from ?? pose).subarray(8 * i, 8 * i + 8), 8 * (first + k)); });
     { const to = new Int32Array(look.length / 16).fill(-1); which.forEach((i, k) => { to[i] = k; }); blocks.join(first, n, kin && moved(kin, to, n)); }
     if (pad) { L.set(pad.look, 16 * (first + n - 1)); B.set(pad.pose, 8 * (first + n - 1)); }
     for (let k = first; k < first + n; k++) L[16 * k + 12] += slot(at);
-    if (item.trees && dyes) { const all = []; for (let k = first; k < first + n; k++) if (L[16 * k + 3] === LEAF && L[16 * k + 15] === SEEN) all.push(k); dyes.take(all.flatMap((k) => [site[0] + L[16 * k + 4], site[2] + L[16 * k + 6]])).forEach((v, j) => { L[16 * all[j] + 15] = v; }); }
+    if (item.trees) dyes?.give(L, first, n, site);
     blocks.older.image.data.set(B.subarray(8 * first, 8 * (first + n)), 8 * first);
     u.sites.value[at].set(...site);
     u.births.value[at].set(-99, 0);
     u.paints.value[at] = paint;
-    u.veiled.value[at] = 0; // nothing of Google's stands in front of it anymore
+    u.veiled.value[at] = item.home && !item.bare ? 1 : 0; // of a tall one that was only hit somewhere most of the picture is still there, right in front of it
     blocks.look.needsUpdate = blocks.older.needsUpdate = blocks.newer.needsUpdate = true;
+    blocks.newer.clearUpdateRanges(); // all of it
+    blocks.full = true;
+    blocks.newer.onUpdate = () => { blocks.full = false; };
     let spread = item.size + (item.tall ?? 0);
     for (const i of which) spread = Math.max(spread, Math.hypot(pose[8 * i] - item.at[0], pose[8 * i + 1] - item.at[1], pose[8 * i + 2] - item.at[2]) + 6);
-    const r = { id, item, look, pose, kin, site, paint, pad, down, on: blocks, first, n, slot: at, spread };
+    const r = { id, item, look, pose, kin, site, paint, pad, down: fall ? least : down, few, stand, least, lost: down, fall: fall && { ...fall, to: pose, which, t: 0, now: fall.from.slice() }, on: blocks, first, n, slot: at, spread };
     list.push(r);
     blocks.add(first, n);
     this.version++;
+    if (this.more && this.shelves.every((b) => list.some((q) => q.on === b))) setTimeout(this.more, 0); // the next one is ready before anybody needs it
     return r;
   }
 
@@ -117,13 +169,28 @@ export class Aside {
     return best;
   }
 
-  /** eye: where one looks from, in the frame, clock: in seconds, dot: see goods.js, view: see #look. */
-  tick(eye, clock, dot, view = null) {
+  /** Those that come down right now, see crumble.js. */
+  get falls() { return this.list.filter((r) => r.fall); }
+  /** One picture of it. When everything lies there, what is under the heap is not drawn anymore. */
+  #fall(r, dt) {
+    const { fall: f, on: b, first } = r, moves = falling(f, f.t += dt, f.now), B = b.newer.image.data, row = 4 * b.newer.image.width;
+    f.which.forEach((i, k) => { const o = 8 * i, q = 8 * (first + k); for (let e = 0; e < 8; e++) B[q + e] = f.now[o + e]; });
+    if (!b.full) for (let y = Math.floor(8 * first / row); y <= Math.floor((8 * (first + f.which.length) - 1) / row); y++) b.newer.addUpdateRange(y * row, row);
+    b.newer.needsUpdate = true;
+    if (moves) return;
+    this.drop(r);
+    this.put({ ...r, down: r.lost, stand: null, fall: null });
+  }
+
+  /** eye: where one looks from, in the frame, clock: in seconds, dot: see goods.js, view: see #look, dt: so many seconds went by for everything that falls. */
+  tick(eye, clock, dot, view = null, dt = 0) {
     if (!this.list.length) return;
-    const near = Math.hypot(eye.x - this.#eye[0], eye.y - this.#eye[1], eye.z - this.#eye[2]) < 1.5, other = this.#look(view);
+    for (const r of this.falls) this.#fall(r, dt);
+    const near = Math.hypot(eye.x - this.#eye[0], eye.y - this.#eye[1], eye.z - this.#eye[2]) < 1.5, now = new Set(this.#look(view));
     for (const b of this.shelves) { b.uniforms.eyeAt.value.copy(eye); b.uniforms.clock.value = clock; }
-    if (near && !other) return;
-    if (!near) this.#eye = [eye.x, eye.y, eye.z];
-    for (const b of this.shelves) { b.eye = this.#eye; if (!this.list.some((r) => r.on === b)) continue; b.sorted(this.hidden.get(b)); if (!near) b.goods.look(b.newer.image.data, b.eye, dot); }
+    if (!near) { this.#eye = [eye.x, eye.y, eye.z]; for (const r of this.list) this.#stale.add(r.on); }
+    const next = this.#stale.values().next().value; // how fine they are drawn from there: one after the other
+    if (next) now.add(next);
+    for (const b of now) { this.#stale.delete(b); b.eye = this.#eye; b.sorted(this.hidden.get(b)); b.goods.look(b.newer.image.data, b.eye, dot); }
   }
 }

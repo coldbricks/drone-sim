@@ -66,7 +66,7 @@ export class Tape {
       if (!open || open.to < Infinity) this.take('', from);
       this.takes.at(-1).lead = this.#join(this.takes.at(-1).from);
     }
-    if (awake && !bang && last && time - last.time < GRAIN) { // only what cannot be told later
+    if (awake && !bang && last && time - last.time < GRAIN * (n > 36000 ? 3 : n > 16000 ? 2 : 1)) { // only what cannot be told later. When half the town comes down fewer steps do: nobody sees that among so many pieces
       this.#late = { hits: late ? [...late.hits, ...hits] : [...hits] };
       return;
     }

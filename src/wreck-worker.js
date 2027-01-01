@@ -6,9 +6,9 @@ import { SIZES } from './smash.wgsl.js';
 
 const DEEP = 5; // how far the bottom of a lake or a river lies under the water, in meters
 const HARD = 1.5; // so much faster than its `out` an explosion throws what is right next to it, in the middle between light and heavy. The picture of it is made for `out`
-const GRID = SIZES.grid, CALM = 0.05; // slower than this counts as standing still, in m/s
+const GRID = SIZES.grid, PLACES = SIZES.places, CALM = 0.05; // slower than this counts as standing still, in m/s
 let last = null; // where everything was a moment ago, when it is about to fall asleep
-let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, bounds = null, there = false, quake = null, burns = false, doze = false; // doze: something burns, but nothing moves. The time goes on, and nobody has to work for it
+let S, run = 0, awake = false, still = 0, tired = 0, burst = null, hung = -1, broken = 0, notice = [], there = false, quake = null, burns = false, doze = false; // doze: something burns, but nothing moves. The time goes on, and nobody has to work for it. notice: boxes around all that is at rest: a drone that comes into one of them wakes it
 const CALMED = 7; // so many seconds after the worst everything goes by the calm rules (smash.js, late). What still trembles three seconds later is held tight, until something new happens
 let lull = CALMED, flow = 0, least = Infinity; // how many seconds nothing new began to fall (at first everything is calm, or a ruin that comes back would crumble once more), how many things move by now, and the fewest that did since
 let calm = 0; // when the next explosion may be: one after the other, or the picture stands still
@@ -18,8 +18,9 @@ let groups = 0, single = new Map(); // balls and parts of the drone: their own n
 const cracks = []; // panes a blow of air breaks: { i, at }
 const TANK = { reach: 8, out: 21, tear: 0.28 }; // what is in a car: it throws everything around, but it does not cut through a column like a bomb
 const PUMP = { reach: 6.6, out: 16, tear: 0.24, gas: true, wait: 1.3 }; // a gas pump that was torn off burns first, for up to so many seconds: so they go one after the other, all along the row
+const belated = []; // a building that came a moment too late for a blast gets its share of it: { p, reach, out, tear, lift, first }
 const bombs = new Map(), fuses = [], blasts = []; // what blows up when it breaks or hits something: place among the things -> { reach, out, p, v }
-const built = [], spare = [], land = [null, null];
+const built = [], spare = [], land = new Array(PLACES).fill(null); // land: the ground at every place the physics knows: { x, z, half, y, hard, wet }
 const aside = new Map(); // number -> a building that left for a while, with all that became of it: see lift() and back()
 const packs = new Map(), waiting = new Map(); // kind -> what cook-worker.js made of it; and who waits for that
 let cook = null, told = 0; // the way to it
@@ -31,6 +32,9 @@ begin.catch(() => { gone = true; });
 
 /** A finished building, as soon as it is here. made: which one it has to be at least, as a house may be made anew. */
 const pack = (kind, made = 0) => (packs.get(kind)?.made >= made ? packs.get(kind) : new Promise((ok) => { waiting.set(kind, [...(waiting.get(kind) ?? []), ok]); }));
+
+/** The box around some spots: the lowest three numbers, and the highest three. */
+const boxed = (spots) => { const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; for (const q of spots) for (let k = 0; k < 3; k++) { if (q[k] < b[k]) b[k] = q[k]; if (q[k] > b[k + 3]) b[k + 3] = q[k]; } return b; };
 
 /** Puts a finished building on the ground. */
 function raise(c, [x, y, z], a, group, more = {}) {
@@ -47,8 +51,7 @@ function raise(c, [x, y, z], a, group, more = {}) {
     b.rest = Float32Array.from({ length: 3 * p.n }, (_, k) => p.pose[8 * Math.floor(k / 3) + k % 3] + [x, y, z][k % 3]);
     return b;
   }
-  bounds ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]; // so that it notices the drone
-  for (let e = 0; e < 8; e++) { const q = put(box[e & 1 ? 3 : 0], box[e & 2 ? 4 : 1], box[e & 4 ? 5 : 2]); for (let k = 0; k < 3; k++) { if (q[k] < bounds[k]) bounds[k] = q[k]; if (q[k] > bounds[k + 3]) bounds[k + 3] = q[k]; } }
+  notice.push(boxed(Array.from({ length: 8 }, (_, e) => put(box[e & 1 ? 3 : 0], box[e & 2 ? 4 : 1], box[e & 4 ? 5 : 2])))); // so that it notices the drone
   return b;
 }
 
@@ -125,15 +128,17 @@ const rid = (is) => { for (const i of [...bombs.keys()]) if (is(i)) bombs.delete
 const sweep = (which = () => true) => { const gone = [...single].filter(([id, i]) => which(id, i)), places = new Set(gone.map(([, i]) => i)); rid((i) => places.has(i)); S.remove([...places]); for (const [id, i] of gone) { single.delete(id); if (i === hung) hung = -1; } };
 const put = (id, t) => { const i = S.put(t); if (i >= 0) { single.set(id, i); born.set(id, ++stamp); } wake(); return i; };
 
+/** Which of the places counts at a spot: the one whose middle is the closest, as on the graphics card. Null where nobody knows the ground. */
+const place = (x, z) => { let best = null, low = Infinity; for (const l of land) { const d = l ? Math.max(Math.abs(x - l.x), Math.abs(z - l.z)) : Infinity; if (d < low && d < l.half) { low = d; best = l; } } return best; };
 /** How high the ground is at a spot, or null where nobody knows. */
-const floor = (x, z, l = land[0]) => { const i = l ? Math.floor((x - l.x + l.half) / (2 * l.half) * GRID) : -1, j = l ? Math.floor((z - l.z + l.half) / (2 * l.half) * GRID) : -1; return i < 0 || j < 0 || i >= GRID || j >= GRID ? null : l.y[j * GRID + i]; };
+const floor = (x, z, l = place(x, z)) => { const i = l ? Math.floor((x - l.x + l.half) / (2 * l.half) * GRID) : -1, j = l ? Math.floor((z - l.z + l.half) / (2 * l.half) * GRID) : -1; return i < 0 || j < 0 || i >= GRID || j >= GRID ? null : l.y[j * GRID + i]; };
 
 const jobs = {
   /** One building leaves for a while, because the physics is needed somewhere else: all of it is kept just as it lies there now. What still falls is down then. id: the number to ask for it again. Gives where every piece is. It has to be cleared away after that. */
   async lift({ first, id }) {
-    const b = built.find((x) => x.first === first), falls = awake && land[0];
+    const b = built.find((x) => x.first === first);
     if (!b) return { lifted: null };
-    const p = await S.lift(first, b.pack, falls ? (x, z) => floor(x, z, falls) ?? falls.y[0] : null);
+    const [x0, , z0] = b.spot(0), here = place(x0, z0) ?? land.find(Boolean), p = await S.lift(first, b.pack, awake && here ? (x, z) => floor(x, z) ?? floor(x, z, here) ?? here.y[0] : null);
     if (!p) return { lifted: null };
     aside.set(id, { ...b, pack: p });
     return { lifted: Smash.spots(p) };
@@ -155,42 +160,49 @@ const jobs = {
     const moved = ([x, y, z]) => { if (!by) return [x, y, z]; const [a, b, c, w] = by.q, e = b * z - c * y + w * x, f = c * x - a * z + w * y, g = a * y - b * x + w * z; return [by.at[0] + x + 2 * (b * g - c * f), by.at[1] + y + 2 * (c * e - a * g), by.at[2] + z + 2 * (a * f - b * e)]; };
     b.glass = b.glass.map(([i, q]) => [i, moved(q)]);
     b.spot = (i) => moved([...spots.subarray(8 * i, 8 * i + 3)]);
-    if (!b.crowns) { // so that it notices the drone
-      bounds ??= [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (let i = 0; i < p.n; i++) if (!p.gone[i]) { const q = moved(spots.subarray(8 * i, 8 * i + 3)); for (let k = 0; k < 3; k++) { if (q[k] < bounds[k]) bounds[k] = q[k]; if (q[k] > bounds[k + 3]) bounds[k + 3] = q[k]; } }
-    }
+    if (!b.crowns) notice.push(boxed(Array.from({ length: p.n }, (_, i) => i).filter((i) => !p.gone[i]).map((i) => moved(spots.subarray(8 * i, 8 * i + 3))))); // so that it notices the drone
     return { built: { first, n: b.n, stamp: b.stamp, time: S.time, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } };
   },
   /** Nobody will ask for these again. */
+  /** Which of those that can leave have to, so that one more building of that kind, or one that lies aside, fits. */
+  room({ kind, id, may }) { const p = (id ? aside.get(id) : packs.get(kind))?.pack; return { go: p ? S.clearing(p.n, p.m, may) : null }; },
   lose({ ids }) { for (const id of ids) aside.delete(id); },
   /** One building is cleared away for good. */
   drop({ first }) { const i = built.findIndex((b) => b.first === first); if (i < 0) return; const [b] = built.splice(i, 1); rid((j) => j >= first && j < first + b.n); S.drop(first); },
   /** Real ones nobody looks at anymore. */
   forget({ kinds }) { for (const k of kinds) if (!built.some((b) => b.kind === k)) packs.delete(k); },
   port({ port }) { cook = port; port.onmessage = ({ data }) => { packs.set(data.kind, data); for (const ok of waiting.get(data.kind) ?? []) ok(data); waiting.delete(data.kind); }; },
-  /** Heights as the graphics card read them back: rows from south to north, 5000 added, 0 for nothing. pads: the concrete under buildings, { x, z, w, d, turn, top }. wet: where there is water, in the same order, sea: how high it stands. */
+  /** Heights as the graphics card read them back: rows from south to north, 5000 added, 0 for nothing. which: the number of that place. pads: the concrete under buildings, { x, z, w, d, turn, top }. wet: where there is water, in the same order, sea: how high it stands. */
   ground({ px, x, z, half, pads, which, wet = null, sea = null }) {
     const y = new Float32Array(GRID * GRID), hard = new Uint8Array(GRID * GRID), cell = 2 * half / GRID; // hard: concrete, nothing digs there
     let low = Infinity;
     for (let i = 0; i < px.length; i++) if (px[i] > 0 && px[i] < low) low = px[i];
     if (low === Infinity) { S.noGround(which); land[which] = null; return; } // nothing of the ground is there yet
-    const lake = wet && !which ? new Float32Array(GRID * GRID) : null; // where the bed was really lowered: a dry hole beside a lake stays dry, however deep it is
+    const lake = wet ? new Uint8Array(GRID * GRID) : null; // where the bed was really lowered: a dry hole beside a lake stays dry, however deep it is
     for (let j = 0; j < GRID; j++) for (let i = 0, a = (GRID - 1 - j) * GRID, b = j * GRID; i < GRID; i++) { const h = px[a + i]; y[b + i] = (h > 0 ? h : low) - 5000; if (wet?.[a + i] && Math.abs(y[b + i] - sea) < 1) { y[b + i] -= DEEP; if (lake) lake[b + i] = 1; } }
-    if (!which) { S.sea = wet ? sea : null; if (lake) S.water(lake); }
     for (const p of pads) {
       const c = Math.cos(p.turn), s = Math.sin(p.turn), r = Math.hypot(p.w, p.d) / 2 + cell, i0 = Math.max(0, Math.floor((p.x - r - x + half) / cell)), i1 = Math.min(GRID - 1, Math.ceil((p.x + r - x + half) / cell)), j0 = Math.max(0, Math.floor((p.z - r - z + half) / cell)), j1 = Math.min(GRID - 1, Math.ceil((p.z + r - z + half) / cell));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const u = x - half + (i + 0.5) * cell - p.x, v = z - half + (j + 0.5) * cell - p.z; if (Math.abs(u * c - v * s) < p.w / 2 && Math.abs(u * s + v * c) < p.d / 2) { y[j * GRID + i] = p.top; hard[j * GRID + i] = 1; } }
     }
-    S.ground(y, x - half, z - half, cell, which);
-    land[which] = { x, z, half, y, hard };
+    S.ground(y, x - half, z - half, cell, which, lake, sea);
+    land[which] = { x, z, half, y, hard, wet: lake };
   },
-  /** A piece of the ground is another one now: a crater. y: how high it is, row by row from the south, NaN where it is as before. i, j: where the piece begins, w, h: how large it is. */
-  dig({ y, i, j, w, h }) {
-    const l = land[0];
+  /** The physics lets go of a place: nothing of it is left there. */
+  leave({ which }) { S.noGround(which); land[which] = null; },
+  /** A piece of the ground is another one now: a crater, or a floor that lies open. which: at which place, y: how high it is, row by row from the south, NaN where it is as before. i, j: where the piece begins, w, h: how large it is. wet, sea: see ground(). soft: nothing stands there that would lose its hold. */
+  dig({ which, y, i, j, w, h, wet = null, sea = null, soft = false }) {
+    const l = land[which];
     if (!l) return;
-    const part = new Float32Array(w * h), sunk = new Uint8Array(w * h);
-    for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) { const o = (j + b) * GRID + i + a, k = b * w + a; if (y[k] === y[k] && !l.hard[o]) { sunk[k] = l.y[o] - y[k] > 0.35 ? 1 : 0; l.y[o] = y[k]; } part[k] = l.y[o]; }
-    S.dig(part, i, j, w, h);
+    if (wet) { l.wet ??= new Uint8Array(GRID * GRID); S.seas[which] = sea; }
+    const part = new Float32Array(w * h), sunk = new Uint8Array(w * h), lake = l.wet && new Uint8Array(w * h);
+    for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) {
+      const o = (j + b) * GRID + i + a, k = b * w + a;
+      if (y[k] === y[k] && !l.hard[o]) { const under = wet?.[k] && Math.abs(y[k] - sea) < 1, v = under ? y[k] - DEEP : y[k]; if (wet) l.wet[o] = under ? 1 : 0; sunk[k] = !soft && l.y[o] - v > 0.35 ? 1 : 0; l.y[o] = v; }
+      part[k] = l.y[o];
+      if (lake) lake[k] = l.wet[o];
+    }
+    S.dig(part, i, j, w, h, which, lake);
+    if (soft) return;
     const cell = 2 * l.half / GRID, at = (x, z) => { const a = Math.floor((x - l.x + l.half) / cell) - i, b = Math.floor((z - l.z + l.half) / cell) - j; return a >= 0 && b >= 0 && a < w && b < h && sunk[b * w + a]; };
     if (sunk.some(Boolean)) tear((a, b, { spot, first }) => { if (b >= 0) return false; const [x, , z] = spot(a - first); return at(x, z); }); // what stood there stands on nothing now
     wake();
@@ -205,6 +217,14 @@ const jobs = {
     return { built: b ? { first: b.first, n: b.n, stamp: b.stamp, time: S.time, bonds: b.bonds, mass: Float32Array.from({ length: b.n }, (_, i) => f[16 * i + 7]) } : { no: 'full' } };
   },
   ball({ id, p, v, r, mass, boom }) { const i = put(id, { p, v, ball: r, mass, made: MADE.steel, grip: 0.5, w: [0, 0, 0] }); if (boom && i >= 0) bombs.set(i, { ...boom, p, v, r, at: stamp, thrown: true, whole: Math.hypot(...v) }); },
+  /** That building was not there yet when these blew up beside it. */
+  strike({ first, list }) { belated.push(...list.map((q) => ({ ...q, first }))); if (list.length) wake(); },
+  /** Something blew up there, and everybody has seen it already: now it breaks what stands around it, right at that spot. */
+  blast({ p, reach, out, tear }) {
+    blasts.push({ p, reach, out, far: reach, tear });
+    for (const [j, c] of bombs) if (c.p && Math.hypot(...c.p.map((x, k) => x - p[k])) < 1.3 * reach) fuses.push({ j, at: S.time + 0.06 + 0.3 * Math.random() });
+    wake();
+  },
   hang({ id, r, mass, p, length }) { if (hung >= 0) { S.rope = null; hung = -1; } if (id) { hung = put(id, { p: [p[0], p[1] - length, p[2]], ball: r, mass, made: MADE.steel, grip: 0.5 }); S.rope = { i: hung, length }; } wake(); },
   parts({ list }) { for (const t of list) put(t.id, { ...t, mass: Math.max(0.03, t.s[0] * t.s[1] * t.s[2] * 420), made: MADE.plastic, grip: 0.5, part: true }); },
   /** These blow up in a while, wherever they are by then. list: { i: place among the things, in: seconds, reach, out }. */
@@ -231,20 +251,21 @@ const jobs = {
   quake({ hard, long }) { quake = { hard, long, t: 0 }; wake(); },
   gone({ ids }) { sweep((id) => ids.includes(id)); },
   sweep({ balls, parts }) { sweep((id) => (id > 0 ? balls : parts)); },
-  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = calm = 0; hung = -1; run = n; broken = flow = 0; lull = CALMED; least = Infinity; awake = burns = doze = false; bounds = burst = quake = null; land[1] = null; S.noGround(1); },
+  clear({ run: n }) { cracks.length = 0; S.clear(); single = new Map(); built.length = 0; bombs.clear(); fuses.length = blasts.length = belated.length = calm = 0; hung = -1; run = n; broken = flow = 0; lull = CALMED; least = Infinity; awake = burns = doze = false; notice = []; burst = quake = null; },
   /** n steps. back: memory that can be used again. The next question may come while this one is still being worked on. */
   async tick({ n, p, v, wide, back, single: one = false }) {
     if (back) spare.push(back);
     if (p && !there) there = true;
-    if (p && (doze || !awake)) { const far = 1.5 + wide + 0.15 * Math.hypot(...v), in1 = (q) => p.every((x, i) => x > q[i] - far && x < q[i + 3] + far); if ((bounds && in1(bounds)) || built.some((b) => b.crowns?.some(in1))) wake(); }
+    if (p && (doze || !awake)) { const far = 1.5 + wide + 0.15 * Math.hypot(...v), in1 = (q) => p.every((x, i) => x > q[i] - far && x < q[i + 3] + far); if (notice.some(in1) || built.some((b) => b.crowns?.some(in1))) wake(); }
     if (p && hung >= 0 && (doze || !awake) && Math.hypot(...v) > 0.15) wake(); // the ball on the cable has to come along
     if (!awake) return null;
     const began = performance.now(), mine = run;
     S.fly(p, v, wide);
     if (quake) { quake.t += n * STEP; const k = quake.hard * Math.min(1, quake.t * 2, (quake.long - quake.t) * 0.7), w = quake.t; S.push = k > 0 ? [k * (Math.sin(w * 13.1) + 0.7 * Math.sin(w * 21.7)), -9.81 + 0.4 * k * Math.sin(w * 17.3), k * (Math.cos(w * 11.3) + 0.7 * Math.sin(w * 24.1 + 1))] : [0, -9.81, 0]; if (k <= 0) quake = null; still = 0; }
-    const steps = n, bang = S.time >= calm ? blasts.shift() : undefined;
+    const steps = n, did = [], bang = S.time >= calm ? blasts.shift() : undefined; // did: who got a blow it came too late for
     if (bang) { calm = S.time + 0.03; still = -90; } // even if nothing else moves: there is a crater to come, and a flash
     if (bang) { const hard = bang.lift === undefined ? HARD : 1; S.burst(bang.p, bang.far, Array.isArray(bang.lift) ? bang.lift : [0, bang.lift ?? 0.3 * hard * bang.out, 0], hard * bang.out, bang.tear, bang.over); S.steps(1); n--; }
+    for (let k = 0; belated.length && (n > 1 || (n && !k)); k++) { const q = belated.shift(), b = built.find((x) => x.first === q.first), hard = q.lift === undefined ? HARD : 1; did.push(q.first); if (!b) continue; S.burst(q.p, q.far ?? q.reach, Array.isArray(q.lift) ? q.lift : [0, q.lift ?? 0.3 * hard * q.out, 0], hard * q.out, q.tear, undefined, [b.first, b.first + b.n]); S.steps(1); n--; still = -30; }
     if (burst && n) { S.burst(burst.p, burst.reach, burst.v, burst.out); burst = null; S.steps(1); n--; }
     if (cracks.length) { const now = cracks.filter((c) => c.at <= S.time + n * STEP).map((c) => c.i); if (now.length) { S.smash(now); cracks.splice(0, cracks.length, ...cracks.filter((c) => !now.includes(c.i))); } still = 0; }
     const rests = doze;
@@ -290,15 +311,18 @@ const jobs = {
     if (!awake && r.fast > 1.2) settle(r.pose, r.n, steps * STEP);
     last = still > 30 ? r.pose.slice(0, 8 * r.n) : null;
     if (cook && r.moving > 150 && now > told) { cook.postMessage({ busy: 260, full: pressed > 0.85 }); told = now + 120; } // it gets by with less of the graphics card as long as so much is falling, and with nothing when the physics does not keep up
-    bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     const woods = built.filter((b) => b.crowns), stands = (i) => woods.some((b) => i >= b.first && i < b.first + b.n && Math.abs(r.pose[8 * i] - b.rest[3 * (i - b.first)]) + Math.abs(r.pose[8 * i + 1] - b.rest[3 * (i - b.first) + 1]) + Math.abs(r.pose[8 * i + 2] - b.rest[3 * (i - b.first) + 2]) < 0.6);
     for (const b of woods) if (b.felled.size < b.from.length) b.from.forEach((a, t) => { // whose trunk is out of its place
       if (b.felled.has(t) || stands(b.first + a + 1)) return;
       b.felled.add(t);
       S.fell(b.pack, b.first, b.group, a, b.from[t + 1] ?? b.n);
     });
-    for (let i = 2; i < r.n; i++) if (r.pose[8 * i + 1] > -4000 && !(woods.length && stands(i))) for (let k = 0; k < 3; k++) { const x = r.pose[8 * i + k]; if (x < bounds[k]) bounds[k] = x; if (x > bounds[k + 3]) bounds[k + 3] = x; }
-    return { time: r.time, seen, snapped, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bang };
+    if (!awake || doze) { // each of them for itself: they may lie a mile from each other
+      const spot = (i) => r.pose.subarray(8 * i, 8 * i + 3), there = (i) => r.pose[8 * i + 1] > -4000;
+      notice = [...single.values()].filter(there).map((i) => boxed([spot(i)]));
+      for (const b of built) { const all = []; for (let i = b.first; i < b.first + b.n; i++) if (there(i) && !(b.crowns && stands(i))) all.push(spot(i)); if (all.length) notice.push(boxed(all)); }
+    }
+    return { time: r.time, seen, snapped, pose: r.pose, n: r.n, hits: r.hits, crash: r.drone, down: r.down, broken, fast: r.fast, moving: r.moving, contacts: r.contacts, hung, single: [...single].filter(([id]) => born.get(id) <= seen), awake, doze: doze && awake, late: S.late, bang, did };
   },
 };
 

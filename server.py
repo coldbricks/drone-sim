@@ -663,9 +663,9 @@ def fetched(row, col, known, patience):
     for b in homes:
         kind, h = b.pop("use", ("", None))
         b["kind"], b["h"] = b["kind"] or kind, b["h"] or (h if not b.get("floors") else None)
-    if lost and known is None:
+    if lost and known is None and not homes:
         return homes
-    with KEEPING:
+    with KEEPING:  # half of it is kept, too: the picture and what breaks in it have to be about the same houses, and only what is kept gets its heights
         (DATA / "buildings").mkdir(parents=True, exist_ok=True)
         save(name, {**about, "version": 0 if lost else LIST_VERSION, "homes": homes})  # 0: better than it was, but not all of it
         old, scans = {b["id"] for b in known or []}, load(f"buildings/{row}_{col}.scan.json", None)
