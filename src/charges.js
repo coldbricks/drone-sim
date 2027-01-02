@@ -29,6 +29,9 @@ export function kindle(trees, x, z, reach, away = 0, luck = Math.random) {
 /** How many charges a building has, and how hard they are. size: from its middle to its corners, tall: how high it is. A house has gas in its kitchen, and nothing else. */
 export function load(size, tall) { const n = clamp(Math.round(size * size * Math.max(4, tall) / 700), 1, 9), reach = clamp(0.5 * size + 3, 5.5, 10.5); return { n, reach, out: 11 + reach }; }
 
+/** A gas station, a moment after its pumps were hit: the vapor in the tanks under the ground goes up through the fillers, one after the other, the largest first. */
+export function station(luck = Math.random) { const at = 1 + 0.7 * luck(); return [{ reach: 13.5, out: 17, tear: 0.3, gas: true, in: at }, { reach: 9.5, out: 15, tear: 0.2, gas: true, in: at + 0.7 + 0.6 * luck() }, { reach: 7.5, out: 13, tear: 0.2, gas: true, in: at + 1.8 + 1.2 * luck() }]; }
+
 /** A tank full of oil: the vapor under its roof goes off all at once, lifts the roof off and opens the shell where it is weak, and then the oil spits a few times. r: how wide it is from the middle, tall: how high, in meters.
  *  fire: how large that looks, up: how far above the spot one sees it, tear: within which part of its reach no joint holds, lift: how fast that goes up which is at least `over` higher. */
 export function oil(r, tall, luck = Math.random) {

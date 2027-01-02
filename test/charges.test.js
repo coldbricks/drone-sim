@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arrived, cloud, kindle, load, sap, shell, spread, tank, cellar } from '../src/charges.js';
+import { arrived, cloud, kindle, load, sap, shell, spread, station, tank, cellar } from '../src/charges.js';
 
 const box = (w, h, d, step) => { const P = []; for (let y = 0.5; y < h; y += step) for (let x = -w / 2; x <= w / 2; x += step) for (let z = -d / 2; z <= d / 2; z += step) P.push(x, y, z, 0, 0, 0, 0, 1); return Float32Array.from(P); };
 
@@ -90,4 +90,13 @@ test('a cellar is where the street is, no matter if the house was opened before'
   assert.ok(cellar(20, 8, [20, 20, 12, 11.5, 20, 20, 12, 20]) >= 11 && cellar(20, 8, [20, 20, 12, 11.5, 20, 20, 12, 20]) <= 12, 'a row house with neighbors on both sides');
   assert.equal(cellar(30, 8, [22, 15, 14, 22, 23, 22, 22, 22]), 21, 'never much deeper than the house is high');
   assert.equal(cellar(5, 8, []), 5);
+});
+
+test('at a gas station the pumps go first and the tanks after them, and none of it digs like a bomb', () => {
+  for (const luck of [0, 0.5, 1]) {
+    const all = station(() => luck);
+    assert.ok(all.length >= 3 && all.every((c) => c.gas && !c.tnt), 'gasoline, all of it');
+    all.reduce((a, b) => { assert.ok(b.in > a.in + 0.5, 'one after the other, never as one bang'); assert.ok(b.reach < a.reach); return b; });
+    assert.ok(all[0].in >= 1 && all.at(-1).in < 5, 'time to see it coming, and no more than that');
+  }
 });

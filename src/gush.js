@@ -45,7 +45,7 @@ export class Gush {
     if (!what.sparks) return;
     const big = Boolean(what.wires) || name === 'powerbox', p = spot(name === 'pole' ? [0.43, 9.2, 0] : what.wires ? [0, 10.9, 0.2] : name === 'powerbox' ? [0, 0.9, 0.2] : what.lamp ?? [0, 0.75 * what.tall, 0]), floor = to.floor(p[0], p[2], p[1]);
     to.embers(big ? 210 : 34, p, big ? 0.35 : 0.1, [0, big ? 2.5 : 0.6, 0], big ? 9 : 3.6, 0.6, big ? 0.03 : 0.014, big ? 1.9 : 0.7, floor, clock, 1.6);
-    to.flash({ p, r: big ? 9 : 2.6, light: big ? 26 : 5, from: clock, long: big ? 0.16 : 0.07, cold: true });
+    to.flash({ p, r: big ? 9 : 2.6, light: big ? 26 : 5, from: air, long: big ? 0.16 : 0.07, cold: true });
     if (big) { for (let k = 0; k < 9; k++) to.puff(p[0] + any(-0.3, 0.3), p[1] + any(0, 0.6), p[2] + any(-0.3, 0.3), any(0.4, 0.9), { dust: 0.3, tone: 0.5, swell: 2.4, v: [any(-1.2, 1.2), any(0.8, 3), any(-1.2, 1.2)] }); to.bang(p, 3.2); }
   }
 

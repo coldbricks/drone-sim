@@ -11,6 +11,8 @@ import { summer } from './season.js';
 import { NEAR, loose, treeOf } from './search-tree.js';
 import { Sheet } from './shells.js';
 import { GREENS, KINDS } from './canopy.js';
+import { decks, mistaken } from './decks.js';
+import { Spans } from './spans.js';
 
 const CELL = 16, RAD = Math.PI / 180, MARGIN = 0.0004, TALLEST = 40; // TALLEST: what is higher than that was no tree, but a piece of a tower that the laser took for one. MARGIN: how much more than its square an aerial photo shows, in degrees, see aerial() in server.py
 const dice = (seed) => { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -65,7 +67,16 @@ const rough = keep(40, async (z, x, y) => { // heights as colors: 256 times red,
   return out;
 });
 const seas = keep(9, async (row, col) => (await (await ask(`open/sea?lat=${row + 0.5}&lon=${col + 0.5}`)).json()).sea);
-const lists = keep(12, async (row, col) => { const l = await lane('maps', async () => (await ask(`open/homes?row=${row}&col=${col}`)).json(), `homes ${row}_${col}`, far(row, col)); if (l.later) setTimeout(() => { lists.forget(`${row},${col}`); self.postMessage({ again: [row, col] }); }, 12000); return { homes: l.buildings, trees: l.trees }; }); // later: some of them are still on their way
+const spans = new Spans((row, col) => lane('maps', async () => (await ask(`spans?row=${row}&col=${col}`)).json()));
+/** The houses and trees of a square, without those that are a bridge and its lamps. The roads may take a while: then it goes out as it is, and is drawn once more if there was something to take out. */
+async function real({ buildings, trees }, row, col) {
+  const lat = row / 100 + 0.005, lon = col / 100 + 0.005, over = spans.near(lat, lon, 900).then(decks), none = () => false, sift = (f) => ({ homes: buildings.filter((b) => !mistaken(b, f)), trees: trees.filter((t) => !f(t[1], t[0])) });
+  const first = await Promise.race([over, new Promise((o) => { setTimeout(o, 2500, null); })]);
+  if (!first) over.then((f) => { const l = sift(f); if (l.homes.length < buildings.length || l.trees.length < trees.length) again(row, col); }).catch(() => {});
+  return sift(first ?? none);
+}
+const again = (row, col) => { lists.forget(`${row},${col}`); self.postMessage({ again: [row, col] }); };
+const lists = keep(12, async (row, col) => { const l = await lane('maps', async () => (await ask(`open/homes?row=${row}&col=${col}`)).json(), `homes ${row}_${col}`, far(row, col)); if (l.later) setTimeout(again, 12000, row, col); return real(l, row, col); }); // later: some of them are still on their way
 const skyline = keep(30, async (squares) => (await ask(`open/skyline?squares=${squares}`)).json());
 
 const plans = new Map(); // what a building looks like: that takes a few milliseconds, and it is on several pieces

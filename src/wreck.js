@@ -28,7 +28,7 @@ import { Smoke } from './smoke.js';
 import { kick, still, stirs } from './wash.js';
 import { readScan } from './scan.js';
 import { Town } from './town.js';
-import { cellar, cloud, jump, kindle, load, next as spreads, oil, sap, shell, spread, tank } from './charges.js';
+import { cellar, cloud, jump, kindle, load, next as spreads, oil, sap, shell, spread, station, tank } from './charges.js';
 import { Under, lift } from './under.js';
 import { like } from './landmarks.js';
 import { lines, paint, parked, tarmac } from './lots.js';
@@ -47,6 +47,7 @@ import { Sums } from './sums.js';
 import { Bill } from './bill.js';
 import { FLAME, ROCKET, Trail } from './puffs.js';
 import { Rocket } from './rocket.js';
+import { together } from './lamp.js';
 import { hidden } from './skyfall.js';
 import { Thrown } from './thrown.js';
 import { gale } from './twister.js';
@@ -61,6 +62,8 @@ export const KINDS = [...Object.keys(PLANS), 'cable'];
 export const nameOf = (kind) => PLANS[kind]?.name ?? 'BALL ON A CABLE';
 /** What one can throw. */
 const burns = (reach) => 1.6 * reach; // it burns wider than it breaks
+const burned = (wide) => 0.45 * wide / 5.8; // after so many seconds a ball of burning gasoline that wide has no more fuel: it gets 5.8 meters wide for the cube root of its kilograms, and lasts 0.45 seconds for it (after A. F. Roberts, 1982)
+const smooth = (v) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
 export const ARMS = [...[2, 12, 36, 100].map((tons) => ({ tons, mass: Math.round(tons * 907.18474) })), { name: 'FLARE', mass: 60, r: 0.13, color: 0xff6a2a, flare: true }, { name: 'BOMB', mass: 1400, r: 0.42, color: 0x2c3327, boom: { reach: 10, out: 25, tnt: 600 } }, { name: 'METEOR', mass: 260000, r: 2.5, color: 0x2a1c14, boom: { reach: 19, out: 36, through: true, tnt: 2600, rock: true } }, { name: 'AIRSTRIKE', mass: 340, r: 0.26, color: 0x2c3327, boom: { reach: 8, out: 23, through: true, tnt: 170 }, row: true }, { name: 'EARTHQUAKE', quake: true }, { name: 'MISSILE', mass: 90, r: 0.09, color: 0xe8e8e6, boom: { reach: 8, out: 24, through: true, tnt: 60 }, rocket: true }, { name: 'CLUSTER', mass: 430, r: 0.26, color: 0xcfc9b4, boom: { reach: 5.5, out: 18, tnt: 6 }, split: { n: 26, high: 64, long: 44, wide: 15, roll: 0.34 } }, { name: 'LASER', mass: 0, color: 0xff5a26, laser: 5 }, { name: 'ROD', mass: 9000, r: 0.15, color: 0xffd9a0, boom: { reach: 13, out: 32, tnt: 4000, rock: true }, rod: true }, { name: 'THE BIG ONE', mass: 9800, r: 0.62, color: 0x4d5235, boom: { reach: 48, out: 46 } }, { name: 'BLACK HOLE', mass: 3000, r: 0.34, color: 0x050507, boom: { reach: 9, out: 12 }, hole: { reach: 46, long: 7 } }, { name: 'TORNADO', mass: 0, color: 0x8a8f94, twister: { r: 15, v: 98, long: 30, speed: 13 } }, { name: 'BUNKER BUSTER', mass: 13600, r: 0.62, color: 0x6b6f66, boom: { reach: 17, out: 32, tnt: 1500 }, drill: { fast: 170, late: 0.55 } }];
 /** Where a blow is: one spot, or every few meters along a line. */
 const along = ({ p, to }) => { if (!to) return [p]; const n = Math.max(1, Math.ceil(Math.hypot(...to.map((v, k) => v - p[k])) / 3)); return Array.from({ length: n + 1 }, (_, j) => p.map((v, k) => v + (to[k] - v) * j / n)); };
@@ -205,7 +208,7 @@ export class Wreck {
   #seen = -1;
   #lastKey = '';
   #lastGround = null;
-  #flashes = []; // { p, r, light, from, long }: what lights up everything around it
+  #flashes = []; // { p, r, light, from, long, ball, high }: what lights up everything around it. ball: for so many seconds a ball of fire goes on burning there, and rises, up to so high
   #fires = []; // { i, from, until, r }: things that burn
   blaze = new Blaze(); // how the fire goes from one to the next
   wind = [0, 0]; // m/s, to the east and to the south
@@ -1246,11 +1249,11 @@ export class Wreck {
     const S = burns(reach) * (gas && !up ? 1.45 : 1), low = y - floor < 0.5 * S, any = (a, b) => a + (b - a) * Math.random(), away = (up) => { const a = 2 * Math.PI * Math.random(), flat = Math.sqrt(Math.max(0, 1 - up * up)); return [flat * Math.cos(a), up, flat * Math.sin(a)]; };
     const ground = (u, w) => this.#bed(u, w, y), wet = low && this.#wet(x, z), less = wet ? 0.15 : 1; // everything that flies has to know where it lands
     const real = tnt && !gas && this.smoke.holds(x, y, z), soil = Boolean(real) && y - floor < 0.35 * reach && !wet && !this.#hard(x, z) && !this.#homeAt({ x, y, z }, 0);
-    if (real) this.#erupts({ x, y, z, floor, R: cloud(tnt) * (wet ? 0.5 : 1), low, soil, rock });
+    if (real) this.#erupts({ x, y, z, floor, R: cloud(tnt) * (wet ? 0.6 : 1), low, soil, rock, wet });
     else if (this.smoke.holds(x, y, z)) {
       const { smoke } = this, blow = ([u, v, w], f, r, s, o) => smoke.add([x + f * u, y + f * v, z + f * w], r, { ...o, v: [s * u, s * v, s * w] });
       smoke.wild = 1;
-      if (gas) smoke.fuel = Math.max(smoke.fuel, up ? 1 : 0.7);
+      if (gas) { if (!smoke.on) smoke.finer = 1.5; smoke.fuel = 1; smoke.fed = Math.max(smoke.fed, at + rested.s + burned(S)); }
       const vast = S > 45; // a really big one: the limit on how hard the air may swell is made for all the others
       if (vast) { smoke.loft = 1; smoke.fuel = Math.max(smoke.fuel, 0.6); }
       smoke.add([x, y, z], 0.1 * S * (wet ? 0.6 : 1), { heat: 1.9, soot: wet ? 0 : 0.7, swell: vast ? 22 : 16 });
@@ -1271,11 +1274,11 @@ export class Wreck {
     if (!tnt || rock) this.fire.embers.burst(Math.round(26 * less * reach), [x, y + 0.1 * S, z], 0.2 * S, [0, 0.3 * out, 0], 0.5 * out, 0.9, 0.05, 6, ground, at, 0.9); // those that sail for a long time
     for (let k = 0, n = Math.round((rock ? 30 : tnt ? 0 : 4 + 0.42 * reach) * less); k < n; k++) { // what flies far and burns on the way: every piece draws its own trail
       const d = away(low ? any(rock ? 0.3 : 0.12, 0.97) : any(-0.3, 0.97)), s = rock ? cloud(tnt) * any(1.2, 2.8) : out * (0.3 + 1.2 * Math.random() ** 1.8), o = rock ? d : away(low ? any(0, 1) : any(-1, 1)), f = rock ? 0.4 * cloud(tnt) : 0.34 * S * Math.random(), p = [x + f * o[0], y + (rock ? 1 : 0.5) * f * o[1], z + f * o[2]], v = d.map((c) => s * c), long = any(0.8, 4.2), fat = 0.5 + 1.1 * Math.random() ** 2;
-      this.fire.trails.add(p, v, 0.02 * S * fat, long, ground, at);
+      this.fire.trails.add(p, v, (rock ? 0.02 : 0.009) * S * fat, long, ground, at);
       this.fire.embers.one(p, v, 0.04 + 0.003 * S * fat, long, ground, at);
     }
-    this.#flashes.push({ p: [x, y + 0.2 * reach, z], r: (tnt ? 1 : 0.5) * S, light: rock ? 320 : tnt ? 190 : 70, from: at, long: rock ? 0.2 : tnt ? 0.11 : 0.10 + 0.012 * reach, fire: 1 });
-    this.wave = { p: [x, y, z], from: at, reach: 4.5 * S };
+    this.#flashes.push({ p: [x, y + 0.2 * reach, z], r: (tnt ? 1 : 0.5) * S, light: rock ? 320 : tnt ? 190 : 70, from: at + rested.s, long: rock ? 0.2 : tnt ? 0.11 : 0.10 + 0.012 * reach, fire: 1, ball: gas ? burned(S) : 0, high: S });
+    this.wave = { p: [x, y, z], from: at + rested.s, reach: 4.5 * S };
     if (wet) this.#splash(x, floor, z, 0.55 * reach); else this.#scorch([x, y, z], reach);
     const bits = (n, big, flat, made) => this.bits.burst(n, [x, y, z], [0.1 * reach, 0.05 * reach, 0.1 * reach], null, [0, 0.35 * out, 0], 0.8 * out, big, flat, made, ground, at);
     if (!this.film) for (const b of this.built) if (b.shape?.oil && !b.burns && Math.hypot(b.at[0] - x, b.at[2] - z) < b.shape.r + reach) b.heat = at + 1.5; // if it leaks, it burns
@@ -1295,10 +1298,11 @@ export class Wreck {
   }
 
   /** What real explosives look like, after footage of 1,300 pounds of them on a field: white for an instant, flames for three pictures, and then it is black, because there is not enough oxygen in TNT to burn its own soot. It shoots
-   *  out in lumps and fingers, spikes of earth fly ahead of it, and when it stands the earth comes down again from under it and runs out over the ground. R: how far its cloud reaches, low: it went off at the ground, soil: and that is earth. */
-  #erupts({ x, y, z, floor, R, low, soil, rock }) {
+   *  out in lumps and fingers, spikes of earth fly ahead of it, and when it stands the earth comes down again from under it and runs out over the ground. R: how far its cloud reaches, low: it went off at the ground, soil: and that is earth, wet: no, water: then most of the cloud is spray, and white. */
+  #erupts({ x, y, z, floor, R, low, soil, rock, wet }) {
     const { smoke } = this, at = this.#t1, any = (a, b) => a + (b - a) * Math.random(), way = (a, up) => { const flat = Math.sqrt(Math.max(0, 1 - up * up)); return [flat * Math.cos(a), up, flat * Math.sin(a)]; }, turn = any(0, 2 * Math.PI), round = (up) => way(any(0, 2 * Math.PI), up);
-    const blow = ([u, v, w], f, r, s, o) => smoke.add([x + f * u, Math.max(floor + 0.4 * r, y + f * v), z + f * w], r, { ...o, v: [s * u, s * v, s * w], free: true }), few = R < 8, dirt = { dust: few || rock ? 0.5 : low ? 0.12 : 0.6, tone: rock ? 0.3 : 0.06 }, black = few || rock ? 1 : low ? 3 : 1.6; // few: only some pounds of it make a gray puff
+    const blow = ([u, v, w], f, r, s, o) => smoke.add([x + f * u, Math.max(floor + 0.4 * r, y + f * v), z + f * w], r, { ...o, v: [s * u, s * v, s * w], free: true }), few = R < 8, dirt = wet ? { dust: 0.7, tone: 2 } : { dust: few || rock ? 0.5 : low ? 0.12 : 0.6, tone: rock ? 0.3 : 0.06 }, black = wet ? 0.35 : few || rock ? 1 : low ? 3 : 1.6; // few: only some pounds of it make a gray puff
+    if (!smoke.on) smoke.finer = 0.75;
     smoke.blast();
     if (R > 12) this.fire.hides([x, y, z], R, at);
     smoke.loft = Math.max(smoke.loft, 0.3 * Math.min(1, R / 27));
@@ -1306,7 +1310,7 @@ export class Wreck {
     const lobes = low ? [...Array.from({ length: 6 }, (_, k) => [way(turn + (k + any(-0.3, 0.3)) * Math.PI / 3, any(0.2, 0.65)), any(0.5, 1.08)]), [round(any(0.82, 0.97)), any(0.9, 1.3)], [round(any(0.7, 0.9)), any(0.8, 1.1)]] : Array.from({ length: 9 }, () => [round(any(-0.85, 0.95)), any(0.55, 0.9)]);
     for (const [d, long] of lobes) for (let j = 0; j < 4; j++) { const L = long * R; blow(d.map((c) => c + any(-0.16, 0.16)), (0.07 + 0.088 * j) * L, (0.115 + 0.016 * j) * L, (0.65 + 0.33 * j) * L, { ...dirt, heat: 2.1 - 0.45 * j, soot: black, swell: any(5, 9) }); }
     for (let k = 0; k < 12; k++) { const d = round(low ? any(0.15, 1) : any(-0.8, 1)), L = R * any(0.75, 1.25); for (let j = 0; j < 4; j++) blow(d, (0.22 + 0.08 * j) * L, (0.08 - 0.012 * j) * L, (1.1 + 0.3 * j) * L, { ...dirt, heat: 1.1 - 0.3 * j, soot: black }); } // thinner and faster toward their tips
-    if (low) for (let k = 0; k < 30; k++) { const a = 2 * Math.PI * (k + Math.random()) / 30, f = R * any(0.3, 0.55), s = R * any(1, 1.9); smoke.add([x + f * Math.cos(a), floor + 0.04 * R, z + f * Math.sin(a)], R * any(0.04, 0.07), { dust: 0.35, soot: 0.004, tone: soil ? 0.42 : 0.15, v: [s * Math.cos(a), 0.05 * s, s * Math.sin(a)], free: true }); } // what the shock wave whirls up runs out over the ground
+    if (low) for (let k = 0; k < 30; k++) { const a = 2 * Math.PI * (k + Math.random()) / 30, f = R * any(0.3, 0.55), s = R * any(1, 1.9); smoke.add([x + f * Math.cos(a), floor + 0.04 * R, z + f * Math.sin(a)], R * any(0.04, 0.07), { dust: 0.35, soot: 0.004, tone: wet ? 2 : soil ? 0.42 : 0.15, v: [s * Math.cos(a), 0.05 * s, s * Math.sin(a)], free: true }); } // what the shock wave whirls up runs out over the ground
     if (!soil) return;
     for (let k = 0; k < 5; k++) { // in sheaves, never evenly all around
       const a = turn + (k + any(0, 0.8)) * 0.4 * Math.PI, up = any(0.55, 0.95);
@@ -1455,8 +1459,7 @@ export class Wreck {
       smoke.add([b[o], b[o + 1], b[o + 2]], 0.35 + 0.6 * Math.cbrt(bulk), { v: v.map((x) => 0.4 * x), dust: DUSTY.has(m) ? 0.14 : 0.05, tone: m === MADE.brick ? 0.85 : m === MADE.wood ? 0.35 : 0.05 });
     }
     if (this.moving) this.#thick(dt, live);
-    smoke.wild = smoke.wild > 0.02 ? smoke.wild * Math.exp(-dt / 0.7) : 0;
-    smoke.fuel = this.#fires.some((f) => f.oil && at > f.from + 0.3 && at < f.until - 3) ? 1 : smoke.fuel > 0.02 ? smoke.fuel * Math.exp(-dt / 1.6) : 0;
+    smoke.oil = this.#fires.some((f) => f.oil && at > f.from + 0.3 && at < f.until - 3);
     const all = this.#fires.length, few = Math.min(64, all), more = Math.min(6, all / Math.max(1, few)), hot = 9 * more ** 0.3 * (1 - 0.3 * Math.min(1, all / 60)), black = 0.9 * more ** 0.85 * (1 + 1.5 * Math.min(1, all / 60)), oily = 7 * more ** 0.8, first = Math.floor(Math.random() * all); // a house has hundreds of flames: every time some of them speak for all. The more of it burns, the less air is left for the flames: then it makes black smoke instead
     const full = new Map(), B = this.#base, high = (f) => { if (!f.up) return 0; if (!full.has(f.oil)) full.set(f.oil, f.oil.wall.filter((i) => Math.hypot(b[8 * i] - B[8 * i], b[8 * i + 1] - B[8 * i + 1], b[8 * i + 2] - B[8 * i + 2]) < 1.2).length > 0.8 * f.oil.wall.length); return full.get(f.oil) ? f.up * (1 - 0.6 * (at - f.from) / (f.until - f.from)) : 0; }; // burning oil in a tank that still holds it: up on its surface, and that goes down
     for (let q = 0; q < few; q++) { const f = this.#fires[(first + Math.floor(q * all / few)) % all], o = 8 * f.i, k = Math.min(1, (at - f.from) * 0.5, (f.until - at) * 0.35); if (b[o + 3] < 0.75 && b[o + 1] > -4000 && k > 0) smoke.add([b[o] + (f.off?.[0] ?? 0) + (Math.random() - 0.5) * f.r, b[o + 1] + (f.off?.[1] ?? high(f)) + 0.15 + 0.3 * Math.random(), b[o + 2] + (f.off?.[2] ?? 0) + (Math.random() - 0.5) * f.r], f.r * (0.7 + 0.5 * Math.random()), { heat: (f.oil ? oily : hot) * dt * k * (0.6 + 0.8 * Math.random()), soot: (f.oil ? 0.95 * oily : black) * dt * k, v: [0, 6 * dt, 0] }); }
@@ -1501,32 +1504,38 @@ export class Wreck {
 
   /** The wave of pressure of the last explosion as finish.js wants it, or null. */
   get pressure() {
-    const w = this.wave, t = w ? this.clock - w.from : 0, r = 4 + 215 * t; // a little slower than sound, or nobody would see it
+    const w = this.wave, t = w ? this.clock + rested.s - w.from : 0, r = 4 + 215 * t; // a little slower than sound, or nobody would see it
     if (!w || t < 0 || r > w.reach) return null;
     return { at: this.#out(_v.fromArray(w.p)).clone(), r, thick: 1.6 + 0.045 * r, hard: 0.028 * (1 - r / w.reach) ** 1.5 };
   }
 
   /** The light of fire and explosions, on everything around. */
   #glare() {
-    const { flash, flashLight } = this.light.uniforms;
-    let best = null, most = 0;
-    this.#flashes = this.#flashes.filter((f) => this.clock < f.from + 9 * f.long);
-    for (const f of this.#flashes) { const s = this.clock - f.from, t = s / f.long, k = t < 0 ? 0 : f.light * (Math.exp(-t) + (f.fire ? 0.2 * Math.exp(-t / 3.2) * (1 + 0.22 * Math.sin(s * 31) + 0.16 * Math.sin(s * 53 + 1)) : 0.12 * Math.exp(-t / 3))); if (k > most) { most = k; best = f; } }
-    const falls = this.fire.falling; // it lights up what it will hit
-    if (falls && !best) { const { b, big } = falls.own; best = { p: b.value.toArray(), r: 7 * big.value }; most = 7 + Math.sin(this.clock * 61); }
-    if (!best && this.#fires.length) { // the fires together, flickering
-      const P = this.newer, p = [0, 0, 0], t = this.clock;
-      for (const f of this.#fires) for (let k = 0; k < 3; k++) p[k] += (P[8 * f.i + k] + (f.off?.[k] ?? 0)) / this.#fires.length;
-      best = { p: [p[0], p[1] + 0.8, p[2]], r: 1.6 + Math.min(3, this.#fires.length / 60) };
-      most = Math.min(3, 0.35 * this.#fires.length) * (1 + Math.min(2.6, this.#fires.length / 90)) * (0.8 + 0.12 * Math.sin(t * 23) + 0.08 * Math.sin(t * 37 + 2));
-      const tanks = this.#fires.reduce((n, f) => n + (f.oil ? 1 : 0), 0) / this.#fires.length; // a tank that burns lights up the whole port
-      if (tanks) { best.p[1] += 14 * tanks; best.r += 12 * tanks; most *= 1 + 1.6 * tanks; }
+    const { flash, flashLight, sunLight } = this.light.uniforms, now = this.clock + rested.s, t0 = this.clock, lamps = []; // now: the clock of the physics stands still where nothing moves, and no light may wait for that
+    const dark = 1 - Math.min(1, sunLight.value.y / 2); // by day a fire hardly shows on what is around it, and by night a ball of fire makes a street as bright as day
+    let blink = 0;
+    this.#flashes = this.#flashes.filter((f) => now < f.from + Math.max(9 * f.long, 2 * (f.ball || 0)));
+    for (const f of this.#flashes) {
+      const s = now - f.from, t = s / f.long;
+      if (t < 0) continue;
+      const k = f.light * (Math.exp(-t) + (f.fire ? 0.2 * Math.exp(-t / 3.2) * (1 + 0.22 * Math.sin(s * 31) + 0.16 * Math.sin(s * 53 + 1)) : 0.12 * Math.exp(-t / 3))), ball = f.ball ? (5 + 60 * dark) * (1 - smooth((s / f.ball - 0.45) / 1.5)) * (1 + 0.10 * Math.sin(s * 23) + 0.07 * Math.sin(s * 41 + 2)) : 0;
+      blink = Math.max(blink, k);
+      lamps.push({ p: [f.p[0], f.p[1] + (f.ball ? Math.min(0.9 * f.high, 7 * s) : 0), f.p[2]], r: f.r, k: k + ball, cold: f.cold });
     }
-    if (!best) { flashLight.value.set(0, 0, 0); return; }
-    const at = this.#out(_v.fromArray(best.p));
-    flash.value.set(at.x, at.y, at.z, best.r);
-    if (best.cold) flashLight.value.set(0.42, 0.72, 1); else flashLight.value.set(1, 0.52, 0.2); // an electric arc is blue
-    flashLight.value.multiplyScalar(most);
+    const falls = this.fire.falling; // it lights up what it will hit
+    if (falls) { const { b, big } = falls.own; lamps.push({ p: b.value.toArray(), r: 7 * big.value, k: 7 + Math.sin(t0 * 61) }); }
+    if (this.#fires.length) { // the fires together, flickering. What counts is how much burns: a pool of gasoline lights up the block, a burning chair its room
+      const P = this.newer, p = [0, 0, 0];
+      let size = 0, oil = 0;
+      for (const f of this.#fires) { const w = Math.min(1, (now - f.from) / 1.5) * (f.r ?? 0.5) ** 2; if (w <= 0 || P[8 * f.i + 1] < -4000) continue; size += w; if (f.oil) oil += w; for (let k = 0; k < 3; k++) p[k] += w * (P[8 * f.i + k] + (f.off?.[k] ?? 0)); }
+      if (size > 0) lamps.push({ p: [p[0] / size, p[1] / size + 0.8 + 0.5 * Math.sqrt(size) + (oil > 90 ? 14 : 0), p[2] / size], r: Math.min(18, 1 + Math.sqrt(2.5 * size)), k: (2.5 + 48 * dark) * (0.8 + 0.12 * Math.sin(now * 23) + 0.08 * Math.sin(now * 37 + 2)) }); // over a burning tank it burns high up
+    }
+    this.smoke.blink = blink;
+    const one = together(lamps);
+    if (!one) { flashLight.value.set(0, 0, 0); return; }
+    const at = this.#out(_v.fromArray(one.p));
+    flash.value.set(at.x, at.y, at.z, one.r);
+    flashLight.value.fromArray(one.tint).multiplyScalar(one.k);
   }
 
   /** Puts the air for the smoke around a spot, with the building that stands there. boom: how far an explosion there reaches: its cloud needs room, or it ends in a flat lid. tnt: so much of it goes off, see cloud(). */
@@ -2538,6 +2547,7 @@ export class Wreck {
       b.blew = true;
       if (home) { home.chain = chain + 1; home.went = now; }
       if (b.shape?.oil) { this.#oil(b, 0); continue; }
+      if (b.shape?.kind === 'canopy') { const all = station(); this.#fuse(spread(P, b.first, b.n, all.length).map((c, k) => ({ ...c, ...all[k] }))); this.#spills(b, all[0].in + 0.5); continue; }
       const { n: count, reach, out } = load(b.size ?? 8, b.tall ?? 6);
       this.#fuse(spread(P, b.first, b.n, count).map((c, k) => ({ ...c, reach, out, ...(k % 3 ? { tnt: Math.round((reach / 3.5) ** 3) } : {}) }))); // gas burns only here and there in a tower, the others are short and dark as in a real demolition
     }
@@ -2599,6 +2609,21 @@ export class Wreck {
     return { x: (x0 + x1) / 2, z: (z0 + z1) / 2, half: Math.max(60, Math.min(118, Math.max(x1 - x0, z1 - z0) / 2 + 24)), many: on.length };
   }
   #lit = new Map(); // tanks that are about to go up, by name
+  /** What ran out of the pumps of a gas station burns on the ground, wherever it got to. late: in so many seconds. */
+  #spills(b, late) {
+    const first = this.clock + late, [x, y, z] = b.at, R = Math.min(6.5, 0.55 * (b.size ?? 9)), oil = { wall: [], at: [...b.at], r: 0.5 * R, from: first };
+    const lay = (d, r, long) => { const a = 2 * Math.PI * Math.random(); this.#pools.push({ i: b.first, b, spot: [x + d * Math.cos(a), y, z + d * Math.sin(a)], from: first + 2 * d / R, until: first + long, r, oil, up: 0 }); };
+    for (let k = 0; k < 13; k++) lay(R * Math.sqrt((k + Math.random()) / 13), 1 + 0.9 * Math.random(), 24 + 34 * Math.random()); // one large pool, close together, or they would be torches on a parking lot
+    for (let k = 0; k < 4; k++) lay(R * (1.1 + 0.9 * Math.random()), 0.3 + 0.25 * Math.random(), 8 + 14 * Math.random()); // and a few puddles that burn low, and not for long
+    this.#stain({ p: [x, y + 0.1, z], r: R + 3, k: 0, full: 0.95, from: first, long: 6 });
+  }
+  /** A flame that burns on the bare ground hangs on a piece that lies there, because only pieces can burn. */
+  #lays({ b, spot: [x, , z], ...f }) {
+    const P = this.newer, y = this.#floor(x, z, b.at[1] + 1);
+    let best = null, least = Infinity;
+    for (let i = b.first; i < b.first + b.n; i++) { const o = 8 * i; if (P[o + 3] > 0.75 || P[o + 1] < -4000) continue; const d = Math.hypot(P[o] - x, P[o + 2] - z) + 9 * Math.max(0, P[o + 1] - y - 0.6); if (d < least) { least = d; best = i; } }
+    return best === null ? null : { ...f, i: best, off: [x - P[8 * best], y - P[8 * best + 1], z - P[8 * best + 2]] };
+  }
   #pools = []; // oil that is about to burn
 
   /** A tank that only has a hole: what is in there shoots out in a thick black stream, until it stands as low as the hole. Next to a fire it burns. */
@@ -2649,7 +2674,7 @@ export class Wreck {
   /** Whose turn it is by now. */
   #flares() {
     const t = this.clock;
-    for (const f of this.#pools) if (f.from <= t) { this.#fires.push(f); this.tape.note(t, 'burn', f.i, f.until - f.from, f.r, f.oil, f.up, f.off); }
+    for (const p of this.#pools) if (p.from <= t) { const f = p.spot ? this.#lays(p) : p; if (!f) continue; this.#fires.push(f); this.tape.note(t, 'burn', f.i, f.until - f.from, f.r, f.oil, f.up, f.off); }
     this.#pools = this.#pools.filter((f) => f.from > t);
     for (const [name, { at, away }] of this.#lit) {
       if (t < at) continue;
@@ -4507,7 +4532,7 @@ export class Wreck {
     this.#posted.push({ p, ...boom, t: now });
     this.worker.postMessage({ do: 'blast', p, ...boom });
   }
-  flashes(f) { this.#flashes.push({ from: this.clock, fire: 1, ...f }); }
+  flashes(f) { this.#flashes.push({ from: this.clock + rested.s, fire: 1, ...f }); }
   /** So many times everything has got other numbers, because the frame moved. */
   get frames() { return this.#frames; }
   /** From the scene into the frame: how something lies. */

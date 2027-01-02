@@ -3,6 +3,7 @@
 import { land } from './doors.js';
 import { beside, survey, within } from './real.js';
 import { rest } from './slices.js';
+import { decks, mistaken } from './decks.js';
 import { home as bridge } from './spans.js';
 import { circle } from './tanks.js';
 import { ground } from './yard.js';
@@ -226,10 +227,8 @@ export class Town {
   /** Does the laser take something else for a house: a bridge, or a few vans on a parking lot? */
   mistaken(h) {
     if (h.b.id[0] !== 'l') return false;
+    if (mistaken(h.b, (lat, lon) => this.#bridged(lat, lon))) return true;
     const { ring } = h.b, [X, Y] = [0, 1].map((k) => ring.map((p) => p[k])), [x0, x1, y0, y1] = [Math.min(...X), Math.max(...X), Math.min(...Y), Math.max(...Y)];
-    let n = 0, on = 0;
-    for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { const x = x0 + (i + 0.5) / 12 * (x1 - x0), y = y0 + (j + 0.5) / 12 * (y1 - y0); if (within(ring, x, y)) { n++; if (this.#bridged(y, x)) on++; } }
-    if (on > 0.2 * n) return true;
     const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
     return Math.max((x1 - x0) * east(y), (y1 - y0) * north) < 14 && this.lots.some((l) => within(l.ring, x, y));
   }
@@ -238,14 +237,9 @@ export class Town {
   #indoors(x, z) { return (this.#grid().get(square(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).some((h) => h.b.kind !== 'bridge' && within(this.put(h).out, x, z)); }
   /** Is there a bridge at a spot on Earth? The laser takes its lamps, its signs and its piers for trees. */
   #bridged(lat, lon) {
-    if (this.#spans?.of !== this.homes) { // every few meters a point of it, in boxes of 12 meters
-      const { homes } = this, boxes = new Map(), [first] = homes.values(), wide = first ? east(first.lat) : 1;
-      for (const h of homes.values()) if (h.b.kind === 'bridge' && h.plan) for (const [u, v] of h.plan.line) { const x = h.lon * wide + u, y = v - h.lat * north, key = Math.floor(x / 12) + ',' + Math.floor(y / 12); boxes.set(key, [...boxes.get(key) ?? [], [x, y, h.plan.half + 1.5]]); }
-      this.#spans = { of: homes, boxes, wide };
-    }
-    const { boxes, wide } = this.#spans, x = lon * wide, y = -lat * north, i = Math.floor(x / 12), j = Math.floor(y / 12);
-    if (boxes.size) for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const [u, v, r] of boxes.get(a + ',' + b) ?? []) if ((u - x) ** 2 + (v - y) ** 2 < r * r) return true;
-    return false;
+    const { homes } = this;
+    if (this.#spans?.of !== homes) this.#spans = { of: homes, over: decks([...homes.values()].filter((h) => h.b.kind === 'bridge' && h.plan).map((h) => ({ lat: h.lat, lon: h.lon, line: h.plan.line, half: h.plan.half }))) };
+    return this.#spans.over(lat, lon);
   }
   #spans = null;
 
