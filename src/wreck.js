@@ -1572,6 +1572,11 @@ export class Wreck {
     const home = this.town.near(x, z, 1)[0]?.home, tall = (home && this.town.plan(home)?.tall) || 0;
     return tall ? cellar(f, tall, Array.from({ length: 8 }, (_, k) => this.#landAt(home.x + (home.r + 3) * Math.cos(k * Math.PI / 4), home.z + (home.r + 3) * Math.sin(k * Math.PI / 4)))) : f;
   }
+  /** How deep something that goes through a whole building gets: into its own cellar, and not down to the lowest street around it. A tower on a plaza stands five floors above that. */
+  #undercroft(x, z, y) {
+    const low = this.#cellar(x, z, y), home = this.town.near(x, z, 1)[0]?.home, sill = home && this.town.plan(home) ? this.built.find((b) => b.home === home && b.first !== undefined)?.at[1] ?? this.#lots.get(home.id)?.top ?? this.#around(home) : null;
+    return sill === null || sill > y ? low : Math.max(low, sill - 2);
+  }
   /** The ground below something that blows up. Where a house stands that the physics does not have yet, it takes the roof for the ground: not for somebody who hits its wall. */
   #footing(x, z, y) {
     const f = this.#floor(x, z, y), l = f > y + 2.5 ? this.#on(x, z)?.land : null;
@@ -4125,7 +4130,7 @@ export class Wreck {
   }
   /** The rod is through all of it, from the roof into the ground, before anybody hears it. Then the ground under it goes up. */
   #bores(shot, p) {
-    const { boom, arm } = shot, low = this.#cellar(p[0], p[2], p[1]), v = shot.way(shot.hit), l = Math.hypot(...v), to = [p[0], low, p[2]], id = ++this.#ball, sky = p.map((x, k) => x - v[k] / l * 2400);
+    const { boom, arm } = shot, low = this.#undercroft(p[0], p[2], p[1]), v = shot.way(shot.hit), l = Math.hypot(...v), to = [p[0], low, p[2]], id = ++this.#ball, sky = p.map((x, k) => x - v[k] / l * 2400);
     this.sums.start({ name: arm.name, kg: arm.mass, v: l, id }, this.#t1);
     this.#air(_v.fromArray(to), boom.reach, Math.max(24, 0.5 * (p[1] - low)), boom.tnt);
     this.#cellars(to);
@@ -4133,19 +4138,20 @@ export class Wreck {
     for (const [wide, color, long] of [[2.2, [1, 0.72, 0.42], 0.9], [0.4, [0.75, 0.55, 1], 3.2]]) { this.fire.beams.put(sky, to, { wide, color, long, clock: this.clock }); this.tape.note(this.clock, 'beam', sky, to, { wide, color, long }); }
     this.fire.on = true;
     this.flashes({ p, r: 16, light: 90, long: 0.2 });
-    this.#loose.set(id, new Thrown({ id, since: performance.now(), p: [to[0], low + 0.9, to[2]], v: [0, 0, 0], hit: 0.12, r: 0.15, arm, boom: p[1] > low + 6 ? { ...boom, tnt: 0.4 * boom.tnt } : boom, small: true, top: p[1] }));
+    this.#loose.set(id, new Thrown({ id, since: performance.now(), p: [to[0], low + 0.9, to[2]], v: toward([to[0], low + 0.9, to[2]], [to[0], low + 0.9, to[2]], 0.12), hit: 0.12, r: 0.15, arm, boom: p[1] > low + 6 ? { ...boom, tnt: 0.4 * boom.tnt } : boom, small: true, top: p[1] }));
   }
   #drills = []; // bunker busters that are on their way down through a building: { x, z, y: how far they are, low, top, from, fast, had }
   /** It goes through the roof and through every floor under it, and only goes off in the cellar. For half a second one sees nothing but dust that shoots out of one story after the other. */
   #digs3(shot, [x, y, z]) {
-    const { boom, arm, arm: { drill: { fast, late } } } = shot, low = this.#cellar(x, z, y), long = Math.max(0, y - low) / fast, id = ++this.#ball, any = (a, b) => a + (b - a) * Math.random(), at = this.#t1;
+    const { boom, arm, arm: { drill: { fast, late } } } = shot, low = this.#undercroft(x, z, y), long = Math.max(0, y - low) / fast, id = ++this.#ball, any = (a, b) => a + (b - a) * Math.random(), at = this.#t1;
     this.sums.start({ name: arm.name, kg: arm.mass, v: Math.hypot(...shot.way(shot.hit)), id }, at);
     this.#air(_v.set(x, low, z), boom.reach, Math.max(24, 0.5 * (y - low)), boom.tnt);
     this.#cellars([x, low, z]);
     for (let k = 0; k < 16; k++) { const a = 2 * Math.PI * (k + Math.random()) / 16, s = any(18, 42); for (let j = 0; j < 3; j++) this.#puff(x + (1.5 + 1.6 * j) * Math.cos(a), y + 0.6 + 0.8 * j, z + (1.5 + 1.6 * j) * Math.sin(a), 1.7 - 0.3 * j, { dust: 0.8, tone: y - low > 4 ? 0.06 : 0.42, free: true, v: [s * (0.7 + 0.3 * j) * Math.cos(a), any(0.3, 0.8) * s, s * (0.7 + 0.3 * j) * Math.sin(a)] }); } // a star of dust where it went in
     if (y - low < 4 && !this.#hard(x, z)) for (let k = 0; k < 14; k++) { const a = any(0, 2 * Math.PI), up = any(0.45, 0.9), flat = Math.sqrt(1 - up * up), s = any(40, 85); this.fire.trails.add([x, low + 0.1, z], [s * flat * Math.cos(a), s * up, s * flat * Math.sin(a)], any(0.3, 0.7), 0.9, -1e4, at, true); }
     this.#says.hit(1, MADE.concrete, this.#out(_v.set(x, y, z)).clone());
-    this.#loose.set(id, new Thrown({ id, since: performance.now(), p: [x, low + 0.9, z], v: [0, 0, 0], hit: long + late, r: 0.15, arm, boom: y > low + 6 ? { ...boom, tnt: 0.25 * boom.tnt } : boom, small: true, top: y })); // between walls it does not get as far
+    const lies = [x, low + 0.9, z];
+    this.#loose.set(id, new Thrown({ id, since: performance.now(), p: lies, v: toward(lies, lies, long + late), hit: long + late, r: 0.15, arm, boom: y > low + 6 ? { ...boom, tnt: 0.25 * boom.tnt } : boom, small: true, top: y })); // between walls it does not get as far. It has to be down there when it goes off: whatever is thrown falls, and through forty stories that took it twelve meters under the house
     this.#stories([x, y, z], low, { fast, reach: 3.6, out: 17, tear: 1, lift: [0, -5, 0] });
   }
   /** What goes off in a cellar has to find its way out, and the smoke takes a building that nobody has touched yet for a hill. */

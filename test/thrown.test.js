@@ -74,3 +74,12 @@ test('what blows up never waits for anybody', () => {
   ready.step(0.2);
   assert.ok(!ready.due, 'the physics has it');
 });
+
+test('what waits somewhere until it goes off is still there when it does', () => { // a bunker buster lies in the cellar for as long as its way down through the building takes, and everything that is thrown falls
+  const lies = [12, -40.1, 7];
+  for (const long of [0.12, 0.55, 1.6]) {
+    const shot = new Thrown({ id: 1, since: 0, p: lies, v: toward(lies, lies, long), hit: long, r: 0.15, arm: {}, small: true });
+    shot.at(shot.hit).forEach((v, k) => assert.ok(Math.abs(v - lies[k]) < 0.02, `${long} s: ${v}`));
+    for (let t = 0; t <= long; t += 0.05) assert.ok(shot.at(t)[1] >= lies[1] - 0.02, 'never under the floor');
+  }
+});

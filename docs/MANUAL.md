@@ -109,7 +109,7 @@ with a trail of smoke, and do to a house what something that heavy does. Everybo
 | **CLUSTER** | One bomb that opens on its way down into 26. They go along the row of houses, and the explosions run from one end to the other |
 | **LASER** | Cuts for five seconds. Drag the cross through a tower, and what is above the cut comes down |
 | **ROD** | A tungsten pole out of orbit, two miles a second. Through every floor of a skyscraper, from the roof into the cellar |
-| **BUNKER BUSTER** | Thirty thousand pounds out of a bomber you never see. Through the roof and every floor under it, dust shoots out of one story after the other, half a second of silence, and then it goes off in the cellar and out of the hole in the roof |
+| **BUNKER BUSTER** | Thirty thousand pounds out of a bomber you never see. Through the roof and every floor under it, dust shoots out of one story after the other, half a second of silence, and then it goes off in the cellar and out of the hole in the roof. A tower comes down after it |
 | **THE BIG ONE** | Twenty-one thousand pounds. The whole block, and a mushroom cloud a thousand feet high |
 | **BLACK HOLE** | Seven seconds. It bends the light the way Einstein has it, with a glowing disk around it, and takes the houses |
 | **TORNADO** | Two hundred miles an hour, for half a minute. It follows the cross, and trees circle in it |
