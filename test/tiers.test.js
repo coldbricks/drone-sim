@@ -63,3 +63,10 @@ test('the builder puts them on top of each other, with or without a courtyard, a
     assert.ok(open ? top(27.3, 20.7) < 0.5 : Math.abs(top(27.3, 20.7) - 4.8) < 1.2, `${open}: ${top(27.3, 20.7)}`);
   }
 });
+
+test('with too many steps the ones that matter least go, not the narrow tower', () => {
+  const p = box(0, 0, 60, 40), high = (x, z) => (x < 0 || z < 0 || x > 60 || z > 40 ? 0.2 : x < 13 && z < 13 ? 45 : 4.5 + 3.9 * Math.floor(x / 12)), t = look(p, scan([0, 0, 60, 40], high)), top = t.layers.filter((q) => q.y1 > 40);
+  assert.equal(top.length, 1);
+  assert.ok(Math.abs(Math.abs(areaOf(top[0].poly)) - 169) < 40, `${areaOf(top[0].poly)}`);
+  assert.ok(new Set(t.layers.map((q) => q.y1)).size <= 5);
+});

@@ -6,6 +6,7 @@ import { ground } from './yard.js';
 
 const FINE = 5; // meters: so far around the house the net is fine
 export const WIDE = 14; // and about so far it reaches
+export const TIGHT = 0.4; // so close to a wall the ground is level in any case: next door something may begin that is as high as a house, and it would push the foot of the wall in, and the windows on it burst
 export const RING = [[0, 0], ...Array.from({ length: 10 }, (_, i) => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5)]), ...Array.from({ length: 5 }, (_, i) => [0.5 * Math.cos(i * Math.PI / 2.5), 0.5 * Math.sin(i * Math.PI / 2.5)])];
 /** Where the lines of the net run, along one side of a house: fine around it, coarse farther out. V: where its corners are. */
 export function lines(V) {
@@ -85,7 +86,7 @@ function border({ out, others, built, earth, rim, cell }) {
   fringe(out, rim, grid, box, (i, j, u, v, far) => {
     if (next[(j - box[1]) * w + i - box[0]]) return;
     const key = square(i >> 1, j >> 1);
-    let h = known.get(key); // the ground does not change within two feet
+    let h = far < TIGHT ? earth(u, v, 0) : known.get(key); // the ground does not change within two feet
     if (h === undefined) known.set(key, h = earth(u, v, far));
     all.push(i, j, built.length ? ramped(built, u, v, h) : h, h, 0);
   });

@@ -52,3 +52,11 @@ test('the net around a house is fine close to it', () => {
   assert.ok(gaps.every((d) => d > 0) && Math.min(...gaps) < 0.43 && v[0] < -13 && v.at(-1) > 23);
   assert.deepEqual([...net(3, 2)], [0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5]);
 });
+
+test('right at the walls the ground is level, also in a narrow gap to a taller house next door', () => {
+  const out = box(0, 0, 10, 8), next = box(10.7, -2, 8, 12), nx = 60, nz = 60, g = { x: -25, z: -25, s: 1, nx, nz, v: btoa(String.fromCharCode(...new Array(nx * nz).fill(200))) }; // ten meters up all around: what the laser sees next door
+  const { rim } = plot({ out, others: [next], corner: out[0], sink: 0, g, top: 10, seen: crop([place(0, 0, () => 30)], CELL, [-25, -25, 40, 35]), luck: () => 0.7 });
+  let at = 0, up = 0;
+  for (let q = 0; q < rim.length; q += 5) { const d = beside(out, (rim[q] + 0.5) * CELL, (rim[q + 1] + 0.5) * CELL); if (d < 0.38) { at++; assert.ok(rim[q + 3] < 10.05, `${d}: ${rim[q + 3]}`); } else if (rim[q + 3] > 11) up++; }
+  assert.ok(at > 100 && up > 300, `${at} ${up}`);
+});

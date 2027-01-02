@@ -12,6 +12,7 @@ import { Kit, MADE, SKIN, kit } from './kit.js';
 import { joined, level, shaded, over, paints, roofs, spots, strips } from './roof.js';
 import { span } from './spans.js';
 import { tiers } from './tiers.js';
+import { fitted, laser } from './fitted.js';
 
 const { concrete, wood, steel, glass, brick, plaster, sheet, stone } = MADE;
 const BUDGET = 9000; // so many pieces at most per part of a building
@@ -245,10 +246,48 @@ const STOREY = { house: 2.75, flats: 3.05, office: 3.9, school: 4, shop: 4.6, ch
 
 /** A building in its own measure. ring: its outline in the frame of the smashing, [x, z] in meters. Gives where it stands, how it is turned, and what the parts of it need to be built. */
 export function survey(b, ring, pieces = []) { // pieces: the parts of a tall house, { ring, from, to }, when it is not the same all the way up, or the wings around a courtyard, all as high as the house (to: null)
+  const said = shaped(b, ring, pieces);
+  if (!said?.step || said.own || !pieces.length || pieces.every((q) => q.to === null) || ['house', 'shed', 'church', 'canopy', 'tank'].includes(said.kind)) return said;
+  const seen = shaped(b, ring, []), all = spots(b.scan); // somebody drew these parts by eye, and wrote down what they took them for: many are ten meters off. The laser saw the steps themselves, unless most of it was built later
+  return seen && wrong(seen, all, b.from || 0) < 0.75 * wrong(said, all, b.from || 0) ? crowned(seen, pieces, all, b.from || 0) : said;
+}
+
+/** A bell tower or a dome is too narrow for the steps the laser finds (tiers.js). If it saw something that high there, the one on the list stands there. */
+function crowned(plan, pieces, seen, from) {
+  const c = Math.cos(plan.turn), s = Math.sin(plan.turn), own = ([x, z]) => { const u = x - plan.at[0], v = z - plan.at[1]; return [u * c - v * s, u * s + v * c]; }, top = plan.floors * plan.H, more = [];
+  for (const q of pieces) {
+    let p = tidy(q.ring);
+    if (areaOf(p) > 0) p.reverse();
+    p = tidy(square(p.map(own)), 0.5, 0.12);
+    const a = Math.abs(areaOf(p));
+    if (p.length < 3 || a < 12 || a > 0.35 * plan.size || q.to - from < top + 5) continue;
+    const is = rows(p), high = seen.filter(([x, z]) => is(...own([x, z]))).map((e) => e[2] - from).sort((x, y) => y - x);
+    if (high.length < 3 || high[Math.floor(0.2 * high.length)] < top + 4) continue;
+    more.push({ poly: inset(p, 0.12), a, y0: 0, y1: Math.min(q.to - from, high[0] + 2) });
+  }
+  const tall = more.filter((q, i) => q.poly.length > 2 && !more.some((o, j) => j < i && Math.abs(o.a - q.a) < 2 && Math.abs(o.y1 - q.y1) < 2));
+  if (!tall.length) return plan;
+  const base = (plan.layers ?? [{ poly: plan.poly, y0: 0, y1: top, a: plan.size }]).map(({ poly, y0, y1, a, hall }) => ({ poly, y0, y1, a, hall })), low = (q) => Math.max(0, ...base.filter((o) => rows(o.poly)(...middle(q.poly))).map((o) => o.y1)), floors = Math.max(plan.floors, ...tall.map((q) => Math.round(q.y1 / plan.H)));
+  return { ...plan, floors, tall: plan.tall + (floors - plan.floors) * plan.H, layers: stacked([...base, ...tall.map((q) => ({ ...q, y0: low(q) }))], plan.H, floors), parts: parts(plan.poly, plan.kind, floors, plan.size) };
+}
+const middle = (p) => [0, 1].map((k) => p.reduce((sum, q) => sum + q[k], 0) / p.length);
+
+/** How far off a plan is from what the laser saw, in meters, on the average. */
+function wrong({ at, turn, poly, floors, H, layers }, seen, from) {
+  const has = (layers ?? [{ poly, to: floors }]).map((q) => ({ is: rows(q.poly), top: from + q.to * H })).sort((a, b) => b.top - a.top), c = Math.cos(turn), s = Math.sin(turn);
+  return seen.reduce((sum, [x, z, h]) => { const u = x - at[0], v = z - at[1]; return sum + Math.min(25, Math.abs(h - (has.find((q) => q.is(u * c - v * s, u * s + v * c))?.top ?? from))); }, 0) / Math.max(1, seen.length);
+}
+
+/** The same with just these parts. */
+function shaped(b, ring, pieces) {
   if (LANDMARKS[b.id]) return landmark(b, ring);
   const disc = !pieces.length && (b.farm > 1 || !b.kind || b.kind === 'works' || b.kind === 'shed') && !(b.floors > 1) ? circle(ring) : null;
   if (disc && disc.r > 2.2 && disc.r < 60) { const top = b.scan?.h ? level(spots(b.scan), 0.85) : 0; return vat(b, disc, top > 1.6 ? top : b.h ? Math.max(2.4, b.h - (b.from || 0)) : null, chance(b.id)); }
-  const yard = pieces.length > 0 && pieces.every((q) => q.to === null);
+  const yard = pieces.length > 0 && pieces.every((q) => q.to === null), eye = b.scan?.h && Math.abs(areaOf(ring)) > 250 ? laser(b.scan, b.from || 0) : null;
+  if (eye) { // somebody drew the terrace around it, too
+    ring = fitted(ring, eye.at, eye.floor, eye);
+    pieces = pieces.map((q) => ({ ...q, ring: fitted(q.ring, eye.at, q.to ? Math.max(eye.floor, 0.45 * Math.min(eye.high, q.to - (b.from || 0))) : eye.floor, eye) })); // a tower does not stand on all of the floors below it
+  }
   let p = tidy(ring);
   if (p.length < 3 || Math.abs(areaOf(p)) < 9) return null;
   if (areaOf(p) > 0) p.reverse(); // from now on inside is to the right of the way
@@ -257,7 +296,7 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
   p = square(p.map(own));
   p = tidy(p, 0.5, 0.12);
   const size = Math.abs(areaOf(p)), seed = chance(b.id), roll = dice(seed);
-  let seen = b.scan?.h ? spots(b.scan).map(([x, z, h]) => [...own([x, z]), h]) : null; // how high the laser saw it
+  let seen = b.scan?.h ? spots(b.scan).map(([x, z, h]) => [...own([x, z]), h - (b.from || 0)]) : null; // how high the laser saw it
   if (seen && level(seen, 0.6) < 1.6) seen = null; // it was not there yet
   if (b.kind === 'canopy') { const high = seen?.map((q) => q[2]).filter((y) => y > 3.6).sort((x, y) => x - y); return overPumps(b, p, mid, a, high?.length > 6 ? high[high.length >> 1] : b.h, seed); }
   const under = seen && !pieces.length && !(b.floors > 5) && Math.abs(areaOf(p)) < 400 && (!b.kind || ['house', 'shed', 'flats'].includes(b.kind)) ? shaded(seen, b.h - (b.from || 0), b.kind === 'house') : null; // a tree stands over it
@@ -289,7 +328,7 @@ export function survey(b, ring, pieces = []) { // pieces: the parts of a tall ho
     else { floors = Math.max(1, Math.round((top - base) / H)); H = (top - base) / floors; layers = stacked(layers, H, floors); }
   }
   const halls = yard && layers ? pieces.map((q) => { const o = q.ring.map(own).filter((a, i, l) => Math.hypot(a[0] - l.at(i - 1)[0], a[1] - l.at(i - 1)[1]) > 1e-4); return areaOf(o) > 0 ? o.reverse() : o; }) : null, high = { step: b.scan?.s, high: STOREY[kind], said: b.floors > 5 ? b.floors : 0 };
-  const sorted = seen && (halls || !pieces.length) && !b.from && size > 250 && ['office', 'flats', 'school', 'shop'].includes(kind) ? (q) => (halls ? tiers(q, seen, { ...high, wings: halls, inside: ((has) => (x, z) => has.some((f) => f(x, z)))(halls.map(rows)) }) : tiers(inset(q, 0.12), seen, { ...high, inside: rows(q) })) : null;
+  const sorted = seen && (halls || !pieces.length) && size > 250 && ['office', 'flats', 'school', 'shop'].includes(kind) ? (q) => (halls ? tiers(q, seen, { ...high, wings: halls, inside: ((has) => (x, z) => has.some((f) => f(x, z)))(halls.map(rows)) }) : tiers(inset(q, 0.12), seen, { ...high, inside: rows(q) })) : null;
   let parted = sorted?.(p); // not as high all over
   if (parted && !halls && p.length > 36 && parted.floors > 8) parted = sorted(p = plainer(p, parted.floors > 24 ? 26 : 36)) ?? null;
   if (parted) {
@@ -750,8 +789,8 @@ function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, 
     for (let f = from; f < to; f++) {
       const y = 0.2 + f * H, high = H - slab, { floor, posts, edges, corners, seams, shaft } = view(j, f);
       for (const [x, z] of posts) k.fill([x - w / 2, y, z - w / 2], [x + w / 2, y + high, z + w / 2], [w, fine ? 1.3 : high, w], { firm: 1.4, m: concrete, skin: open ? SKIN.formed : SKIN.paint, tint: open ? 0 : 0xa4a29a });
-      for (const s of edges) facade(k, s, y, H, { f: hall ? 0 : f, floors, style: hall ? 'glass' : style, wall, t, cut, rowH, frame: hall ? paint(0x2b3034, steel, { firm: 0.35 }) : frame, kind, open, roll: dice(seed + s.i * 31), slab, c0: high0 });
-      for (const [x, z, u, v] of corners) for (let j = 0; j < rows; j++) k.one([x, y + (j + 0.5) * H / rows, z], [t, H / rows, t], { q: k.turnTo([u, 0, v]), ...bare });
+      for (const s of edges) facade(k, s, y, H, { f: hall ? 0 : f, floors, style: hall ? 'glass' : style, wall, t, cut, rowH, frame: hall ? paint(0x2b3034, steel, { firm: 0.35 }) : frame, kind, open, roll: dice(seed + s.i * 31), slab, c0: high0, top: f === to - 1 });
+      for (const [x, z, u, v] of corners) for (let j = 0, h = (high0 && f < to - 1 ? H - JOINT : H) / rows; j < rows; j++) k.one([x, y + (j + 0.5) * h, z], [t, h, t], { q: k.turnTo([u, 0, v]), ...bare });
       for (const s of seams) k.wall(s.a, s.b, y, high, 0.14, [Math.min(2.4, cut), Math.min(2, high / 2)], { ...paint(0x9c9a90), firm: 0.8 });
       if (!open && !hall) rooms(k, poly, floor, posts, y, high, c, { roll, box, kind, f, fine });
       for (const [a, b] of shaft) k.wall(a, b, y, high, 0.3, [Math.min(4.6, Math.max(1.4, cut)), high / (fine ? 2 : 1)], { m: concrete, skin: SKIN.formed, firm: 1.3 });
@@ -768,13 +807,15 @@ function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, 
 const along = (s, u) => [s.a[0] + (s.b[0] - s.a[0]) * u, s.a[1] + (s.b[1] - s.a[1]) * u];
 const nudge = (s, d, end = false) => { const l = Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) || 1, n = [(s.b[1] - s.a[1]) / l * d, -(s.b[0] - s.a[0]) / l * d], q = end ? s.b : s.a; return [q[0] + n[0], q[1] + n[1]]; };
 
+const JOINT = 0.02; // the front of a tall building hangs on its floors, storey by storey, with a joint in between: if each stood on the one below, all of it would press on the windows of the lobby, and a ball could not push one of them in
+
 /** One storey of one side. */
-function facade(k, { a, b, l }, y, H, { f, floors, style, wall, t, cut, rowH, frame, kind, open, roll, slab, c0 }) {
-  const ground = !f && (kind === 'shop' || kind === 'office' || (floors > 8 && kind !== 'flats')), high = H;
+function facade(k, { a, b, l }, y, H, { f, floors, style, wall, t, cut, rowH, frame, kind, open, roll, slab, c0, top }) {
+  const ground = !f && (kind === 'shop' || kind === 'office' || (floors > 8 && kind !== 'flats')), high = c0 && !top ? H - JOINT : H;
   if (open) { k.wall(a, b, y, 1.1, t, [Math.min(3, cut), 1.1], wall); k.wall(a, b, y + H - slab, slab, t, [Math.min(3, cut), slab], wall); return; }
   if (c0 && !(ground && l > 5)) { // tall ones: one piece from floor to floor, its windows are only seen (blocks.js)
     const n = Math.max(1, Math.round(l / cut), Math.ceil(l / LONGEST)), w = l / n, u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], q = k.turnTo([u[0], 0, u[1]]), o = style === 'glass' ? { m: sheet, tint: 0x20262b, full: 1.6 } : { m: wall.m, tint: wall.tint, full: 0.6 };
-    for (let i = 0; i < n; i++) k.one([a[0] + u[0] * (i + 0.5) * w + u[1] * t / 2, y + H / 2, a[1] + u[1] * (i + 0.5) * w - u[0] * t / 2], [w, H, t], { q, out: 4, rim: true, skin: SKIN.front, style: { fins: 0, bands: 1, glass: 3 }[style] ?? 2, inner: SKIN.paint, innerTint: 0xa8a69c, ...o });
+    for (let i = 0; i < n; i++) k.one([a[0] + u[0] * (i + 0.5) * w + u[1] * t / 2, y + high / 2, a[1] + u[1] * (i + 0.5) * w - u[0] * t / 2], [w, high, t], { q, out: 4, rim: true, skin: SKIN.front, style: { fins: 0, bands: 1, glass: 3 }[style] ?? 2, inner: SKIN.paint, innerTint: 0xa8a69c, ...o });
     return;
   }
   if (style === 'glass' || style === 'fins' || (ground && l > 5)) { // panes from floor to floor, between strips of wall

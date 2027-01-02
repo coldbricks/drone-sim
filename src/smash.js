@@ -85,7 +85,7 @@ export class Smash {
   #lows = new Array(PLACES).fill(0); // the lowest ground there is at each of its places
   seas = new Array(PLACES).fill(null); // how high the water stands there, if there is any: whatever lies more than 3.5 meters under that is under water
   late = 0; // 0 to 1: is the worst over? Then it goes by these rules, and things come to rest sooner. Up to 2: boards that are stuck in each other tremble, and are held tighter and tighter
-  later = { stiff: 16, fade: 0.995, learn: 1, rub: 8 }; // rub: how hard wood rubs on wood, see the shader. A stronger calm on top of that would hold a floor in the air whose posts are gone
+  later = { stiff: 4, fade: 0.995, learn: 1, rub: 8 }; // stiff: much more than while it moves, and a tower of forty floors begins to shiver, stretches by an inch and bursts its own windows. rub: how hard wood rubs on wood, see the shader. A stronger calm on top of that would hold a floor in the air whose posts are gone
   flies = null; // where the drone is, and how large
   girth = 0;
   era = 0; // goes up when everything is cleared away: what was asked before that does not count anymore

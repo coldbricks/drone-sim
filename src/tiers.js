@@ -52,7 +52,7 @@ export function joined(list) {
 }
 
 /** Does an outline run across itself somewhere? */
-function crossed(p) {
+export function crossed(p) {
   const side = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
   return p.some((a, i) => { const b = p[(i + 1) % p.length]; return p.some((c, j) => { const d = p[(j + 1) % p.length]; return j > i + 1 && (j + 1) % p.length !== i && side(a, b, c) * side(a, b, d) < -1e-6 && side(c, d, a) * side(c, d, b) < -1e-6; }); });
 }
@@ -144,9 +144,9 @@ export function tiers(p, seen, { step = 1, inside, high, said = 0, wings = null 
   const nearest = (v) => { let b = 0; for (let i = 1; i < peaks.length; i++) if (Math.abs(peaks[i].h - v) < Math.abs(peaks[b].h - v)) b = i; return b; }, share = () => { for (const q of peaks) { q.a = 0; } for (let k = 0; k < N; k++) if (on[k]) peaks[nearest(h[k])].a += g * g; };
   share();
   // how high a storey is, so that all of the roofs fit as well as they can
-  const top = peaks.at(-1).h, usual = said > 1 && (top - 0.6) / said > 2.7 && (top - 0.6) / said < 5.2 ? (top - 0.6) / said : high;
+  const top = (peaks.findLast((q) => q.a > 0.12 * size) ?? peaks.at(-1)).h, told = said > 1 && (top - 0.6) / said > 2.7 && (top - 0.6) / said < 5.2, usual = told ? (top - 0.6) / said : high, give = told && said > 20 ? 0.01 : 0.16; // somebody counted the floors of a tower, and not those of the machines on its roof
   let H = usual, off = Infinity;
-  for (let t = 0.84 * usual; t <= 1.16 * usual; t += 0.02) { const e = peaks.reduce((s, q) => s + q.a * Math.abs(Math.max(1, Math.round((q.h - 0.6) / t)) * t + 0.6 - q.h), 0) / size + 0.35 * Math.abs(t - usual); if (e < off) { off = e; H = t; } }
+  for (let t = (1 - give) * usual; t <= (1 + give) * usual; t += 0.02) { const e = peaks.reduce((s, q) => s + q.a * Math.abs(Math.max(1, Math.round((q.h - 0.6) / t)) * t + 0.6 - q.h), 0) / size + 0.35 * Math.abs(t - usual); if (e < off) { off = e; H = t; } }
   const floorsOf = (v) => Math.max(1, Math.round((v - 0.6) / H)), level = new Uint8Array(N);
   for (let k = 0; k < N; k++) if (on[k]) level[k] = floorsOf(peaks[nearest(h[k])].h);
   /** Is there a wall around what is at least so many storeys high, or does it only go up bit by bit, like a pitched roof? */
@@ -165,14 +165,14 @@ export function tiers(p, seen, { step = 1, inside, high, said = 0, wings = null 
     }
     return all < 3 || good > 0.55 * all;
   };
-  for (;;) { // what is too small, or no step at all, goes to its neighbor
+  for (;;) { // what is too small, or no step at all, goes to its neighbor, and so does what changes the least when there are too many
     const list = new Map();
     for (let k = 0; k < N; k++) if (on[k]) list.set(level[k], (list.get(level[k]) ?? 0) + g * g);
     const all = [...list].sort((a, b) => a[0] - b[0]);
     if (all.length < 2) return null;
     const small = all.filter(([, a]) => a < Math.max(LEAST, 0.02 * size)).sort((a, b) => a[1] - b[1])[0], flat = small ? null : all.slice(1).find(([n]) => !steep(n));
-    if (!small && !flat && all.length <= 5) break;
-    const [n] = small ?? flat ?? all.toSorted((a, b) => a[1] - b[1])[0], i = all.findIndex((q) => q[0] === n), beside = [all[i - 1], all[i + 1]].filter(Boolean), to = flat ? (all[i - 1][1] > all[i][1] ? [n, all[i - 1][0]] : [all[i - 1][0], n]) : [n, beside.length < 2 || n - beside[0][0] <= beside[1][0] - n ? beside[0][0] : beside[1][0]];
+    if (!small && !flat && all.length <= (size > 3000 ? 7 : 5)) break;
+    const step = (q, k) => q[1] * Math.min(...[all[k - 1], all[k + 1]].filter(Boolean).map((o) => Math.abs(o[0] - q[0]))), [n] = small ?? flat ?? all.map((q, k) => [q, step(q, k)]).sort((a, b) => a[1] - b[1])[0][0], i = all.findIndex((q) => q[0] === n), beside = [all[i - 1], all[i + 1]].filter(Boolean), to = flat ? (all[i - 1][1] > all[i][1] ? [n, all[i - 1][0]] : [all[i - 1][0], n]) : [n, beside.length < 2 || n - beside[0][0] <= beside[1][0] - n ? beside[0][0] : beside[1][0]];
     for (let k = 0; k < N; k++) if (on[k] && level[k] === to[0]) level[k] = to[1];
   }
   /** What is at least so many storeys high, every piece of it by itself: a wing may stand at an angle to the others. */

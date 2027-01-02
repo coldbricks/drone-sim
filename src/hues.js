@@ -45,10 +45,9 @@ export class Hues {
     for (const [k, d] of this.#known) if (d === dot) this.#known.delete(k);
     sides.scissorTest = target.scissorTest = true;
     [[1, 0], [0, 1], [-1, 0], [0, -1]].forEach(([u, v], i) => {
-      const out = u ? (u > 0 ? hi[0] : -lo[0]) : v > 0 ? hi[1] : -lo[1], deep = u ? hi[0] - lo[0] : hi[1] - lo[1], mid = u ? (lo[1] + hi[1]) / 2 : (lo[0] + hi[0]) / 2, wide = Math.max(1.5, (u ? hi[1] - lo[1] : hi[0] - lo[0]) / 2 - 0.5);
+      const out = u ? (u > 0 ? hi[0] : -lo[0]) : v > 0 ? hi[1] : -lo[1], deep = u ? hi[0] - lo[0] : hi[1] - lo[1], mid = u ? (lo[1] + hi[1]) / 2 : (lo[0] + hi[0]) / 2, wide = Math.max(1.5, Math.min(12, (u ? hi[1] - lo[1] : hi[0] - lo[0]) / 2 - 0.5)); // of a large one only a part of some floors, or its windows and its walls would be one gray
       const a = u * (out + 1.1) + (u ? 0 : mid), b = v * (out + 1.1) + (u ? mid : 0), dx = u * c + v * s, dz = -u * s + v * c; // a meter in front of that wall, and the way out of it
-      // of a tall one only some floors, or its windows and its walls would be one gray
-      cam.left = -wide; cam.right = wide; cam.bottom = high > 32 ? 0.4 * high : 0.5; cam.top = high > 32 ? cam.bottom + 22 : Math.max(1.6, high - 0.3); cam.near = 0; cam.far = 1.1 + 0.5 * deep;
+      cam.left = -wide; cam.right = wide; cam.bottom = high > 14 ? 0.4 * high : 0.5; cam.top = high > 14 ? cam.bottom + 8 : Math.max(1.6, high - 0.3); cam.near = 0; cam.far = 1.1 + 0.5 * deep;
       cam.updateProjectionMatrix();
       cam.matrixWorld.multiplyMatrices(frame, this.#m.set(dz, 0, dx, x + a * c + b * s, 0, 1, 0, y, -dx, 0, dz, z - a * s + b * c, 0, 0, 0, 1));
       cam.matrix.copy(cam.matrixWorld);

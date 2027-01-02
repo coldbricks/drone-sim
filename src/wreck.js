@@ -12,6 +12,7 @@ import { Fire } from './fire.js';
 import { Gush } from './gush.js';
 import { Spray } from './spray.js';
 import { SOUND } from './fleet.js';
+import { nudged } from './fitted.js';
 import { Gap, REACH as WIDEST } from './gap.js';
 import { MOST as TREES, REACH, RIM, bed, between2, deck, floor, footprints, hedge, holes, lined, plant, rim } from './grove.js';
 import { approach, lies, ramped, steps } from './doors.js';
@@ -33,7 +34,7 @@ import { Under, lift } from './under.js';
 import { like } from './landmarks.js';
 import { lines, paint, parked, tarmac } from './lots.js';
 import { readback } from './readback.js';
-import { RING, WIDE, crop, lines as spread2, net } from './bare.js';
+import { RING, TIGHT, WIDE, crop, lines as spread2, net } from './bare.js';
 import { apart, beside, cover, fringe, onto, within } from './real.js';
 import { rest } from './slices.js';
 import { MANY, SIZES } from './smash.wgsl.js';
@@ -929,10 +930,36 @@ export class Wreck {
     if (plan.own) return this.#like(plan);
     if (plan.kind === 'bridge') return this.#span(plan);
     if (plan.kind === 'tank') return this.#like(plan);
+    await this.#fits(plan);
     const home = plan.land && this.town.homes.get(plan.id);
     if (!home || home.plan !== plan || plan.way !== undefined) return;
     const next = this.town.near(home.x, home.z, home.r + 21).map((o) => o.home).filter((o) => o !== home), [x0, z0] = home.corner;
     plan.way = await (home.way ??= Promise.race([approach(home, plan, (x, z) => next.some((o) => Math.hypot(x0 + x - o.x, z0 + z - o.z) < o.r && within(o.out, x0 + x, z0 + z))).catch(() => null), new Promise((ok) => { setTimeout(ok, 700, null); })]));
+  }
+
+  /** So do the walls of a large building, see nudged() in fitted.js. Only then is nothing seen of ours that stands out in front of the picture when something breaks. It happens while the workshop waits, so it may not take long. */
+  async #fits(plan) {
+    const home = this.town.homes.get(plan.id);
+    if (this.world.open || plan.size < 250 || ['house', 'shed', 'church', 'canopy'].includes(plan.kind) || !home || home.plan !== plan || home.b.parts?.some((q) => q.to === null) || this.#lots.has(home.id)) return;
+    if (home.fits?.plan !== plan) home.fits = { plan, done: this.#walls(home, plan).catch((err) => console.warn('the walls of', plan.id, err.message)) };
+    await home.fits.done;
+  }
+  async #walls(home, plan) {
+    this.town.put(home);
+    const { x, z, out } = home, c = Math.cos(plan.turn), n = Math.sin(plan.turn), p = new Vector3(), q = new Vector3(), spot = (u, v, y) => p.set(x + u * c + v * n, y, z + v * c - u * n), end = performance.now() + 900;
+    const feet = out.map(([a, b]) => { const l = Math.hypot(a - x, b - z) || 1, at = this.world.hit(this.#out(p.set(a + 5 * (a - x) / l, 700, b + 5 * (b - z) / l)).clone(), DOWN, 1500, true); return at ? this.#in(at).y : null; }).filter((y) => y !== null).sort((a, b) => a - b);
+    if (feet.length < 3) return;
+    const foot = feet[Math.floor(0.3 * feet.length)], next = this.town.near(x, z, home.r + 8).map((o) => o.home).filter((o) => o !== home && o.out.length);
+    const far = (u, v, du, dv, y) => { const from = this.#out(spot(u, v, foot + y)).clone(), way = this.#out(spot(u + du, v + dv, foot + y), q).clone().sub(from).normalize(), at = this.world.hit(from, way, 12, true); return at ? at.distanceTo(from) : at; };
+    const free = (u, v) => { const { x: a, z: b } = spot(u, v, 0); return !next.some((o) => Math.hypot(a - o.x, b - o.z) < o.r + 1 && (within(o.out, a, b) || beside(o.out, a, b) < 1)); };
+    for (;;) { // the search trees of the map may still be on their way
+      const got = await nudged(plan, far, free, rest);
+      if (home.plan !== plan || this.#lots.has(home.id)) return;
+      if (got === undefined && performance.now() < end) { await new Promise((ok) => { setTimeout(ok, 60); }); continue; }
+      if (got !== undefined) plan.fit = true; // and nobody moves all of it after that, see #align()
+      if (got) { Object.assign(plan, got); home.frame = -1; this.town.put(home); }
+      return;
+    }
   }
 
   /** A landmark follows Google's picture of it, see like() in landmarks.js. */
@@ -2076,8 +2103,8 @@ export class Wreck {
     fringe(out, rim, grid, box, (i, j, u, v, far) => { if (!next[(j - box[1]) * w + i - box[0]]) list.push(i, j, u, v, far); });
     for (let q = 0; q < list.length; q += 5) {
       if (q % 640 === 0) { const r = rest(); if (r) await r; }
-      const u = list[q + 2], v = list[q + 3], key = square(list[q] >> 1, list[q + 1] >> 1);
-      let h = known.get(key); // the ground does not change within two feet
+      const u = list[q + 2], v = list[q + 3], key = square(list[q] >> 1, list[q + 1] >> 1), tight = !deep && list[q + 4] < TIGHT;
+      let h = tight ? this.#earth(u, v, 0, top, home) : known.get(key); // the ground does not change within two feet
       if (h === undefined) known.set(key, h = this.#earth(u, v, list[q + 4], top, home));
       all.push(list[q], list[q + 1], built.length ? ramped(built, u, v, h) : h, h, deep && below(deep, u - home.x, v - home.z)[1] ? 1 : 0);
     }
@@ -3430,7 +3457,7 @@ export class Wreck {
   }
 
   /** Has a house stand where Google's stands (see town.js). */
-  #align(home) { if (this.town.plan(home)?.own || home.plan?.kind === 'bridge') return null; const { raw, x, z, half } = this.#on(home.x, home.z)?.land ?? NONE, n = SIZES.grid; return this.town.align(home, (u, v) => { const i = Math.floor((u - x + half) / (2 * half) * n), j = Math.floor((v - z + half) / (2 * half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : raw[(n - 1 - j) * n + i]; return h > 0 ? h : null; }, raw); }
+  #align(home) { if (this.town.plan(home)?.own || home.plan?.fit || home.plan?.kind === 'bridge') return null; const { raw, x, z, half } = this.#on(home.x, home.z)?.land ?? NONE, n = SIZES.grid; return this.town.align(home, (u, v) => { const i = Math.floor((u - x + half) / (2 * half) * n), j = Math.floor((v - z + half) / (2 * half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : raw[(n - 1 - j) * n + i]; return h > 0 ? h : null; }, raw); }
 
   /** How high the ground is around a house. There are trees, cars and neighbors, so what counts is the lower part of what one finds. */
   #around(home, land) { // land: the ground at one of the places, or whichever counts there
