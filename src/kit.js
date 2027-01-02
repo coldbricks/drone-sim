@@ -6,6 +6,7 @@ import { TREES, grow } from './grow.js';
 
 export const MADE = { brick: 0, concrete: 1, wood: 2, steel: 3, plastic: 4, glass: 5, stone: 6, plaster: 7, sheet: 8 };
 export const WALL = 32768; // added to which sides of a piece are bare: it wears the color of the walls of its house, see hues.js
+export const FACE = 65536; // and this: it is a part of the outside of a building, and shows what Google's picture has there, see portraits.js
 export const LEAF = 9; // the crown of a tree, see grow.js, and what flies off it, see dust.js
 export const EARTH = 10, WATER = 11, OIL = 12, TAR = 13; // what flies out of a crater, out of a lake, out of a tank with a hole in it, and out of a crater in a road, see dust.js
 export const GOODS = ['sofa', 'bed', 'chair', 'shelf', 'fridge', 'bath', 'toilet', 'tv', 'dresser', 'desk', 'counter', 'table', 'car', 'suv', 'pickup', 'boxtruck', 'tractor', 'schoolbus', 'trailer',
@@ -100,7 +101,7 @@ export class Kit {
       const low = y + Math.round(g.y / dy) * dy, high = y + Math.round((g.y + g.h) / dy) * dy, b = 0.07, w = (g.w - b * (g.pane + 1)) / g.pane, up = g.up ?? Math.max(1, Math.round((high - low) / 1.3)), k = (high - low - 2 * b) / up, n = Math.ceil((high - low) / 2.6), l = (high - low - 2 * b) / n;
       for (let i = 0; i <= g.pane; i++) for (let j = 0; j < n; j++) put(g.at + i * (w + b), g.at + i * (w + b) + b, low + b + j * l, low + b + (j + 1) * l, t * 0.4, 0.1, { ...frame, out: 4 });
       for (const v of [low, high - b]) for (let i = 0; i < g.pane; i++) put(g.at + i * (w + b) + (i ? b / 2 : 0), g.at + (i + 1) * (w + b) + (i === g.pane - 1 ? b : b / 2), v, v + b, t * 0.4, 0.12, { ...frame, out: 4 });
-      for (let i = 0; i < g.pane; i++) for (let j = 0; j < up; j++) put(g.at + b + i * (w + b), g.at + (i + 1) * (w + b), low + b + j * k, low + b + (j + 1) * k, t * 0.4, 0.035, { m: glass, tint: g.tint });
+      for (let i = 0; i < g.pane; i++) for (let j = 0; j < up; j++) put(g.at + b + i * (w + b), g.at + (i + 1) * (w + b), low + b + j * k, low + b + (j + 1) * k, t * 0.4, 0.035, { m: glass, tint: g.tint, out: 4 });
     }
     return this;
   }

@@ -1,5 +1,6 @@
 // What really stands around here: outlines of houses from public lists (server.py asks OpenStreetMap and FEMA, a square kilometer at a time), in the
 // measure of the smashing. For every house it knows how it would be built (real.js), so the wrecking ball can open it.
+import { growing } from './canopy.js';
 import { land } from './doors.js';
 import { beside, survey, within } from './real.js';
 import { rest } from './slices.js';
@@ -52,7 +53,8 @@ export class Town {
   knows(x, z, reach = 0) { return this.#lists.some((l) => { const [a, b] = this.#spot(l); return !l.blind && Math.max(Math.abs(a - x), Math.abs(b - z)) < REACH - 4 - reach; }); } // the frame may lie a little turned there
 
   /** A list came. The newest one knows best what stands where it looked. */
-  #learn({ lat, lon }, { buildings, trees = [], lots = [], new: squares = [], later = false, missing = [] }, bridges, over) {
+  #learn({ lat, lon }, { buildings, trees: seen = [], lots = [], new: squares = [], later = false, missing = [] }, bridges, over) {
+    const trees = growing(seen, buildings);
     const dy = REACH / north, dx = REACH / east(lat), inside = ([x, y]) => Math.abs(y - lat) < dy && Math.abs(x - lon) < dx, better = [], homes = new Map();
     const broken = [...this.homes.values()].filter((h) => h.busy && h.b.kind !== 'bridge'), there = (b) => { if (!broken.length || this.homes.has(b.id)) return false; const n = b.ring.length, x = b.ring.reduce((s, p) => s + p[0], 0) / n, y = b.ring.reduce((s, p) => s + p[1], 0) / n; return broken.some((h) => Math.abs(h.b.ring[0][1] - y) < 0.004 && within(h.b.ring, x, y)); }; // the other list calls the same house something else, and it lies in ruins already
     for (const b of buildings) { if (there(b)) continue; const old = this.homes.get(b.id), now = old && !old.busy && ((b.scan && (!old.b.scan || (b.scan.g && !old.b.scan.g))) || (b.moved && !old.b.moved) || (b.kind === 'canopy' && old.b.kind !== 'canopy')); if (now) better.push(b.id); homes.set(b.id, old && !now ? old : this.#home(b)); } // what stands open already stays as it is

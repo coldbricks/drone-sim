@@ -53,6 +53,15 @@ test('a camera does not stand behind something, and not in a hill', () => {
   assert.ok(none.eye[1] > 10); // then from high up
 });
 
+test('what it is all about is on the side of the house the camera stands on', () => {
+  const house = (eye, p) => !(eye[2] > 0 && p[2] < 0), at = (o) => stand({ look: [0, 2, 0], far: 30, high: 1.7, want: Math.PI / 2, floor: () => 0, free: () => true, sweep: 24, ...o });
+  assert.ok(at({}).eye[2] > 25, 'where one wanted it');
+  const s = at({ hit: [0, 2, -6], sees: house });
+  assert.ok(s.eye[2] < 0, `${s.eye}`);
+  const a = angles(throwIt({ spot: [0, 3, -6], sees: house })), [e1, e2] = [a.street(12, 0).eye, a.above(14, 0).eye];
+  assert.ok(e1[2] <= 0 && e2[2] <= 0, `${e1} ${e2}`);
+});
+
 test('a meteor is seen from the street, a bomb from far enough away', () => {
   const m = angles(throwIt({ meteor: true, boom: 26, hero: (t) => { const s = Math.max(0, 11.7 - t); return [6 + 60 * s, 3 + 140 * s, 1]; } }));
   const c = m.along(10.5, 0);

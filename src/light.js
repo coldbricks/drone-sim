@@ -170,7 +170,7 @@ export const BLOCKS = /* glsl */`
     if (blockPlan.z == 0.) return 1.;
     vec2 at = (p.xz + n.xz * .06 - blockPlan.xy) * blockPlan.z, e = abs(at - .5);
     if (max(e.x, e.y) > .47) return 1.;
-    float y = p.y + n.y * .04 - blockPlan.w, shut = 0., all = 1e-3;
+    float y = max(0., p.y + n.y * .04 - blockPlan.w), shut = 0., all = 1e-3; // the map begins at the floor of the lowest one: a street that lies lower is no pit
     for (int i = 0; i < 12; i++) {
       float r = .25 + .3 * float(i), w; vec2 d = vec2(cos(2.4 * float(i)), sin(2.4 * float(i)));
       w = max(0., dot(n, normalize(vec3(d.x, .55, d.y))));
@@ -237,7 +237,7 @@ const FRAGMENT = /* glsl */`
   ${SNOW}
   ${STAINS}
   #ifdef BARE
-  uniform vec4 level; uniform float only, size; uniform highp sampler2D ground;
+  uniform vec4 level; uniform float only, size; uniform highp sampler2D ground; layout(location = 1) out highp vec4 sunny1; // how much sun was on it, for who asks (portraits.js)
   #endif
   vec3 clean(vec3 c) { vec3 v = veil * (1. - smoothstep(.25, .9, dot(c, LUMA))), d = c - v; return .5 * (d + sqrt(d * d + .18 * v * v)) * mix(white, vec3(1.), smoothstep(.55, .95, max(c.r, max(c.g, c.b)))); }
 
@@ -349,6 +349,7 @@ const FRAGMENT = /* glsl */`
     }
     #endif
     #ifdef BARE
+    if (only > 3.5) { if (!gl_FrontFacing) discard; gl_FragColor = layer < 0. ? vec4(0.) : vec4(sqrt(min(c * 3.14159265, vec3(1.))), max(1. - gl_FragCoord.z, .004)); sunny1 = vec4(layer < 0. ? 0. : hit * lit); return; }
     { float w = 1.; vec2 uv0 = vec2(gl_FragCoord.xy) / size; if (only > .5 && only < 1.5) { float y = texture(ground, uv0).r; w = y > 0. && abs(dot(p, level.xyz) + level.w + 5000. - y) < .45 ? 1. : 0.; } else if (only > 1.5 && only < 2.5) w = abs(n.y) < .55 ? 1. : 0.; gl_FragColor = layer < 0. ? vec4(0.) : vec4(only > .5 ? c * 3.14159265 : seen0, 1.) * w; return; } // trees keep the color of the photo: their light says more about them than about the sun
     #endif
     // the light it gets now
@@ -628,16 +629,16 @@ export class Light {
   dress(material) {
     if (material.userData.dressed || !material.isMeshStandardMaterial) return;
     material.userData.dressed = true;
-    const { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, markBall, soots, marked, cooling } = this.uniforms, own = material.userData.warm ??= { value: 0 };
+    const { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, markBall, soots, marked, cooling, sunLight } = this.uniforms, own = material.userData.warm ??= { value: 0 };
     material.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, markBall, soots, marked, cooling, own });
+      Object.assign(s.uniforms, { sunBox, sunDepth, shadeSize, shadeEye, blockBox, blockDepth, blockOn, blockTop, blockPlan, skyLight, lift, expose, flash, flashLight, lampAt, lampWay, lampLight, glowMap, glowBox, heatOn, warmth, outside, airSun, snow, marks, markBall, soots, marked, cooling, sunLight, own });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 inWorld;').replace('#include <project_vertex>', '#include <project_vertex>\nvec4 there = vec4(transformed, 1.);\n#ifdef USE_INSTANCING\nthere = instanceMatrix * there;\n#endif\ninWorld = (modelMatrix * there).xyz;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0., ownBlood = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${GLOW}\n${SH}\n${WARM}\n${SNOW}\n${STAINS}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nprecision highp sampler2DShadow;\nvarying vec3 inWorld; uniform mat4 sunBox[4]; uniform sampler2DShadow sunDepth; uniform vec3 skyLight[9]; uniform float lift, expose, own; uniform vec3 airSun, sunLight; float ownShut = 1., ownLit = 1., ownWarm = 0., ownSun = 0., ownSnow = 0., ownBlood = 0., ownHad = 0., ownStays = 0.; // what a surface knows about its own corners, how much of the warmth indoors it has, and what reaches it. ownHad: how much sun the map's picture had there, ownStays: how far that counts (portraits.js)\n${OPEN}\n${BLOCKS}\n${FLASH}\n${LAMP}\n${GLOW}\n${SH}\n${WARM}\n${SNOW}\n${STAINS}`)
         .replace('#include <lights_physical_fragment>', 'vec3 dirty1 = vec3(0.); if (touched(inWorld)) { dirty1 = stains(inWorld, inverseTransformDirection(normal, viewMatrix)) * vec3(mix(.4, 1., smoothstep(3., .8, inWorld.y - marks[0].y)), 1., 0.); diffuseColor.rgb = stained(diffuseColor.rgb, dirty1, 1.); }\n#include <lights_physical_fragment>')
-        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nfloat toSun = dot(outward, airSun);\nownSun = 0.; for (int k0 = 0; k0 < 2; k0++) { if (k0 > 0 || toSun <= 0.) break; ownSun = open(sunDepth, sunBox, inWorld, outward, .6, 0.) * blocks(inWorld, outward, .8) * ownLit; } directLight.color *= ownSun; ownSun *= max(0., toSun);'))
+        .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', '$&\nvec3 outward = inverseTransformDirection(normal, viewMatrix);\nfloat toSun = dot(outward, airSun);\nownSun = 0.; for (int k0 = 0; k0 < 2; k0++) { if (k0 > 0 || toSun <= 0.) break; ownSun = blocks(inWorld, outward, .8); ownHad *= ownSun; ownSun *= ownStays < 1. ? open(sunDepth, sunBox, inWorld, outward, .6, 0.) * ownLit * (1. - ownStays) : 0.; } directLight.color *= ownSun; ownSun = ownSun * max(0., toSun) + ownStays * ownHad;'))
         .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-          { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = roomy(inWorld, facing) * ownShut;
-            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + (flashed(inWorld, facing) + lit0(inWorld, facing) + glowing(inWorld, facing)) * expose * ownShut;
+          { vec3 facing = inverseTransformDirection(normal, viewMatrix), all = fromSky(skyLight, facing), luma = vec3(.2126, .7152, .0722); float free = mix(roomy(inWorld + facing * 1.3 * ownStays, facing), 1., .75 * ownStays) * ownShut; // in the map from above a wall is a step wide and would stand in its own way, and what falls down along it would be a roof over all that is below
+            irradiance = mix(all, dot(all, luma) * vec3(.97, 1., 1.05), .88) * lift * expose * free + (flashed(inWorld, facing) + lit0(inWorld, facing) + glowing(inWorld, facing)) * expose * ownShut + sunLight * expose * ownStays * ownHad; // whatever way its own small corners face
             radiance = mix(radiance, vec3(dot(radiance, luma)), .7 * material.roughness) * free; }`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>
           if (heatOn > .5) { vec3 facing1 = inverseTransformDirection(normal, viewMatrix); gl_FragColor = vec4(hidden(warm(ownSun, clamp(1. - dot(diffuseColor.rgb, vec3(.3333)) / .8, 0., 1.), .35, facing1.y, 1.) + own + dirty1.x * cooling + ownWarm * outside.x * .75 + ownBlood * (outside.x + 14.), length(vViewPosition)), 0., 0., gl_FragColor.a); }`);
@@ -645,7 +646,7 @@ export class Light {
     material.needsUpdate = true;
   }
 
-  /** Draws Google's tiles without any light: what the things themselves look like. only: 0 as they are in the picture, 1 what they are like without the light in there, and nothing that is not on the ground (a picture of heights), 2 the same, but only what stands upright, 3 the same with all there is. level: how to get from the scene to those. size: of the target. */
+  /** Draws Google's tiles without any light: what the things themselves look like. only: 0 as they are in the picture, 1 what they are like without the light in there, and nothing that is not on the ground (a picture of heights), 2 the same, but only what stands upright, 3 the same with all there is, 4 that as it goes into eight bits, and how close it is (portraits.js). level: how to get from the scene to those. size: of the target. */
   bare({ level, only = 0, ground = null, size }) {
     const m = this.naked ??= Object.assign(this.#material(this.map, { STACK: 1, BARE: 1 }), { side: DoubleSide }), u = m.uniforms;
     for (const [k, value] of Object.entries({ level, only, ground, size })) if (u[k]) u[k].value = value; else u[k] = { value };

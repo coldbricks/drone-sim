@@ -3,7 +3,7 @@
 import { outside } from './front.js';
 import { TREES, grow, packed } from './grow.js';
 import { kin } from './kin.js';
-import { MADE, PIECES, WALL, form, grove } from './kit.js';
+import { FACE, MADE, PIECES, WALL, form, grove } from './kit.js';
 import { lane } from './lane.js';
 import { LATER, Line } from './line.js';
 import { PLANS, RIDES } from './plans.js';
@@ -28,7 +28,7 @@ const plain = (shape) => shape?.kind === 'house' || shape?.kind === 'shed';
 /** What the picture needs to know of the blocks: four times four numbers each, see blocks.js. at: where they stand. shape: a real house, whose walls get the color they have in Google's picture. */
 function looks(blocks, at, shape = null) {
   const look = new Float32Array(blocks.length * 16);
-  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6) + (shape && outer(b, plain(shape)) ? WALL : 0), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0) + 1024 * (b.style ?? 0), b.tint ?? 0, b.style >= PIECES ? b.dye : b.innerTint ?? b.tint ?? 0], 16 * i));
+  blocks.forEach((b, i) => look.set([...b.s, b.m, ...(at ? at.subarray(8 * i, 8 * i + 3) : b.p), (b.bare ?? 63) + 64 * (b.out ?? 6) + (shape && outer(b, plain(shape)) ? WALL : 0) + (shape && (b.out === 4 || b.face) && !plain(shape) ? FACE : 0), ...(at ? at.subarray(8 * i + 4, 8 * i + 8) : b.q ?? [0, 0, 0, 1]), form(b), (b.skin ?? 0) + 32 * (b.inner ?? b.skin ?? 0) + 1024 * (b.style ?? 0), b.tint ?? 0, b.style >= PIECES ? b.dye : b.innerTint ?? b.tint ?? 0], 16 * i));
   return look;
 }
 

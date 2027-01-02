@@ -37,18 +37,19 @@ export async function plant(near, { raw, bare, house, reach = REACH, most = MOST
     const r0 = rest(2);
     if (r0) await r0;
     let { x: px, z: pz } = t;
-    const leaves = (x, z) => SPOTS.reduce((n, [c, d]) => n + ((over(x + 0.6 * c * t.r, z + 0.6 * d * t.r) ?? 0) > Math.max(1.2, 0.3 * t.h)), 0), slim = t.r < 2.6, far = slim ? 1.5 : leaves(px, pz) < 4 ? 3 : 0; // under how much of its crown there is one in the picture
+    const green = (u, v) => { const y = over(u, v); return y > 1.6 * t.h + 2 ? 0 : y; }; // so much higher than it is a wall, and not its crown
+    const leaves = (x, z) => SPOTS.reduce((n, [c, d]) => n + ((green(x + 0.6 * c * t.r, z + 0.6 * d * t.r) ?? 0) > Math.max(1.2, 0.3 * t.h)), 0), slim = t.r < 2.6, far = slim ? 1.5 : leaves(px, pz) < 4 ? 3 : 0; // under how much of its crown there is one in the picture
     if (far) { // a slim one stands right under its tip, and another one that is not where the lists have it a step beside that
       let good = -Infinity, u = 0, v = 0;
-      for (let b = -far; b <= far; b += far / 3) for (let a = -far; a <= far; a += far / 3) { const m = SPOTS.reduce((s, [c, d]) => s + Math.min(1.1 * t.h, over(px + a + 0.6 * c * t.r, pz + b + 0.6 * d * t.r) ?? -9), 0) / 5 - 0.5 * Math.hypot(a, b); if (m > good) { good = m; u = a; v = b; } }
+      for (let b = -far; b <= far; b += far / 3) for (let a = -far; a <= far; a += far / 3) { const m = SPOTS.reduce((s, [c, d]) => s + Math.min(1.1 * t.h, green(px + a + 0.6 * c * t.r, pz + b + 0.6 * d * t.r) ?? -9), 0) / 5 - 0.5 * Math.hypot(a, b); if (m > good) { good = m; u = a; v = b; } }
       px += u;
       pz += v;
       if (!slim && (leaves(px, pz) < 3 || [...out, ...near].some((o) => o !== t && Math.hypot(o.x - px, o.z - pz) < 1.1 * Math.max(o.r, t.r)))) continue; // it is not there anymore, only the ones next to it
     }
     const y = bare(px, pz);
     if (y === null || house.is(px, pz, 0.3) || out.some((o) => Math.hypot(o.x - px, o.z - pz) < 0.8)) continue; // it is a part of a house, or stands there already
-    const top = Math.max(...SPOTS.map(([a, b]) => over(px + 0.7 * a * t.r, pz + 0.7 * b * t.r) ?? 0));
-    if (top < Math.max(1.8, 0.45 * t.h)) continue; // it is not there anymore
+    const crown = SPOTS.map(([a, b]) => green(px + 0.7 * a * t.r, pz + 0.7 * b * t.r) ?? 0), top = Math.max(...crown), least = Math.max(1.8, 0.45 * t.h);
+    if (crown.filter((y) => y > least).length < 3) continue; // it is not there anymore, or it was the edge of a wall: that is high on one side only
     const h = between(top, 0.75 * t.h, 1.35 * t.h), r = between(t.r, 0.12 * h, 0.75 * h);
     out.push({ ...fitting({ kind: KINDS[t.kind], h, r }, luck(px, pz)), x: px, y, z: pz, turn: 2 * Math.PI * luck(px, pz, 1), dye: SEEN, h, r });
   }
@@ -63,7 +64,11 @@ const some = (list, of = (v) => v) => { const k = Math.ceil(list.length / 6000) 
 export async function footprints({ raw, bare, x: x0, z: z0, half }, homes, trees = []) {
   const n = Math.sqrt(raw.length), cell = 2 * half / n, mask = new Uint8Array(n * n), WIDE = Math.round(1.5 / cell), SMALL = Math.round(1 / cell), col = (v, m) => Math.max(WIDE, Math.min(n - 1 - WIDE, Math.floor((v - m + half) / cell)));
   const tips = new Uint8Array(n * n); // the tops of the crowns: they are flat as well
-  for (const { x, z, r } of trees) { const R = 0.55 * r; for (let j = col(z - R, z0); j <= col(z + R, z0); j++) for (let i = col(x - R, x0); i <= col(x + R, x0); i++) if (Math.hypot(x0 - half + (i + 0.5) * cell - x, z0 - half + (j + 0.5) * cell - z) < R) tips[(n - 1 - j) * n + i] = 1; }
+  const straight = (x, z, R) => { const at = (u, v) => raw[(n - 1 - col(v, z0)) * n + col(u, x0)]; for (let k = 0; k < 12; k++) { const a = Math.cos(k * Math.PI / 12) * R, b = Math.sin(k * Math.PI / 12) * R, [l, m, c, p, q] = [-1, -0.5, 0, 0.5, 1].map((t) => at(x + t * a, z + t * b)); if (c > 0 && Math.abs(l + q - 2 * c) < 0.3 && Math.abs(m + p - 2 * c) < 0.25 && Math.abs(l + c - 2 * m) < 0.25) return true; } return false; };
+  for (const { x, z, r } of trees) {
+    if (homes.some((out) => within(out, x, z) || beside(out, x, z) < ROOM) && straight(x, z, Math.max(2, 0.8 * r))) continue; // but a crown has no straight lines: the laser takes the corner of a house, a porch or its columns for a tree now and then
+    const R = 0.55 * r; for (let j = col(z - R, z0); j <= col(z + R, z0); j++) for (let i = col(x - R, x0); i <= col(x + R, x0); i++) if (Math.hypot(x0 - half + (i + 0.5) * cell - x, z0 - half + (j + 0.5) * cell - z) < R) tips[(n - 1 - j) * n + i] = 1;
+  }
   const lies = (o, R, floor, [h, a, b]) => { for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) { const q = o + v * n + u; if (raw[q] > floor && Math.abs(raw[q] - h - a * u - b * v) < 0.3) mask[q] = 2; } };
   const over = async (x1, z1, x2, z2, step, f) => { let k = 0; for (let j = col(z1, z0); j <= col(z2, z0); j += step) for (let i = col(x1, x0); i <= col(x2, x0); i += step) { if (k++ % 64 === 0) { const r = rest(2); if (r) await r; } f((n - 1 - j) * n + i, x0 - half + (i + 0.5) * cell, z0 - half + (j + 0.5) * cell, i, j); } };
   for (const out of homes) {
@@ -120,14 +125,15 @@ export function deck(raw, n, at, { x, z, r }, ground) {
 }
 
 /** Where Google's picture has to go: under the crowns, and around them as far as the same wax goes on. cells: from Gap.rounds. house: see footprints. Gives the columns for Gap.column, each from what height on: down into the ground, or next to
- *  a house from a meter above its roof. foreign(x, z): what is closer to a tree that stays Google's stays with it. */
-export async function holes(cells, { raw, bare, house, foreign = () => false, own = false }) { // own: this map has a ground of its own under its trees, and that stays
+ *  a house from a meter above its roof. foreign(x, z): what is closer to a tree that stays Google's stays with it. most(x, z): what is higher than that is no tree, but a wall nobody has on a list. */
+export async function holes(cells, { raw, bare, house, foreign = () => false, most = () => Infinity, own = false }) { // own: this map has a ground of its own under its trees, and that stays
   const list = [], at = new Map(cells.map((c) => [`${c.i},${c.k}`, c])), queue = cells.filter((c) => c.far < 0.7), known = new Set(queue);
   for (let q = 0; q < queue.length; q++) {
     if (q % 16 === 0) { const r = rest(2); if (r) await r; }
     if (queue[q].far > 0.3 && foreign(queue[q].x, queue[q].z)) continue;
     if (queue[q].far > 0.7 && house.top(queue[q].x, queue[q].z, Math.min(RIM, queue[q].far + 0.4)) !== null) continue; // a bush that has grown together with a wall: behind it Google has none, and one would look into the house
     const { i, k, x, z, far } = queue[q], high = Math.max(...EDGE.map(([a, b]) => raw(x + a, z + b) ?? -Infinity)), y = bare(x, z), h = raw(x, z), roof = house.top(x, z, 1.05); // half a cell and the soft rim of the hole: the wall next to it stays whole
+    if (high > most(x, z)) continue;
     if (roof !== null) { if (far < 0.7 && high > roof + 1.2) list.push(i, k, 255, roof + 1); } else if (y !== null && h !== null && (far < 0.7 || high > y + 0.45)) list.push(i, k, 255, own ? y + 0.35 : Math.min(y, h) - 0.6);
     if (far > 0.7 && !(roof === null && y !== null && h > y + 0.45)) continue; // the wax ends here
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = at.get(`${i + a},${k + b}`); if (c && !known.has(c)) { known.add(c); queue.push(c); } }
@@ -180,6 +186,7 @@ export function hedge(edges) {
   return { position: new Float32Array(position), leaf: new Float32Array(leaf), index };
 }
 
+const STEEP = 1.2; // so much higher at most is the ground a meter on
 /** The ground under them, where Google has none: a net over all the cells that are gone and one more around them. cells: [x, z] of their corners, a meter each. Gives { position, index, spots: [[x, z] of every corner] }. */
 export async function bed(cells, { raw, bare, house = null }, under = 0) {
   const at = new Map(), spots = [], index = [], all = new Set(cells.map(([x, z]) => `${x},${z}`)), open = [...all];
@@ -212,6 +219,12 @@ export async function bed(cells, { raw, bare, house = null }, under = 0) {
   for (let round = 0; round < 14 && high.some(Number.isNaN); round++) { // under a wall it goes on as it was next to it
     const was = high.slice();
     spots.forEach(([x, z], i) => { if (!Number.isNaN(was[i])) return; const near = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].map(([a, b]) => was[at.get(`${x + a},${z + b}`)]).filter((v) => v !== undefined && !Number.isNaN(v)); if (near.length) high[i] = near.reduce((a, b) => a + b, 0) / near.length; });
+  }
+  const next = Int32Array.from(spots.flatMap(([x, z]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => at.get(`${x + a},${z + b}`) ?? -1)));
+  for (let more = true, round = 0; more && round < 30; round++) { // and it climbs no wall: a porch nobody has on a list is no hill
+    more = false;
+    for (let i = 0; i < high.length; i++) for (let k = 4 * i; k < 4 * i + 4; k++) { const j = next[k]; if (j >= 0 && high[i] > high[j] + STEEP + 1e-3) { high[i] = high[j] + STEEP; more = true; } }
+    const r = rest(2); if (r) await r;
   }
   const usual = high.find((v) => !Number.isNaN(v)) ?? 0, position = new Float32Array(3 * spots.length);
   spots.forEach(([x, z], i) => position.set([x, (Number.isNaN(high[i]) ? usual : high[i]) - 0.05, z], 3 * i));

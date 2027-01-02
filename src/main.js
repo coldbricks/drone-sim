@@ -89,6 +89,7 @@ const renderer = (() => {
 })();
 sparing(renderer);
 corners(renderer.getContext());
+renderer.capabilities.maxTextures = renderer.getContext().getParameter(WebGL2RenderingContext.MAX_COMBINED_TEXTURE_IMAGE_UNITS); // three.js counts the textures of both halves of a shader against what one half may have, and writes a warning every time
 renderer.debug.checkShaderErrors = typeof DEV !== 'undefined'; // asking for that takes ten milliseconds for every one of them, in the picture that needs it first
 const card = drawn(cardOf(renderer.getContext())), strong = strongCard(card); // what has room for finer shadows and more of the city
 const pace = new Pace(), timer = new Timer(renderer.getContext()), awake = new Awake();

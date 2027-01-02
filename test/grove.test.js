@@ -7,7 +7,7 @@ import { RIM, bed, between2, deck, footprints, hedge, holes, lined, plant, rim }
 const HOUSE = [[-6, 5], [6, 5], [6, -5], [-6, -5]], lump = (x, z, n) => 0.45 * Math.sin(2.3 * x + n) * Math.cos(1.9 * z - n);
 /** Google's picture of a lawn on a slope with a house, an extension of it nobody has on a list, and waxy trees that lie half a meter beside the ones of the scan. */
 const ground = (x) => 0.05 * x;
-async function world(trees, roof = (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5 ? 7 - 0.5 * Math.abs(z) : x >= 6 && x < 9.5 && z > -4 && z < 0 ? 4.5 + 0.25 * z + 0.5 : 0)) {
+async function world(trees, roof = (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5 ? 7 - 0.5 * Math.abs(z) : x >= 6 && x < 9.5 && z > -4 && z < 0 ? 4.5 + 0.25 * z + 0.5 : 0), listed = trees) {
   const n = 512, half = 64, cell = 2 * half / n, raw = new Float32Array(n * n), bare = new Float32Array(n * n), land = { raw, bare, x: 0, z: 0, half };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = (i + 0.5) * cell - half, z = (j + 0.5) * cell - half, o = (n - 1 - j) * n + i;
@@ -18,7 +18,7 @@ async function world(trees, roof = (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5
   }
   const pick = (px) => (x, z) => { const i = Math.floor((x + half) / cell), j = Math.floor((z + half) / cell), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : px[(n - 1 - j) * n + i]; return h > 0 ? h - 5000 : null; };
   const here = { raw: pick(raw), bare: pick(bare) };
-  return { ...here, house: await footprints(land, [HOUSE], await lined(trees, 0, 0, here)) };
+  return { ...here, house: await footprints(land, [HOUSE], listed === trees ? await lined(trees, 0, 0, here) : listed) };
 }
 const tree = (x, z, h, r, kind = 0) => ({ x, z, h, r, base: 0.2 * h, kind });
 
@@ -34,6 +34,36 @@ test('the edge of a roof is no tree, a slim one right beside the wall is', async
   const eave = await world([], (x, z) => (Math.abs(x) < 7.4 && Math.abs(z) < 5 ? 5 : 0)), slim = [tree(7.4, 3, 9, 1)], w = await world(slim);
   assert.equal((await plant([{ ...tree(6.8, 3, 4.6, 1), far: 7 }], eave)).length, 0);
   assert.equal((await plant(await lined(slim, 0, 0, w), w)).length, 1);
+});
+
+test('the corner of a flat roof stays a roof, also where the laser took it for a tree, and a wall is high on one side only', async () => {
+  const roof = (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5 ? 9 : x >= 6 && x < 12 && Math.abs(z) < 5 ? 8 : 0), w = await world([tree(0, 14, 9, 3)], roof);
+  assert.ok(!w.house.is(0.7, 14), 'a crown is none');
+  const wrong = tree(9, 0, 8, 3), again = await world([], roof, [wrong]);
+  assert.ok(again.house.is(9, 0));
+  assert.equal((await plant([{ ...wrong, far: 9 }], again)).length, 0);
+  assert.equal((await plant([{ ...tree(12.1, 0, 8, 1.6), far: 12 }], again)).length, 0);
+  const gable = (x, z) => (Math.abs(x) < 6 && Math.abs(z) < 5 ? 9 : x >= 6 && x < 9 && Math.abs(z) < 5 ? 8 - 0.6 * Math.abs(z) : 0), porch = tree(7.6, 2.4, 7, 2.2), front = await world([], gable, [porch]);
+  assert.equal((await plant([{ ...porch, far: 8 }], front)).length, 0, 'the gable over a porch is no crown');
+});
+
+test('a tree next to a high wall nobody has on a list stays beside it, and its hole leaves the wall alone', async () => {
+  const wall = (x, z) => (x > 20 && x < 34 && Math.abs(z) < 12 ? 38 : 0), t = tree(17, 0, 7.3, 2.3), none = await world([], wall), w = await world([t], wall);
+  assert.equal((await plant([{ ...t, x: 19, far: 19 }], none)).length, 0, 'the wall is not its crown');
+  const list = await plant(await lined([t], 0, 0, w), w);
+  assert.equal(list.length, 1);
+  assert.ok(list[0].x < 19.2 && list[0].h < 10, `${list[0].x} ${list[0].h}`);
+  const cells = []; for (let i = 10; i < 26; i++) for (let k = -6; k < 6; k++) cells.push({ i, k, x: i + 0.5, z: k + 0.5, far: Math.max(0, Math.hypot(i + 0.5 - list[0].x, k + 0.5 - list[0].z) - list[0].r) });
+  const cut = await holes(cells, { ...w, most: () => list[0].y + list[0].h + 4 });
+  assert.ok(cut.length > 20);
+  for (let q = 0; q < cut.length; q += 4) assert.ok(cut[q] < 20, `cut at ${cut[q]}`);
+});
+
+test('the ground under them does not climb a wall', async () => {
+  const cells = []; for (let x = 0; x < 9; x++) for (let z = 0; z < 6; z++) cells.push([x, z]);
+  const { position, spots } = await bed(cells, { raw: () => 12, bare: (x) => (x > 6 ? 9 : 0.1 * x) }), at = (x) => position[3 * spots.findIndex(([u, v]) => u === x && v === 3) + 1];
+  assert.ok(Math.abs(at(3) - 0.25) < 0.06, `${at(3)}`);
+  for (let x = 1; x < 10; x++) assert.ok(at(x) - at(x - 1) < 1.25, `${x}: ${at(x - 1)} ${at(x)}`);
 });
 
 test('the real outline of a house comes from the picture: shifted, with an extension, and without the trees that touch it', async () => {

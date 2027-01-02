@@ -3,6 +3,7 @@
 import { mast } from './masts.js';
 import { called, headline, spent } from './newscast.js';
 import { PLANS } from './plans.js';
+import { beside, within } from './real.js';
 import { Vector3 } from 'three';
 import { Flown, LONGEST, angles, direct, straight } from './shots.js';
 import { star } from './stars.js';
@@ -125,9 +126,10 @@ export class Replay {
     const size = own ? Math.min(60, own.size) : 5, tall = own?.tall ?? 4, mid = own ? [own.at[0], own.at[1] + 0.42 * tall, own.at[2]] : [...spot];
     const crowns = tape.cast.filter((c) => c.item.trees).flatMap((c) => c.item.trees), others = all.filter((b) => !b.home && b !== own), scene = (p) => wreck.spot(p);
     const floor = (x, z) => { const p = scene([x, spot[1], z]), y = world.floorAt(p.x, p.z); return y === null || y === undefined ? null : wreck.onTape(_w.set(p.x, y, p.z)).y; };
-    const free = (eye, look) => { // Google's world may only be in the way where the building itself stands, and nothing of ours
+    const edge = own?.home?.out?.map(([x, z]) => [x - own.home.x + own.at[0], z - own.home.z + own.at[2]]) ?? [], its = (x, z) => (edge.length > 2 ? within(edge, x, z) || beside(edge, x, z) < 3 : Math.hypot(x - mid[0], z - mid[2]) <= size + 2.5);
+    const free = (eye, look) => { // Google's world may only be in the way where the building itself stands, not where its neighbors do, and nothing of ours
       const a = scene(eye), b = scene(look), l = a.distanceTo(b), h = world.hit(a, _v.copy(b).sub(a).divideScalar(l).clone(), l), at = h && wreck.onTape(h, _w);
-      if (at && Math.hypot(at.x - mid[0], at.z - mid[2]) > size + 2.5 && Math.hypot(at.x - look[0], at.z - look[2]) > 2.5) return false;
+      if (at && !its(at.x, at.z) && Math.hypot(at.x - look[0], at.z - look[2]) > 2.5) return false;
       const e = new Vector3(...eye), f = new Vector3(...look);
       if (crowns.some((t) => { // nobody looks out of a tree, or through the thick of one
         if (Math.hypot(e.x - t.x, e.z - t.z) < t.r + 2 && e.y > t.y + 0.1 * t.h && e.y < t.y + t.h + 1.5) return true;
@@ -136,8 +138,9 @@ export class Replay {
       })) return false;
       return !others.some((o) => { const y = inside(e, f, { x: o.at[0], z: o.at[2] }, 0.8 * o.size); return y !== null && y < o.at[1] + o.tall; });
     };
+    const sees = (eye, p) => { const a = scene(eye), b = scene(p), l = a.distanceTo(b); return l < 6 || !world.hit(a, _v.copy(b).sub(a).divideScalar(l).clone(), l - 5); };
     const from = tape.where(take.from, take), tower = own?.prop ? mast(own.name) : null, falls = tower ? tape.stops(take, tape.cast.find((c) => c.item === own).first + own.peak) : null;
-    return { what: own ? called(own.home ? { name: own.home.b?.name, kind: own.home.b?.kind, plan: own.home.plan?.kind } : tower ? { kind: { pole: 'cell tower', stack: 'smokestack' }[tower.kind] ?? 'radio tower' } : own.prop ? { kind: 'street corner' } : own.car ? { kind: 'parked car' } : { kind: PLANS[own.kind]?.name }) : 'QUIET STREET', star: take.star === undefined || take.to === Infinity ? (take.star = star(tape, take)) : take.star, from: take.from, lead: take.lead, hit, calm: Math.max(take.from + 1, Math.min(Math.max(about.calm, falls === null ? 0 : falls + 1.8), (hit ?? take.from) + (tower ? 24 : 14))), spot, mid, size, tall, hero: hero?.at ?? null, drone, meteor, boom, eye: from ? from.slice(EYE, EYE + 3) : null, floor, free };
+    return { what: own ? called(own.home ? { name: own.home.b?.name, kind: own.home.b?.kind, plan: own.home.plan?.kind } : tower ? { kind: { pole: 'cell tower', stack: 'smokestack' }[tower.kind] ?? 'radio tower' } : own.prop ? { kind: 'street corner' } : own.car ? { kind: 'parked car' } : { kind: PLANS[own.kind]?.name }) : 'QUIET STREET', star: take.star === undefined || take.to === Infinity ? (take.star = star(tape, take)) : take.star, from: take.from, lead: take.lead, hit, calm: Math.max(take.from + 1, Math.min(Math.max(about.calm, falls === null ? 0 : falls + 1.8), (hit ?? take.from) + (tower ? 24 : 14))), spot, mid, size, tall, hero: hero?.at ?? null, drone, meteor, boom, eye: from ? from.slice(EYE, EYE + 3) : null, floor, free, sees };
   }
 
   /** How long this shot goes on, in seconds. */

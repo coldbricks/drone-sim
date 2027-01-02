@@ -4,7 +4,8 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Data3DTexture, DataTexture, DoubleSide, DynamicDrawUsage, FloatType, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshStandardMaterial, NearestFilter, RedFormat, RepeatWrapping, RGBAFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { GAP_AT } from './gap.js';
 import { Goods } from './goods.js';
-import { LEAF, MADE, PIECES, SIGNS, SKIN, WALL } from './kit.js';
+import { FACE, LEAF, MADE, PIECES, SIGNS, SKIN, WALL } from './kit.js';
+import { LIKE } from './portraits.js';
 import { PHOTO } from './skins.js';
 import { MANY, SIZES } from './smash.wgsl.js';
 
@@ -166,7 +167,7 @@ const PLACE = /* glsl */`
   void behind(inout vec4 clip, vec3 seen, float veil) { if (veil > 0.) { float z = seen.z * (1. + 1.8 * veil / length(seen)); clip.z = (projectionMatrix[2].z * z + projectionMatrix[3].z) / -z * clip.w; } }`;
 
 const PAINT = /* glsl */`
-  uniform sampler2D signs; uniform highp sampler3D chances;
+  uniform sampler2D signs; uniform highp sampler3D chances; uniform float more9; /* what three.js takes off for the gloss of a surface */ uniform vec3 photoSun, photoSunLight, photoSkyLight[9];
   varying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent, vPower; uniform float atHome; vec3 ownGlow = vec3(0.); // light of its own
   vec3 spinF(vec4 q, vec3 v) { vec3 t = 2. * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
   float dice2(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -180,15 +181,17 @@ const PAINT = /* glsl */`
     return e;
   }
   ${PHOTO}
+  ${LIKE}
   /** The color of the light in a room, and how bright it is: one: of this one, all: of the whole house. */
   vec3 lamplight(float one, float all) { float t = mix(one, all, .5); return mix(vec3(1., .57, .24), mix(vec3(1., .74, .43), vec3(.92, .96, 1.), smoothstep(.72, .95, t)), smoothstep(.15, .7, t)) * (.35 + .65 * fract(one * 17.3)); }
-  /** The windows of a tall house, one storey of it: x and y from the lower left corner of the piece, eye: the way to the eye as the piece sees it. Behind the glass there are rooms, as deep as they look. style: 0 between fins, 1 in rows, 2 one by one, 3 all glass. */
-  Skin windows(Skin s, inout vec3 lean, bool out0, int style, float x, float y, vec3 eye, float px, vec3 P, float hurt) {
+  /** The windows of a tall house, one storey of it: x and y from the lower left corner of the piece, eye: the way to the eye as the piece sees it. Behind the glass there are rooms, as deep as they look. style: 0 between fins, 1 in rows, 2 one by one, 3 all glass. gloom: where the picture of the building has a window, see portraits.js, below 0 without one. */
+  Skin windows(Skin s, inout vec3 lean, bool out0, int style, float x, float y, vec3 eye, float px, vec3 P, float hurt, float gloom) {
     float bay = style == 2 ? 2.8 : 1.5, n = max(1., floor(vSize.x / bay + .5)), w = vSize.x / n, i = min(floor(x / w), n - 1.), u = x - i * w, high = vSize.y;
     float jamb = style == 0 ? .25 * w : style == 2 ? .27 * w : .03, foot = style == 0 ? -9. : style == 3 ? .85 : .95, head = style == 0 ? -9. : style == 3 ? .35 : max(.5, high - foot - 1.75), rail = style == 0 ? min(y - .55, high - .3 - y) : 9.; // between fins the glass runs on from floor to floor, with a dark band where the floor is
     float d = min(min(u - jamb, w - jamb - u), min(y - foot, high - head - y)), hole = smoothstep(-px, px, d), pane = smoothstep(-px, px, min(d, rail) - .05), deep = style == 3 || style == 1 ? .06 : .3;
     #ifdef HOLES
-    if (min(d, rail) > .05 + .5 * grain(P * vec3(3.1) + 40.) * grain(P * 9.) + .4 * (1. - smoothstep(.1, .5, hurt))) discard; // the panes are gone, but for some shards in the frame
+    float left = grain(P * vec3(3.1) + 40.) * grain(P * 9.), whole2 = 1. - smoothstep(.1, .5, hurt);
+    if (gloom < 0. || style == 3 ? min(d, rail) > .05 + .5 * left + .4 * whole2 : gloom > .3 + .6 * left + .6 * whole2) discard; // the panes are gone, but for some shards in the frame
     #endif
     if (style == 0 || style == 2) s.color *= 1. - .3 * smoothstep(.09, 0., -d) * (1. - hole); // the edge of the wall around it
     if (hole <= 0.) return s;
@@ -242,7 +245,7 @@ export class Blocks {
     this.kin = numbers(1);
     this.signs = lettering();
     this.chances = chances;
-    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, kin: { value: this.kin }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, paints: { value: new Array(SITES).fill(-1) }, hues: { value: null }, veiled: { value: new Array(SITES).fill(0) }, homes: { value: new Array(SITES).fill(1) }, atHome: { value: 0 }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
+    const u = this.uniforms = { poseA: { value: this.older }, poseB: { value: this.newer }, look: { value: this.look }, kin: { value: this.kin }, chances: { value: this.chances }, between: { value: 1 }, clock: { value: 0 }, sites: { value: Array.from({ length: SITES }, () => new Vector4()) }, paints: { value: new Array(SITES).fill(-1) }, hues: { value: null }, portraits: { value: null }, portraitSun: { value: null }, frames: { value: null }, more9: { value: 1.075 }, ...Object.fromEntries(['photoSun', 'photoSunLight', 'photoSkyLight'].map((k) => [k, light.uniforms[k]])), veiled: { value: new Array(SITES).fill(0) }, homes: { value: new Array(SITES).fill(1) }, atHome: { value: 0 }, ...gap, eyeAt: { value: new Vector3() }, births: { value: Array.from({ length: SITES }, () => new Vector2(-99, 0)) } };
     this.painted = { ...u, ...skins.uniforms, signs: { value: this.signs } };
     // boxes that are whole, torn ones from close by, from the middle and from far away, round ones, glass, the concrete under it all, and the steel in what broke
     const who = (n, from = null) => { const a = new InstancedBufferAttribute(from ?? new Float32Array(n), 1); a.setUsage(DynamicDrawUsage); return a; }, some = (shape, list) => { const g = new InstancedBufferGeometry().copy(shape); g.setAttribute('who', list); g.instanceCount = 0; return g; };
@@ -298,9 +301,9 @@ export class Blocks {
     m.onBeforeCompile = (s) => {
       dressed(s);
       Object.assign(s.uniforms, this.painted);
-      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent, vPower; uniform float paints[${SITES}], homes[${SITES}]; uniform sampler2D hues;`)
-        .replace('#include <beginnormal_vertex>', 'Placed it = bowed(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vBent = it.bent; vWho = who; vPower = homes[slot(it.paint.x)] * (1. - smoothstep(.1, .4, it.away));vWall = vec4(0.);
-          if ((int(it.rest.w) & ${WALL}) != 0) { float hue0 = paints[slot(it.paint.x)]; if (hue0 >= 0.) vWall = texelFetch(hues, ivec2(int(hue0), 0), 0); } // the color it has in Google's picture, see hues.js
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${PLACE}\nvarying vec3 inBlock, inPlain, axisX, axisY, axisZ; flat varying vec4 vSize, vRest, vRestQ, vPaint, vWall; flat varying float vHurt, vWho, vBent, vPower, vLike; uniform float paints[${SITES}], homes[${SITES}]; uniform sampler2D hues;`)
+        .replace('#include <beginnormal_vertex>', 'Placed it = bowed(position); vec3 objectNormal = vec3(0., 1., 0.);').replace('#include <begin_vertex>', `vec3 transformed = it.at; inBlock = it.local; inPlain = it.plain; vSize = it.size; vRest = it.rest; vRestQ = it.restQ; vPaint = it.paint; vHurt = it.hurt; vBent = it.bent; vWho = who; vPower = homes[slot(it.paint.x)] * (1. - smoothstep(.1, .4, it.away)); vWall = vec4(0.); float hue0 = paints[slot(it.paint.x)]; vLike = hue0 + .99 * min(it.away * 2., 1.); // and how far it is from its place
+          if ((int(it.rest.w) & ${WALL}) != 0) { if (hue0 >= 0.) vWall = texelFetch(hues, ivec2(int(hue0), 0), 0); } // the color it has in Google's picture, see hues.js
           mat3 seen = mat3(viewMatrix) * mat3(modelMatrix); axisX = seen * spin(it.q, vec3(1., 0., 0.)); axisY = seen * spin(it.q, vec3(0., 1., 0.)); axisZ = seen * spin(it.q, vec3(0., 0., 1.));`).replace('#include <project_vertex>', '#include <project_vertex>\nbehind(gl_Position, mvPosition.xyz, it.veil);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PAINT}`)
         .replace('#include <color_fragment>', `
@@ -319,7 +322,7 @@ export class Blocks {
           }
           int made0 = int(vSize.w + .5), side = drum ? 4 : most.x > .5 ? (face.x > 0. ? 0 : 1) : most.y > .5 ? (face.y > 0. ? 2 : 3) : (face.z > 0. ? 4 : 5), bits = int(vRest.w), outer = (bits >> 6) & 7;
           vec3 P = vRest.xyz + spinF(vRestQ, inBlock), N = spinF(vRestQ, way), dPx = dFdx(P), dPy = dFdy(P), rim = max(half0 - abs(inPlain), 0.) + most * 9.;
-          bool whole = flatSide && ((bits >> side) & 1) == 1, first = outer == 6 || side == outer; int both = int(vPaint.y), skin = whole ? (first ? both & 31 : (both >> 5) & 31) : 0; vec3 tint = whole && first ? vWall.a > .5 ? vWall.rgb : hex(vPaint.z) : hex(vPaint.w);
+          bool whole = flatSide && ((bits >> side) & 1) == 1, first = outer == 6 || side == outer; int both = int(vPaint.y), skin0 = both & 31, skin = whole ? (first ? skin0 : (both >> 5) & 31) : 0; vec3 tint = whole && first ? vWall.a > .5 ? vWall.rgb : hex(vPaint.z) : hex(vPaint.w);
           // the eye and the sun as the surface sees them
           vec3 eye0 = spinF(vRestQ, look1), sun0 = vec3(0.);
           #if NUM_DIR_LIGHTS > 0
@@ -331,6 +334,15 @@ export class Blocks {
           vec3 eyeT = vec3(dot(eye0, U), dot(eye0, V), max(dot(eye0, N), .001)), sunT = vec3(dot(sun0, U), dot(sun0, V), dot(sun0, N));
           float big = grain(P * .7), wide0 = grain(P * vec3(.21, .13, .21) + 9.), mid = mix(grain(P * 9.), .5, smoothstep(.04, .11, px)), old = grain(vec3(P.x * 3.1, P.y * .33, P.z * 3.1));
           int k = P_FORMED; float much = 0., deep = 1., glossy = 1.; vec3 light0 = vec3(1.); Skin worn;
+          // the outside of a building is what Google's picture has there, wherever this piece has gone since. Burnt ones are black
+          bool inner9 = whole && skin0 == 27 && side == (outer ^ 1); float gloom = 0., fine9 = 1.; vec2 shine9 = vec2(0.); vec4 like = vec4(0.);
+          for (int k9 = 0; k9 < 2; k9++) { if (k9 > 0 || vLike < 0. || !whole || vPaint.z == 1380879. || !(inner9 || (bits & ${FACE}) != 0 || first && ((bits & ${WALL}) != 0 || N.y > .5 && (skin == 4 || skin == 7 || skin == 9 || skin == 11 || skin == 22)))) break; like = portrait(P + min(float(k9), 0.), inner9 ? -N : N, dPx, dPy, gloom, shine9); }
+          bool blind9 = like.a < 0.; like.a = max(like.a, 0.); float shard = like.a > .5 ? gloom : -1.; if (inner9) like = vec4(0.); // blind: a wall nobody ever saw has no windows
+          if (like.a > 0.) { // where it belongs it has the light it has in the picture, as long as the sun stands where it stood. Somewhere else it has ours, and what the sun in the picture made of it stays behind
+            const vec3 L9 = vec3(.2126, .7152, .0722); float home9 = 1. - smoothstep(.05, .6, fract(vLike)); if (made0 == 5) like.a *= vHurt > 0. ? 0. : home9; /* a pane that nobody touched is what the picture shows, and real glass once it goes */ float s9 = dot(fromSky(photoSkyLight, N), L9), u9 = dot(photoSunLight, L9);
+            like.rgb *= mix((s9 + u9 * shine9.x) / (s9 + u9 * shine9.y), 1., home9); ownHad = shine9.x; ownStays = like.a * home9 * smoothstep(.9994, .99996, dot(photoSun, airSun));
+          }
+          if (like.a > 0.) tint = mix(tint, max(like.rgb, vec3(.02)), like.a);
           if (whole && skin > 0) {
             if (skin == 1) { k = P_BRICK; much = tint.r > 0. ? .93 : 0.; }
             else if (skin == 2) { k = P_SIDING; much = 1.; glossy = .8; }
@@ -359,7 +371,8 @@ export class Blocks {
           else { k = P_PLASTER; much = 1.; if (tint.r + tint.g + tint.b <= 0.) tint = vec3(.4); }
           if (made0 == 5) { worn = Skin(vec3(.010, .016, .019), .045, 0., 1., 1., vec3(0., 0., 1.)); if (vPaint.w > 16777214.) { worn.color = hex(vPaint.z) * .8; if (atHome > 0.) ownGlow = hex(vPaint.z) * vec3(1., .95, .86) * 2.6 * vPower; } // a lamp that shines all night, whoever is at home
             vec2 room0 = floor(vRest.xz / 3.4 + .5) * 1.7 + floor(vRest.y / 2.8) * 5.3; if (atHome > 0. && vPower > 0. && vPaint.z <= 0. && dice2(room0 + 61.) < atHome) ownGlow = lamplight(dice2(room0 + 11.), dice2(room0 * 0. + vPaint.x)) * .95 * vPower; }
-          else { worn = photo(k, uv, dx, dy, eyeT, sunT, deep); if (much > 0.) worn.color = dye(worn.color, k, tint, much);  worn.rough = clamp(worn.rough * glossy, .12, 1.); if (k == P_METAL && much >= 1.) { float far0 = .92 * smoothstep(.005, .025, px); worn.color = mix(worn.color, tint, far0); worn.rough = mix(worn.rough, .5, far0); worn.shut = mix(worn.shut, 1., far0); worn.lit = mix(worn.lit, 1., far0); worn.lean = mix(worn.lean, vec3(0., 0., 1.), far0); } worn.color *= k == P_BRICK ? vec3(.66, .72, .76) : vec3(.80); } // from far away the same sheet over and over is a grid
+          else { worn = photo(k, uv, dx, dy, eyeT, sunT, deep); if (much > 0.) worn.color = dye(worn.color, k, tint, much); if (like.a > 0.) fine9 = mix(1., clamp(dot(worn.color, vec3(.3, .59, .11)) / max(dot(tint, vec3(.3, .59, .11)), .01), .5, 1.7), skin == 4 ? .85 * smoothstep(.2, .04, px) : smoothstep(.035, .008, px)); // what is finer than a dot of the picture is that of the material
+            worn.rough = clamp(worn.rough * glossy, .12, 1.); if (k == P_METAL && much >= 1.) { float far0 = .92 * smoothstep(.005, .025, px); worn.color = mix(worn.color, tint, far0); worn.rough = mix(worn.rough, .5, far0); worn.shut = mix(worn.shut, 1., far0); worn.lit = mix(worn.lit, 1., far0); worn.lean = mix(worn.lean, vec3(0., 0., 1.), far0); } worn.color *= k == P_BRICK ? vec3(.66, .72, .76) : vec3(.80); } // from far away the same sheet over and over is a grid
           if (whole && made0 != 5) { // years of weather: large soft stains, streaks that run down
             worn.color *= (.84 + .30 * wide0) * (1. - .16 * smoothstep(.55, .85, old) * step(abs(N.y), .5));
             float j = min(rim.x, min(rim.y, rim.z));
@@ -379,7 +392,8 @@ export class Blocks {
             }
           }
           vec3 leans = worn.lean;
-          if (what == 0 && (both & 31) == 27 && whole && (side == outer || side == (outer ^ 1))) worn = windows(worn, leans, side == outer, both >> 10, inPlain.x + half0.x, inPlain.y + half0.y, look1, px, P, vHurt);
+          if (what == 0 && (both & 31) == 27 && whole && !blind9 && (side == outer || side == (outer ^ 1))) worn = windows(worn, leans, side == outer, both >> 10, inPlain.x + half0.x, inPlain.y + half0.y, look1, px, P, vHurt, shard);
+          if (like.a > 0.) { worn.color = mix(worn.color, like.rgb * fine9 * more9 * (1. - .92 * gloom * smoothstep(.1, .3, vHurt)), like.a); worn.rough = mix(worn.rough, .85, like.a); ownGlow *= 1. - like.a; /* all around it is dark as well */ worn.metal = mix(worn.metal, 0., like.a); worn.lit = mix(worn.lit, 1., like.a); worn.shut = mix(worn.shut, 1., like.a); leans = mix(leans, vec3(0., 0., 1.), like.a); }
           if (vHurt > 0. && made0 != 5 && made0 != 2) { // cracks, and the dust of the fall on everything that faces up
             if (whole && px < .02) { // few of them, broken off here and there, more toward where it tore
               float near0 = min(rim.x, min(rim.y, rim.z)); vec2 bend0 = vec2(grain(P * 4.3), grain(P * 4.3 + 17.)) + .4 * vec2(grain(P * 13.), grain(P * 13. + 17.));
@@ -399,7 +413,7 @@ export class Blocks {
         .replace('#include <normal_fragment_maps>', 'normal = normalize(axisX * bent.x + axisY * bent.y + axisZ * bent.z);')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = worn.rough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = worn.metal;');
       s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += ownGlow;\n#include <opaque_fragment>');
-      if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge0 = 1. - abs(dot(normal, normalize(vViewPosition))); gl_FragColor = vec4(outgoingLight, mix(vPaint.z > 0. ? .84 : .34, .97, edge0 * edge0 * edge0 * edge0 * edge0));');
+      if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge0 = 1. - abs(dot(normal, normalize(vViewPosition))); gl_FragColor = vec4(outgoingLight, mix(mix(vPaint.z > 0. ? .84 : .34, .97, edge0 * edge0 * edge0 * edge0 * edge0), 1., like.a));');
     };
     m.customProgramCacheKey = () => (glass ? 'panes' : holes ? 'fronts' : afar ? 'afar' : 'blocks');
     return m;

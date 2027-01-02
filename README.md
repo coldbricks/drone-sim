@@ -46,7 +46,7 @@ An Xbox controller is the nicest way to fly (this one grew up with an Elite Seri
 <sub>One drone, one beam, 589 feet of tower in 13,000 pieces. Filmed in the sim, over the map without Google. Map data © OpenStreetMap contributors, aerial photos NYS ITS GIS, USDA NAIP and USGS, buildings FEMA.</sub>
 
 Google only has the outside of a building. So the sim builds its own behind it the moment you aim: the outline from public maps, the height and the roof from laser scans of the U.S. Geological Survey, the colors from aerial photos, and inside
-what is usual for a building like that, from the studs and the pink insulation to the bathtub.
+what is usual for a building like that, from the studs and the pink insulation to the bathtub. In Google's world every piece of its outside wears the picture of the real wall, also while it falls.
 
 <img src="docs/house.avif" width="100%" alt="A real house grows out of laser points: first the points, then the wooden frame, boards, siding and roof, and then a 36 ton steel ball goes through it">
 

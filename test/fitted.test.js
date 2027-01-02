@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fitted, laser, nudged } from '../src/fitted.js';
-import { areaOf, survey, within } from '../src/real.js';
+import { areaOf, hanging, narrowing, survey, within } from '../src/real.js';
 
 const size = (p) => Math.abs(areaOf(p)), box = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], on = ([x0, z0, x1, z1], x, z) => x > x0 && x < x1 && z > z0 && z < z1;
 /** A scan as the server sends it: cells of 1.5 meters, high(x, z) in meters, or null where the laser saw nothing. */
@@ -75,4 +75,21 @@ test('a bell tower stays when the laser saw something that high there, and only 
   assert.ok(top(with1) > 52 && top(with1) < 64 && size(high.poly) < 100 && with1.tall > 52, `${top(with1)} ${size(high.poly)}`);
   assert.ok(high.from * with1.H > 15, 'it begins on the roof');
   assert.ok(top(made(false)) < 30, 'nobody saw one');
+});
+
+test('it gets narrower where the laser saw that, each step inside the one below, and a straight one stays straight', () => {
+  const foot = box(0, 0, 9, 9).reverse(), seen = (high) => { const all = []; for (let x = 0.5; x < 9; x++) for (let z = 0.5; z < 9; z++) all.push([x, z, high(x, z)]); return all; };
+  const steps = narrowing(foot, seen((x, z) => { const r = Math.max(Math.abs(x - 4.5), Math.abs(z - 4.5)); return r < 1.6 ? 68 : r < 2.6 ? 61 : 54; }), 81, 41);
+  assert.deepEqual(steps.map((q) => Math.round(q.y1)), [54, 61, 69]);
+  steps.forEach((q, i) => { if (i) assert.ok(areaOf(q.poly) < 0 && size(q.poly) < 0.6 * size(steps[i - 1].poly) && q.poly.every((e) => within(steps[i - 1].poly, ...e)) && q.y0 === steps[i - 1].y1 && q.spire, `step ${i}`); });
+  assert.equal(narrowing(foot, seen((x, z) => 60 + (x + z > 17 ? 1.5 : 0)), 64, 41).length, 1);
+  assert.equal(narrowing(foot, seen((x, z) => (Math.hypot(x - 4.5, z - 4.5) < 0.9 ? 75 : 60)), 80, 41).length, 1, 'a flagpole is no step');
+});
+
+test('the walls of an upper step stand on something, or it is counted', () => {
+  const box = (x0, z0, x1, z1) => [[x0, z1], [x1, z1], [x1, z0], [x0, z0]], low = { poly: box(0, 0, 40, 30), from: 0, to: 4 };
+  assert.equal(hanging([low, { poly: box(0, 0, 20, 30), from: 4, to: 9 }]), 0);
+  assert.equal(hanging([{ ...low, to: 9 }]), 0);
+  const over = hanging([low, { poly: box(30, 0, 50, 30), from: 4, to: 6 }]); // ten meters of it over the yard: two walls of ten, and the one at the end
+  assert.ok(over > 90 && over < 110, `${over}`);
 });

@@ -246,10 +246,31 @@ const STOREY = { house: 2.75, flats: 3.05, office: 3.9, school: 4, shop: 4.6, ch
 
 /** A building in its own measure. ring: its outline in the frame of the smashing, [x, z] in meters. Gives where it stands, how it is turned, and what the parts of it need to be built. */
 export function survey(b, ring, pieces = []) { // pieces: the parts of a tall house, { ring, from, to }, when it is not the same all the way up, or the wings around a courtyard, all as high as the house (to: null)
-  const said = shaped(b, ring, pieces);
+  const said = trimmed(shaped(b, ring, pieces), b);
   if (!said?.step || said.own || !pieces.length || pieces.every((q) => q.to === null) || ['house', 'shed', 'church', 'canopy', 'tank'].includes(said.kind)) return said;
-  const seen = shaped(b, ring, []), all = spots(b.scan); // somebody drew these parts by eye, and wrote down what they took them for: many are ten meters off. The laser saw the steps themselves, unless most of it was built later
-  return seen && wrong(seen, all, b.from || 0) < 0.75 * wrong(said, all, b.from || 0) ? crowned(seen, pieces, all, b.from || 0) : said;
+  const seen = trimmed(shaped(b, ring, []), b), all = spots(b.scan); // somebody drew these parts by eye, and wrote down what they took them for: many are ten meters off. The laser saw the steps themselves, unless most of it was built later
+  return seen && wrong(seen, all, b.from || 0) < 0.75 * wrong(said, all, b.from || 0) && hanging(seen.layers) < Math.max(60, hanging(said.layers) + 1) ? crowned(seen, pieces, all, b.from || 0) : said;
+}
+
+/** How many meters of the walls of the upper steps have nothing under them, each counted once for every storey it is high: what hangs like that comes down by itself. */
+export function hanging(layers) {
+  const all = (layers ?? []).map((q) => ({ ...q, is: rows(q.poly) }));
+  let sum = 0;
+  for (const q of all) {
+    if (!q.from || q.hall) continue;
+    const under = all.filter((o) => o !== q && o.from < q.from && o.to >= q.from);
+    for (const [i, [a, b]] of q.poly.entries()) { const [c, d] = q.poly[(i + 1) % q.poly.length], l = Math.hypot(c - a, d - b) || 1, u = (c - a) / l, v = (d - b) / l; for (let t = 0.5; t < l; t++) if (!under.some((o) => o.is(a + u * t + 0.35 * v, b + v * t - 0.35 * u))) sum += q.to - q.from; }
+  }
+  return sum;
+}
+
+/** The upper floors may be smaller than the ones they stand on, and what stands next to them is another house. So each of these steps is held against the laser by itself: lower than half of it is not it. */
+function trimmed(plan, b) {
+  const from = b.from || 0, eye = plan?.layers && !plan.own && b.scan?.h ? laser(b.scan, from) : null;
+  if (!eye) return plan;
+  const c = Math.cos(plan.turn), s = Math.sin(plan.turn), at = (u, v) => eye.at(u * c + v * s + plan.at[0], v * c - u * s + plan.at[1]);
+  const layers = plan.layers.map((q) => { if (q.hall || q.a < 150 || q.y1 < 9) return q; const poly = fitted(q.poly, at, Math.max(eye.floor, from + q.y0 + 0.45 * (q.y1 - q.y0)), eye); return poly === q.poly ? q : { ...q, poly, a: Math.abs(areaOf(poly)) }; });
+  return hanging(layers) > hanging(plan.layers) + 12 ? plan : { ...plan, layers }; // but what carries a floor stays
 }
 
 /** A bell tower or a dome is too narrow for the steps the laser finds (tiers.js). If it saw something that high there, the one on the list stands there. */
@@ -261,14 +282,30 @@ function crowned(plan, pieces, seen, from) {
     p = tidy(square(p.map(own)), 0.5, 0.12);
     const a = Math.abs(areaOf(p));
     if (p.length < 3 || a < 12 || a > 0.35 * plan.size || q.to - from < top + 5) continue;
-    const is = rows(p), high = seen.filter(([x, z]) => is(...own([x, z]))).map((e) => e[2] - from).sort((x, y) => y - x);
+    const is = rows(p), cells = seen.map(([x, z, h]) => [...own([x, z]), h - from]).filter((e) => is(e[0], e[1])), high = cells.map((e) => e[2]).sort((x, y) => y - x);
     if (high.length < 3 || high[Math.floor(0.2 * high.length)] < top + 4) continue;
-    more.push({ poly: inset(p, 0.12), a, y0: 0, y1: Math.min(q.to - from, high[0] + 2) });
+    more.push({ poly: inset(p, 0.12), a, y1: Math.min(q.to - from, high[0] + 2), cells });
   }
-  const tall = more.filter((q, i) => q.poly.length > 2 && !more.some((o, j) => j < i && Math.abs(o.a - q.a) < 2 && Math.abs(o.y1 - q.y1) < 2));
+  const tall = more.filter((q, i) => q.poly.length > 2 && !more.some((o, j) => j < i && Math.abs(o.a - q.a) < 2 && Math.abs(o.y1 - q.y1) < 2)).flatMap((q) => narrowing(q.poly, q.cells, q.y1, top).map((o) => ({ ...o, a: Math.abs(areaOf(o.poly)) })));
   if (!tall.length) return plan;
   const base = (plan.layers ?? [{ poly: plan.poly, y0: 0, y1: top, a: plan.size }]).map(({ poly, y0, y1, a, hall }) => ({ poly, y0, y1, a, hall })), low = (q) => Math.max(0, ...base.filter((o) => rows(o.poly)(...middle(q.poly))).map((o) => o.y1)), floors = Math.max(plan.floors, ...tall.map((q) => Math.round(q.y1 / plan.H)));
-  return { ...plan, floors, tall: plan.tall + (floors - plan.floors) * plan.H, layers: stacked([...base, ...tall.map((q) => ({ ...q, y0: low(q) }))], plan.H, floors), parts: parts(plan.poly, plan.kind, floors, plan.size) };
+  return { ...plan, floors, tall: plan.tall + (floors - plan.floors) * plan.H, layers: stacked([...base, ...tall.map((q) => ({ ...q, y0: q.y0 || low(q) }))], plan.H, floors), parts: parts(plan.poly, plan.kind, floors, plan.size) };
+}
+/** The way up such a tower: the laser saw where it gets narrower, and each of these steps stands on the one before. cells: [x, z, height] of what it saw there, top: the roof the tower stands on. */
+export function narrowing(poly, cells, y1, top) {
+  const out = [{ poly, y0: 0, y1 }];
+  let left = cells.filter((e) => e[2] > top + 2), [a, b, c, d] = [0, 1].map((k) => Math.min(...poly.map((p) => p[k]))).concat([0, 1].map((k) => Math.max(...poly.map((p) => p[k]))));
+  for (let k = 0; k < 3; k++) {
+    const h = left.map((e) => e[2]).sort((p, q) => p - q), high = h[Math.floor(0.2 * h.length)], more = left.filter((e) => e[2] > high + 3), m = Math.floor(0.08 * more.length); // nearly all of it is that high
+    if (more.length < 6) break;
+    const [X, Z] = [0, 1].map((i) => more.map((e) => e[i]).sort((p, q) => p - q)), box = [Math.max(a + 0.3, X[m] - 0.5), Math.max(b + 0.3, Z[m] - 0.5), Math.min(c - 0.3, X[X.length - 1 - m] + 0.5), Math.min(d - 0.3, Z[Z.length - 1 - m] + 0.5)];
+    if (box[2] - box[0] < 2.4 || box[3] - box[1] < 2.4 || (box[2] - box[0]) * (box[3] - box[1]) > 0.8 * (c - a) * (d - b)) break; // too thin to stand, or hardly narrower
+    out[out.length - 1].y1 = high;
+    out.push({ poly: [[box[0], box[3]], [box[2], box[3]], [box[2], box[1]], [box[0], box[1]]], y0: high, y1: Math.min(y1, h[h.length - 1] + 0.5), spire: true });
+    [a, b, c, d] = box;
+    left = more;
+  }
+  return out;
 }
 const middle = (p) => [0, 1].map((k) => p.reduce((sum, q) => sum + q[k], 0) / p.length);
 
@@ -300,7 +337,7 @@ function shaped(b, ring, pieces) {
   if (seen && level(seen, 0.6) < 1.6) seen = null; // it was not there yet
   if (b.kind === 'canopy') { const high = seen?.map((q) => q[2]).filter((y) => y > 3.6).sort((x, y) => x - y); return overPumps(b, p, mid, a, high?.length > 6 ? high[high.length >> 1] : b.h, seed); }
   const under = seen && !pieces.length && !(b.floors > 5) && Math.abs(areaOf(p)) < 400 && (!b.kind || ['house', 'shed', 'flats'].includes(b.kind)) ? shaded(seen, b.h - (b.from || 0), b.kind === 'house') : null; // a tree stands over it
-  if (under) { seen = seen.filter((q) => q[2] < under + 2.5); b = { ...b, h: under + (b.from || 0) }; } else if (seen) b = { ...b, h: b.floors > 5 || (pieces.length && !yard) ? b.h : level(seen, 0.85) + (b.from || 0), floors: b.floors > 5 ? b.floors : null };
+  if (under) { seen = seen.filter((q) => q[2] < under + 2.5); b = { ...b, h: under + (b.from || 0) }; } else if (seen) { const top = level(seen, 0.85) + (b.from || 0), near = b.h && Math.abs(top - b.h) < 0.25 * b.h; b = { ...b, h: (pieces.length && !yard) || (b.floors > 5 && !near) ? b.h : top, floors: b.floors > 5 ? b.floors : null }; } // the lists are off by a storey or two
   let kind = b.kind || (size < 45 ? 'shed' : size < 330 && !(b.h > 13) && !(b.floors > 3) ? 'house' : size > 2500 && !(b.h > 14) ? 'works' : 'office');
   if (kind === 'flats' && (seen ? size < 420 && b.h < 13.5 : size < 320 && !(b.h > 10.5)) && !(b.floors > 3)) kind = 'house';
   if (kind === 'house' && (size > 520 || b.h > 14.5 || b.floors > 4)) kind = 'flats';
@@ -748,16 +785,17 @@ export function dressed({ floors, kind, made = '', old }, roll) {
   return [style, tint];
 }
 
-function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, c) {
+function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers, gear = true }, box, c) { // gear: does anything stand on its roof? Not where the picture of the real one goes on it (portraits.js)
   const roll = dice(seed), tower = floors > 8, [style, tint] = dressed({ floors, kind, made, old }, roll); // the same dice for every part, so they match
   const [m, skin] = SKINS[style], open = kind === 'parking', slab = tower ? 0.28 : 0.22, t = m === brick ? 0.3 : 0.2, cut = Math.min(5.5, Math.max(1, c)), high0 = c > 2.6 && floors > 5 && !open, rowH = m === brick ? Math.min(1.3, Math.max(0.5, c * 0.42)) : Math.min(2, Math.max(0.8, c * 0.6));
-  const frame = paint(style === 'glass' ? 0x2b3034 : 0x6d7074, steel, { firm: 0.35 }), inside = { inner: SKIN.paint, innerTint: 0xa8a69c }, wall = { m, skin, tint, ...inside }, bare = { ...wall, inner: undefined, innerTint: undefined, out: 6 };
+  const frame = paint(style === 'glass' ? 0x2b3034 : 0x6d7074, steel, { firm: 0.35 }), inside = { inner: SKIN.paint, innerTint: 0xa8a69c }, wall = { m, skin, tint, ...inside }, bare = { ...wall, inner: undefined, innerTint: undefined, out: 6, dress: true, face: true }; // the posts at its corners: two of their sides are outside
   const cover = open ? { skin: SKIN.formed } : { skin: [SKIN.carpet, SKIN.floor, SKIN.tile][Math.floor(roll() * 3)], tint: [0x4f5760, 0x5a5348, 0x46505a][Math.floor(roll() * 3)], inner: SKIN.ceiling, innerTint: 0xaeaca4 };
   const inBox = (x, z) => !box || (x > box[0] && x < box[2] && z > box[1] && z < box[3]), grid = Math.max(1, Math.round((high0 ? 9 : 6.2) / c)), w = tower ? 0.75 : 0.42, all = []; // all: where columns stand
-  const halls = [], levels = (layers ?? [{ poly: p, from: 0, to: floors }]).map(({ poly, from, to, hall }) => { // what every part of it needs, from the ground up
+  const halls = [], levels = (layers ?? [{ poly: p, from: 0, to: floors }]).map(({ poly, from, to, hall, spire }) => { // what every part of it needs, from the ground up
     const floor = tiles(inset(poly, t), c, box), under = (x, z) => [[-0.1, -0.1], [0.1, -0.1], [-0.1, 0.1], [0.1, 0.1]].filter(([u, v]) => floor.some(([a, b, c0, d]) => Math.abs(a - x - u) < c0 / 2 && Math.abs(b - z - v) < d / 2)).length > 2; // is there a floor to carry?
     const X = [...new Set(floor.map((f) => +(f[0] - f[2] / 2).toFixed(2)))].sort((a, b) => a - b), Z = [...new Set(floor.map((f) => +(f[1] - f[3] / 2).toFixed(2)))].sort((a, b) => a - b), posts = all.filter(([x, z]) => within(poly, x, z) && beside(poly, x, z) > 0.9 && under(x, z)); // columns go on from below
     for (let i = Math.ceil(grid / 2); i < X.length; i += grid) for (let j = Math.ceil(grid / 2); j < Z.length; j += grid) if (within(poly, X[i], Z[j]) && beside(poly, X[i], Z[j]) > 1.2 && inBox(X[i], Z[j]) && under(X[i], Z[j]) && (!(high0 || layers) || posts.every(([x, z]) => Math.hypot(x - X[i], z - Z[j]) > (high0 ? 7 : 4)))) posts.push([X[i], Z[j]]);
+    if (spire) for (const q of inset(poly, 0.65)) if (under(...q) && inBox(...q)) posts.push(q); // the top of a bell tower stands on four piers, and they go on all the way down
     all.push(...posts.filter((q) => !all.includes(q)));
     const corners = [], edges = sides(poly, t, corners).flatMap((s) => cutLine(poly.map((a) => a), nudge(s, 0.02), nudge(s, 0.02, true), box).map(([u, v]) => ({ a: along(s, u), b: along(s, v), l: s.l * (v - u), i: s.i }))).filter((s) => s.l > 0.3);
     const seams = box ? [[[box[0], box[1]], [box[0], box[3]]], [[box[2], box[3]], [box[2], box[1]]], [[box[2], box[1]], [box[0], box[1]]], [[box[0], box[3]], [box[2], box[3]]]].flatMap(([a, b]) => cutLine(inset(poly, t), a.map((x, q) => x + 1e-3 * Math.sign((box[q] + box[q + 2]) / 2 - x)), b.map((x, q) => x + 1e-3 * Math.sign((box[q] + box[q + 2]) / 2 - x)), null).map(([u, v]) => ({ a: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], b: [a[0] + (b[0] - a[0]) * v, a[1] + (b[1] - a[1]) * v] }))).filter((s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 0.6) : [], shaft = [];
@@ -801,7 +839,7 @@ function storeys(k, { poly: p, floors, H, seed, kind, made, old, layers }, box, 
     for (const s of edges) k.wall(s.a, s.b, top, 0.7, t, [Math.min(2.6, cut), 0.7], { ...wall, inner: skin, innerTint: tint });
     for (const [x, z, u, v] of corners) k.one([x, top + 0.35, z], [t, 0.7, t], { q: k.turnTo([u, 0, v]), ...bare });
     const mid = floor.filter(([x, z]) => beside(poly, x, z) > 3 && !above(x, z));
-    for (let i = 0, n = Math.min(5, Math.ceil(mid.length / 60)); i < n && mid.length; i++) { const [x, z] = mid[Math.floor(roll() * mid.length)], a = 1.6 + roll() * 1.6; k.one([x, top + 0.75, z], [a, 1.5, 1.8], paint(0x8a9094, sheet, { full: 0.4 })).one([x + 0.2, top + 1.62, z], [1.2, 0.24, 1.2], paint(0x33383d, sheet, { round: true, full: 0.4 })); }
+    for (let i = 0, n = gear ? Math.min(5, Math.ceil(mid.length / 60)) : 0; i < n && mid.length; i++) { const [x, z] = mid[Math.floor(roll() * mid.length)], a = 1.6 + roll() * 1.6; k.one([x, top + 0.75, z], [a, 1.5, 1.8], paint(0x8a9094, sheet, { full: 0.4 })).one([x + 0.2, top + 1.62, z], [1.2, 0.24, 1.2], paint(0x33383d, sheet, { round: true, full: 0.4 })); }
   });
 }
 const along = (s, u) => [s.a[0] + (s.b[0] - s.a[0]) * u, s.a[1] + (s.b[1] - s.a[1]) * u];

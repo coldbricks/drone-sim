@@ -17,14 +17,25 @@ export function laser({ x, z, s, nx, nz, u, h }, from = 0) {
 }
 
 /** Moves the sides of an outline in to where the building begins, the one that is off by most first. p: [x, z] of its corners, at(x, z): how high it is there over the foot of the house, not a number where nobody knows, floor: what is lower than that is no part of it, step: how fine at() is, in meters,
- *  least: what is off by less than that stays, most: no side goes farther in than that. Gives the same outline back where it fits, and never cuts off more than it can prove: seven tenths of a side have to lie on the ground up to there. */
-export function fitted(p, at, floor, { step = 1, least = 1.8, most = 18 } = {}) {
+ *  least: what is off by less than that stays, most: no side goes farther in than that. Gives the same outline back where it fits. A side goes in when seven tenths of it lie on the ground up to there, or six tenths, if all in all that leaves less of the ground inside and less of the house outside. */
+export function fitted(p, at, floor, how = {}) {
+  const sure = moved(p, at, floor, 0.3, how), bold = moved(p, at, floor, 0.42, how);
+  return String(sure) === String(bold) || missed(bold, p, at, floor, how.step) >= missed(sure, p, at, floor, how.step) ? sure : bold;
+}
+/** How much of what stood inside of an outline (p) another one (q) gets wrong: ground that is in it, and house that is not. */
+function missed(q, p, at, floor, step = 1) {
+  const X = p.map((c) => c[0]), Z = p.map((c) => c[1]), x0 = Math.min(...X), x1 = Math.max(...X), z0 = Math.min(...Z), z1 = Math.max(...Z), each = Math.max(step, Math.sqrt((x1 - x0) * (z1 - z0) / 4000)), was = rows(p), is = rows(q);
+  let bad = 0;
+  for (let z = z0 + each / 2; z < z1; z += each) for (let x = x0 + each / 2; x < x1; x += each) { if (!was(x, z)) continue; const h = at(x, z); if (h >= floor ? !is(x, z) : h < floor && is(x, z)) bad++; }
+  return bad;
+}
+function moved(p, at, floor, share, { step = 1, least = 1.8, most = 18 }) {
   const way = Math.sign(areaOf(p)), stuck = new Set();
   let out = p;
   for (let k = 0; k < 14; k++) {
     let best = null;
     out.forEach((a, i) => {
-      const b = out[(i + 1) % out.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), id = `${a},${b}`, off = l > 2.5 * step && l > 3 && !stuck.has(id) ? ground(a, b, l, way, at, floor, step, most) : 0;
+      const b = out[(i + 1) % out.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]), id = `${a},${b}`, off = l > 2.5 * step && l > 3 && !stuck.has(id) ? ground(a, b, l, way, at, floor, step, most, share) : 0;
       if (off >= least && off < most - step && !(best?.gain >= off * l)) best = { i, off, gain: off * l, id }; // all of it low: that is a wing of its own, or it was built later than it was measured
     });
     if (!best) break;
@@ -34,15 +45,15 @@ export function fitted(p, at, floor, { step = 1, least = 1.8, most = 18 } = {}) 
   return out;
 }
 
-/** How far in from a side of an outline there is nothing but ground, for seven tenths of its length. */
-function ground(a, b, l, way, at, floor, step, most) {
+/** How far in from a side of an outline there is nothing but ground, for all of its length but this share. */
+function ground(a, b, l, way, at, floor, step, most, share) {
   const u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], into = [-way * u[1], way * u[0]], from = Math.min(1.5 * step, 0.25 * l), gap = Math.max(0.5 * step, (l - 2 * from) / 40), all = [];
   for (let t = from; t <= l - from + 1e-6; t += gap) {
     let low = 0;
     for (let d = 0.25 * step; d <= most; d += 0.5 * step) { const h = at(a[0] + u[0] * t + into[0] * d, a[1] + u[1] * t + into[1] * d); if (h >= floor) break; if (h < floor) low = d + 0.25 * step; }
     all.push(low);
   }
-  return part(all, 0.3);
+  return part(all, share);
 }
 
 /** The outline with one side farther in. */

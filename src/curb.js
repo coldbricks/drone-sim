@@ -155,7 +155,7 @@ export class Curb {
     let y = here === null ? high(t.x, t.z) : this.#into(_w.copy(_v).setY(here)).y;
     if (y === undefined) { t.soon = true; return; }
     if (y === null) return;
-    if (t.base !== null && here === null) { const off = y - t.base; if (Math.abs(off) < 2.2) { this.#lift.push(off); if (this.#lift.length > 60) this.#lift.shift(); } if (off - lift > 0.8) y = t.base + lift; }
+    if (t.base !== null) { const off = y - t.base; if (here === null && Math.abs(off) < 2.2) { this.#lift.push(off); if (this.#lift.length > 60) this.#lift.shift(); } if (off - lift > (here === null ? 0.8 : 1.6)) y = t.base + lift; } // for the physics a roof is ground, too, until somebody breaks the house
     if (!t.sloped && (PROPS[t.name].tall > 2 || PROPS[t.name].lamp)) { const e = high(t.x + 3, t.z), s = high(t.x, t.z + 3), flat = (h) => (h === null || h === undefined || Math.abs(h - y) > 0.5 ? 0 : (h - y) / 3); t.lean = [flat(e), flat(s)]; t.sloped = true; }
     t.to = y;
     if (!t.ok) { t.y = y; t.ok = true; }

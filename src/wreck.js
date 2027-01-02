@@ -17,9 +17,10 @@ import { Gap, REACH as WIDEST } from './gap.js';
 import { MOST as TREES, REACH, RIM, bed, between2, deck, floor, footprints, hedge, holes, lined, plant, rim } from './grove.js';
 import { approach, lies, ramped, steps } from './doors.js';
 import { wallColor } from './facade.js';
-import { Hues } from './hues.js';
+import { Hues, MOST as DOTS } from './hues.js';
 import { Street } from './street.js';
 import { EARTH, HEAVY, LEAF, MADE, OIL, SKIN, TAR, WALL } from './kit.js';
+import { Portraits, slices } from './portraits.js';
 import { DRIVEN, PLANS, RIDES } from './plans.js';
 import { mast } from './masts.js';
 import { PROPS } from './props.js';
@@ -89,6 +90,7 @@ const usual = (all) => { const some = all.sort((a, b) => lum(a) - lum(b)).slice(
 const _in2 = new Vector3(), _v = new Vector3(), _w = new Vector3(), _q = new Quaternion(), _inv2 = new Quaternion(), _c = new Color(), _m = new Matrix4(), _inv = new Matrix4(), _up = new Vector3(0, 1, 0), _ahead = new Vector3(0, 0, 1);
 const DOWN = new Vector3(0, -1, 0);
 const NONE = { raw: [], px: [], x: 1e9, z: 1e9, half: 1 }; // a place nobody knows
+const fitting = ({ plan, b }) => Boolean(plan) && plan.size >= 250 && !['house', 'shed', 'church', 'canopy'].includes(plan.kind) && !b.parts?.some((q) => q.to === null); // is it one of the large ones whose walls follow the picture, see #fits()?
 const square = (i, j) => (i + 32768) * 65536 + j + 32768; // one number for a square of a grid that goes on forever
 const spans = new WeakMap();
 /** From where to where a list of columns goes, see gap.js: [i, k, i, k]. */
@@ -304,7 +306,9 @@ export class Wreck {
     this.under = soil && new Under(soil);
     this.aside = new Aside(Array.from({ length: fine ? (MANY ? 3 : 6) : 1 }, () => new Blocks(light, this.skins, cube, this.gap.uniforms)));
     this.hues = new Hues(renderer, world.open ? 1 : undefined); // Google's picture shows walls darker than they are
-    for (const b of [this.blocks, this.street.blocks, ...this.aside.shelves]) b.uniforms.hues.value = this.hues.texture;
+    this.portraits = new Portraits(renderer, DOTS, MANY);
+    const faced = (b) => { b.uniforms.hues.value = this.hues.texture; for (const [k, v] of Object.entries(this.portraits.uniforms)) b.uniforms[k].value = v; };
+    for (const b of [this.blocks, this.street.blocks, ...this.aside.shelves]) faced(b);
     this.dyes = new Dyes(renderer, this.blocks.goods.crowns);
     if (world.open) this.blocks.goods.crowns.crownTone.value.set(0.52, 0.66, 0.72); // there they stand among trees of that map, which are darker than Google's
     this.blocks.goods.crowns.dyes.value = this.dyes.texture;
@@ -346,7 +350,7 @@ export class Wreck {
     this.aside.more = () => { // one more before they are full: what is broken stays broken
       if (this.aside.shelves.length >= (fine ? 14 : 2)) return;
       const b = new Blocks(light, this.skins, cube, this.gap.uniforms);
-      b.uniforms.hues.value = this.hues.texture;
+      faced(b);
       things.add(...b.meshes);
       this.resting.add(...b.shades);
       b.goods.adopt(this.blocks.goods, things, this.resting).then(() => { b.goods.ready = true; }).catch((err) => console.warn(`furniture stays plain there: ${err.message}`));
@@ -927,6 +931,7 @@ export class Wreck {
 
   /** Which side of a house looks to the street, and where its garage is (doors.js). Its plan knows that before anything is built of it, and it never changes after that. If the photo takes too long it goes without. */
   async #way(plan) {
+    plan.gear = Boolean(this.world.open);
     if (plan.own) return this.#like(plan);
     if (plan.kind === 'bridge') return this.#span(plan);
     if (plan.kind === 'tank') return this.#like(plan);
@@ -940,7 +945,7 @@ export class Wreck {
   /** So do the walls of a large building, see nudged() in fitted.js. Only then is nothing seen of ours that stands out in front of the picture when something breaks. It happens while the workshop waits, so it may not take long. */
   async #fits(plan) {
     const home = this.town.homes.get(plan.id);
-    if (this.world.open || plan.size < 250 || ['house', 'shed', 'church', 'canopy'].includes(plan.kind) || !home || home.plan !== plan || home.b.parts?.some((q) => q.to === null) || this.#lots.has(home.id)) return;
+    if (this.world.open || !home || home.plan !== plan || !fitting(home) || this.#lots.has(home.id)) return;
     if (home.fits?.plan !== plan) home.fits = { plan, done: this.#walls(home, plan).catch((err) => console.warn('the walls of', plan.id, err.message)) };
     await home.fits.done;
   }
@@ -1415,7 +1420,7 @@ export class Wreck {
     if (this.#charred.has(i)) return;
     this.#charred.add(i);
     const L = this.blocks.look.image.data, o = 16 * i, dark = 0x15120f;
-    if (L[o + 7] >= WALL) L[o + 7] -= WALL; // it does not wear the color of the house anymore
+    L[o + 7] %= WALL; // it does not wear the color of the house anymore, nor its picture
     L[o + 14] = dark;
     if (L[o + 15] > 0) L[o + 15] = 0x1c1815;
     this.#sooty = true;
@@ -2235,6 +2240,7 @@ export class Wreck {
     const cut = async () => {
       others = wood.filter((t) => !list.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 2) && !had.some((o) => Math.hypot(o.x - t.x, o.z - t.z) < 2)); // those that stay Google's
       here.foreign = between2(list, others);
+      here.most = (x, z) => list.reduce((m, t) => (Math.hypot(t.x - x, t.z - z) < t.r + RIM + 1 ? Math.max(m, t.y + t.h) : m), -Infinity) + 4;
       columns = await holes(gap.rounds(list, RIM), here);
       cells = Array.from({ length: columns.length / 4 }, (_, k) => gap.spot(columns, k).map((v) => v - 0.5));
     };
@@ -2254,7 +2260,7 @@ export class Wreck {
       g.setIndex(net.index);
       g.computeVertexNormals();
       const mesh = new Mesh(g, this.#soilAt(home.x, home.z)), off = this.world.pin(this.#out(new Vector3(home.x, y0, home.z)), reach + 8), item = { kind, trees: list, from: cooked.from, columns, cells, lows: Float32Array.from(cells, ([x, z]) => here.bare(x + 0.5, z + 0.5) ?? list.reduce((a, t) => (Math.hypot(t.x - x, t.z - z) < Math.hypot(a.x - x, a.z - z) ? t : a)).y), fade: 0, home: null, at: [home.x, y0, home.z], low: y0 - 1, turn: 0, size: reach, tall: cooked.tall, mesh, unpin: off };
-      const edges = own ? [] : rim(cells, here, (x, z) => here.house.is(x, z, 0.8) || !others.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 2.5));
+      const edges = own ? [] : rim(cells, here, (x, z) => { const near = here.house.is(x, z, 0.8) ? [] : others.filter((t) => Math.hypot(t.x - x, t.z - z) < t.r + 2.5); return !near.length || (here.raw(x, z) ?? 0) > Math.max(...near.map((t) => t.y + t.h)) + 2.5; }); // what is higher than the trees there is a wall
       mesh.receiveShadow = true;
       things.add(mesh);
       this.built.push(item);
@@ -2428,6 +2434,7 @@ export class Wreck {
     g.computeVertexNormals();
     m.receiveShadow = true;
     b.mesh.add(m);
+    m.updateMatrixWorld(true); // nobody else does that for what comes in later, see still.js
   }
   #trims = 0;
 
@@ -3174,7 +3181,8 @@ export class Wreck {
     if (!this.#lots.has(home.id)) await this.#align(home);
     if (gone()) return null;
     if (!this.#lots.has(home.id)) home.sink = shape.sink ?? 0;
-    const top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? to.y - home.sink;
+    const top = this.#lots.get(home.id)?.top ?? this.#around(home) ?? await this.#footOf(home) ?? to.y - home.sink;
+    if (gone()) return null;
     this.#hollow();
     if (shape.rows && !shape.open) { await this.#level({ home, top }, true); if (gone()) return null; for (const g of this.#spanning(home.x, home.z, home.r + 16)) if (g.look) g.look.land = null; } // what the picture shows there is no ground
     this.#colored(this.#on(home.x, home.z));
@@ -3183,7 +3191,7 @@ export class Wreck {
       shape, atOnce: shape.floors < 5, opens: cooked.opens, gone: new Uint8Array(cooked.n), lost: 0, last: null, unpin: this.world.pin(this.#out(new Vector3(home.x, top, home.z)), size + 8) };
     const has = () => !cooked.rough && this.#halfway(name) && !this.#missed(item).length; // in the meantime it came down without the physics, and got every blow there was
     if (has()) { item.unpin(); return null; }
-    if (!shape.rows) this.#paint(home, shape, top);
+    if (!shape.rows) { this.#paint(home, shape, top); this.#portray(home, shape, top, cooked.tall); }
     const lot = this.#lots.get(home.id) ?? await this.#ground(home, top, gone, shape);
     if (!lot || gone()) { item.unpin(); return null; }
     if (!lot.level) { // from now on things fall on what is in the house, not on Google's roof
@@ -3382,6 +3390,13 @@ export class Wreck {
     return this.hues.take(home.id, this.group.matrixWorld, { x: home.x, y: top, z: home.z, turn, lo: [Math.min(...X), Math.min(...Z)], hi: [Math.max(...X), Math.max(...Z)], high: floors * H }, (target, cam) => this.terrain.plain(target, cam, this.light));
   }
 
+  /** And all that the picture shows of it, for its pieces to wear. The walls of a house only get their color: from close by its boards, doors and windows look better than the picture. tall: how high it is with all that is on it. */
+  #portray(home, shape, top, tall) {
+    if (this.world.open) return; // that map and its pieces are painted alike anyway
+    const { poly, turn } = shape, X = poly.map((p) => p[0]), Z = poly.map((p) => p[1]), lo = [Math.min(...X), Math.min(...Z)], hi = [Math.max(...X), Math.max(...Z)], walls = !['house', 'shed', 'tank', 'canopy', 'egg'].includes(shape.kind), needs = (id) => this.built.some((b) => b.home?.id === id) || this.aside.list.some((r) => r.item.home?.id === id) || this.#fronts.has(id);
+    this.portraits.take(this.hues.of(home.id), home.id, this.group.matrixWorld, { x: home.x, y: top, z: home.z, turn, lo, hi, high: tall, times: walls ? slices(poly, lo, hi) : 1 }, (target, cam) => this.terrain.plain(target, cam, this.light, 4), walls, needs, async () => { const r = rest(); if (r) await r; }).catch((err) => console.warn('A portrait:', err.message));
+  }
+
   // ------------------------------------------------ the street around it
 
   /** Ours take the place of Google's all around the house one aims at, the closest first, one after the other and beside everything else. Only plain houses the laser has measured, and none that stand wall to wall: there Google's are better than what we know. */
@@ -3412,7 +3427,9 @@ export class Wreck {
     const top = this.#lots.get(home.id)?.top ?? this.#around(home);
     if (top === null || gone()) return;
     this.#hollow();
-    const paint = this.#paint(home, shape, top), lot = this.#lots.get(home.id) ?? await this.#ground(home, top, gone, shape);
+    const paint = this.#paint(home, shape, top);
+    this.#portray(home, shape, top, tall);
+    const lot = this.#lots.get(home.id) ?? await this.#ground(home, top, gone, shape);
     if (!lot || gone() || !this.street.put(home.id, look, [home.x, top, home.z], shape.turn, paint)) return;
     this.street.show(home.id, false);
     this.#fronts.set(home.id, { home, top, size: Math.min(60, home.r), tall, at: [home.x, top, home.z], columns: this.#shell(home, top, 0), fade: 0, open: 0, on: false, since: this.#blast ? this.clock : Infinity });
@@ -3457,7 +3474,8 @@ export class Wreck {
   }
 
   /** Has a house stand where Google's stands (see town.js). */
-  #align(home) { if (this.town.plan(home)?.own || home.plan?.fit || home.plan?.kind === 'bridge') return null; const { raw, x, z, half } = this.#on(home.x, home.z)?.land ?? NONE, n = SIZES.grid; return this.town.align(home, (u, v) => { const i = Math.floor((u - x + half) / (2 * half) * n), j = Math.floor((v - z + half) / (2 * half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : raw[(n - 1 - j) * n + i]; return h > 0 ? h : null; }, raw); }
+  #align(home) { if (this.town.plan(home)?.own || home.plan?.fit || home.plan?.kind === 'bridge' || fitting(home)) return null; // a large one stands where the laser had it, and its walls go to the picture one by one
+    const { raw, x, z, half } = this.#on(home.x, home.z)?.land ?? NONE, n = SIZES.grid; return this.town.align(home, (u, v) => { const i = Math.floor((u - x + half) / (2 * half) * n), j = Math.floor((v - z + half) / (2 * half) * n), h = i < 0 || j < 0 || i >= n || j >= n ? 0 : raw[(n - 1 - j) * n + i]; return h > 0 ? h : null; }, raw); }
 
   /** How high the ground is around a house. There are trees, cars and neighbors, so what counts is the lower part of what one finds. */
   #around(home, land) { // land: the ground at one of the places, or whichever counts there
@@ -3466,6 +3484,22 @@ export class Wreck {
     let none = 0;
     out.forEach(([a, b], i) => { const [c, d] = out[(i + 1) % out.length], l = Math.hypot(c - a, d - b) || 1, u = (c - a) / l, v = (d - b) / l; for (let t = 1; t < l; t += 1.5) for (const far of [2.5, 4, 6, 9]) { const x = a + u * t - v * far, z = b + v * t + u * far, h = this.#landAt(x, z, land); if (h !== null) all.push(known ? h - this.town.rise(home, x, z) : h); else none++; } });
     return all.length <= none ? null : known ? foot(all) : all.sort((a, b) => a - b)[Math.floor(all.length * (own ? 0.5 : 0.13))]; // in a row of houses only the front and the back are open
+  }
+
+  /** The same out of the picture itself, for a large building the physics knows the ground around only here and there. Where it was hit is no floor: that may be its roof. */
+  async #footOf(home) {
+    const { out } = home, all = [], known = this.town.rise(home, home.x, home.z) !== null, sides = out.map(([a, b], i) => { const [c, d] = out[(i + 1) % out.length], l = Math.hypot(c - a, d - b) || 1; return [a, b, (c - a) / l, (d - b) / l, l]; }), step = Math.max(3, sides.reduce((s, q) => s + q[4], 0) / 20);
+    let t = step / 2;
+    for (const [a, b, u, v, l] of sides) {
+      for (; t < l; t += step) for (const far of [4, 9]) {
+        const r = rest();
+        if (r) await r;
+        const x = a + u * t - v * far, z = b + v * t + u * far, at = this.#out(new Vector3(x, 0, z)), h = this.world.floorAt(at.x, at.z), up = known ? this.town.rise(home, x, z) : 0;
+        if (Number.isFinite(h) && up !== null) all.push(this.#in(at.setY(h)).y - up);
+      }
+      t -= l;
+    }
+    return all.length < 6 ? null : known ? foot(all) : all.sort((a, b) => a - b)[Math.floor(all.length * 0.13)];
   }
 
   /** A blast breaks the windows around, also those that are only in Google's picture: the glass rains out of the walls that look at it, floor by floor, as soon as the blow is there. How many of them break: half where it still breaks other things, ten times that far one out of two, and then soon none at all. */
@@ -4804,6 +4838,7 @@ export class Wreck {
     this.bits.clear();
     this.#tried.clear();
     this.hues.clear();
+    this.portraits.clear();
   }
 
   /** Somebody goes to another place all at once, from a list. True if everything that is broken stays broken meanwhile: it does unless that place is too far away to be counted from the same spot. */

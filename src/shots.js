@@ -20,8 +20,8 @@ export function pace(t, hit) {
 }
 
 /** From where one sees a spot well while one goes around it a little: the closest to the angle that is wanted, on the street rather than on a roof, with nothing in the way at the beginning, in the middle and at the end.
- *  far: how far away, high: over the ground there, foot: how high the building stands, sweep: how many degrees one goes around it, free(eye, look): is nothing in between, also: other spots one would like to see, too. */
-export function* seek({ look, far, high, want, floor, free, foot = look[1] - 4, sweep = 0, also = [], turns = [0, 12, 25, 40, 58, 80, 105, 135, 165] }) {
+ *  far: how far away, high: over the ground there, foot: how high the building stands, sweep: how many degrees one goes around it, free(eye, look): is nothing in between, also: other spots one would like to see, too, hit: the spot it is all about, and sees(eye, hit): is it on this side of the house? */
+export function* seek({ look, far, high, want, floor, free, foot = look[1] - 4, sweep = 0, also = [], hit = null, sees = () => true, turns = [0, 12, 25, 40, 58, 80, 105, 135, 165] }) {
   const list = [];
   for (const lift of [0, 0.35, 0.8, 1.4]) for (const turn of turns) for (const side of turn ? [1, -1] : [1]) for (const near of [1, 0.82, 1.25]) for (const way of sweep ? [1, -1] : [1]) list.push({ lift, angle: want + side * turn * RAD, far: near * far, way, bad: turn / 75 + 3 * lift + 1.3 * Math.abs(Math.log(near)) + (way < 0 ? 0.04 : 0) });
   list.sort((a, b) => a.bad - b.bad);
@@ -37,6 +37,8 @@ export function* seek({ look, far, high, want, floor, free, foot = look[1] - 4, 
       bad += share * 0.45 * Math.max(0, g - foot - 1.2 - 0.05 * c.far); // that is a roof or a tree
       if (best && bad >= best.bad) break;
       if (!free(eye, look)) { bad += n ? 1.5 : 50; if (!n) break; }
+      if (hit && !sees(eye, hit)) bad += share * 4; // rather from higher up, or from the other side
+      if (best && bad >= best.bad) break;
       const way = [0.35, 0.65].map((k) => [x + (look[0] - x) * k, foot + 0.8 + (g - foot) * (1 - k), z + (look[2] - z) * k]); // something close by that covers the lower half of the picture
       bad += share * (2.4 * also.filter((p) => !free(eye, p)).length / Math.max(1, also.length) + 0.9 * way.filter((p) => !free(eye, p)).length / way.length);
       if (best && bad >= best.bad) break;
@@ -100,16 +102,17 @@ export function follow(star, { floor, free }) {
 
 /** Everything that is the same for all cameras of a take.
  *  o: from, lead, hit, calm (seconds of the physics), spot: where it hits, mid, size, tall: of the building, hero(t): where that is what comes flying, boom: how far an explosion reaches, meteor, drone: what the hero is, eye: where the one who threw it was,
- *  floor(x, z): the ground, free(a, b): can one look from a to b? */
+ *  floor(x, z): the ground, free(a, b): can one look from a to b? sees(a, b): and is there not even the house itself in between? */
 export function angles(o) {
-  const { hit, spot, mid, size, tall, hero, boom = 0, floor, free } = o, end = hit ?? o.from + 1, came = hero ? sub(hero(end), hero(end - 0.35)) : [1, 0, 0], flat = Math.hypot(came[0], came[2]);
+  const { hit, spot, mid, size, tall, hero, boom = 0, floor, free, sees } = o, end = hit ?? o.from + 1, came = hero ? sub(hero(end), hero(end - 0.35)) : [1, 0, 0], flat = Math.hypot(came[0], came[2]);
   const back = flat > 0.5 ? Math.atan2(-came[2], -came[0]) : o.eye ? Math.atan2(o.eye[2] - spot[2], o.eye[0] - spot[0]) : 0; // toward where it came from
   const foot = mid[1] - 0.42 * tall, also = [0, 1, 2, 3].map((i) => [mid[0] + 0.62 * size * Math.cos(i * Math.PI / 2 + 0.4), i % 2 ? foot + 1 : mid[1], mid[2] + 0.62 * size * Math.sin(i * Math.PI / 2 + 0.4)]);
-  const reach = 2.1 * boom, look = [0.55 * spot[0] + 0.45 * mid[0], Math.min(spot[1], mid[1] + 0.2 * tall) * 0.6 + mid[1] * 0.4, 0.55 * spot[2] + 0.45 * mid[2]], see = { floor, free, foot, also };
+  const large = soft((Math.max(size, 0.6 * tall) - 14) / 22), near = mix(mid, spot, 0.55 + 0.3 * large), whole = mix(mid, spot, 0.5 * large); // of a house one shows all of it, of a tower the floors where it was hit
+  const reach = 2.1 * boom, look = [near[0], (Math.min(spot[1], mid[1] + 0.2 * tall) * 0.6 + mid[1] * 0.4) * (1 - large) + near[1] * large, near[2]], see = { floor, free, foot, also, ...(sees && hit !== null ? { hit: spot, sees } : {}) };
   const from = (a) => ({ look, far: Math.max(13, 1.15 * size + 9, 1.05 * tall, reach + 6), high: 1.7, want: back + a * RAD, sweep: 24, ...see });
   const wide = Math.max(24, 1.75 * size + 17, 1.7 * tall, 1.5 * reach + 14), side = shared(function* () { const [low, other] = [yield* seek(from(62)), yield* seek(from(-62))]; return other.bad < low.bad - 0.05 ? { ...other, more: -24 } : { ...low, more: 24 }; });
   const street = late(function* () { const p = yield* side(); return around({ look, far: p.far, angle: p.angle, high: p.high, turn: 2.8 * p.way, fov: 46, floor }); });
-  const above = late(function* () { const q = yield* side(), p = yield* seek({ look: mid, far: wide, high: 0.5 * wide, want: q.angle + q.more * RAD, sweep: 42, ...see }); return around({ look: mid, far: p.far, angle: p.angle, high: p.high, turn: 6.5 * p.way, fov: 44, floor }); });
+  const above = late(function* () { const q = yield* side(), p = yield* seek({ look: whole, far: wide, high: 0.5 * wide, want: q.angle + q.more * RAD, sweep: 42, ...see }); return around({ look: whole, far: p.far, angle: p.angle, high: p.high, turn: 6.5 * p.way, fov: 44, floor }); });
   const with0 = hero && hit !== null && !o.meteor ? chase({ hero, from: o.from - (o.drone ? o.lead : 0), hit, spot, near: Math.max(9, 0.75 * size + 6, reach + 4), behind: o.drone ? 4.2 : 6, begin: o.eye, lift: o.drone ? 0.9 : 1.1 }) : null;
   const up = hero && o.meteor ? (t, s) => { const c = street(t, s), k = soft((t - end + 0.35) / 0.5); return { ...c, look: mix(hero(Math.min(t, end)), look, k), fov: 62 - 12 * k }; } : null; // from the street up to it
   const ring = Math.max(195, 2.2 * tall + 110), sky = Object.assign(late(function* () { const q = yield* side(), p = yield* seek({ look: mid, far: ring, high: 0.62 * ring, want: q.angle - 0.6 * q.more * RAD, sweep: 36, ...see }); return press({ look: mix(mid, spot, 0.35), angle: p.angle, far: p.far, high: p.high, way: p.way, hit, size, tall, reach }); }), { live: true });

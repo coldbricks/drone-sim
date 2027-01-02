@@ -9,6 +9,29 @@ export const KINDS = ['round', 'tall', 'spruce', 'slim'];
 /** The greens of the trees on the map without Google. The last one is for spruces. shells.js makes their shape, light.js their leaves. */
 export const GREENS = [[80, 110, 60], [66, 97, 54], [93, 121, 67], [52, 80, 56]];
 
+/** How high a house is: by the lists, or else by the laser. */
+const tall = ({ h, scan }) => { if (h > 0 || !scan?.h) return h ?? 0; const s = atob(scan.h), n = new Uint32Array(256); let all = 0; for (let i = 0; i < s.length; i++) { const v = s.charCodeAt(i); if (v && v < 255) { n[v]++; all++; } } let k = 255; for (let more = 0; k > 0 && more <= 0.1 * all; k--) more += n[k]; return (k + 1) * scan.u; };
+
+/** Without what is none: the edge of a tower is a heap of points at all heights, too, and so is an antenna. But nothing grows 150 feet high and ten feet wide, and close to a wall as high as itself a tree is no broomstick either,
+ *  and its crown does not reach into one that is higher: that is a porch or its columns.
+ *  trees: [lon, lat, how high, how wide, ...] each, buildings: { ring, h, scan }. */
+export function growing(trees, buildings) {
+  const thin = (t) => t[2] > 12 && t[3] < (t[2] > 26 ? 0.16 : 0.12) * t[2], slim = trees.filter((t) => t[2] > 12 && t[3] < 0.25 * t[2]);
+  if (!slim.length) return trees;
+  const north = 111132, k = 111320 * Math.cos(slim[0][1] * Math.PI / 180), gone = new Set(slim.filter((t) => t[2] > 26 && t[3] < 0.075 * t[2]));
+  const walls = new Map(), W = 40; // meters: the houses by where they stand
+  for (const b of buildings) {
+    if (b.h > 0 && b.h <= 8) continue;
+    const p = b.ring.map(([x, y]) => [x * k, -y * north]), o = { b, p, h: null }, [a, d, c, e] = p.reduce((m, [x, z]) => [Math.min(m[0], x), Math.min(m[1], z), Math.max(m[2], x), Math.max(m[3], z)], [Infinity, Infinity, -Infinity, -Infinity]);
+    for (let u = Math.floor((a - 4) / W); u <= (c + 4) / W; u++) for (let v = Math.floor((d - 4) / W); v <= (e + 4) / W; v++) { const at = `${u},${v}`, l = walls.get(at); if (l) l.push(o); else walls.set(at, [o]); }
+  }
+  for (const t of slim) {
+    const x = t[0] * k, z = -t[1] * north, far = thin(t) ? 4 : 0.7 * t[3], least = (thin(t) ? 0.7 : 1.1) * t[2];
+    if (!gone.has(t) && walls.get(`${Math.floor(x / W)},${Math.floor(z / W)}`)?.some((o) => (within(o.p, x, z) || beside(o.p, x, z) < far) && (o.h ??= tall(o.b)) > least)) gone.add(t);
+  }
+  return gone.size ? trees.filter((t) => !gone.has(t)) : trees;
+}
+
 export class Canopy {
   /** wide, deep: how large the piece of land is, in meters. Places are counted from its corner in the northwest: x to the east, z to the south. */
   constructor(wide, deep, most = 9e6) {

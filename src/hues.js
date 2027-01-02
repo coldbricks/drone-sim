@@ -2,7 +2,8 @@
 // is like ends up as one dot of a tiny picture. blocks.js colors the boards with it.
 import { Color, FloatType, HalfFloatType, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, RGBAFormat, Scene, ShaderMaterial, WebGLRenderTarget } from 'three';
 
-const WIDE = 48, HIGH = 16, MOST = 64; // dots of one wall, and how many houses at most
+export const MOST = 1024; // so many houses at most
+const WIDE = 48, HIGH = 16; // dots of one wall
 
 export class Hues {
   #sides = new WebGLRenderTarget(4 * WIDE, HIGH, { type: HalfFloatType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter });
